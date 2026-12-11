@@ -36,8 +36,9 @@
     // and aim are the mouth's center and normal, measured from prop_lamp. A live light only, not baked.
     { id: "bench_lamp", kind: "bulb", lumens: 1100, kelvin: 2700, shadeEfficiency: 0.75, halfAngleDeg: 55, radius: 0.035,
       position: [0.614, 1.474, -2.648], aim: [0.400, -0.916, 0.021], states: ["night", "dawn"], baked: false },
-    // Early morning sun (6:40 AM dawn, ~20 deg up) filtered through backyard trees and dirty garage glass.
-    { id: "sun", kind: "sun", lux: 11000, kelvin: 3450, aim: [0.935, -0.345, -0.084], states: ["dawn"], baked: true }
+    // Early morning sun (~23.5 deg up) filtered through backyard trees and dusty garage glass.
+    // Slightly north-of-west aim (+z) keeps rays inside the bay and prevents grazing leaks onto the closed garage door.
+    { id: "sun", kind: "sun", lux: 2200, kelvin: 3250, aim: [0.915, -0.400, 0.045], states: ["dawn"], baked: true }
   ];
   const inState = function (state) { return FIXTURE_LIST.filter(function (f) { return f.states.indexOf(state) !== -1; }); };
   // Environment intensity per state, the stand-in for indirect light until the bake lands. Exposure is not here:
@@ -102,7 +103,7 @@
         light = new THREE.DirectionalLight(0xffffff, rasterIntensity(f));
         light.position.set(WINDOW_CENTER[0] - f.aim[0] * 6, WINDOW_CENTER[1] - f.aim[1] * 6, WINDOW_CENTER[2] - f.aim[2] * 6);
         light.target.position.set(WINDOW_CENTER[0], WINDOW_CENTER[1], WINDOW_CENTER[2]);
-        shadow(light, 2048, { left: -4.4, right: 4.4, top: 3.9, bottom: -2.3, near: 3.0, far: 15.5, bias: -0.0002, normalBias: 0.006, radius: 1.5 });
+        shadow(light, 2048, { left: -4.4, right: 4.4, top: 3.9, bottom: -2.3, near: 3.0, far: 15.5, bias: -0.0002, normalBias: 0.006, radius: 3.5 });
       } else if (f.kind === "tube") {
         // A downward Lambertian panel: on-axis intensity flux / pi, falling off smoothly to zero at 75 degrees. A
         // wider cone needs a shadow map so wide that its texels are centimeters across at the car, which shows as a
@@ -206,14 +207,112 @@
 
     let exterior = null;
     let lastMorning = false;
+    let benchLampOn = true;
+    let benchLampBulbMat = null;
+    let benchLampBulbBaseEmissive = 4.2;
+    let rightBayTubeMat = null;
+    let rightBayTubeBaseEmissive = 3.0;
+    const rightBayNominal = lights.shop_right_bay ? lights.shop_right_bay.intensity : 0;
+    let lastRightBayWritten = rightBayNominal;
+    let animElapsed = 0;
+    let lastRenderMs = 0;
+    const doorPanelMats = [];
+    const ownedMaterials = [];
+    let shadowCapGroup = null;
+    let shadowCapMat = null;
+
+    const sunFixture = FIXTURE_LIST.filter(function (f) { return f.kind === "sun"; })[0];
+    const dustMotes = createWindowDustMotes(THREE, sunFixture ? sunFixture.aim : [0.915, -0.400, 0.045]);
+    if (dustMotes && scene && typeof scene.add === "function") scene.add(dustMotes.object);
+
+    function syncBenchLampVisuals() {
+      if (lights.bench_lamp) {
+        const stateOn = FIXTURES[lastMorning ? "dawn" : "night"].some(function (f) { return f.id === "bench_lamp"; });
+        lights.bench_lamp.visible = benchLampOn && stateOn;
+      }
+      if (!benchLampBulbMat && scene && typeof scene.traverse === "function") {
+        const propLamp = typeof scene.getObjectByName === "function" ? scene.getObjectByName("prop_lamp") : null;
+        const searchRoot = propLamp || scene;
+        searchRoot.traverse(function (o) {
+          if (benchLampBulbMat || !o.isMesh || !o.material) return;
+          const mats = Array.isArray(o.material) ? o.material : [o.material];
+          mats.forEach(function (m) {
+            if (benchLampBulbMat || !m) return;
+            const mn = m.name || "";
+            const isLampBulb = mn === "Mat_PH_desk_lamp_arm_01_light" || (propLamp && m.emissive && m.emissiveIntensity > 0.5);
+            if (isLampBulb) {
+              benchLampBulbMat = m;
+              if (typeof m.emissiveIntensity === "number" && m.emissiveIntensity > 0) {
+                benchLampBulbBaseEmissive = m.emissiveIntensity;
+              }
+            }
+          });
+        });
+      }
+      if (benchLampBulbMat) {
+        benchLampBulbMat.emissiveIntensity = benchLampOn ? benchLampBulbBaseEmissive : 0;
+      }
+    }
+
+    function setBenchLamp(on) {
+      benchLampOn = !!on;
+      syncBenchLampVisuals();
+      return benchLampOn;
+    }
+
+    function isBenchLampOn() {
+      return benchLampOn;
+    }
+
+    function update(dt) {
+      const step = typeof dt === "number" && isFinite(dt) && dt >= 0 ? Math.min(dt, 0.25) : 0;
+      animElapsed += step;
+      if (dustMotes) dustMotes.update(animElapsed, lastMorning);
+      const rb = lights.shop_right_bay;
+      if (rb && rb.visible && rightBayNominal > 0) {
+        // Respect external dimming (such as UV inspection mode) instead of fighting it.
+        const externallyDimmed = rb.intensity < rightBayNominal * 0.5;
+        if (!externallyDimmed) {
+          const factor = ballastModulation(animElapsed);
+          const nextIntensity = rightBayNominal * factor;
+          rb.intensity = nextIntensity;
+          lastRightBayWritten = nextIntensity;
+          if (rightBayTubeMat && rightBayTubeMat.emissiveIntensity >= rightBayTubeBaseEmissive * 0.5) {
+            rightBayTubeMat.emissiveIntensity = rightBayTubeBaseEmissive * factor;
+          }
+        }
+      }
+    }
+
+    let prevSceneBeforeRender = null;
+    let sceneHookInstalled = false;
+    if (scene && typeof scene === "object") {
+      prevSceneBeforeRender = typeof scene.onBeforeRender === "function" ? scene.onBeforeRender : null;
+      sceneHookInstalled = true;
+      scene.onBeforeRender = function (renderer, sc, camera, renderTarget) {
+        if (prevSceneBeforeRender) prevSceneBeforeRender.call(this, renderer, sc, camera, renderTarget);
+        const now = typeof performance !== "undefined" && typeof performance.now === "function" ? performance.now() : Date.now();
+        const dt = lastRenderMs > 0 ? Math.min(0.1, Math.max(0, (now - lastRenderMs) * 0.001)) : 0;
+        lastRenderMs = now;
+        update(dt);
+      };
+    }
+
     function apply(isMorning) {
       lastMorning = !!isMorning;
       const on = FIXTURES[lastMorning ? "dawn" : "night"].map(function (f) { return f.id; });
       Object.keys(lights).forEach(function (id) { lights[id].visible = on.indexOf(id) !== -1; });
+      syncBenchLampVisuals();
       if (underHoodBounce) underHoodBounce.intensity = lastMorning ? 0.62 : 0.52;
       if (scene) scene.environmentIntensity = ENVIRONMENT[lastMorning ? "dawn" : "night"];
+      doorPanelMats.forEach(function (m) {
+        if (scene && scene.environment) m.envMap = scene.environment;
+        m.envMapIntensity = lastMorning ? 0.34 : 0.24;
+        m.needsUpdate = true;
+      });
       polishDynoScene(scene);
       aimBeam(lastMorning);
+      if (dustMotes) dustMotes.setTime(lastMorning);
       if (exterior) exterior.setTime(lastMorning);
       const state = lastMorning ? "dawn" : "night";
       shellBake.apply(state);
@@ -225,10 +324,11 @@
     // through the openings). The tubes' downward direct light, the sun's direct light and the desk lamp stay live.
     // The map holds the environment's diffuse light, so the environment's own diffuse term is removed. The shell
     // drops the environment entirely; the props keep its reflections (keepSpecular), which the metals need.
-    function createBakedSet(manifestUrl, keepSpecular) {
+    function createBakedSet(manifestUrl, keepSpecular, excludeNames) {
       let materials = null;      // once the meshes and the manifest are in
       let manifest = null;
       const textures = {};
+      const excluded = new Set(excludeNames || []);
       function texture(state) {
         if (!textures[state]) {
           textures[state] = new Promise(function (resolve, reject) {
@@ -282,8 +382,17 @@
           manifest = data;
           const listed = new Set();
           manifest.meshes.forEach(function (name) {
+            if (excluded.has(name)) return;
             const node = root.getObjectByName(name);
-            if (node) node.traverse(function (o) { if (o.isMesh) listed.add(o); });
+            if (!node) return;
+            node.traverse(function (o) {
+              if (!o.isMesh) return;
+              if (excluded.has(o.name) || (o.userData && o.userData.skipLightmap)) return;
+              if (manifest.uvSet === 1 && !(o.geometry && o.geometry.attributes && (o.geometry.attributes.uv1 || o.geometry.attributes.uv2))) return;
+              const m = o.material;
+              if (!m || Array.isArray(m) || m.isMeshBasicMaterial || m.transparent || m.transmission > 0) return;
+              listed.add(o);
+            });
           });
           // A material also used by a mesh outside the bake gets its own copy for the baked meshes.
           const shared = new Set();
@@ -311,18 +420,73 @@
           return apply(lastMorning ? "dawn" : "night");
         }).catch(function () { return false; });
       }
-      return { prepare: prepare, apply: apply, isActive: function () { return !!materials; } };
+      function dispose() {
+        Object.keys(textures).forEach(function (k) {
+          textures[k].then(function (t) { if (t && typeof t.dispose === "function") t.dispose(); }).catch(function () {});
+        });
+      }
+      return { prepare: prepare, apply: apply, dispose: dispose, isActive: function () { return !!materials; } };
     }
-    const shellBake = createBakedSet("assets/garage_shell_lightmap.json", false);
+    // Dynamic garage door panels move on their tracks and have uneven static bake seams on panels 0-1, so they use
+    // clean live lighting and environment bounce instead of the static shell lightmap. Window glass and the unlit
+    // exterior backplate are also excluded so they never sample black texels from the shell lightmap.
+    const SHELL_BAKE_EXCLUDES = [
+      "garage_door_panel_0", "garage_door_panel_1", "garage_door_panel_2", "garage_door_panel_3",
+      "window_glass", "window_backdrop", "garage_window_exterior"
+    ];
+    const shellBake = createBakedSet("assets/garage_shell_lightmap.json", false, SHELL_BAKE_EXCLUDES);
     const propsBake = createBakedSet("assets/garage_props_lightmap.json", true);
     function applyShellLightmap(state) { return shellBake.apply(state); }
     function prepareShellLightmap(shellRoot) { return shellBake.prepare(shellRoot); }
+
+    // Clones shared materials on the 4 moving overhead garage door panels so they shade uniformly without the
+    // baked lightmap discontinuity on the bottom two panels, and isolates shop_right_bay's emissive tube material.
+    function prepareShellDynamicMaterials(shellRoot) {
+      if (!shellRoot || typeof shellRoot.getObjectByName !== "function") return;
+      const doorClones = new Map();
+      ["garage_door_panel_0", "garage_door_panel_1", "garage_door_panel_2", "garage_door_panel_3"].forEach(function (pName) {
+        const panel = shellRoot.getObjectByName(pName);
+        if (!panel) return;
+        panel.traverse(function (o) {
+          if (!o.isMesh || !o.material || Array.isArray(o.material)) return;
+          o.userData.skipLightmap = true;
+          const orig = o.material;
+          if (!doorClones.has(orig)) {
+            const c = orig.clone();
+            c.lightMap = null;
+            if (scene && scene.environment) c.envMap = scene.environment;
+            c.envMapIntensity = lastMorning ? 0.34 : 0.24;
+            c.needsUpdate = true;
+            doorClones.set(orig, c);
+            doorPanelMats.push(c);
+            ownedMaterials.push(c);
+          }
+          o.material = doorClones.get(orig);
+        });
+      });
+      const rbNode = shellRoot.getObjectByName("garage_shop_light_right_bay");
+      if (rbNode && !rightBayTubeMat) {
+        rbNode.traverse(function (o) {
+          if (rightBayTubeMat || !o.isMesh || !o.material || Array.isArray(o.material)) return;
+          const m = o.material;
+          if ((m.name || "").indexOf("tube_emissive") !== -1 || (m.emissive && m.emissiveIntensity > 1.0)) {
+            const c = m.clone();
+            c.needsUpdate = true;
+            o.material = c;
+            rightBayTubeMat = c;
+            rightBayTubeBaseEmissive = typeof c.emissiveIntensity === "number" ? c.emissiveIntensity : 3.0;
+            ownedMaterials.push(c);
+          }
+        });
+      }
+    }
 
     // Called once the shell GLB is in the scene: puts the outdoors behind its window glass and weathers the brick.
     function attachShell(shellRoot) {
       if (exterior || !THREE) return;
       exterior = createWindowExterior(THREE, shellRoot);
       if (exterior) exterior.setTime(lastMorning);
+      prepareShellDynamicMaterials(shellRoot);
       weatherBrick(shellRoot);
       sealShellShadowMaps(THREE, shellRoot);
       sealShellForPathTracer(shellRoot);
@@ -365,6 +529,8 @@
         mesh.userData.ptIgnore = true;
         capGroup.add(mesh);
       });
+      shadowCapGroup = capGroup;
+      shadowCapMat = capMat;
       shellRoot.add(capGroup);
     }
 
@@ -436,12 +602,50 @@
       return out;
     }
 
+    function dispose() {
+      if (sceneHookInstalled && scene) {
+        scene.onBeforeRender = prevSceneBeforeRender;
+        sceneHookInstalled = false;
+      }
+      if (dustMotes) {
+        if (dustMotes.object && dustMotes.object.parent) dustMotes.object.parent.remove(dustMotes.object);
+        dustMotes.dispose();
+      }
+      if (exterior && typeof exterior.dispose === "function") {
+        exterior.dispose();
+        exterior = null;
+      }
+      if (shadowCapGroup) {
+        shadowCapGroup.traverse(function (o) {
+          if (o.isMesh && o.geometry && typeof o.geometry.dispose === "function") o.geometry.dispose();
+        });
+        if (shadowCapGroup.parent) shadowCapGroup.parent.remove(shadowCapGroup);
+        shadowCapGroup = null;
+      }
+      if (shadowCapMat && typeof shadowCapMat.dispose === "function") {
+        shadowCapMat.dispose();
+        shadowCapMat = null;
+      }
+      while (ownedMaterials.length) {
+        const m = ownedMaterials.pop();
+        if (m && typeof m.dispose === "function") m.dispose();
+      }
+      doorPanelMats.length = 0;
+      rightBayTubeMat = null;
+      if (underHoodBounce && underHoodBounce.parent) underHoodBounce.parent.remove(underHoodBounce);
+      shellBake.dispose();
+      propsBake.dispose();
+    }
+
     apply(false);
     return {
       apply: apply, attachShell: attachShell, setWindowBeam: setWindowBeam, buildPathTracerLights: buildPathTracerLights,
       applyShellLightmap: applyShellLightmap,
       // Under review: game.html calls this only with localStorage.epiphany_dev_props_lightmap = "1".
       preparePropsLightmap: function (root) { return propsBake.prepare(root); },
+      setBenchLamp: setBenchLamp, isBenchLampOn: isBenchLampOn,
+      update: update, dispose: dispose,
+      dustMotes: dustMotes ? dustMotes.object : null,
       lights: lights, isMorning: function () { return lastMorning; }, lightMapScale: LIGHTMAP_SCALE
     };
   }
@@ -498,11 +702,139 @@
     });
   }
 
-  // The view out of the shell's window: a backplate 3 m outside the glass, so it shifts with the player's head as
-  // a real view does. At dawn it is a CC0 photo of a backyard fence and trees under a dawn sky (see
-  // assets/backplates/README.md), slightly softened and overexposed as through dirty glass from a dim room. At
-  // night it is a dark sky with a faint sodium glow and black silhouettes. The shell's own window_backdrop, a
-  // flat dark card 0.33 m behind the glass, is hidden so it does not block the view.
+  // Subtle aged fluorescent ballast variation for shop_right_bay: brief gentle warm-up, faint 60 Hz beat shimmer,
+  // and an occasional brief 240 ms dip every ~16.5 s (never stroby, bounded in [0.88, 1.0]).
+  function ballastModulation(tSec) {
+    const t = Math.max(0, tSec || 0);
+    const warmup = t < 0.5 ? 0.92 + 0.08 * (t / 0.5) : 1.0;
+    const hum = 1.0 - 0.006 * (0.5 + 0.5 * Math.sin(t * 23.0 + Math.sin(t * 3.7)));
+    const period = 16.5;
+    const phase = t % period;
+    let dip = 1.0;
+    if (phase > 11.2 && phase < 11.46) {
+      const u = (phase - 11.2) / 0.26;
+      dip = 1.0 - 0.09 * Math.sin(u * Math.PI) * (0.75 + 0.25 * Math.sin(u * Math.PI * 3.0));
+    }
+    return Math.max(0.88, Math.min(1.0, warmup * hum * dip));
+  }
+
+  // GPU-cheap sunlit dust motes drifting slowly inside the west-window morning shaft. Visible at dawn, hidden at
+  // night, and cleanly disposed via dispose().
+  function createWindowDustMotes(THREE, sunAim) {
+    if (!THREE || typeof THREE.BufferGeometry !== "function" || typeof THREE.Float32BufferAttribute !== "function" ||
+        typeof THREE.ShaderMaterial !== "function" || typeof THREE.Points !== "function") {
+      return null;
+    }
+    const COUNT = 180;
+    const ax = sunAim[0], ay = sunAim[1], az = sunAim[2];
+    const len = Math.hypot(ax, ay, az) || 1;
+    const dx = ax / len, dy = ay / len, dz = az / len;
+
+    // Deterministic LCG so mote distribution is stable across runs and tests.
+    let seed = 48271;
+    function rnd() {
+      seed = (seed * 16807) % 2147483647;
+      return (seed - 1) / 2147483646;
+    }
+
+    const positions = new Float32Array(COUNT * 3);
+    const phases = new Float32Array(COUNT);
+    const sizes = new Float32Array(COUNT);
+    const alphas = new Float32Array(COUNT);
+
+    for (let i = 0; i < COUNT; i++) {
+      // Sample inside the west window opening (y 1.34..1.98, z -0.28..1.18) and project 0.08..1.65 m along sun rays,
+      // keeping motes in the sunlit air above and beside the car rather than inside the cabin.
+      const wy = 1.34 + rnd() * 0.64;
+      const wz = -0.28 + rnd() * 1.46;
+      const along = 0.08 + Math.pow(rnd(), 0.9) * 1.55;
+      const spread = 0.03 + along * 0.05;
+      positions[i * 3] = -3.40 + dx * along + (rnd() - 0.5) * 0.06;
+      positions[i * 3 + 1] = Math.max(1.18, wy + dy * along + (rnd() - 0.5) * spread);
+      positions[i * 3 + 2] = wz + dz * along + (rnd() - 0.5) * spread;
+      phases[i] = rnd() * Math.PI * 2;
+      sizes[i] = 0.75 + rnd() * 0.85;
+      // Fade gently at the far end of the shaft so motes stay delicate and concentrated near the window.
+      alphas[i] = (0.30 + rnd() * 0.70) * (1.0 - 0.60 * (along / 1.65));
+    }
+
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
+    geo.setAttribute("aPhase", new THREE.Float32BufferAttribute(phases, 1));
+    geo.setAttribute("aSize", new THREE.Float32BufferAttribute(sizes, 1));
+    geo.setAttribute("aAlpha", new THREE.Float32BufferAttribute(alphas, 1));
+
+    const mat = new THREE.ShaderMaterial({
+      name: "window_dust_motes_mat",
+      transparent: true,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+      uniforms: {
+        uTime: { value: 0 },
+        uOpacity: { value: 0.26 },
+        uColor: { value: new THREE.Color(0xffe7c2) }
+      },
+      vertexShader: [
+        "attribute float aPhase;",
+        "attribute float aSize;",
+        "attribute float aAlpha;",
+        "uniform float uTime;",
+        "varying float vAlpha;",
+        "void main() {",
+        "  vec3 p = position;",
+        "  float t = uTime * 0.25 + aPhase;",
+        "  p.x += sin(t * 0.7 + aPhase) * 0.035;",
+        "  p.y += sin(t * 0.45 + aPhase * 1.7) * 0.042 + cos(t * 0.22) * 0.015;",
+        "  p.z += cos(t * 0.6 + aPhase * 1.3) * 0.04;",
+        "  vec4 mvPos = modelViewMatrix * vec4(p, 1.0);",
+        "  float twinkle = 0.65 + 0.35 * sin(uTime * 1.05 + aPhase * 3.1);",
+        "  vAlpha = aAlpha * twinkle;",
+        "  gl_PointSize = clamp(aSize * (10.5 / max(1.0, -mvPos.z)), 1.0, 4.4);",
+        "  gl_Position = projectionMatrix * mvPos;",
+        "}"
+      ].join("\n"),
+      fragmentShader: [
+        "uniform float uOpacity;",
+        "uniform vec3 uColor;",
+        "varying float vAlpha;",
+        "void main() {",
+        "  vec2 d = gl_PointCoord - vec2(0.5);",
+        "  float r2 = dot(d, d);",
+        "  if (r2 > 0.25) discard;",
+        "  float soft = exp(-r2 * 18.0) * smoothstep(0.25, 0.08, r2);",
+        "  gl_FragColor = vec4(uColor, soft * vAlpha * uOpacity);",
+        "}"
+      ].join("\n")
+    });
+
+    const points = new THREE.Points(geo, mat);
+    points.name = "window_dust_motes";
+    points.frustumCulled = false;
+    points.visible = false;
+    points.userData = { ptIgnore: true, skipLightmap: true };
+
+    return {
+      object: points,
+      count: COUNT,
+      setTime: function (isMorning) {
+        points.visible = !!isMorning;
+      },
+      update: function (elapsed, isMorning) {
+        mat.uniforms.uTime.value = elapsed;
+        points.visible = !!isMorning;
+      },
+      dispose: function () {
+        geo.dispose();
+        mat.dispose();
+      }
+    };
+  }
+
+  // The view out of the shell's window: a backplate outside the glass, so it shifts with the player's head as
+  // a real view does. At dawn it is a CC0 photo of a backyard fence and trees under a morning sky (see
+  // assets/backplates/README.md), framed so sky, trees and fence read naturally through all 4 panes. At night
+  // it is a deep moonlit sky with subtle backyard silhouettes. The shell's own window_backdrop, a flat dark card
+  // 0.33 m behind the glass, is hidden so it does not block the view.
   function createWindowExterior(THREE, shellRoot) {
     let glass = null, backdrop = null;
     shellRoot.traverse(function (o) {
@@ -511,50 +843,92 @@
       if (!backdrop && o.name === "window_backdrop") backdrop = o;
     });
     if (!glass || typeof document === "undefined") return null;
+    glass.userData.skipLightmap = true;
+    glass.castShadow = false;
+    glass.receiveShadow = false;
+    if (glass.material && !Array.isArray(glass.material)) {
+      glass.material.transparent = true;
+      glass.material.opacity = 0.16;
+      glass.material.transmission = 0.0;
+      glass.material.roughness = 0.08;
+      glass.material.depthWrite = false;
+      glass.material.envMapIntensity = 0.55;
+      glass.material.lightMap = null;
+      glass.material.userData.act1NoDim = true;
+      glass.material.needsUpdate = true;
+    }
+    if (typeof shellRoot.updateMatrixWorld === "function") shellRoot.updateMatrixWorld(true);
     const box = new THREE.Box3().setFromObject(glass);
     const c = box.getCenter(new THREE.Vector3()), s = box.getSize(new THREE.Vector3());
     const axis = s.x <= s.y && s.x <= s.z ? "x" : s.z <= s.y ? "z" : "y";
     const outward = new THREE.Vector3(); outward[axis] = c[axis] >= 0 ? 1 : -1;
-    const w = (axis === "x" ? s.z : s.x) * 4.0, h = s.y * 4.0;
+    const span = axis === "x" ? s.z : s.x;
+    const w = span * 3.1, h = s.y * 3.2;
 
     function paintNight() {
       const cv = document.createElement("canvas");
       cv.width = 512; cv.height = 256;
       const g = cv.getContext("2d");
       const sky = g.createLinearGradient(0, 0, 0, 256);
-      sky.addColorStop(0, "#070a12"); sky.addColorStop(0.7, "#121520"); sky.addColorStop(1, "#2a2016");
+      sky.addColorStop(0, "#081224"); sky.addColorStop(0.62, "#13233b"); sky.addColorStop(1, "#1c2838");
       g.fillStyle = sky; g.fillRect(0, 0, 512, 256);
-      g.fillStyle = "#06070a";
-      g.beginPath(); g.moveTo(0, 170); g.lineTo(120, 170); g.lineTo(200, 118); g.lineTo(280, 170); g.lineTo(330, 170); g.lineTo(330, 256); g.lineTo(0, 256); g.fill();
-      g.beginPath(); g.ellipse(410, 150, 70, 62, 0, 0, Math.PI * 2); g.ellipse(455, 175, 55, 48, 0, 0, Math.PI * 2); g.fill();
-      g.fillRect(404, 190, 10, 66);
-      for (let x = 0; x < 512; x += 14) g.fillRect(x, 205, 11, 51);
-      g.fillRect(0, 214, 512, 5);
-      const r = g.createRadialGradient(150, 200, 0, 150, 200, 90); r.addColorStop(0, "rgba(255,170,80,0.25)"); r.addColorStop(1, "rgba(255,170,80,0)"); g.fillStyle = r; g.fillRect(0, 100, 300, 156);
+      // Soft high moon glow behind distant tree line so night reads unmistakably as cool moonlight, not flat black.
+      const moon = g.createRadialGradient(145, 58, 4, 145, 58, 120);
+      moon.addColorStop(0, "rgba(185,212,248,0.45)");
+      moon.addColorStop(0.35, "rgba(120,158,210,0.18)");
+      moon.addColorStop(1, "rgba(120,158,210,0)");
+      g.fillStyle = moon; g.fillRect(0, 0, 340, 180);
+      g.fillStyle = "#060910";
+      g.beginPath(); g.moveTo(0, 178); g.lineTo(118, 178); g.lineTo(196, 130); g.lineTo(276, 178); g.lineTo(330, 178); g.lineTo(330, 256); g.lineTo(0, 256); g.fill();
+      g.beginPath(); g.ellipse(395, 152, 74, 62, 0, 0, Math.PI * 2); g.ellipse(455, 174, 58, 48, 0, 0, Math.PI * 2); g.fill();
+      g.fillRect(390, 190, 10, 66);
+      for (let x = 0; x < 512; x += 14) g.fillRect(x, 206, 11, 50);
+      g.fillRect(0, 215, 512, 5);
       const t = new THREE.CanvasTexture(cv);
       if (THREE.SRGBColorSpace) t.colorSpace = THREE.SRGBColorSpace;
       return t;
     }
     const nightTex = paintNight();
-    const dayTex = new THREE.TextureLoader().load(DAWN_BACKPLATE);
+    let mat = null;
+    const dayTex = new THREE.TextureLoader().load(DAWN_BACKPLATE, function (tex) {
+      if (THREE.SRGBColorSpace) tex.colorSpace = THREE.SRGBColorSpace;
+      tex.needsUpdate = true;
+      if (mat) mat.needsUpdate = true;
+    });
     if (THREE.SRGBColorSpace) dayTex.colorSpace = THREE.SRGBColorSpace;
-    const mat = new THREE.MeshBasicMaterial({ name: "garage_window_exterior", map: dayTex, fog: false });
-    if (backdrop) backdrop.visible = false;
-    const mesh = new THREE.Mesh(new THREE.PlaneGeometry(w, h), mat);
-    mesh.position.copy(c).addScaledVector(outward, 3.0);
-    mesh.lookAt(c);
+    mat = new THREE.MeshBasicMaterial({ name: "garage_window_exterior", map: dayTex, fog: false, side: THREE.DoubleSide });
+    mat.userData.act1NoDim = true;
+    if (backdrop) {
+      backdrop.visible = false;
+      backdrop.userData.skipLightmap = true;
+    }
+    const geo = new THREE.PlaneGeometry(w, h);
+    const mesh = new THREE.Mesh(geo, mat);
+    mesh.name = "garage_window_exterior";
+    mesh.position.copy(c).addScaledVector(outward, 2.4);
+    // Shift slightly down so bright morning sky, tree canopy and backyard fence all frame naturally through the 4 panes.
+    mesh.position.y = c.y - 0.06;
+    mesh.lookAt(c.x, mesh.position.y, c.z);
     mesh.castShadow = false;
     mesh.receiveShadow = false;
+    mesh.userData.skipLightmap = true;
     glass.parent.attach(mesh);
     return {
       mesh: mesh,
       setTime: function (isMorning) {
         mat.map = isMorning ? dayTex : nightTex;
-        // Daylight outside is far brighter than the room, so the view overexposes slightly, as in a photo. The
-        // photo was shot under a cool overcast sky; a warm low-sun tint matches it to the sunbeam in the room.
-        if (isMorning) mat.color.setRGB(2.0, 1.62, 1.12);
-        else mat.color.setScalar(1.0);
+        // Calibrated for GARAGE_EXPOSURE.morning (2.8) so morning sky, trees and fence stay vivid without blowing white,
+        // while night reads as a subtle moonlit dark sky rather than flat black or overly bright cobalt.
+        if (isMorning) mat.color.setRGB(1.18, 0.98, 0.72);
+        else mat.color.setRGB(0.22, 0.27, 0.36);
         mat.needsUpdate = true;
+      },
+      dispose: function () {
+        if (mesh.parent) mesh.parent.remove(mesh);
+        geo.dispose();
+        mat.dispose();
+        dayTex.dispose();
+        nightTex.dispose();
       }
     };
   }
@@ -869,6 +1243,8 @@
     kelvinRgb: kelvinRgb,
     rasterIntensity: rasterIntensity,
     areaLuminance: areaLuminance,
+    ballastModulation: ballastModulation,
+    createWindowDustMotes: createWindowDustMotes,
     LIGHTMAP_SCALE: LIGHTMAP_SCALE
   };
 });

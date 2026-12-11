@@ -118,3 +118,136 @@ test("dawn sun shadow frustum covers the full shell, seals roof/eaves, tightens 
   assert.equal(bubbleMesh.receiveShadow, true, "act1_bubble receives shadows");
   assert.ok(greenLight.distance <= 0.30, "coolant point light radius stays tight inside the dyno frame");
 });
+
+test("dawn sun stays calibrated to filtered tree-dappled morning lux without grazing closed garage door", () => {
+  const sun = GL.FIXTURES.list.find((f) => f.kind === "sun");
+  assert.ok(sun, "sun fixture exists");
+  assert.ok(sun.lux >= 1500 && sun.lux <= 3500, "filtered morning sun lux avoids car roof/glass blowout");
+  assert.ok(sun.aim[0] > 0.8 && sun.aim[1] < -0.3 && sun.aim[2] >= 0, "sun enters from west/north-of-west without leaking across closed garage door");
+});
+
+test("setBenchLamp and isBenchLampOn toggle fixture_bench_lamp and bulb emissive and persist across apply()", () => {
+  const bulbMat = { name: "Mat_PH_desk_lamp_arm_01_light", emissive: { r: 1, g: 0.86, b: 0.56 }, emissiveIntensity: 4.2 };
+  const bulbMesh = { isMesh: true, name: "prop_lamp_3", material: bulbMat };
+  const propLamp = { name: "prop_lamp", traverse: (fn) => { fn(bulbMesh); } };
+  const scene = {
+    add: () => {},
+    environmentIntensity: 1,
+    getObjectByName: (n) => (n === "prop_lamp" ? propLamp : null),
+    traverse: (fn) => { fn(bulbMesh); }
+  };
+  const rig = GL.install({ THREE, scene, lookdev: { applyCleanShadowBias: (l) => { l.castShadow = true; } } });
+  assert.equal(rig.isBenchLampOn(), true);
+  assert.equal(rig.lights.bench_lamp.visible, true);
+
+  rig.setBenchLamp(false);
+  assert.equal(rig.isBenchLampOn(), false);
+  assert.equal(rig.lights.bench_lamp.visible, false);
+  assert.equal(bulbMat.emissiveIntensity, 0);
+
+  // Switching time of day must preserve the user's bench lamp switch state.
+  rig.apply(true);
+  assert.equal(rig.isBenchLampOn(), false);
+  assert.equal(rig.lights.bench_lamp.visible, false);
+  assert.equal(bulbMat.emissiveIntensity, 0);
+
+  rig.setBenchLamp(true);
+  assert.equal(rig.isBenchLampOn(), true);
+  assert.equal(rig.lights.bench_lamp.visible, true);
+  assert.equal(bulbMat.emissiveIntensity, 4.2);
+  rig.dispose();
+});
+
+test("shop_right_bay ballast modulation stays subtle, non-stroby, and yields to external UV dimming", () => {
+  for (let t = 0; t <= 40; t += 0.05) {
+    const f = GL.ballastModulation(t);
+    assert.ok(f >= 0.88 && f <= 1.0, `ballast factor ${f} at t=${t} stays within [0.88, 1.0]`);
+  }
+  const scene = { add: () => {}, environmentIntensity: 1 };
+  const rig = GL.install({ THREE, scene, lookdev: { applyCleanShadowBias: (l) => { l.castShadow = true; } } });
+  const nominal = rig.lights.shop_right_bay.intensity;
+  rig.update(0.05);
+  assert.ok(rig.lights.shop_right_bay.intensity < nominal && rig.lights.shop_right_bay.intensity >= nominal * 0.88);
+  // Simulate UV dark mode dimming shop_right_bay down to 4.5% of nominal.
+  const dimmed = nominal * 0.045;
+  rig.lights.shop_right_bay.intensity = dimmed;
+  rig.update(0.05);
+  assert.equal(rig.lights.shop_right_bay.intensity, dimmed, "ballast hum does not fight external UV dimming");
+  rig.dispose();
+});
+
+test("sunlit dust motes, window exterior backplate, and clean dispose teardown work with real Three.js", async () => {
+  const vm = await import("node:vm");
+  const fs = await import("node:fs");
+  const fakeCtx = {
+    createLinearGradient: () => ({ addColorStop() {} }),
+    createRadialGradient: () => ({ addColorStop() {} }),
+    fillRect() {}, beginPath() {}, moveTo() {}, lineTo() {}, ellipse() {}, fill() {}
+  };
+  const fakeDoc = {
+    createElement: (tag) => (tag === "canvas" ? { width: 0, height: 0, getContext: () => fakeCtx } : { addEventListener() {}, removeEventListener() {} }),
+    createElementNS: () => ({ addEventListener() {}, removeEventListener() {} })
+  };
+  const ctx = { console, performance: { now: () => 0 }, document: fakeDoc, URL, Image: class { set src(_) {} } };
+  ctx.globalThis = ctx; ctx.window = ctx; ctx.self = ctx;
+  vm.runInNewContext(fs.readFileSync(new URL("../dist/vendor/three-bundle.js", import.meta.url), "utf8"), ctx);
+  const T = ctx.THREE;
+
+  const scene = new T.Scene();
+  const rig = GL.install({ THREE: T, scene, lookdev: { applyCleanShadowBias: (l) => { l.castShadow = true; } } });
+
+  assert.ok(rig.dustMotes, "dust motes object created");
+  const count = rig.dustMotes.geometry.attributes.position.count;
+  assert.ok(count >= 160 && count <= 200, `mote count ${count} in 160-200 range`);
+  assert.equal(rig.dustMotes.visible, false, "motes hidden at night");
+  assert.equal(rig.dustMotes.userData.ptIgnore, true);
+
+  rig.apply(true);
+  assert.equal(rig.dustMotes.visible, true, "motes visible at dawn");
+  rig.update(0.25);
+  assert.ok(rig.dustMotes.material.uniforms.uTime.value > 0, "update advances mote shader uTime");
+
+  // Build minimal shell with garage_window, window_glass, window_backdrop, and garage_door_panel_0.
+  const shell = new T.Group();
+  shell.name = "garage_shell";
+  const winGroup = new T.Group();
+  winGroup.name = "garage_window";
+  winGroup.position.set(-3.4, 1.65, 0.45);
+  const glassMat = new T.MeshPhysicalMaterial({ name: "gw_window_glass", opacity: 0.3, transparent: true });
+  const glass = new T.Mesh(new T.BoxGeometry(0.01, 0.7, 1.54), glassMat);
+  glass.name = "window_glass";
+  const backdrop = new T.Mesh(new T.PlaneGeometry(2, 2), new T.MeshStandardMaterial({ name: "gw_night_backdrop" }));
+  backdrop.name = "window_backdrop";
+  winGroup.add(glass, backdrop);
+  shell.add(winGroup);
+  scene.add(shell);
+
+  const prevDoc = globalThis.document;
+  const prevImg = globalThis.Image;
+  globalThis.document = fakeDoc;
+  globalThis.Image = class { set src(_) {} };
+  try {
+    rig.attachShell(shell);
+    assert.equal(backdrop.visible, false, "window_backdrop hidden so exterior backplate is unobstructed");
+    const ext = shell.getObjectByName("garage_window_exterior");
+    assert.ok(ext, "garage_window_exterior mesh created");
+    assert.equal(ext.material.side, T.DoubleSide, "exterior backplate is DoubleSide");
+    assert.equal(ext.material.userData.act1NoDim, true, "exterior backplate opts out of room light dimming");
+    assert.equal(ext.userData.skipLightmap, true, "exterior backplate opts out of shell lightmap");
+    assert.equal(ext.material.lightMap, null, "exterior backplate never samples shell lightmap");
+    const dawnR = ext.material.color.r;
+    rig.apply(false);
+    assert.ok(ext.material.color.r < dawnR * 0.5, "night window tint is markedly darker than dawn");
+
+    // Verify clean disposal removes owned objects and leaves zero dangling motes/exterior/caps.
+    const prevBeforeRender = scene.onBeforeRender;
+    assert.equal(typeof prevBeforeRender, "function");
+    rig.dispose();
+    assert.equal(scene.getObjectByName("window_dust_motes"), undefined, "dust motes removed on dispose");
+    assert.equal(shell.getObjectByName("garage_window_exterior"), undefined, "window exterior removed on dispose");
+    assert.equal(shell.getObjectByName("garage_sun_shadow_cap"), undefined, "shadow cap removed on dispose");
+  } finally {
+    globalThis.document = prevDoc;
+    globalThis.Image = prevImg;
+  }
+});
