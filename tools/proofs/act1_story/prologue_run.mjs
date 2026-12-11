@@ -65,18 +65,30 @@ await until("locker talk", (v) => v.ready.talk, 180000); await shot("locker_talk
 await zone("plant_entrance_locker"); await look("plant_entrance_locker"); await act("plant_entrance_locker");
 await until("changed", (v) => v.phase === "clock_in", 20000); await g.wait(1500);
 await zone("plant_entrance_time_clock"); await look("plant_entrance_time_clock"); await act("plant_entrance_time_clock"); await g.wait(300); await shot("clocked_in");
-// 3. press: three short runs into the tub; the third ends with the line stopped and the PA
-for (const [ph, n] of [["press", 14], ["press_2", 14], ["press_3", 10]]) {
-  await until(ph, (v) => v.phase === ph && v.space === "plant_floor" && v.moved === 0); await g.wait(1800);
-  if (ph === "press") { await look("plant_floor_tub"); await shot("press"); }
-  for (let i = 0; i < n; i++) { await until(ph + " bracket " + i, (v) => !v.carrying && v.moved === i, 20000); await act("plant_floor_out_conveyor"); await g.wait(400); if (ph === "press" && i === 3) await shot("press_tub"); }
+// 3. press: 5 brackets off Press 4's chute/belt into the parts box, pallet jack -> lift box -> Staging -> 9:00 clock -> cut to all_hands
+await until("press", (v) => v.phase === "press" && v.space === "plant_floor" && v.moved === 0); await g.wait(1800);
+await look("plant_floor_tub"); await shot("press");
+for (let i = 0; i < 5; i++) {
+  await until("press bracket " + i, (v) => !v.carrying && v.moved === i, 20000);
+  await act("plant_floor_out_conveyor");
+  await g.wait(400);
+  if (i === 2) await shot("press_tub");
 }
-await heard("v_pa_allhands"); await shot("line_stopped");
-// 4. all_hands: to the break area, the speech, Dale asks Roger into the office
-await until("all_hands", (v) => v.phase === "all_hands"); await g.wait(3000);
-const stage = await g.page.evaluate(() => { let p = null; window.__EPIPHANY__.getView().scene.traverse((n) => { if (n.name === "prologue_glen") p = n.getWorldPosition(n.position.clone()); }); return p && [p.x, p.z]; });
-await g.fp(stage[0] + 0.5, stage[1] - 6.0, stage[0], 1.6, stage[1]); await heard("v_ah_mgr_staffing", 120000); await shot("all_hands");
-await until("dale lines", (v) => v.phase === "follow" && v.ready.follow, 120000); await shot("dale_here");
+await until("get_jack", (v) => v.shiftStage === "get_jack", 15000);
+await zone("plant_floor_pallet_jack"); await look("plant_floor_pallet_jack"); await shot("pallet_jack");
+await act("plant_floor_pallet_jack");
+await until("lift_box", (v) => v.shiftStage === "lift_box", 15000);
+await zone("plant_floor_parts_box"); await look("plant_floor_parts_box");
+await act("plant_floor_parts_box");
+await until("drop_box", (v) => v.shiftStage === "drop_box" && v.carryingBox, 15000);
+await zone("plant_floor_staging_bay"); await look("plant_floor_staging_bay"); await shot("staging_carry");
+await act("plant_floor_staging_bay");
+await until("clock_look", (v) => v.shiftStage === "clock_look", 15000);
+await heard("p_pro_nine_oclock", 25000); await g.wait(600); await shot("clock_900");
+// 4. all_hands: cut straight to the gathered meeting in the Break Room (plant_entrance), then follow Dale on plant_floor
+await until("all_hands", (v) => v.phase === "all_hands" && v.space === "plant_entrance", 30000); await loaded("all_hands"); await g.wait(1500);
+await heard("v_ah_mgr_staffing", 120000); await shot("all_hands");
+await until("dale lines", (v) => v.phase === "follow" && v.space === "plant_floor" && v.ready.follow, 120000); await loaded("follow"); await g.wait(1200); await shot("dale_here");
 await zone("plant_floor_office_door");
 // 5 and 6. the office: the envelope, the badge
 await until("take_envelope", (v) => v.phase === "take_envelope"); await g.wait(2500); await shot("office");

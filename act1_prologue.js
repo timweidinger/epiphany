@@ -15,10 +15,17 @@
   // plant_3d.js has one, epi-logic's stand-in otherwise.
   // The drive home: cruise, then brake to stop cleanly before the stop line at the red light (meters, seconds).
   const CRUISE = 14, CRUISE_SEC = 14, BRAKE_SEC = 4, DRIVE_STOP_BACK = 6.5;
-  // The short shift (Tim, 2026-12-11): brackets per run, with a clock jump between runs. The third run ends when the
-  // line is stopped for the all-hands.
-  const PRESS_RUNS = { press: 14, press_2: 14, press_3: 10 }; // about 2 minutes of play
-  const isPress = function (id) { return PRESS_RUNS[id] !== undefined; };
+  // The physical press shift (Tim, 2026-12-11): brackets emerge from Press 4's die down a chute onto the belt;
+  // load 5 into the parts box, grab the manual pallet jack, wheel the box to Staging, look up at the 9:00 clock,
+  // and cut straight to the all-hands meeting.
+  const PRESS_BRACKET_TARGET = 5;
+  const BELT_SPACING = 0.44;
+  const BELT_MIN_GAP = 0.42;
+  const BELT_LEAD_STOP = -0.16;
+  const BELT_SPEED = 0.46;
+  const CHUTE_SLIDE_SEC = 0.55;
+  const RAM_FALLBACK_PERIOD = 3.0;
+  const isPress = function (id) { return id === "press"; };
   // Phases after the all-hands has been called: the crowd stands in the break area.
   const AFTER_CALL = ["all_hands", "follow", "take_envelope", "return_badge", "walk_out"];
 
@@ -210,7 +217,10 @@
       plant_floor_out_conveyor: "plant_floor_conveyor_end",
       plant_floor_office_desk: "plant_floor_envelope" // the envelope lies on the desk
     };
-    function node(name) { const n = space && space.mount.nodes; return n ? n[name] || (FALLBACK[name] && n[FALLBACK[name]]) || null : null; }
+    function node(name) {
+      const n = space && space.mount.nodes;
+      return (n && (n[name] || (FALLBACK[name] && n[FALLBACK[name]]))) || (local.dynamicNodes && local.dynamicNodes[name]) || null;
+    }
     function wp(name) { const o = node(name); const v = new THREE.Vector3(); if (o) o.getWorldPosition(v); return v; }
     function yawTo(from, to) { return Math.atan2(-(to.x - from.x), -(to.z - from.z)); }
     const PLANT = function () { return window.__EPIPHANY__ && window.__EPIPHANY__.plant; };
@@ -218,6 +228,9 @@
       hideNotice();
       setDriveHint("");
       clearSmoke();
+      dropClockLook();
+      if (local.staticTub) { local.staticTub.visible = true; local.staticTub = null; }
+      local.dynamicNodes = null;
       if (local.clockFocus) { local.clockFocus = false; if (FP() && FP().isFocused()) FP().exitFocus(); }
       if (FP() && FP().setDynamicColliders) FP().setDynamicColliders(null);
       if (drive) {
@@ -614,6 +627,7 @@
         if (node("plant_entrance_locker_photo")) hits.plant_entrance_locker_photo = hitOn(props, "plant_entrance_locker_photo", 0.06) || hitAt(props, "plant_entrance_locker_photo", 0.18, 0.2, 0.14);
         if (node("plant_entrance_locker_thermos")) hits.plant_entrance_locker_thermos = hitOn(props, "plant_entrance_locker_thermos", 0.06) || hitAt(props, "plant_entrance_locker_thermos", 0.16, 0.26, 0.16);
         if (phase === "locker_room") buildLockerCrew(props);
+        if (phase === "all_hands") buildBreakRoomAllHands(props);
         if (phase === "clock_in" && local.lockerPivot) {
           // Leave locker slightly ajar after changing so Roger can inspect his photo & thermos if he looks back.
           local.lockerPivot.rotation.y = local.lockerHome + local.lockerOpen * 0.62;
@@ -622,16 +636,121 @@
       },
       plant_floor: function (props) {
         const M = space.mount, real = space.real;
-        // The out-conveyor: brackets ride from the part spawn toward the conveyor's end (the stand-in has only its end).
+        local.dynamicNodes = {};
+        // The out-conveyor: brackets emerge from Press 4's die down an angled steel chute onto the full belt.
         const conv = wp("plant_floor_out_conveyor"), tub = wp("plant_floor_tub");
         const end = node("plant_floor_conveyor_end") ? wp("plant_floor_conveyor_end") : conv.clone().add(new THREE.Vector3(-0.1, 0.92 - conv.y, -0.05));
         const from = node("plant_floor_part_spawn") ? wp("plant_floor_part_spawn") : end.clone().add(new THREE.Vector3(-1.6, 0, 0));
-        local.convEnd = end; local.convDir = end.clone().sub(from).setY(0).normalize();
+        const convDir = end.clone().sub(from).setY(0);
+        if (convDir.lengthSq() > 1e-6) convDir.normalize(); else convDir.set(1, 0, 0);
+        const convSide = new THREE.Vector3(-convDir.z, 0, convDir.x);
+        const chuteNode = space.mount.nodes && space.mount.nodes.plant_floor_press_4_chute;
+        const beltEntry = real
+          ? (chuteNode ? toSpaceWorld(14.04, -36.0, 0.866) : from.clone().addScaledVector(convDir, -0.25))
+          : from.clone();
+        if (!chuteNode) beltEntry.y = end.y - 0.009;
+        const dieExit = real
+          ? (chuteNode ? toSpaceWorld(12.22, -36.0, 1.25) : from.clone().addScaledVector(convDir, -2.05))
+          : from.clone().addScaledVector(convDir, -1.25);
+        if (!chuteNode) dieExit.y = end.y + (real ? 0.45 : 0.28);
+        local.convEnd = end;
+        local.convDir = convDir;
+        local.convSide = convSide;
+        local.convBaseYaw = Math.atan2(-convDir.z, convDir.x);
+        local.beltEntry = beltEntry;
+        local.dieExit = dieExit;
+        local.beltStartS = beltEntry.clone().sub(end).dot(convDir);
         local.conveyor = [];
-        for (let i = 0; i < 5; i++) { const b = mesh(bracketGeo.clone(), bracketMat, props); b.position.copy(end).addScaledVector(local.convDir, -(4 - i) * 0.42 - 0.16); b.position.y = end.y - 0.009; local.conveyor.push(b); }
-        // A tub more than 4 m from the line is a misplaced node: put the brackets beside the station instead.
-        local.tubPos = tub.distanceTo(end) < 4 ? tub : wp("plant_floor_station").add(new THREE.Vector3(local.convDir.z, 0, -local.convDir.x).multiplyScalar(0.8)).setY(0);
-        hits.plant_floor_out_conveyor = box(0.6, 0.3, 0.8, 0x000000, end.x - 0.12, end.y + 0.08, end.z, props); hits.plant_floor_out_conveyor.material.visible = false;
+        local.chuteParts = [];
+        local.partSeed = 0;
+        local.ramPrevY = null;
+        local.ramFalling = false;
+        local.ramSeenMotion = false;
+        local.ramFallbackT = 0;
+
+        // Build angled brushed-steel discharge chute bridging Press 4's die opening onto the rear of the belt
+        // only when the GLB does not already include plant_floor_press_4_chute.
+        if (!chuteNode) {
+          local.chuteGroup = buildDischargeChute(props, dieExit, beltEntry, convDir);
+        }
+
+        // Populate the full belt from the front stop back toward the chute entry (leaving room at the rear so
+        // the very first press stroke drops a fresh bracket down the chute immediately).
+        const beltSList = [];
+        for (let s = BELT_LEAD_STOP; s >= local.beltStartS + 0.52; s -= BELT_SPACING) beltSList.push(s);
+        beltSList.reverse(); // rear [0] to lead [length - 1]
+        for (let i = 0; i < beltSList.length; i++) {
+          const item = spawnBeltBracket(props, beltSList[i], i);
+          local.conveyor.push(item);
+        }
+
+        // Movable corrugated steel parts box at Press 4's tub spot: hide the static GLB tub so lifting leaves no ghost.
+        const rawTubPos = tub.distanceTo(end) < 4
+          ? new THREE.Vector3(tub.x, 0, tub.z)
+          : wp("plant_floor_station").add(new THREE.Vector3(convDir.z, 0, -convDir.x).multiplyScalar(0.8)).setY(0);
+        local.tubPos = rawTubPos;
+        const staticTub = node("plant_floor_tub");
+        if (staticTub && meshUnder(staticTub)) {
+          local.staticTub = staticTub;
+          staticTub.visible = false;
+        }
+        local.tubGroup = buildPartsBox(props, rawTubPos);
+        local.dynamicNodes.plant_floor_parts_box = local.tubGroup;
+
+        // Staging drop-off bay: snap to GLB plant_floor_staging_bay / plant_floor_staging_drop when present,
+        // else use our verified collision-free east-side bay ~7 m from Press 4's tub.
+        const mountNodes = space.mount.nodes || {};
+        const glbStagingNode = mountNodes.plant_floor_staging_bay || mountNodes.plant_floor_staging_drop || null;
+        const stagingPos = glbStagingNode
+          ? wp(glbStagingNode === mountNodes.plant_floor_staging_bay ? "plant_floor_staging_bay" : "plant_floor_staging_drop").setY(0)
+          : (real ? toSpaceWorld(21.6, -28.6, 0) : rawTubPos.clone().add(new THREE.Vector3(-4.0, 0, -3.2)).setY(0));
+
+        // Safety-yellow manual pallet jack: park inside the painted Press 4 parking box [19.2..20.9, -32.7..-31.0]
+        // when on the upgraded GLB, else in the verified open aisle clear of Press 4's station and tub.
+        const jackParkPos = real
+          ? (glbStagingNode ? toSpaceWorld(20.05, -31.85, 0) : toSpaceWorld(21.45, -36.25, 0))
+          : rawTubPos.clone().add(new THREE.Vector3(2.1, 0, -0.4)).setY(0);
+        const jackParkYaw = yawTo(jackParkPos, rawTubPos);
+        local.jackParkPos = jackParkPos;
+        local.jackParkYaw = jackParkYaw;
+        local.jackGroup = buildPalletJack(props, jackParkPos, jackParkYaw);
+        local.dynamicNodes.plant_floor_pallet_jack = local.jackGroup;
+
+        local.stagingPos = stagingPos;
+        local.stagingGroup = buildStagingBay(props, stagingPos, !glbStagingNode);
+        local.dynamicNodes.plant_floor_staging_bay = local.stagingGroup;
+
+        // 9:00 wall clock: reuse GLB plant_floor_wall_clock mesh directly if present, else mount our crisp 9:00 clock.
+        const glbClockNode = mountNodes.plant_floor_wall_clock || null;
+        if (glbClockNode && meshUnder(glbClockNode)) {
+          local.wallClockGroup = glbClockNode;
+          local.wallClockFace = glbClockNode;
+          local.wallClockSecPivot = null;
+        } else {
+          const clockPos = glbClockNode
+            ? wp("plant_floor_wall_clock")
+            : (real ? toSpaceWorld(25.92, -28.6, 3.15) : stagingPos.clone().add(new THREE.Vector3(0, 3.15, -3.4)));
+          const clockYaw = glbClockNode ? glbClockNode.rotation.y : (real ? -Math.PI / 2 : 0);
+          local.wallClockGroup = buildWallClock(props, clockPos, clockYaw);
+          local.dynamicNodes.plant_floor_wall_clock = local.wallClockFace || local.wallClockGroup;
+        }
+
+        // If entering after the press shift (e.g. jumpTo / resume on all_hands or later), show the box already staged.
+        if (!isPress(phase)) {
+          local.tubGroup.position.set(stagingPos.x, 0.14, stagingPos.z);
+          local.jackGroup.position.set(stagingPos.x + (real ? 1.45 : 1.35), 0, stagingPos.z - 0.1);
+          local.jackGroup.rotation.y = yawTo(local.jackGroup.position, stagingPos);
+        }
+
+        const convHitPos = end.clone().addScaledVector(convDir, -0.22);
+        hits.plant_floor_out_conveyor = box(0.72, 0.34, 0.84, 0x000000, convHitPos.x, end.y + 0.08, convHitPos.z, props);
+        hits.plant_floor_out_conveyor.material.visible = false;
+        hits.plant_floor_pallet_jack = box(1.3, 1.35, 1.6, 0x000000, jackParkPos.x, 0.68, jackParkPos.z, props);
+        hits.plant_floor_pallet_jack.material.visible = false;
+        hits.plant_floor_parts_box = box(1.25, 1.0, 1.45, 0x000000, rawTubPos.x, 0.5, rawTubPos.z, props);
+        hits.plant_floor_parts_box.material.visible = false;
+        hits.plant_floor_staging_bay = box(2.2, 1.3, 2.2, 0x000000, stagingPos.x, 0.65, stagingPos.z, props);
+        hits.plant_floor_staging_bay.material.visible = false;
         // The andon and the presses: epi-plant's controls on the real floor, lit cylinders on the stand-in.
         if (M.setAndon) local.andonCtl = M;
         else {
@@ -651,8 +770,7 @@
         }
         local.dale = figure(props, "dale", wp("plant_floor_dale_start").setY(0), 0);
         local.people.dale = local.dale;
-        // During the shift three of the crew work the other presses; after the all-hands is called, the crowd stands
-        // in the break area.
+        // During the shift three of the crew work the other presses.
         if (isPress(phase)) {
           [["marek", "plant_floor_coworker_1", 0.0, 1], ["devon", "plant_floor_coworker_2", 2.15, -1], ["hector", "plant_floor_coworker_3", 4.3, 1]].forEach(function (c) {
             if (!node(c[1])) return;
@@ -664,7 +782,7 @@
             local.people[c[0]] = g;
           });
         } else { local.running = false; local.winding = 1; }
-        if (AFTER_CALL.indexOf(phase) !== -1) buildCrowd(props, false);
+        if (phase === "all_hands") buildCrowd(props, false);
         // The player's chair across the desk from Linda: epi-plant's marker (foot level, userData.seatY), or one of ours.
         const desk = wp("plant_floor_office_desk"), linda = wp("plant_floor_linda");
         const mark = node("plant_floor_office_chair_player");
@@ -1324,16 +1442,77 @@
         g.userData.faceYaw = yaw; g.userData.lookAt = glen;
       });
     }
+    // Collision-verified Break Room all-hands fallback layout (plant_entrance breakRoom: x [-8.0, -1.0], z [-11.0, -4.2],
+    // strictly clear of plant_brk_tables, plant_brk_chair_stack, plant_brk_fan, and walls).
+    const BREAK_FALLBACK = {
+      stage: [-6.85, -7.60],
+      player: [-3.20, -7.50],
+      dale: [-2.05, -6.30],
+      crowd: [
+        ["extra_d", -5.45, -6.70],
+        ["extra_a", -5.45, -8.40],
+        ["extra_b", -4.55, -6.50],
+        ["extra_c", -4.50, -8.22],
+        ["marek", -3.65, -6.55],
+        ["stan", -3.55, -8.32],
+        ["hector", -2.55, -8.65],
+        ["devon", -2.35, -7.65]
+      ]
+    };
+    function breakRoomStageSpot() {
+      if (node("plant_entrance_allhands_stage")) return wp("plant_entrance_allhands_stage").setY(0);
+      if (space && space.real) return toSpaceWorld(BREAK_FALLBACK.stage[0], BREAK_FALLBACK.stage[1], 0);
+      return wp("plant_entrance_spawn").add(new THREE.Vector3(1.2, 0, 0)).setY(0);
+    }
+    function breakRoomPlayerSpot() {
+      if (node("plant_entrance_allhands_player")) return wp("plant_entrance_allhands_player").setY(0);
+      if (space && space.real) return toSpaceWorld(BREAK_FALLBACK.player[0], BREAK_FALLBACK.player[1], 0);
+      if (node("plant_entrance_break_room_door")) return wp("plant_entrance_break_room_door").setY(0);
+      return wp("plant_entrance_spawn").setY(0);
+    }
+    function breakRoomDaleSpot(S) {
+      if (node("plant_entrance_allhands_dale")) return wp("plant_entrance_allhands_dale").setY(0);
+      if (space && space.real) return toSpaceWorld(BREAK_FALLBACK.dale[0], BREAK_FALLBACK.dale[1], 0);
+      return S.clone().add(new THREE.Vector3(3.2, 0, -0.5)).setY(0);
+    }
+    function buildBreakRoomAllHands(props) {
+      const S = breakRoomStageSpot();
+      local.stage = S;
+      local.people = {};
+      const spots = [];
+      BREAK_FALLBACK.crowd.forEach(function (c, idx) {
+        const mk = "plant_entrance_allhands_crowd_" + idx;
+        let at;
+        if (node(mk)) at = wp(mk).setY(0);
+        else if (space && space.real) at = toSpaceWorld(c[1], c[2], 0);
+        else at = S.clone().add(new THREE.Vector3(1.4 + (idx % 4) * 0.75, 0, (idx < 4 ? -0.7 : 0.7))).setY(0);
+        spots.push({ who: c[0], at: at });
+      });
+      const mid = new THREE.Vector3();
+      spots.forEach(function (s) { mid.add(s.at); });
+      if (spots.length) mid.divideScalar(spots.length);
+      // Glen stands directly on the break room floor (y = 0, no wooden pallets needed indoors).
+      const glen = figure(props, "glen", new THREE.Vector3(S.x, 0, S.z), Math.atan2(mid.x - S.x, mid.z - S.z));
+      glen.userData.center = mid.clone().setY(1.6);
+      local.people.glen = glen;
+      spots.forEach(function (s) {
+        const yaw = Math.atan2(S.x - s.at.x, S.z - s.at.z);
+        const g = figure(props, s.who, s.at, yaw);
+        g.userData.faceYaw = yaw;
+        g.userData.lookAt = glen;
+        local.people[s.who] = g;
+      });
+      const daleAt = breakRoomDaleSpot(S);
+      const daleYaw = Math.atan2(S.x - daleAt.x, S.z - daleAt.z);
+      const dale = figure(props, "dale", daleAt, daleYaw);
+      dale.userData.faceYaw = daleYaw;
+      dale.userData.lookAt = glen;
+      local.dale = dale;
+      local.people.dale = dale;
+    }
     function startSpeech() {
       chain(["v_ah_mgr_morning", 0.4, "v_ah_mgr_year", 0.4, "v_ah_mgr_leaner", 0.5, "v_ah_mgr_staffing", 0.6, "v_ah_mgr_thanks", 1.0,
         "v_ah_marek", 0.5, "v_ah_hector", 0.3, "v_ah_stan", 0.8, "p_ah_who", 0.6], daleComesOver);
-    }
-    function lineStops() {
-      local.running = false; local.winding = 0;
-      tween(3, function (k) { local.winding = k; });
-      if (ctx.audio && ctx.audio.playAmbience) ctx.audio.playAmbience("a_plant_stopped");
-      later(2, function () { play("p_pro_stopped"); });
-      later(4.5, function () { play("v_pa_allhands", function () { later(0.6, function () { advance("press_3"); }); }); });
     }
 
     let clockText = "05:41";
@@ -1359,7 +1538,7 @@
       const w = 256, h = 340; g.scale(2, 2);
       g.fillStyle = "#f4f1e6"; g.fillRect(0, 0, w, h); g.fillStyle = "#222"; g.textAlign = "center";
       g.font = "bold 28px sans-serif"; g.fillText("ALL-HANDS", w / 2, 60); g.fillText("MEETING", w / 2, 94);
-      g.font = "20px sans-serif"; g.fillText("Friday, 9:00 AM", w / 2, 150); g.fillText("Floor break area", w / 2, 180);
+      g.font = "20px sans-serif"; g.fillText("Friday, 9:00 AM", w / 2, 150); g.fillText("Break room", w / 2, 180);
       g.font = "16px sans-serif"; g.fillText("Attendance required", w / 2, 250); g.fillText("Management", w / 2, 300);
     });
     // Stamped cold-rolled steel L-bracket (150 x 86 x 72 mm, 4 mm sheet) with punched bolt holes, return lip, and side gussets.
@@ -1416,6 +1595,435 @@
       }
     });
     const bracketMat = mat({ color: 0xffffff, map: bracketTex, bumpMap: bracketTex, bumpScale: 0.0004, metalness: 0.62, roughness: 0.46 });
+
+    // ---------- Press 4 physical shift builders (chute, movable parts box, pallet jack, staging bay, 9:00 wall clock) ----------
+    function partVariation(seed) {
+      const s = seed + 1;
+      return {
+        lat: (((s * 37) % 11) - 5) * 0.003,
+        yaw: (((s * 23) % 9) - 4) * 0.01
+      };
+    }
+
+    function placeBracketOnBelt(item) {
+      const e = local.convEnd, d = local.convDir, sd = local.convSide;
+      item.mesh.position.set(
+        e.x + d.x * item.s + sd.x * item.lat,
+        e.y - 0.009,
+        e.z + d.z * item.s + sd.z * item.lat
+      );
+      item.mesh.rotation.order = "YXZ";
+      item.mesh.rotation.set(0, local.convBaseYaw + item.yaw, 0);
+    }
+
+    function spawnBeltBracket(props, sPos, seed) {
+      const v = partVariation(seed !== undefined ? seed : local.partSeed++);
+      const b = mesh(bracketGeo.clone(), bracketMat, props);
+      const item = { mesh: b, s: sPos, lat: v.lat, yaw: v.yaw };
+      placeBracketOnBelt(item);
+      return item;
+    }
+
+    function buildDischargeChute(props, dieExit, beltEntry) {
+      const grp = new THREE.Group();
+      grp.name = "prologue_press_4_chute";
+      props.add(grp);
+
+      const span = beltEntry.clone().sub(dieExit);
+      const len = span.length();
+      const fwd = span.clone().normalize();
+      const right = new THREE.Vector3().crossVectors(new THREE.Vector3(0, 1, 0), fwd).normalize();
+      const normal = new THREE.Vector3().crossVectors(fwd, right).normalize();
+      const basis = new THREE.Matrix4().makeBasis(right, normal, fwd);
+
+      const ramp = new THREE.Group();
+      ramp.position.copy(dieExit).addScaledVector(span, 0.5);
+      ramp.quaternion.setFromRotationMatrix(basis);
+      grp.add(ramp);
+
+      const chuteTex = K.canvasTex(128, 128, function (g, w, h) {
+        g.fillStyle = "#56606a"; g.fillRect(0, 0, w, h);
+        for (let x = 0; x < w; x++) {
+          const v = 82 + Math.round(Math.sin(x * 1.4) * 6 + Math.cos(x * 3.9) * 4);
+          g.fillStyle = "rgb(" + v + "," + (v + 3) + "," + (v + 6) + ")";
+          g.fillRect(x, 0, 1, h);
+        }
+      });
+      const chuteSteel = mat({ color: 0xffffff, map: chuteTex, metalness: 0.58, roughness: 0.48 });
+      const railSteel = mat({ color: 0x3b444e, metalness: 0.62, roughness: 0.46 });
+      const frameDark = mat({ color: 0x2c3238, metalness: 0.55, roughness: 0.52 });
+
+      // Main brushed-steel slide pan (top sliding surface sits at local y = 0).
+      const pan = mesh(new THREE.BoxGeometry(0.44, 0.016, len + 0.14), chuteSteel, ramp);
+      pan.position.set(0, -0.008, 0);
+      // Twin low side guide rails to funnel brackets cleanly onto the belt.
+      [-0.228, 0.228].forEach(function (rx) {
+        const rail = mesh(new THREE.BoxGeometry(0.018, 0.088, len + 0.14), railSteel, ramp);
+        rail.position.set(rx, 0.036, 0);
+      });
+      // Underside stiffener channel.
+      const rib = mesh(new THREE.BoxGeometry(0.38, 0.032, len * 0.84), frameDark, ramp);
+      rib.position.set(0, -0.028, 0);
+      // Tapered belt transition nose lip.
+      const lip = mesh(new THREE.BoxGeometry(0.42, 0.008, 0.12), chuteSteel, ramp);
+      lip.position.set(0, -0.003, len * 0.5 + 0.09);
+
+      // Floor support legs anchoring the chute near the conveyor frame so nothing floats.
+      const legAnchor = dieExit.clone().lerp(beltEntry, 0.72);
+      const legH = Math.max(0.2, legAnchor.y - 0.03);
+      [-0.19, 0.19].forEach(function (off) {
+        const lx = legAnchor.x + right.x * off;
+        const lz = legAnchor.z + right.z * off;
+        const leg = mesh(new THREE.BoxGeometry(0.04, legH, 0.04), frameDark, grp);
+        leg.position.set(lx, legH * 0.5, lz);
+        const foot = mesh(new THREE.BoxGeometry(0.10, 0.016, 0.10), frameDark, grp);
+        foot.position.set(lx, 0.008, lz);
+      });
+      return grp;
+    }
+
+    function ejectPartFromPress() {
+      if (!space || space.id !== "plant_floor" || !local.dieExit || !local.beltEntry) return false;
+      const conv = local.conveyor || [];
+      const chute = local.chuteParts || [];
+      if (conv.length > 0 && conv[0].s < local.beltStartS + BELT_MIN_GAP) return false;
+      for (let i = 0; i < chute.length; i++) {
+        if (chute[i].t < chute[i].dur * 0.6) return false;
+      }
+      const v = partVariation(local.partSeed++);
+      const b = mesh(bracketGeo.clone(), bracketMat, space.props);
+      b.position.copy(local.dieExit).addScaledVector(local.convSide, v.lat);
+      const hDist = Math.hypot(local.beltEntry.x - local.dieExit.x, local.beltEntry.z - local.dieExit.z);
+      const slope = Math.atan2(local.dieExit.y - local.beltEntry.y, Math.max(0.1, hDist));
+      b.rotation.order = "YXZ";
+      b.rotation.set(0, local.convBaseYaw + v.yaw, -slope);
+      local.chuteParts.push({ mesh: b, t: 0, dur: CHUTE_SLIDE_SEC, lat: v.lat, yaw: v.yaw, slope: slope });
+      return true;
+    }
+
+    function buildPartsBox(props, atPos) {
+      const grp = new THREE.Group();
+      grp.name = "prologue_parts_box";
+      grp.position.set(atPos.x, 0, atPos.z);
+      props.add(grp);
+
+      const wallMat = mat({ color: 0x586672, metalness: 0.44, roughness: 0.56 });
+      const ribMat = mat({ color: 0x4b5864, metalness: 0.48, roughness: 0.52 });
+      const innerMat = mat({ color: 0x3b444d, metalness: 0.52, roughness: 0.58 });
+      const skidMat = mat({ color: 0x2b3036, metalness: 0.60, roughness: 0.50 });
+
+      const w = 0.90, d = 1.20, h = 0.82, yFloor = 0.14;
+      // Outer fork-channel steel runners & corner skids (clear 0.62 m center channel for 0.54 m pallet jack forks).
+      [-0.38, 0.38].forEach(function (sx) {
+        mesh(new THREE.BoxGeometry(0.12, yFloor, d - 0.06), skidMat, grp).position.set(sx, yFloor * 0.5, 0);
+      });
+      // Solid steel bottom deck (underside at y = 0.13 m so raised forks at y = 0.215 m lift skids cleanly 8.5 cm).
+      mesh(new THREE.BoxGeometry(w, 0.024, d), innerMat, grp).position.set(0, 0.142, 0);
+
+      // Four corrugated industrial walls from y = 0.15 to y = 0.82.
+      const wallH = h - 0.15, wallCY = 0.15 + wallH * 0.5, wallT = 0.032;
+      mesh(new THREE.BoxGeometry(wallT, wallH, d), wallMat, grp).position.set(-w * 0.5 + wallT * 0.5, wallCY, 0);
+      mesh(new THREE.BoxGeometry(wallT, wallH, d), wallMat, grp).position.set(w * 0.5 - wallT * 0.5, wallCY, 0);
+      mesh(new THREE.BoxGeometry(w - wallT * 2, wallH, wallT), wallMat, grp).position.set(0, wallCY, -d * 0.5 + wallT * 0.5);
+      mesh(new THREE.BoxGeometry(w - wallT * 2, wallH, wallT), wallMat, grp).position.set(0, wallCY, d * 0.5 - wallT * 0.5);
+
+      // Exterior vertical corrugation ribs for industrial silhouette.
+      for (let i = -2; i <= 2; i++) {
+        const rz = i * 0.22;
+        mesh(new THREE.BoxGeometry(0.018, wallH - 0.06, 0.045), ribMat, grp).position.set(-w * 0.5 - 0.006, wallCY, rz);
+        mesh(new THREE.BoxGeometry(0.018, wallH - 0.06, 0.045), ribMat, grp).position.set(w * 0.5 + 0.006, wallCY, rz);
+      }
+      for (let i = -1; i <= 1; i++) {
+        const rx = i * 0.24;
+        mesh(new THREE.BoxGeometry(0.045, wallH - 0.06, 0.018), ribMat, grp).position.set(rx, wallCY, -d * 0.5 - 0.006);
+        mesh(new THREE.BoxGeometry(0.045, wallH - 0.06, 0.018), ribMat, grp).position.set(rx, wallCY, d * 0.5 + 0.006);
+      }
+
+      // Rolled top steel lip rim around all four edges.
+      mesh(new THREE.BoxGeometry(0.048, 0.036, d + 0.02), ribMat, grp).position.set(-w * 0.5 + 0.018, h, 0);
+      mesh(new THREE.BoxGeometry(0.048, 0.036, d + 0.02), ribMat, grp).position.set(w * 0.5 - 0.018, h, 0);
+      mesh(new THREE.BoxGeometry(w + 0.02, 0.036, 0.048), ribMat, grp).position.set(0, h, -d * 0.5 + 0.018);
+      mesh(new THREE.BoxGeometry(w + 0.02, 0.036, 0.048), ribMat, grp).position.set(0, h, d * 0.5 - 0.018);
+
+      // Starter bed of shift brackets nested inside the tub so the player's 5 brackets top it off visibly.
+      const bed = mesh(new THREE.BoxGeometry(w - 0.12, 0.30, d - 0.14), innerMat, grp);
+      bed.position.set(0, 0.31, 0);
+      for (let i = 0; i < 18; i++) {
+        const bx = -0.29 + (i % 3) * 0.29 + (((i * 19) % 5) - 2) * 0.018;
+        const bz = -0.44 + Math.floor(i / 3) * 0.175 + (((i * 13) % 5) - 2) * 0.018;
+        const sb = mesh(bracketGeo.clone(), bracketMat, grp);
+        sb.position.set(bx, 0.465 + (i % 3) * 0.022, bz);
+        sb.rotation.set(((i % 3) - 1) * 0.16, i * 0.88, ((i % 2) ? 0.22 : -0.18));
+      }
+      return grp;
+    }
+
+    function buildPalletJack(props, parkPos, parkYaw) {
+      const grp = new THREE.Group();
+      grp.name = "prologue_pallet_jack";
+      grp.position.set(parkPos.x, 0, parkPos.z);
+      grp.rotation.y = parkYaw || 0;
+      props.add(grp);
+
+      const yellowMat = mat({ color: 0xeab018, metalness: 0.28, roughness: 0.36 });
+      const darkSteelMat = mat({ color: 0x262a2e, metalness: 0.58, roughness: 0.50 });
+      const redPumpMat = mat({ color: 0xc2281e, metalness: 0.34, roughness: 0.34 });
+      const chromeMat = mat({ color: 0xdce2e8, metalness: 0.90, roughness: 0.16 });
+      const rubberMat = mat({ color: 0x1a1d21, metalness: 0.05, roughness: 0.86 });
+
+      const capTex = K.canvasTex(256, 96, function (g, w, h) {
+        g.fillStyle = "#1a1d21"; g.fillRect(0, 0, w, h);
+        g.strokeStyle = "#eab018"; g.lineWidth = 6; g.strokeRect(4, 4, w - 8, h - 8);
+        g.fillStyle = "#f4c830"; g.font = "bold 36px sans-serif"; g.textAlign = "center"; g.textBaseline = "middle";
+        g.fillText("4500 LB", w / 2, h * 0.42);
+        g.fillStyle = "#d8dce2"; g.font = "600 18px sans-serif";
+        g.fillText("HAND LIFT", w / 2, h * 0.78);
+      });
+      const capMat = mat({ color: 0xffffff, map: capTex, roughness: 0.45, metalness: 0.1 });
+
+      // Lifting fork assembly (animates vertically y: 0 -> +0.13 m).
+      const forks = new THREE.Group();
+      forks.name = "prologue_pallet_jack_forks";
+      grp.add(forks);
+      local.jackForks = forks;
+
+      // Twin tapered yellow steel forks extending forward along -Z (0.54 m outside-to-outside).
+      [-0.19, 0.19].forEach(function (fx) {
+        mesh(new THREE.BoxGeometry(0.16, 0.055, 1.10), yellowMat, forks).position.set(fx, 0.0575, -0.70);
+        // Tapered rounded fork tips.
+        const tip = mesh(new THREE.BoxGeometry(0.145, 0.036, 0.08), yellowMat, forks);
+        tip.position.set(fx, 0.048, -1.28);
+        tip.rotation.x = 0.22;
+        // Front tandem polyurethane load rollers under each fork tip.
+        const roller = mesh(new THREE.CylinderGeometry(0.032, 0.032, 0.075, 14), rubberMat, forks);
+        roller.rotation.z = Math.PI / 2;
+        roller.position.set(fx, 0.032, -1.16);
+        // Gusset plate tying fork to rear headboard.
+        const gus = mesh(new THREE.BoxGeometry(0.024, 0.16, 0.14), yellowMat, forks);
+        gus.position.set(fx, 0.14, -0.22);
+      });
+      // Vertical rear fork headboard & capacity plate.
+      mesh(new THREE.BoxGeometry(0.56, 0.42, 0.048), yellowMat, forks).position.set(0, 0.26, -0.15);
+      mesh(new THREE.BoxGeometry(0.56, 0.05, 0.055), darkSteelMat, forks).position.set(0, 0.48, -0.15);
+      const plate = mesh(new THREE.PlaneGeometry(0.32, 0.12), capMat, forks);
+      plate.position.set(0, 0.34, -0.124);
+
+      // Grounded hydraulic pump block, red cylinder, chrome piston, and twin rear swivel steer wheels.
+      mesh(new THREE.BoxGeometry(0.20, 0.24, 0.18), darkSteelMat, grp).position.set(0, 0.18, 0.01);
+      mesh(new THREE.CylinderGeometry(0.044, 0.048, 0.25, 16), redPumpMat, grp).position.set(0, 0.29, -0.02);
+      mesh(new THREE.CylinderGeometry(0.022, 0.022, 0.18, 12), chromeMat, grp).position.set(0, 0.42, -0.02);
+      const steerAxle = mesh(new THREE.CylinderGeometry(0.018, 0.018, 0.28, 12), darkSteelMat, grp);
+      steerAxle.rotation.z = Math.PI / 2;
+      steerAxle.position.set(0, 0.085, 0.03);
+      [-0.11, 0.11].forEach(function (wx) {
+        const wheel = mesh(new THREE.CylinderGeometry(0.085, 0.085, 0.052, 18), rubberMat, grp);
+        wheel.rotation.z = Math.PI / 2;
+        wheel.position.set(wx, 0.085, 0.03);
+        const hub = mesh(new THREE.CylinderGeometry(0.036, 0.036, 0.058, 12), darkSteelMat, grp);
+        hub.rotation.z = Math.PI / 2;
+        hub.position.set(wx, 0.085, 0.03);
+      });
+
+      // Pivoting drawbar / T-loop handle (pumps during hydraulic lift and tilts toward Roger while driving).
+      const handle = new THREE.Group();
+      handle.name = "prologue_pallet_jack_handle";
+      handle.position.set(0, 0.30, 0.05);
+      handle.rotation.x = 0.14;
+      grp.add(handle);
+      local.jackHandle = handle;
+
+      // Twin lower yoke arms meeting the tubular drawbar stem.
+      [-0.062, 0.062].forEach(function (hx) {
+        const arm = mesh(new THREE.CylinderGeometry(0.015, 0.015, 0.22, 10), darkSteelMat, handle);
+        arm.position.set(hx * 0.65, 0.10, 0);
+        arm.rotation.z = hx > 0 ? 0.28 : -0.28;
+      });
+      mesh(new THREE.CylinderGeometry(0.019, 0.021, 0.72, 12), yellowMat, handle).position.set(0, 0.54, 0);
+      // Ergonomic D-loop black rubberized top handle + red release trigger lever.
+      mesh(new THREE.BoxGeometry(0.28, 0.032, 0.032), rubberMat, handle).position.set(0, 1.02, 0);
+      [-0.125, 0.125].forEach(function (sx) {
+        const side = mesh(new THREE.CylinderGeometry(0.015, 0.015, 0.16, 10), rubberMat, handle);
+        side.position.set(sx * 0.78, 0.94, 0);
+        side.rotation.z = sx > 0 ? -0.34 : 0.34;
+      });
+      mesh(new THREE.BoxGeometry(0.14, 0.024, 0.022), redPumpMat, handle).position.set(0, 0.96, 0);
+
+      return grp;
+    }
+
+    function buildStagingBay(props, stagingPos, drawDecal) {
+      const grp = new THREE.Group();
+      grp.name = "prologue_staging_bay";
+      grp.position.set(stagingPos.x, 0, stagingPos.z);
+      props.add(grp);
+
+      if (drawDecal) {
+        const bayTex = K.canvasTex(512, 512, function (g, w, h) {
+          g.clearRect(0, 0, w, h);
+          // Translucent concrete bay wash + crisp painted yellow industrial staging perimeter.
+          g.fillStyle = "rgba(28, 32, 36, 0.24)";
+          g.fillRect(14, 14, w - 28, h - 28);
+          g.strokeStyle = "#e6b41c";
+          g.lineWidth = 22;
+          g.strokeRect(20, 20, w - 40, h - 40);
+          // Diagonal hazard corner chevrons along front & back bands.
+          g.save();
+          g.beginPath(); g.rect(32, 32, w - 64, 34); g.rect(32, h - 66, w - 64, 34); g.clip();
+          g.fillStyle = "#e6b41c";
+          for (let x = -h; x < w + h; x += 48) {
+            g.beginPath();
+            g.moveTo(x, 0); g.lineTo(x + 24, 0); g.lineTo(x - 10, h); g.lineTo(x - 34, h);
+            g.closePath(); g.fill();
+          }
+          g.restore();
+          // Bold stenciled floor text.
+          g.fillStyle = "#f2c629";
+          g.textAlign = "center"; g.textBaseline = "middle";
+          g.font = "bold 62px sans-serif";
+          g.fillText("STAGING", w / 2, 108);
+          g.font = "bold 36px sans-serif";
+          g.fillText("LINE 4 OUT", w / 2, h - 106);
+        });
+        const decalMat = mat({
+          color: 0xffffff, map: bayTex, transparent: true, roughness: 0.9, metalness: 0.0,
+          polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4
+        });
+        const decal = mesh(new THREE.PlaneGeometry(2.3, 2.3), decalMat, grp);
+        decal.rotation.x = -Math.PI / 2;
+        decal.position.y = 0.012;
+        decal.castShadow = false;
+      }
+
+      // Weathered wooden shipping pallet (1.24 x 1.04 x 0.14 m) waiting for the parts box.
+      const woodMat = mat({ color: 0x98784e, roughness: 0.92, metalness: 0.02 });
+      const woodDarkMat = mat({ color: 0x7e623d, roughness: 0.94, metalness: 0.02 });
+      [-0.48, 0, 0.48].forEach(function (bz) {
+        mesh(new THREE.BoxGeometry(1.04, 0.02, 0.12), woodDarkMat, grp).position.set(0, 0.01, bz);
+      });
+      [-0.46, 0, 0.46].forEach(function (sx) {
+        mesh(new THREE.BoxGeometry(0.042, 0.10, 1.24), woodDarkMat, grp).position.set(sx, 0.07, 0);
+      });
+      for (let i = 0; i < 7; i++) {
+        const dz = -0.54 + i * 0.18;
+        mesh(new THREE.BoxGeometry(1.04, 0.022, 0.13), i % 2 === 0 ? woodMat : woodDarkMat, grp).position.set(0, 0.13, dz);
+      }
+
+      return grp;
+    }
+
+    function buildWallClock(props, clockPos, clockYaw) {
+      const grp = new THREE.Group();
+      grp.name = "prologue_wall_clock";
+      grp.position.copy(clockPos);
+      grp.rotation.y = clockYaw;
+      props.add(grp);
+
+      const bezelMat = mat({ color: 0x1b1f24, metalness: 0.62, roughness: 0.38 });
+      const handMat = mat({ color: 0x121417, metalness: 0.35, roughness: 0.42 });
+      const secMat = mat({ color: 0xc8241b, metalness: 0.25, roughness: 0.38 });
+      const brassMat = mat({ color: 0xc8a24a, metalness: 0.85, roughness: 0.25 });
+
+      const dialTex = K.canvasTex(512, 512, function (g, w, h) {
+        const cx = w / 2, cy = h / 2, r = w * 0.48;
+        const bg = g.createRadialGradient(cx, cy, r * 0.15, cx, cy, r);
+        bg.addColorStop(0, "#faf8f0");
+        bg.addColorStop(0.84, "#eeeadc");
+        bg.addColorStop(1, "#cfd0c8");
+        g.fillStyle = bg;
+        g.beginPath(); g.arc(cx, cy, r, 0, Math.PI * 2); g.fill();
+
+        // Outer crisp track ring + 60 minute ticks.
+        g.strokeStyle = "#181b1f";
+        for (let m = 0; m < 60; m++) {
+          const a = (m / 60) * Math.PI * 2 - Math.PI / 2;
+          const isHr = m % 5 === 0;
+          const r0 = r * (isHr ? 0.83 : 0.89);
+          const r1 = r * 0.945;
+          g.lineWidth = isHr ? 7 : 2.5;
+          g.beginPath();
+          g.moveTo(cx + Math.cos(a) * r0, cy + Math.sin(a) * r0);
+          g.lineTo(cx + Math.cos(a) * r1, cy + Math.sin(a) * r1);
+          g.stroke();
+        }
+        // Bold black industrial numerals 1 to 12.
+        g.fillStyle = "#14171a";
+        g.font = "bold 54px sans-serif";
+        g.textAlign = "center";
+        g.textBaseline = "middle";
+        for (let hr = 1; hr <= 12; hr++) {
+          const a = (hr / 12) * Math.PI * 2 - Math.PI / 2;
+          const nr = r * 0.69;
+          g.fillText(String(hr), cx + Math.cos(a) * nr, cy + Math.sin(a) * nr + 2);
+        }
+        // Plant brand stamps.
+        g.fillStyle = "#3a4048";
+        g.font = "bold 18px sans-serif";
+        g.fillText("SIMPLEX", cx, cy - r * 0.34);
+        g.font = "600 15px sans-serif";
+        g.fillText("HALVORSEN STAMPING", cx, cy + r * 0.38);
+      });
+
+      // Heavy circular matte-black steel case + raised front rim.
+      const body = mesh(new THREE.CylinderGeometry(0.43, 0.44, 0.085, 36), bezelMat, grp);
+      body.rotation.x = Math.PI / 2;
+      body.position.set(0, 0, 0.042);
+      const rim = mesh(new THREE.TorusGeometry(0.425, 0.022, 12, 36), bezelMat, grp);
+      rim.position.set(0, 0, 0.085);
+
+      // Crisp self-lit white enamel dial facing local +Z.
+      const dialMat = mat({
+        color: 0xffffff, map: dialTex,
+        emissive: 0xffffff, emissiveMap: dialTex, emissiveIntensity: 0.28,
+        roughness: 0.48, metalness: 0.02
+      });
+      const face = mesh(new THREE.CircleGeometry(0.405, 36), dialMat, grp);
+      face.name = "prologue_wall_clock_face";
+      face.position.set(0, 0, 0.086);
+      local.wallClockFace = face;
+
+      // Exact 9:00 hands: hour hand straight LEFT (-X = 9), minute hand straight UP (+Y = 12).
+      const hourHand = mesh(new THREE.BoxGeometry(0.22, 0.028, 0.008), handMat, grp);
+      hourHand.position.set(-0.095, 0, 0.094);
+      const minHand = mesh(new THREE.BoxGeometry(0.018, 0.31, 0.008), handMat, grp);
+      minHand.position.set(0, 0.135, 0.099);
+
+      // Slim red sweep second hand pivoting at center.
+      const secPivot = new THREE.Group();
+      secPivot.position.set(0, 0, 0.104);
+      grp.add(secPivot);
+      const secHand = mesh(new THREE.BoxGeometry(0.007, 0.34, 0.005), secMat, secPivot);
+      secHand.position.set(0, 0.12, 0);
+      local.wallClockSecPivot = secPivot;
+
+      // Center brass boss cap.
+      const cap = mesh(new THREE.CylinderGeometry(0.024, 0.024, 0.016, 16), brassMat, grp);
+      cap.rotation.x = Math.PI / 2;
+      cap.position.set(0, 0, 0.105);
+
+      return grp;
+    }
+
+    function startClockLookBeat() {
+      if (!space || space.id !== "plant_floor") return;
+      local.shiftStage = "clock_look";
+      if (local.wallClockFace) startClockLook(local.wallClockFace);
+      later(0.65, function () {
+        play("p_pro_nine_oclock", function () {
+          // Shift horn / bell, wind down presses & conveyor, fade to black, and cut straight to All-Hands!
+          sfx("sfx_order_chime");
+          local.running = false;
+          local.winding = 0;
+          tween(1.4, function (k) { local.winding = k; });
+          if (ctx.audio && ctx.audio.playAmbience) ctx.audio.playAmbience("a_plant_stopped");
+          later(0.75, function () {
+            fadeOut(function () {
+              dropClockLook();
+              advance("press");
+            });
+          });
+        });
+      });
+    }
 
     // ---------- Sequencing ----------
     let gen = 0; // bumped on every phase change and on end, so stale callbacks do nothing
@@ -1528,6 +2136,7 @@
       local.activeSpeaker = null;
       local.activeLineId = null;
       dropShot();
+      dropClockLook();
       if (id === "lot") {
         // The opening line waits for the lot to mount and the loading screen to lift, then a 1 s beat.
         enterSpace("plant_lot", function () {
@@ -1553,29 +2162,67 @@
           poseAfterLockerChange();
         });
       } else if (isPress(id)) {
-        // Three short runs; the cut between runs is the fade the last bracket starts (the clock jumps under it).
-        local.moved = 0; local.running = true; local.carrying = false;
+        // Single physical shift: load 5 brackets off Press 4's chute/belt into the parts box, grab the pallet jack,
+        // lift and wheel the box to Staging, look up at the 9:00 clock, and cut straight to All-Hands.
+        local.moved = 0;
+        local.running = true;
+        local.carrying = false;
+        local.shiftStage = "load_brackets";
+        local.holdingJack = false;
+        local.carryingBox = false;
+        local.jackAnimating = false;
+        local.jackPrevPose = null;
         if (local.tubbed === undefined) local.tubbed = 0;
         const go = function (done) { enterSpace("plant_floor", function () { atStation(); if (done) done(); }); if (ctx.audio && ctx.audio.playAmbience) ctx.audio.playAmbience("a_plant_floor"); };
         if (resume) go();
-        else if (id === "press") cut(go);
-        else { atStation(); if (space && space.mount.setDaylight) space.mount.setDaylight(1); }
+        else cut(go);
       } else if (id === "all_hands") {
-        // The PA has called the floor: the crew walks to the break area; the speech starts when the player gets there.
+        // Cut straight into the gathered 9:00 AM all-hands meeting inside the Break Room (plant_entrance).
         local.speech = false;
-        if (resume) enterSpace("plant_floor", function () { atStation(); });
-        else buildCrowd(space.props, true);
+        local.running = false;
+        local.winding = 1;
+        local.shiftStage = null;
+        local.holdingJack = false;
+        local.carryingBox = false;
+        clockText = hhmm(ctx.getState().clockMin);
+        enterSpace("plant_entrance", function () {
+          const at = breakRoomPlayerSpot(), S = breakRoomStageSpot();
+          FP().setPose({ x: at.x, z: at.z, yaw: yawTo(at, S), pitch: 0.0 });
+          after(0.25, fadeIn);
+          local.speech = true;
+          later(1.0, startSpeech);
+        });
+        if (ctx.audio && ctx.audio.playAmbience) ctx.audio.playAmbience("a_plant_stopped");
       } else if (id === "follow") {
-        if (resume) {
-          enterSpace("plant_floor", function () {
-            const at = playerSpot(), S = stageAt();
-            FP().setPose({ x: at.x, z: at.z, yaw: yawTo(at, S), pitch: 0 });
-            local.dale.position.copy(at.clone().add(new THREE.Vector3(1.3, 0, 0.4)));
-            local.followReady = true; daleToOffice();
-          });
-        } else { local.followReady = true; daleToOffice(); }
+        // Transition from the break room out onto the quiet stopped press floor, following Dale to Linda's office.
+        local.followReady = false;
+        const enterFollowFloor = function () {
+          if (space && space.mount && space.mount.setDaylight) space.mount.setDaylight(1);
+          const door = wp("plant_floor_office_door");
+          const startPos = space && space.real
+            ? toSpaceWorld(12.5, -18.8, 0)
+            : wp("plant_floor_door_entrance").add(new THREE.Vector3(2.0, 0, 0)).setY(0);
+          const daleStart = space && space.real
+            ? toSpaceWorld(14.8, -18.8, 0)
+            : startPos.clone().add(new THREE.Vector3(2.0, 0, 0)).setY(0);
+          FP().setPose({ x: startPos.x, z: startPos.z, yaw: yawTo(startPos, door), pitch: 0 });
+          if (local.dale) {
+            local.dale.position.copy(daleStart);
+            local.dale.rotation.y = Math.atan2(door.x - daleStart.x, door.z - daleStart.z);
+          }
+          local.followReady = true;
+          daleToOffice();
+          after(0.25, fadeIn);
+        };
+        if (resume || !space || space.id !== "plant_floor") {
+          enterSpace("plant_floor", enterFollowFloor);
+          if (ctx.audio && ctx.audio.playAmbience) ctx.audio.playAmbience("a_plant_stopped");
+        } else {
+          enterFollowFloor();
+        }
       } else if (id === "take_envelope") {
         const sit = function () {
+          fadeIn();
           placeDaleInOffice();
           if (local.linda) local.linda.userData.lookAt = "player";
           if (local.envelope && local.envelopeStartPos) {
@@ -1649,15 +2296,18 @@
       const st = wp("plant_floor_station"), end = wp("plant_floor_out_conveyor");
       FP().setPose({ x: st.x, z: st.z, yaw: yawTo(st, end), pitch: -0.3 });
     }
-    // After the speech Dale comes through the crowd to the player, asks him into the office, and leads the way.
+    // After the speech Dale comes across the break room to the player, asks him into the office, and cuts out to the floor.
     function daleComesOver() {
       const pose = FP().getPose(), me = new THREE.Vector3(pose.x, 0, pose.z);
-      const dir = local.dale.position.clone().sub(me).setY(0).normalize();
+      const dir = local.dale.position.clone().sub(me).setY(0);
+      if (dir.lengthSq() > 1e-4) dir.normalize(); else dir.set(1, 0, 0);
       local.dalePinned = true;
       local.dale.userData.lookAt = "player";
       walkPerson(local.dale, [me.clone().addScaledVector(dir, 1.3)], 1.2, function () {
         local.dale.userData.faceYaw = yawFrom(local.dale, camPos());
-        chain(["v_pro_dale_office", 0.3, "p_pro_minute"], function () { advance("all_hands"); });
+        chain(["v_pro_dale_office", 0.3, "p_pro_minute"], function () {
+          fadeOut(function () { advance("all_hands"); });
+        });
       });
     }
     function daleToOffice() {
@@ -1739,22 +2389,158 @@
         later(1.4, function () { tween(0.5, function (k) { pv.rotation.y = h + o * (1 - ease(k)); }); });
       });
     }, 2.0); // the locker bank stops the player about 1.5 m from the door
-    item("plant_floor_out_conveyor", "Bracket", function () { return isPress(phase) && local.running && !local.carrying && local.moved < PRESS_RUNS[phase]; }, function () {
+    item("plant_floor_out_conveyor", "Bracket", function () {
+      if (!isPress(phase) || local.shiftStage !== "load_brackets" || !local.running || local.carrying || local.moved >= PRESS_BRACKET_TARGET) return false;
+      const conv = local.conveyor;
+      return !!(conv && conv.length > 0 && conv[conv.length - 1].s >= -1.25);
+    }, function () {
       local.carrying = true;
-      const b = local.conveyor[local.conveyor.length - 1], t = local.tubPos, n = local.tubbed % 12;
-      const from = b.position.clone(), to = new THREE.Vector3(t.x - 0.2 + (n % 3) * 0.18, 0.12 + Math.floor(n / 3) * 0.05, t.z - 0.1 + (n % 2) * 0.2);
-      tween(0.7, function (k) { const e = ease(k); b.position.lerpVectors(from, to, e); b.position.y += Math.sin(k * Math.PI) * 0.35; b.rotation.z = e * 1.4; }, function () {
-        local.conveyor.pop();
-        const nb = mesh(bracketGeo.clone(), bracketMat, space.props); nb.position.copy(local.conveyor[0].position).addScaledVector(local.convDir, -0.42); local.conveyor.unshift(nb);
-        local.moved++; local.tubbed++; local.carrying = false; K.burst(0.05, 0.12, "bandpass", 2400, 4);
-        if (phase === "press" && local.moved === 4) play("p_pro_rhythm");
-        if (local.moved === PRESS_RUNS[phase]) {
-          const id = phase;
-          if (id === "press_3") lineStops();
-          else { local.running = false; fadeOut(function () { advance(id); later(1.0, fadeIn); }); }
+      // Pop the lead bracket immediately off the belt so the queue glides forward while Roger carries this one.
+      // New parts strictly enter from Press 4's die via the chute, never mid-belt.
+      const lead = local.conveyor.pop();
+      const b = lead.mesh;
+      const n = local.moved;
+      const localSlot = new THREE.Vector3(
+        -0.22 + (n % 3) * 0.22,
+        0.53 + Math.floor(n / 3) * 0.045,
+        -0.24 + (n % 2) * 0.38
+      );
+      const from = b.position.clone();
+      const to = local.tubGroup ? local.tubGroup.localToWorld(localSlot.clone()) : local.tubPos.clone().add(localSlot);
+      sfx("sfx_metal_pick");
+      tween(0.65, function (k) {
+        const e = ease(k);
+        b.position.lerpVectors(from, to, e);
+        b.position.y += Math.sin(k * Math.PI) * 0.34;
+        b.rotation.z = e * 0.85;
+      }, function () {
+        if (local.tubGroup) {
+          local.tubGroup.add(b);
+          b.position.copy(localSlot);
+          b.rotation.set(0.12 * ((n % 3) - 1), n * 0.72, 0.16 * ((n % 2) ? 1 : -1));
+        }
+        local.moved++;
+        local.tubbed++;
+        local.carrying = false;
+        sfx("sfx_metal_fit");
+        K.burst(0.05, 0.12, "bandpass", 2400, 4);
+        if (local.moved === 3) play("p_pro_rhythm");
+        if (local.moved >= PRESS_BRACKET_TARGET) {
+          local.shiftStage = "get_jack";
+          sfx("sfx_order_chime");
         }
       });
-    });
+    }, 2.2);
+    item("plant_floor_pallet_jack", "Pallet jack", function () {
+      return isPress(phase) && local.shiftStage === "get_jack" && !local.holdingJack && !local.jackAnimating;
+    }, function () {
+      local.holdingJack = true;
+      local.shiftStage = "lift_box";
+      local.jackPrevPose = null;
+      sfx("sfx_metal_pick");
+      if (local.jackHandle) {
+        const h0 = local.jackHandle.rotation.x;
+        tween(0.28, function (k) { if (local.jackHandle) local.jackHandle.rotation.x = h0 + (0.28 - h0) * ease(k); });
+      }
+    }, 2.6);
+    item("plant_floor_parts_box", "Parts box", function () {
+      return isPress(phase) && local.shiftStage === "lift_box" && local.holdingJack && !local.carryingBox && !local.jackAnimating;
+    }, function () {
+      local.jackAnimating = true;
+      const jack = local.jackGroup;
+      const forks = local.jackForks;
+      const handle = local.jackHandle;
+      const tub = local.tubGroup;
+      const tubPos0 = tub.position.clone();
+      const tubYaw0 = tub.rotation.y;
+      const jackPos0 = jack.position.clone();
+      const jackYaw0 = jack.rotation.y;
+      const p = FP().getPose();
+      const fx = -Math.sin(p.yaw), fz = -Math.cos(p.yaw);
+      const jackTargetPos = new THREE.Vector3(tubPos0.x - fx * 0.72, 0, tubPos0.z - fz * 0.72);
+      let pump1 = false, pump2 = false;
+      sfx("sfx_metal_fit");
+      tween(0.65, function (k) {
+        if (k < 0.35) {
+          const u = ease(k / 0.35);
+          jack.position.lerpVectors(jackPos0, jackTargetPos, u);
+          jack.rotation.y = jackYaw0 + wrapA(p.yaw - jackYaw0) * u;
+          if (handle) handle.rotation.x = 0.46;
+        } else {
+          const u = (k - 0.35) / 0.65;
+          if (!pump1 && u > 0.12) { pump1 = true; sfx("sfx_ratchet"); }
+          if (!pump2 && u > 0.58) { pump2 = true; sfx("sfx_ratchet"); }
+          if (handle) handle.rotation.x = 0.46 + Math.sin(u * Math.PI * 2) * 0.56;
+          const lift = ease(u);
+          if (forks) forks.position.y = lift * 0.13;
+          // Forks contact the tub underside (0.13 m) at lift ~ 0.35 and lift skids cleanly 8.5 cm off floor.
+          const tubLift = Math.max(0, (lift - 0.34) / 0.66);
+          tub.position.set(tubPos0.x, tubLift * 0.085, tubPos0.z);
+          tub.rotation.y = tubYaw0 + wrapA(p.yaw - tubYaw0) * lift;
+        }
+      }, function () {
+        if (forks) {
+          forks.position.y = 0.13;
+          forks.add(tub);
+          tub.position.set(0, -0.045, -0.72);
+          tub.rotation.set(0, 0, 0);
+        }
+        if (handle) handle.rotation.x = 0.28;
+        local.carryingBox = true;
+        local.jackAnimating = false;
+        local.shiftStage = "drop_box";
+        sfx("sfx_torque_click");
+      });
+    }, 2.8);
+    item("plant_floor_staging_bay", "Staging bay", function () {
+      return isPress(phase) && local.shiftStage === "drop_box" && local.holdingJack && local.carryingBox && !local.jackAnimating;
+    }, function () {
+      local.jackAnimating = true;
+      local.holdingJack = false;
+      local.carryingBox = false;
+      const jack = local.jackGroup;
+      const forks = local.jackForks;
+      const handle = local.jackHandle;
+      const tub = local.tubGroup;
+      const stg = local.stagingPos;
+      // Detach tub back into world props so it settles smoothly onto the wooden staging pallet.
+      const tubStartWorld = new THREE.Vector3();
+      const tubStartQuat = new THREE.Quaternion();
+      tub.getWorldPosition(tubStartWorld);
+      tub.getWorldQuaternion(tubStartQuat);
+      space.props.add(tub);
+      tub.position.copy(tubStartWorld);
+      tub.quaternion.copy(tubStartQuat);
+      const tubEndPos = new THREE.Vector3(stg.x, 0.14, stg.z);
+      const tubEndQuat = new THREE.Quaternion();
+      const jackStartPos = jack.position.clone();
+      const jackStartYaw = jack.rotation.y;
+      const parkPos = new THREE.Vector3(stg.x + (space.real ? 1.45 : 1.35), 0, stg.z - 0.12);
+      const parkYaw = yawTo(parkPos, stg);
+      sfx("sfx_spring_click");
+      tween(0.60, function (k) {
+        const e = ease(k);
+        tub.position.lerpVectors(tubStartWorld, tubEndPos, e);
+        tub.quaternion.slerpQuaternions(tubStartQuat, tubEndQuat, e);
+        if (forks) forks.position.y = 0.13 * (1 - e);
+        if (handle) handle.rotation.x = 0.46 + (0.14 - 0.46) * e;
+        if (k > 0.45) {
+          const u = ease((k - 0.45) / 0.55);
+          jack.position.lerpVectors(jackStartPos, parkPos, u);
+          jack.rotation.y = jackStartYaw + wrapA(parkYaw - jackStartYaw) * u;
+        }
+      }, function () {
+        tub.position.copy(tubEndPos);
+        tub.quaternion.copy(tubEndQuat);
+        if (forks) forks.position.y = 0;
+        if (handle) handle.rotation.x = 0.14;
+        jack.position.copy(parkPos);
+        jack.rotation.y = parkYaw;
+        local.jackAnimating = false;
+        sfx("sfx_box_pack");
+        startClockLookBeat();
+      });
+    }, 2.8);
     item("plant_floor_envelope", "Envelope", function () { return phase === "take_envelope" && local.envelopeReady; }, function () {
       local.envelopeReady = false;
       const env = local.envelope, from = env.position.clone();
@@ -1963,7 +2749,53 @@
       shot = null;
       if (hadReleaseFp && fp && fp.setMode) fp.setMode(true);
     }
+    // Smooth camera pan/tilt onto the 9:00 factory wall clock after dropping the parts box at Staging.
+    const CLOCK_LOOK_IN = 0.95, CLOCK_FRAME_M = 1.95;
+    let clockLook = null;
+    const clockStartQuat = new THREE.Quaternion();
+    function startClockLook(obj) {
+      if (!obj) return;
+      const fp = FP();
+      const releaseFp = !!(fp && fp.isEngaged && fp.isEngaged());
+      clockLook = { obj: obj, k: 0, fov0: null, dist: 4.5, captured: false, releaseFp: releaseFp };
+      if (fp) {
+        if (releaseFp && fp.setMode) fp.setMode(false);
+        if (fp.setLookConsumer) fp.setLookConsumer(function () { return true; });
+      }
+      hudCinematic(true);
+    }
+    function dropClockLook() {
+      if (!clockLook) return;
+      const hadReleaseFp = !!clockLook.releaseFp;
+      if (clockLook.fov0 !== null) { K.camera.fov = clockLook.fov0; K.camera.updateProjectionMatrix(); }
+      const fp = FP();
+      if (fp && fp.setLookConsumer) fp.setLookConsumer(null);
+      hudCinematic(false);
+      clockLook = null;
+      if (hadReleaseFp && fp && fp.setMode) fp.setMode(true);
+    }
     function cameraOverride(cam, dt) {
+      if (clockLook && FP()) {
+        const cl = clockLook;
+        if (cl.fov0 === null) cl.fov0 = cam.fov;
+        const p = FP().getPose();
+        shotEye.set(p.eyeX, p.eyeY, p.eyeZ);
+        if (!cl.captured) {
+          clockStartQuat.setFromEuler(shotE.set(p.pitch, p.yaw, 0, "YXZ"));
+          cl.captured = true;
+        }
+        cl.k = Math.min(1, cl.k + dt / CLOCK_LOOK_IN);
+        cl.obj.getWorldPosition(shotAt);
+        shotTo.setFromRotationMatrix(shotM.lookAt(shotEye, shotAt, UP));
+        cl.dist = shotEye.distanceTo(shotAt);
+        const e = ease(cl.k);
+        const fovTo = Math.max(26, Math.min(cl.fov0, 2 * Math.atan(CLOCK_FRAME_M / 2 / Math.max(1.2, cl.dist)) * 180 / Math.PI));
+        cam.position.copy(shotEye);
+        cam.quaternion.slerpQuaternions(clockStartQuat, shotTo, e);
+        cam.fov = cl.fov0 + (fovTo - cl.fov0) * e;
+        cam.updateProjectionMatrix();
+        return true;
+      }
       if (!shot || !FP()) return false;
       const s = shot;
       if (s.fov0 === null) s.fov0 = cam.fov;
@@ -1987,6 +2819,7 @@
     }
     // The focus racks from well behind the flyer onto it as the zoom settles (the last 60% of the move in).
     function focusDistance() {
+      if (clockLook) return clockLook.dist;
       if (!shot) return 2;
       const r = ease(Math.max(0, Math.min(1, (shot.k - 0.4) / 0.6)));
       return shot.dist * (3 - 2 * r);
@@ -2246,9 +3079,89 @@
           local.andon[0].material.emissiveIntensity = andon === "green" ? 2.2 : 0.05;
           local.andon[1].material.emissiveIntensity = andon === "red" ? 1.6 + Math.sin(elapsed * 6) * 0.6 : 0.05;
         }
-        if (isPress(phase) && local.running && !local.carrying) {
-          const lead = local.conveyor[local.conveyor.length - 1];
-          if (lead.position.clone().sub(local.convEnd).dot(local.convDir) < -0.16) local.conveyor.forEach(function (b) { b.position.addScaledVector(local.convDir, dt * 0.18 * speed); });
+        // Ram-synchronized part ejection from Press 4's die opening down the steel chute onto the rear of the belt.
+        if (speed > 0.05) {
+          const ramNode = node("plant_floor_press_4_ram");
+          let ramEject = false;
+          if (ramNode) {
+            const ry = ramNode.position.y;
+            if (local.ramPrevY !== null) {
+              const dy = ry - local.ramPrevY;
+              if (Math.abs(dy) > 0.0004) local.ramSeenMotion = true;
+              if (dy < -0.0005) local.ramFalling = true;
+              else if (local.ramFalling && dy > 0.0005) {
+                local.ramFalling = false;
+                ramEject = true;
+              }
+            }
+            local.ramPrevY = ry;
+          }
+          if (!local.ramSeenMotion) {
+            local.ramFallbackT = (local.ramFallbackT || 0) + dt * speed;
+            if (local.ramFallbackT >= RAM_FALLBACK_PERIOD) {
+              local.ramFallbackT = 0;
+              ramEject = true;
+            }
+          }
+          if (ramEject && isPress(phase) && local.running) ejectPartFromPress();
+
+          // Slide newly stamped brackets down the angled chute and hand them onto the rear of the conveyor belt.
+          const chute = local.chuteParts || [];
+          for (let i = chute.length - 1; i >= 0; i--) {
+            const cp = chute[i];
+            cp.t += dt * speed;
+            const k = Math.min(1, cp.t / cp.dur);
+            const u = k * k * 0.52 + k * 0.48;
+            cp.mesh.position.lerpVectors(local.dieExit, local.beltEntry, u);
+            cp.mesh.position.addScaledVector(local.convSide, cp.lat);
+            const settle = k > 0.82 ? 1 - (k - 0.82) / 0.18 : 1;
+            cp.mesh.rotation.order = "YXZ";
+            cp.mesh.rotation.set(0, local.convBaseYaw + cp.yaw, -cp.slope * settle);
+            if (k >= 1) {
+              chute.splice(i, 1);
+              const item = { mesh: cp.mesh, s: local.beltStartS, lat: cp.lat, yaw: cp.yaw };
+              placeBracketOnBelt(item);
+              local.conveyor.unshift(item);
+            }
+          }
+
+          // Advance the belt queue from front to rear so every bracket stops cleanly behind the one ahead.
+          const conv = local.conveyor;
+          const step = BELT_SPEED * dt * speed;
+          for (let i = conv.length - 1; i >= 0; i--) {
+            const it = conv[i];
+            const maxS = i === conv.length - 1 ? BELT_LEAD_STOP : conv[i + 1].s - BELT_MIN_GAP;
+            if (it.s < maxS) {
+              it.s = Math.min(maxS, it.s + step);
+              placeBracketOnBelt(it);
+            }
+          }
+        }
+
+        // Drive the held pallet jack smoothly ahead of Roger (grounded at y = 0, handle framed clearly in lower view).
+        if (local.holdingJack && !local.jackAnimating && local.jackGroup && FP()) {
+          const p = FP().getPose();
+          const fx = -Math.sin(p.yaw), fz = -Math.cos(p.yaw);
+          const wantX = p.x + fx * 1.38;
+          const wantZ = p.z + fz * 1.38;
+          const alpha = Math.min(1, dt * 14);
+          local.jackGroup.position.x += (wantX - local.jackGroup.position.x) * alpha;
+          local.jackGroup.position.y = 0;
+          local.jackGroup.position.z += (wantZ - local.jackGroup.position.z) * alpha;
+          local.jackGroup.rotation.y += wrapA(p.yaw - local.jackGroup.rotation.y) * Math.min(1, dt * 12);
+          let moveSpeed = 0;
+          if (local.jackPrevPose && dt > 1e-4) {
+            moveSpeed = Math.hypot(p.x - local.jackPrevPose.x, p.z - local.jackPrevPose.z) / dt;
+          }
+          local.jackPrevPose = { x: p.x, z: p.z };
+          if (local.jackHandle) {
+            local.jackHandle.rotation.x = 0.28 + Math.sin(runT * 7.5) * Math.min(0.03, moveSpeed * 0.015);
+          }
+        }
+
+        // Tick the wall clock red second hand subtly past 9:00:00 while hour & minute stay crisp at 9:00.
+        if (local.wallClockSecPivot) {
+          local.wallClockSecPivot.rotation.z = -(Math.floor(runT) % 60) * (Math.PI * 2 / 60);
         }
       }
       if (drive && phase === "drive" && space) tickDrive(dt);
@@ -2267,6 +3180,7 @@
     function dispose() {
       if (!alive) return;
       dropShot();
+      dropClockLook();
       if (typeof window !== "undefined") {
         window.removeEventListener("keydown", onDriveKeyDown);
         window.removeEventListener("pointerdown", onDrivePointerDown);
@@ -2312,6 +3226,9 @@
     const view = function () {
       const pose = FP() ? FP().getPose() : null;
       return { phase: phase, space: phase === "drive" ? "car" : space ? space.id : null, waitingFor: waitingFor(), voiceLog: voiceLog.slice(), t: Math.round(runT * 10) / 10, tweens: tweens.length, carrying: !!local.carrying, seated: !!(FP() && FP().isFocused()), moved: local.moved,
+        shiftStage: local.shiftStage || null, holdingJack: !!local.holdingJack, carryingBox: !!local.carryingBox,
+        beltCount: local.conveyor ? local.conveyor.length : 0, chuteCount: local.chuteParts ? local.chuteParts.length : 0,
+        clockLook: clockLook ? { k: Math.round(clockLook.k * 100) / 100, dist: Math.round(clockLook.dist * 100) / 100 } : null,
         ready: { follow: !!local.followReady, envelope: !!local.envelopeReady, badge: !!local.badgeReady, bagged: !!local.bagged, talk: !!local.talkDone, speech: !!local.speech },
         people: people.map(function (g) { return g.userData.who + (g.userData.body ? "" : ":stub"); }),
         pose: pose ? { x: Math.round(pose.x * 100) / 100, z: Math.round(pose.z * 100) / 100 } : null, drive: drive ? Math.round(drive.t * 10) / 10 : null, hazards: !!(drive && drive.hazards), gaugeTaps: drive ? (drive.gaugeTaps || 0) : 0, shot: shot ? { k: Math.round(shot.k * 100) / 100, dir: shot.dir, fov: Math.round(K.camera.fov * 10) / 10 } : null };
@@ -2322,7 +3239,12 @@
         case "lot": return FP() && FP().isFocused() ? "stand up" : "plant_lot_entrance_door";
         case "locker_room": return !local.talkStarted ? "plant_entrance_locker_room_door" : !local.talkDone ? "the locker room talk" : "plant_entrance_locker";
         case "clock_in": return "plant_entrance_time_clock";
-        case "press": case "press_2": case "press_3": return local.running ? "plant_floor_out_conveyor" : "the PA";
+        case "press":
+          if (local.shiftStage === "get_jack") return "plant_floor_pallet_jack";
+          if (local.shiftStage === "lift_box") return "plant_floor_parts_box";
+          if (local.shiftStage === "drop_box") return "plant_floor_staging_bay";
+          if (local.shiftStage === "clock_look") return "plant_floor_wall_clock";
+          return local.running ? "plant_floor_out_conveyor" : "the shift";
         case "all_hands": return local.speech ? "the all-hands" : "the break area";
         case "follow": return local.followReady ? "plant_floor_office_door" : "Dale's line";
         case "take_envelope": return local.envelopeReady ? "plant_floor_envelope" : "the office lines";
@@ -2389,8 +3311,10 @@
           }
         }
         const v = wp(name);
-        const ty = v.y < 0.35 ? 1.35 : v.y;
-        for (let r = 0.35; r <= 1.6; r += 0.1) for (let i = 0; i < 24; i++) {
+        const ty = name === "plant_floor_pallet_jack" || name === "plant_floor_parts_box" || name === "plant_floor_staging_bay" ? 0.65 : (v.y < 0.35 ? 1.35 : v.y);
+        const minR = name === "plant_floor_staging_bay" ? 1.25 : (name === "plant_floor_pallet_jack" || name === "plant_floor_parts_box" ? 0.95 : 0.35);
+        const maxR = name === "plant_floor_staging_bay" ? 2.4 : (name === "plant_floor_pallet_jack" || name === "plant_floor_parts_box" ? 2.2 : 1.6);
+        for (let r = minR; r <= maxR; r += 0.1) for (let i = 0; i < 24; i++) {
           const a = i / 24 * Math.PI * 2, x = v.x + Math.cos(a) * r, z = v.z + Math.sin(a) * r;
           if (FP().setPose({ x: x, z: z, yaw: Math.atan2(-(v.x - x), -(v.z - z)), pitch: 0 })) {
             const p = FP().getPose();
@@ -2432,7 +3356,7 @@
     }
     function wayTarget() {
       if (!alive || !space || !FP() || phase === "drive") return null;
-      let obj = null, place = null;
+      let obj = null, place = null, hintOverride = null;
       if (phase === "lot") { obj = marker("plant_lot_entrance_door", 1.0, 2.2, 0.2); place = "Plant door"; }
       else if (phase === "locker_room") {
         // The room's door until the talk starts; nothing while it runs (the player stands and listens); then the locker.
@@ -2444,7 +3368,25 @@
         else if (local.talkDone && !local.changing) { obj = marker("plant_entrance_locker", 0.7, 1.8, 0.7); place = "Your locker"; }
       }
       else if (phase === "clock_in") { obj = marker("plant_entrance_time_clock", 0.4, 0.5, 0.4); place = "Time clock"; }
-      else if (isPress(phase) && local.running && local.moved < PRESS_RUNS[phase] && local.conveyor) { obj = local.conveyor[local.conveyor.length - 1]; place = "Press"; }
+      else if (isPress(phase)) {
+        if (local.shiftStage === "load_brackets" && local.running && local.moved < PRESS_BRACKET_TARGET && local.conveyor && local.conveyor.length > 0) {
+          obj = local.conveyor[local.conveyor.length - 1].mesh;
+          place = "Load brackets (" + local.moved + "/" + PRESS_BRACKET_TARGET + ")";
+          hintOverride = "Press E on the brackets coming off Press 4 to load the parts box.";
+        } else if (local.shiftStage === "get_jack" && local.jackGroup) {
+          obj = local.jackGroup;
+          place = "Grab the pallet jack";
+          hintOverride = "Walk over to the yellow pallet jack and press E to grab it.";
+        } else if (local.shiftStage === "lift_box" && local.tubGroup) {
+          obj = local.tubGroup;
+          place = "Lift the parts box";
+          hintOverride = "Push the pallet jack up to the filled parts box and press E to lift it.";
+        } else if (local.shiftStage === "drop_box" && local.stagingGroup) {
+          obj = local.stagingGroup;
+          place = "Wheel box to Staging";
+          hintOverride = "Wheel the parts box to the yellow Staging bay and press E to set it down.";
+        }
+      }
       else if (phase === "all_hands" && !local.speech && local.pallet) { obj = local.people.glen || local.pallet; place = "All-hands"; }
       else if (phase === "follow" && local.followReady) { obj = local.dale; place = "Dale"; }
       else if (phase === "take_envelope" && local.envelopeReady) { obj = local.envelope; place = "Linda's desk"; }
@@ -2464,14 +3406,14 @@
       }
       // The car's rim on its painted body shell only: all 120 largest of its 347 meshes cost about 1 ms a frame.
       const rim = phase === "to_car" ? /^gw_car_paint$/ : null;
-      return obj ? { key: phase + ":" + place, obj: obj, place: place, hint: PHASE_TEXT[phase], rim: rim } : null;
+      return obj ? { key: phase + ":" + place, obj: obj, place: place, hint: hintOverride || PHASE_TEXT[phase], rim: rim } : null;
     }
     // True while the player is in a space the game's own gates do not know: a stand-in room.
     const ownsView = function () { return alive && !!(space && !space.plant); };
     // True whenever the keycap controls card must stay hidden (any prologue phase past the initial lot walk, or any
     // active dialog, talk, speech, change fade, or scripted close-up shot).
     const blocksControlsCard = function () {
-      return !alive || phase !== "lot" || !!shot || !!local.changing || !!local.talkStarted || !!local.speech;
+      return !alive || phase !== "lot" || !!shot || !!clockLook || !!local.changing || !!local.talkStarted || !!local.speech;
     };
     return { update: update, dispose: dispose, view: view, ownsView: ownsView, wayTarget: wayTarget, cameraOverride: cameraOverride, focusDistance: focusDistance, inShot: function () { return !!shot; }, dismissShot: dismissShot, blocksControlsCard: blocksControlsCard, isAlive: function () { return alive; } };
   }

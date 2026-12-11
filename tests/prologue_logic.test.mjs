@@ -58,9 +58,7 @@ test("Friday at the plant: each scene in order, in its space, with its word and 
       "locker_room plant_entrance Change 5:46 AM",
       "clock_in plant_entrance Clock 5:55 AM",
       "press plant_floor Work 6:00 AM",
-      "press_2 plant_floor Work 7:25 AM",
-      "press_3 plant_floor Work 8:40 AM",
-      "all_hands plant_floor Gather 8:55 AM",
+      "all_hands plant_entrance Gather 9:00 AM",
       "follow plant_floor Follow 9:08 AM",
       "take_envelope plant_floor Take 9:12 AM",
       "return_badge plant_floor Return 9:20 AM",
@@ -123,6 +121,11 @@ test("A prologue save resumes at the start of its scene's space, and damaged one
     assert.deepEqual(resumed.repairs, []);
     assert.equal(resumed.state.player, undefined, "the saved position is dropped: the scene's spawn is used");
     assert.equal(world.getPrologueView(resumed.state).space, "plant_floor", "the press scene starts on the plant floor");
+
+    const legacy = Object.assign({}, raw, { clockMin: 445, prologue: { version: 1, phase: "press_2", flags: {} } });
+    const migrated = sim.loadState(JSON.stringify(legacy));
+    assert.equal(migrated.state.prologue.phase, "press", "legacy press_2 save migrates cleanly to press");
+    assert.deepEqual(world.checkInvariants(migrated.state), []);
 
     const broken = Object.assign({}, raw, { day: 4, clockMin: 1200, prologue: { phase: "nowhere" } });
     const fixed = sim.loadState(JSON.stringify(broken));

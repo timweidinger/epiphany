@@ -82,6 +82,7 @@
     p_pro_flyer: { kind: "p", noGap: true, text: "That's new." },
     p_pro_nothing: { kind: "p", noGap: true, text: "Probably nothing." },
     p_pro_rhythm: { kind: "p", noGap: true, text: "Same bracket. Eleven years." },
+    p_pro_nine_oclock: { kind: "v", speaker: "Roger", text: "Well... time for that all hands meeting. Let's see what this is all about." },
     p_pro_stopped: { kind: "p", noGap: true, text: "That's not a jam." },
     v_pro_dale_office: { kind: "v", speaker: "Dale Pruitt", text: "Roger. Need you in the office a minute." },
     p_pro_minute: { kind: "p", noGap: true, text: "A minute." },

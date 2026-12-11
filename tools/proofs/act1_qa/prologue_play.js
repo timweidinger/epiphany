@@ -93,7 +93,7 @@ if (process.env.FRESH) {
   log("loading screen lifted after s", ((Date.now() - tl) / 1000).toFixed(1));
   if (voicedUnderLoad) note("voice lines started while the loading screen was still up: " + voicedUnderLoad.join(", "));
 }
-const ORDER = ["lot", "locker_room", "clock_in", "press", "press_2", "press_3", "all_hands", "follow", "take_envelope", "return_badge", "walk_out", "clear_locker", "to_car", "drive"];
+const ORDER = ["lot", "locker_room", "clock_in", "press", "all_hands", "follow", "take_envelope", "return_badge", "walk_out", "clear_locker", "to_car", "drive"];
 const from = ORDER.indexOf(((await view()) || {}).phase); const at = (ph) => from <= ORDER.indexOf(ph);
 log("starting at phase", ORDER[from]); { const st = await page.evaluate(() => window.__EPIPHANY__.fp.getSettings()); kx = -0.002 * st.sensitivity; ky = -0.002 * st.sensitivity * (st.invertY ? -1 : 1); }
 let v = null;
@@ -144,45 +144,49 @@ await walkTo("the time clock", clock, 0.9, 60); await aim(clock, true); await sl
 if ((await view()).phase === "clock_in") { await sleep(1500); if ((await view()).phase === "clock_in") { note("E at the time clock did nothing while looking straight at it"); const o = await wp("plant_entrance_time_clock"); log("trying the node position the game uses", JSON.stringify(o)); await walkTo("the time clock node", o, 0.8, 60); await aim(o, true); await sleep(600); await snap("07b_clock_node"); await pressE("time clock node", "clock"); } }
 await waitPhase("press", 30); await waitSpace("plant_floor"); await snap("08_floor");
 }
-if (from <= 5) {
-// ---- Press floor: three short runs of brackets, then the PA ----
+if (from <= 3) {
+// ---- Press floor: 5 brackets off Press 4's chute/belt -> pallet jack -> lift parts box -> Staging -> 9:00 clock -> cut to all_hands ----
 const conv = (await wp("plant_floor_conveyor_end")) || (await wp("plant_floor_out_conveyor")); await walkTo("the out conveyor", conv, 1.1, 60); await aim(conv, true); await snap("09_conveyor");
-let runs = 0, lastPh = null;
-for (let i = 0; i < 120; i++) {
-  v = await view(); if (!/^press/.test(v.phase)) break;
-  if (v.phase !== lastPh) { lastPh = v.phase; runs++; await sleep(1500); await aim(conv, true); }
-  if (v.waitingFor !== "plant_floor_out_conveyor") { await sleep(800); continue; }
-  await pressE("conveyor bracket " + (i + 1) + " (" + v.phase + ")", "Bracket"); await sleep(1100); if (i === 0) await snap("10_first_bracket");
+for (let i = 0; i < 12; i++) {
+  v = await view(); if (v.phase !== "press" || v.shiftStage !== "load_brackets") break;
+  if (v.waitingFor !== "plant_floor_out_conveyor") { await sleep(500); continue; }
+  await pressE("conveyor bracket " + (i + 1), "Bracket"); await sleep(950); if (i === 0) await snap("10_first_bracket");
 }
-log("press runs played", runs);
-await waitPhase("all_hands", 30); await sleep(2000); await snap("11_pa_all_hands");
+const jack = await seen("prologue_pallet_jack");
+if (jack) { await walkTo("the pallet jack", jack, 1.5, 60); await aim(jack, true); await sleep(400); await snap("10b_pallet_jack"); await pressE("pallet jack", "Pallet jack"); }
+const box = await seen("prologue_parts_box");
+if (box) { await walkTo("the parts box", box, 1.7, 60); await aim(box, true); await sleep(400); await pressE("parts box", "Parts box"); await sleep(900); await snap("10c_carrying_box"); }
+const staging = await seen("prologue_staging_bay");
+if (staging) { await walkTo("the staging bay", staging, 2.0, 90); await aim(staging, true); await sleep(400); await pressE("staging bay", "Staging bay"); }
+await sleep(2200); await snap("11_clock_900");
+await waitPhase("all_hands", 30); await waitSpace("plant_entrance"); await sleep(1500); await snap("11_pa_all_hands");
 }
-if (from <= 6) {
-// ---- The all-hands in the break area ----
+if (from <= 4) {
+// ---- The all-hands in the break room (plant_entrance) ----
 const stage = await page.evaluate(() => { let p = null; window.__EPIPHANY__.getScene().scene.traverse((n) => { if (n.name === "prologue_glen") p = n.getWorldPosition(n.position.clone()); }); return p && { x: p.x, y: 1.6, z: p.z }; });
-if (!stage) note("no plant manager in the break area");
-else { const spot = (await wp("plant_floor_allhands_player")) || { x: stage.x + 0.5, z: stage.z - 5.5 }; await walkTo("the all-hands", spot, 1.0, 120); await aim(stage, true); await sleep(8000); await snap("11b_speech"); }
-await waitPhase("follow", 150); await sleep(1000); await snap("11c_dale_asks");
+if (!stage) note("no plant manager in the break room");
+else { await sleep(6000); await snap("11b_speech"); }
+await waitPhase("follow", 150); await waitSpace("plant_floor"); await sleep(1000); await snap("11c_dale_asks");
 }
-if (from <= 7) {
+if (from <= 5) {
 await waitReady("follow", 60); await snap("12_dale_waiting");
 const odoor = await wp("plant_floor_office_door"); await walkTo("the office door", odoor, 1.0, 90);
 await waitPhase("take_envelope", 20); await sleep(1500); await snap("13_office_seated");
 }
-if (from <= 9) {
+if (from <= 7) {
 await waitReady("envelope", 90); const env = await wp("plant_floor_envelope"); await lock(); await aim(env, true); await snap("14_envelope"); await pressE("envelope", "Envelope");
 await waitPhase("return_badge", 20); await waitReady("badge", 60); const bd = await wp("plant_floor_badge_drop"); await aim(bd, true); await snap("15_badge"); await pressE("badge", "Badge");
 }
-if (from <= 10) {
+if (from <= 8) {
 await waitPhase("walk_out", 20); await sleep(6000); v = await view(); log("walk_out view", JSON.stringify(v)); await snap("16_walk_out");
 const dent = await wp("plant_floor_door_entrance"); await walkTo("the floor door to the entrance", dent, 1.0, 90);
 }
-if (from <= 11) {
+if (from <= 9) {
 await waitPhase("clear_locker", 20); await waitSpace("plant_entrance"); await snap("17_entrance_back");
 const locker = await seen("plant_entrance_locker"); if (!(await view()).ready.bagged) { await intoLockerRoom(Object.assign({ label: "the locker" }, (await wp("plant_entrance_locker_stand")) || { x: locker.x - 0.8, z: locker.z })); await aim(locker, true); await sleep(500); await snap("18_locker_eye_level"); if (!(await prompt())) note("no Locker prompt when looking at the middle of the locker door (y " + locker.y.toFixed(2) + ")"); await aim({ x: locker.x, y: 0.5, z: locker.z }, true); await sleep(500); await snap("18b_locker_low"); await pressE("locker", "Locker"); await sleep(2500); await snap("19_locker_open"); }
 const dlot = await wp("plant_entrance_door_lot"); await outOfLockerRoom(); await walkTo("the door to the lot", dlot, 1.0, 90);
 }
-if (from <= 12) {
+if (from <= 10) {
 await waitPhase("to_car", 20); await waitSpace("plant_lot"); await snap("20_lot_evening");
 const cdoor = await wp("plant_lot_car_door"); await walkTo("the car", cdoor, 1.3, 120); await aim(cdoor, true); await snap("21_car"); await pressE("car", "Car");
 }

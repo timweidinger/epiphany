@@ -63,11 +63,9 @@
     // runs, and the all-hands before Dale takes Roger to the office (ACT1_STORY.md section 14.1).
     { id: "locker_room", space: "plant_entrance", at: 346, min: 8, word: "Change", startAt: "plant_entrance_spawn", text: "Change at your locker." },
     { id: "clock_in", space: "plant_entrance", at: 355, min: 1, word: "Clock", startAt: "plant_entrance_locker", text: "Badge in at the time clock." },
-    { id: "press", space: "plant_floor", at: 360, min: 80, word: "Work", startAt: "plant_floor_station", text: "Unload brackets off the out-conveyor into the tub." },
-    { id: "press_2", space: "plant_floor", at: 445, min: 70, word: "Work", startAt: "plant_floor_station", text: "Unload brackets off the out-conveyor into the tub." },
-    { id: "press_3", space: "plant_floor", at: 520, min: 12, word: "Work", startAt: "plant_floor_station", text: "Unload brackets off the out-conveyor into the tub." },
-    { id: "all_hands", space: "plant_floor", at: 535, min: 12, word: "Gather", startAt: "plant_floor_station", text: "Join the all-hands in the break area." },
-    { id: "follow", space: "plant_floor", at: 548, min: 4, word: "Follow", startAt: "plant_floor_station", text: "Follow the supervisor to the office." },
+    { id: "press", space: "plant_floor", at: 360, min: 180, word: "Work", startAt: "plant_floor_station", text: "Load brackets into the box, then move it to Staging with the pallet jack." },
+    { id: "all_hands", space: "plant_entrance", at: 540, min: 8, word: "Gather", startAt: "plant_entrance_allhands_player", text: "Listen to the all-hands in the break room." },
+    { id: "follow", space: "plant_floor", at: 548, min: 4, word: "Follow", startAt: "plant_floor_door_entrance", text: "Follow the supervisor to the office." },
     { id: "take_envelope", space: "plant_floor", at: 552, min: 8, word: "Take", startAt: "plant_floor_office_chair_player", seated: true, text: "Take the envelope." },
     { id: "return_badge", space: "plant_floor", at: 560, min: 1, word: "Return", startAt: "plant_floor_office_chair_player", seated: true, text: "Hand back your badge." },
     // The walk out crosses three spaces, so it is three scenes and the state's space follows the player.
@@ -2807,6 +2805,10 @@
   // a prologue save starts the story in the garage instead.
   function repairPrologue(m, repairs) {
     if (m.phase === "prologue") {
+      if (m.prologue && typeof m.prologue === "object" && !Array.isArray(m.prologue) && (m.prologue.phase === "press_2" || m.prologue.phase === "press_3")) {
+        m.prologue = Object.assign({}, m.prologue, { phase: "press" });
+        repairs.push("Merged legacy press shift save into the press shift.");
+      }
       const valid = m.prologue && typeof m.prologue === "object" && !Array.isArray(m.prologue) && PROLOGUE_PHASE_MAP[m.prologue.phase];
       if (!prologueEnabled) {
         delete m.prologue;

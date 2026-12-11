@@ -1,0 +1,146 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { createRequire } from "node:module";
+
+const require = createRequire(import.meta.url);
+const sim = require("../sim.js");
+const story = require("../act1_story.js");
+
+const proSrc = readFileSync(new URL("../act1_prologue.js", import.meta.url), "utf8");
+const simSrc = readFileSync(new URL("../sim.js", import.meta.url), "utf8");
+const storySrc = readFileSync(new URL("../act1_story.js", import.meta.url), "utf8");
+const floorCol = JSON.parse(readFileSync(new URL("../assets/plant_floor_collision.json", import.meta.url), "utf8"));
+const entCol = JSON.parse(readFileSync(new URL("../assets/plant_entrance_collision.json", import.meta.url), "utf8"));
+
+function clearanceIn(col, x, z) {
+  const buf = Buffer.from(col.bodyField, "base64");
+  const c = Math.floor((x - col.x0) / col.cell);
+  const r = Math.floor((z - col.z0) / col.cell);
+  if (c < 0 || c >= col.cols || r < 0 || r >= col.rows) return 0;
+  return buf[r * col.cols + c] * col.fieldStep;
+}
+function clearanceAt(x, z) { return clearanceIn(floorCol, x, z); }
+
+test("Prologue press shift is a single streamlined phase leading directly into 9:00 AM all_hands", () => {
+  const ids = sim.PROLOGUE_PHASES.map((p) => p.id);
+  assert.ok(ids.includes("press"));
+  assert.ok(!ids.includes("press_2"), "press_2 removed from active phase loop");
+  assert.ok(!ids.includes("press_3"), "press_3 removed from active phase loop");
+  assert.equal(ids[ids.indexOf("press") + 1], "all_hands");
+  const pressPh = sim.PROLOGUE_PHASES.find((p) => p.id === "press");
+  const allHandsPh = sim.PROLOGUE_PHASES.find((p) => p.id === "all_hands");
+  const followPh = sim.PROLOGUE_PHASES.find((p) => p.id === "follow");
+  assert.equal(pressPh.at, 360, "press starts at 6:00 AM");
+  assert.equal(allHandsPh.at, 540, "all_hands starts right at 9:00 AM");
+  assert.equal(allHandsPh.space, "plant_entrance", "all_hands takes place in the plant_entrance break room");
+  assert.equal(allHandsPh.startAt, "plant_entrance_allhands_player");
+  assert.equal(followPh.space, "plant_floor", "follow returns to the quiet stopped plant floor");
+});
+
+test("Legacy saves on press_2 or press_3 migrate cleanly into press without invariant errors", () => {
+  sim.setPrologueEnabled(true);
+  try {
+    let s = sim.startPrologue(sim.createInitialState()).state;
+    for (const id of ["lot", "locker_room", "clock_in"]) {
+      s = sim.prologueAdvance(s, id).state;
+    }
+    for (const legacyPhase of ["press_2", "press_3"]) {
+      const raw = JSON.parse(sim.serializeState(s));
+      raw.prologue.phase = legacyPhase;
+      raw.clockMin = legacyPhase === "press_2" ? 445 : 520;
+      const loaded = sim.loadState(JSON.stringify(raw));
+      assert.equal(loaded.state.prologue.phase, "press", legacyPhase + " migrates to press");
+      assert.ok(loaded.repairs.some((r) => /legacy press shift/i.test(r)));
+    }
+  } finally {
+    sim.setPrologueEnabled(null);
+  }
+});
+
+test("Roger's 9:00 all-hands clock line is registered verbatim and passes story checks", () => {
+  const line = story.LINES.p_pro_nine_oclock;
+  assert.ok(line, "p_pro_nine_oclock exists in STORY.LINES");
+  assert.equal(line.speaker, "Roger");
+  assert.equal(line.text, "Well... time for that all hands meeting. Let's see what this is all about.");
+});
+
+test("Press 4 shift spawns parts from the die down a chute with zero mid-belt pop-in", () => {
+  assert.match(proSrc, /const PRESS_BRACKET_TARGET = 5;/);
+  assert.match(proSrc, /function buildDischargeChute\(/);
+  assert.match(proSrc, /function ejectPartFromPress\(/);
+  assert.match(proSrc, /plant_floor_press_4_ram/);
+  assert.match(proSrc, /local\.conveyor\.pop\(\);/);
+  // Must NOT spawn a new bracket mid-belt inside the conveyor pickup callback.
+  const pickupBlock = proSrc.slice(
+    proSrc.indexOf('item("plant_floor_out_conveyor"'),
+    proSrc.indexOf('item("plant_floor_pallet_jack"')
+  );
+  assert.ok(!pickupBlock.includes("local.conveyor.unshift("), "picking up a bracket must not materialize a replacement mid-belt");
+  assert.ok(pickupBlock.includes("local.tubGroup.add(b)"), "dropped brackets parent into the movable parts box");
+});
+
+test("Pallet jack -> parts box -> Staging -> 9:00 wall clock -> cut to all_hands state machine is wired", () => {
+  assert.match(proSrc, /item\("plant_floor_pallet_jack", "Pallet jack"/);
+  assert.match(proSrc, /item\("plant_floor_parts_box", "Parts box"/);
+  assert.match(proSrc, /item\("plant_floor_staging_bay", "Staging bay"/);
+  assert.match(proSrc, /function buildPalletJack\(/);
+  assert.match(proSrc, /function buildPartsBox\(/);
+  assert.match(proSrc, /function buildStagingBay\(/);
+  assert.match(proSrc, /function buildWallClock\(/);
+  assert.match(proSrc, /function startClockLookBeat\(/);
+  assert.match(proSrc, /play\("p_pro_nine_oclock"/);
+  assert.match(proSrc, /advance\("press"\)/);
+  assert.match(proSrc, /plant_floor_press_4_chute/);
+  assert.match(proSrc, /plant_floor_staging_bay/);
+  assert.match(proSrc, /plant_floor_wall_clock/);
+  assert.match(proSrc, /place = "Grab the pallet jack"/);
+  assert.match(proSrc, /place = "Lift the parts box"/);
+  assert.match(proSrc, /place = "Wheel box to Staging"/);
+});
+
+test("Pallet jack park spot, Staging bay, and east-aisle haul route are 100% collision-free on plant_floor", () => {
+  const waypoints = [
+    ["pallet_jack_park", 21.45, -36.25],
+    ["aisle_north", 23.6, -35.8],
+    ["aisle_mid", 23.6, -32.0],
+    ["staging_approach", 23.2, -28.6],
+    ["staging_bay", 21.6, -28.6]
+  ];
+  for (const [label, x, z] of waypoints) {
+    const cl = clearanceAt(x, z);
+    assert.ok(cl >= 0.45, `${label} (${x}, ${z}) must be open floor (clearance=${cl.toFixed(3)} m)`);
+  }
+});
+
+test("Break room all-hands fallback positions and Dale's walk aisle are collision-free", () => {
+  assert.match(proSrc, /function buildBreakRoomAllHands\(/);
+  assert.match(proSrc, /plant_entrance_allhands_stage/);
+  assert.match(proSrc, /plant_entrance_allhands_player/);
+  assert.match(proSrc, /plant_entrance_allhands_dale/);
+  const spots = [
+    ["glen", -6.85, -7.60],
+    ["player", -3.20, -7.50],
+    ["dale", -2.05, -6.30],
+    ["extra_d", -5.45, -6.70],
+    ["extra_a", -5.45, -8.40],
+    ["extra_b", -4.55, -6.50],
+    ["extra_c", -4.50, -8.22],
+    ["marek", -3.65, -6.55],
+    ["stan", -3.55, -8.32],
+    ["hector", -2.55, -8.65],
+    ["devon", -2.35, -7.65]
+  ];
+  for (const [label, x, z] of spots) {
+    const cl = clearanceIn(entCol, x, z);
+    assert.ok(cl >= 0.30, `break room ${label} (${x}, ${z}) must be clear of tables/walls (clearance=${cl.toFixed(3)} m)`);
+  }
+  assert.ok(clearanceAt(12.5, -18.8) >= 0.45, "follow phase plant_floor start must be open aisle");
+  assert.ok(clearanceAt(14.8, -18.8) >= 0.45, "follow phase Dale start must be open aisle");
+});
+
+test("Edited prologue shift files contain zero em dashes", () => {
+  for (const [name, src] of [["act1_prologue.js", proSrc], ["sim.js", simSrc], ["act1_story.js", storySrc]]) {
+    assert.ok(!src.includes("\u2014"), `${name} must not contain em dashes`);
+  }
+});

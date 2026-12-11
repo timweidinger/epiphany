@@ -65,7 +65,11 @@
         { name: "plant_entrance_bulletin_board", at: [3.0, 1.5, -1.59] },
         { name: "plant_entrance_flyer", at: [3.0, 1.5, -1.58] },
         { name: "plant_entrance_locker_thermos", at: [-2.0, 1.5, 1.2] },
-        { name: "plant_entrance_locker_photo", at: [-2.0, 1.7, 1.25] }
+        { name: "plant_entrance_locker_photo", at: [-2.0, 1.7, 1.25] },
+        { name: "plant_entrance_break_room_door", at: [-1.0, 1.1, -1.5] },
+        { name: "plant_entrance_allhands_stage", at: [-3.8, 0, 0] },
+        { name: "plant_entrance_allhands_player", at: [1.6, 0, 0] },
+        { name: "plant_entrance_allhands_dale", at: [3.2, 0, -0.6] }
       ]
     },
     plant_floor: {
