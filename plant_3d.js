@@ -56,8 +56,14 @@
       lighting: "floor",
       car: false,
       spawnNode: "plant_floor_spawn",
-      keepSeparate: ["plant_floor_press_1_ram", "plant_floor_press_2_ram", "plant_floor_press_3_ram", "plant_floor_press_4_ram",
-        "plant_floor_andon", "plant_floor_envelope", "plant_floor_tub"]
+      keepSeparate: [
+        "plant_floor_press_1_ram", "plant_floor_press_2_ram", "plant_floor_press_3_ram", "plant_floor_press_4_ram",
+        "plant_floor_andon", "plant_floor_envelope", "plant_floor_tub",
+        "plant_floor_crane", "plant_floor_crane_rating_n", "plant_floor_crane_rating_s",
+        "plant_floor_forklift", "plant_floor_forklift_brand_back", "plant_floor_forklift_brand_l",
+        "plant_floor_forklift_brand_r", "plant_floor_forklift_capacity",
+        "plant_floor_belts", "plant_floor_office_clock_hands"
+      ]
     })
   });
 
@@ -156,9 +162,15 @@
     let disposed = false;
     let flicker = null;
     let hemiLight = null;
-    // Floor controls: the windows' daylight, the andon stack, the press rams.
-    const floor = { windowMat: null, andon: {}, rams: [], running: false, t: 0, stroke: 0.9, period: 3.0, daylight: 0 };
+    // Floor controls: the windows' daylight, the andon stack, the press rams, and living bay machinery.
+    const floor = {
+      windowMat: null, andon: {}, rams: [], running: false, t: 0, stroke: 0.9, period: 3.0, daylight: 0,
+      crane: null, forklift: null, belt: null, strobes: [], clock: null
+    };
     let envTarget = null;
+    let playerCarObj = null;
+    let signalState = "green";
+    let roadTraffic = null;
 
     const group = new THREE.Group();
     group.name = spaceId;
@@ -285,7 +297,120 @@
       });
     }
 
+    // Splits an indexed or non-indexed BufferGeometry into triangles strictly inside [minZ, maxZ] with z-span below
+    // maxSpanZ (moving crane bridge) versus the rest (stationary runway rails).
+    function buildSubGeometry(geo, indices) {
+      const sub = new THREE.BufferGeometry();
+      const remap = new Map();
+      const unique = [];
+      const newIdx = new Array(indices.length);
+      for (let i = 0; i < indices.length; i++) {
+        const old = indices[i];
+        let ni = remap.get(old);
+        if (ni === undefined) {
+          ni = unique.length;
+          remap.set(old, ni);
+          unique.push(old);
+        }
+        newIdx[i] = ni;
+      }
+      const attrs = geo.attributes;
+      Object.keys(attrs).forEach(function (key) {
+        const attr = attrs[key];
+        const isize = attr.itemSize;
+        const Ctor = attr.array.constructor;
+        const out = new Ctor(unique.length * isize);
+        for (let i = 0; i < unique.length; i++) {
+          const srcOff = unique[i] * isize;
+          const dstOff = i * isize;
+          for (let c = 0; c < isize; c++) out[dstOff + c] = attr.array[srcOff + c];
+        }
+        sub.setAttribute(key, new THREE.BufferAttribute(out, isize, attr.normalized));
+      });
+      sub.setIndex(new THREE.BufferAttribute(unique.length < 65536 ? new Uint16Array(newIdx) : new Uint32Array(newIdx), 1));
+      sub.computeBoundingBox();
+      sub.computeBoundingSphere();
+      return sub;
+    }
+
+    function splitGeometryByTriangleZ(geo, minZ, maxZ, maxSpanZ) {
+      const pos = geo && geo.getAttribute ? geo.getAttribute("position") : null;
+      if (!pos) return { moving: null, staticGeo: geo };
+      const idx = geo.index ? geo.index.array : null;
+      const triCount = Math.floor((idx ? idx.length : pos.count) / 3);
+      const movingIdx = [];
+      const staticIdx = [];
+      for (let t = 0; t < triCount; t++) {
+        const a = idx ? idx[t * 3] : t * 3;
+        const b = idx ? idx[t * 3 + 1] : t * 3 + 1;
+        const c = idx ? idx[t * 3 + 2] : t * 3 + 2;
+        const za = pos.getZ(a), zb = pos.getZ(b), zc = pos.getZ(c);
+        const lo = Math.min(za, zb, zc), hi = Math.max(za, zb, zc);
+        if (lo > minZ && hi < maxZ && (hi - lo) < maxSpanZ) {
+          movingIdx.push(a, b, c);
+        } else {
+          staticIdx.push(a, b, c);
+        }
+      }
+      if (!movingIdx.length) return { moving: null, staticGeo: geo };
+      if (!staticIdx.length) return { moving: geo, staticGeo: null };
+      return { moving: buildSubGeometry(geo, movingIdx), staticGeo: buildSubGeometry(geo, staticIdx) };
+    }
+
+    // Procedural ribbed dark-rubber conveyor belt texture so UV scrolling reads clearly along the +X belt travel.
+    function createBeltTexture() {
+      const w = 64, h = 16;
+      const data = new Uint8Array(w * h * 4);
+      for (let y = 0; y < h; y++) {
+        const edge = (y === 0 || y === h - 1) ? 0.72 : 1.0;
+        for (let x = 0; x < w; x++) {
+          const rib = (x < 6) ? 1.55 : (x < 9 ? 0.72 : 1.0);
+          const grain = 0.94 + (((x * 17 + y * 31) % 7) / 7) * 0.12;
+          const v = Math.min(255, Math.round(52 * rib * edge * grain));
+          const off = (y * w + x) * 4;
+          data[off] = v;
+          data[off + 1] = Math.min(255, Math.round(v * 1.02));
+          data[off + 2] = Math.min(255, Math.round(v * 1.05));
+          data[off + 3] = 255;
+        }
+      }
+      const tex = new THREE.DataTexture(data, w, h, THREE.RGBAFormat);
+      tex.wrapS = THREE.RepeatWrapping;
+      tex.wrapT = THREE.RepeatWrapping;
+      tex.repeat.set(4, 1);
+      if (THREE.SRGBColorSpace) tex.colorSpace = THREE.SRGBColorSpace;
+      tex.needsUpdate = true;
+      owned.texs.add(tex);
+      return tex;
+    }
+
+    // Closed C1-continuous stadium patrol path in the west aisle, clear of racks, crib, barrel, columns and player route.
+    function sampleForkliftPath(s) {
+      const cx = -18.6, czN = -27.0, czS = -20.0, r = 1.6, L = czS - czN;
+      const arc = Math.PI * r;
+      const total = 2 * L + 2 * arc;
+      let d = ((s % total) + total) % total;
+      let x, z, dx, dz;
+      if (d < L) {
+        x = cx - r; z = czS - d; dx = 0; dz = -1;
+      } else if (d < L + arc) {
+        const u = (d - L) / r;
+        x = cx - r * Math.cos(u); z = czN - r * Math.sin(u);
+        dx = Math.sin(u); dz = -Math.cos(u);
+      } else if (d < 2 * L + arc) {
+        const k = d - L - arc;
+        x = cx + r; z = czN + k; dx = 0; dz = 1;
+      } else {
+        const u = (d - 2 * L - arc) / r;
+        x = cx + r * Math.cos(u); z = czS + r * Math.sin(u);
+        dx = -Math.sin(u); dz = Math.cos(u);
+      }
+      // Local forklift forward (forks) points along -X; rotating (-1, 0, 0) by yaw around +Y gives (-cos, 0, sin).
+      return { x: x, z: z, yaw: Math.atan2(dz, -dx) };
+    }
+
     function prepareFloor(spaceRoot) {
+      const pressRamByIndex = {};
       spaceRoot.traverse(function (o) {
         if (!o.isMesh) return;
         const m = o.material;
@@ -293,8 +418,205 @@
         const a = /^plant_floor_andon_(red|yellow|green)$/.exec(o.name || "");
         if (a) floor.andon[a[1]] = { mat: m, base: m.emissiveIntensity };
         const r = /^plant_floor_press_(\d)_ram$/.exec(o.name || "");
-        if (r) floor.rams.push({ obj: o, y0: o.position.y, phase: Number(r[1]) * 0.17 });
+        if (r) {
+          const entry = { obj: o, y0: o.position.y, phase: Number(r[1]) * 0.17, index: Number(r[1]) };
+          floor.rams.push(entry);
+          pressRamByIndex[entry.index] = entry;
+        }
       });
+
+      // 1. Overhead bridge crane: separate the moving bridge/hoist/pendant (z around -51) from the static runway rails.
+      const craneNode = spaceRoot.getObjectByName("plant_floor_crane");
+      if (craneNode) {
+        const bridge = new THREE.Group();
+        bridge.name = "plant_floor_crane_bridge";
+        bridge.userData.noMerge = true;
+        const craneMeshes = [];
+        craneNode.traverse(function (c) { if (c.isMesh) craneMeshes.push(c); });
+        craneMeshes.forEach(function (mesh) {
+          const origGeo = mesh.geometry;
+          const parts = splitGeometryByTriangleZ(origGeo, -52.5, -49.5, 3.0);
+          if (!parts.moving) return;
+          if (!parts.staticGeo) {
+            bridge.add(mesh);
+          } else {
+            owned.geos.add(origGeo);
+            owned.geos.add(parts.staticGeo);
+            owned.geos.add(parts.moving);
+            mesh.geometry = parts.staticGeo;
+            const mv = new THREE.Mesh(parts.moving, mesh.material);
+            mv.name = (mesh.name || "plant_floor_crane") + "_bridge";
+            mv.castShadow = mesh.castShadow;
+            mv.receiveShadow = mesh.receiveShadow;
+            bridge.add(mv);
+          }
+        });
+        ["plant_floor_crane_rating_n", "plant_floor_crane_rating_s"].forEach(function (nm) {
+          const sign = spaceRoot.getObjectByName(nm);
+          if (sign) bridge.add(sign);
+        });
+        // Pulsing amber travel beacon mounted on the south underside of the bridge girder.
+        const beaconGeo = new THREE.CylinderGeometry(0.075, 0.085, 0.13, 12);
+        const beaconMat = new THREE.MeshStandardMaterial({
+          name: "pf_crane_beacon", color: 0xd87a10, emissive: 0xff9a18, emissiveIntensity: 0.2, roughness: 0.28, metalness: 0.1
+        });
+        owned.geos.add(beaconGeo);
+        owned.mats.add(beaconMat);
+        const beaconMesh = new THREE.Mesh(beaconGeo, beaconMat);
+        beaconMesh.name = "plant_floor_crane_beacon";
+        beaconMesh.position.set(-6.6, 8.07, -50.42);
+        bridge.add(beaconMesh);
+        const beaconLight = new THREE.PointLight(0xff9c1c, 0, 14, 2);
+        beaconLight.position.set(-6.6, 7.92, -50.42);
+        bridge.add(beaconLight);
+        lights.push(beaconLight);
+        spaceRoot.add(bridge);
+        // Traverse between dz = -5.5 (z = -56.5) and dz = +3.5 (z = -47.5), starting at dz = 0 (z = -51.0).
+        floor.crane = {
+          bridge: bridge, beaconMat: beaconMat, beaconLight: beaconLight,
+          phase: Math.asin(1 / 4.5), speedBlend: 0, centerDz: -1.0, ampDz: 4.5, omega: 0.24
+        };
+      }
+
+      // 2. Rear-aisle forklift: pivot around its baked origin (-18.4, 0, -22.6) with its decals, strobe, and headlights.
+      const fkNode = spaceRoot.getObjectByName("plant_floor_forklift");
+      if (fkNode) {
+        const pivot = new THREE.Group();
+        pivot.name = "plant_floor_forklift_pivot";
+        pivot.userData.noMerge = true;
+        const inner = new THREE.Group();
+        inner.position.set(18.4, 0, 22.6);
+        pivot.add(inner);
+        inner.add(fkNode);
+        ["plant_floor_forklift_brand_back", "plant_floor_forklift_brand_l", "plant_floor_forklift_brand_r", "plant_floor_forklift_capacity"].forEach(function (nm) {
+          const dec = spaceRoot.getObjectByName(nm);
+          if (dec) inner.add(dec);
+        });
+        let strobeMat = null;
+        let headMat = null;
+        fkNode.traverse(function (c) {
+          if (!c.isMesh || !c.material) return;
+          const m = c.material;
+          if (m.name === "pf_strobe_amber") {
+            const cl = m.clone();
+            cl.emissive = new THREE.Color(0xff9a16);
+            cl.emissiveIntensity = 0.25;
+            owned.mats.add(cl);
+            c.material = cl;
+            strobeMat = cl;
+          } else if (m.name === "pi_plastic" && c.geometry) {
+            c.geometry.computeBoundingBox();
+            const bb = c.geometry.boundingBox;
+            if (bb && bb.min.y > 1.45 && bb.max.y < 1.8 && bb.max.x < -18.9) {
+              const cl = m.clone();
+              cl.emissive = new THREE.Color(0xfff0d0);
+              cl.emissiveIntensity = 0;
+              owned.mats.add(cl);
+              c.material = cl;
+              headMat = cl;
+            }
+          }
+        });
+        const strobeLight = new THREE.PointLight(0xff9c18, 0, 9, 2);
+        strobeLight.position.set(0.72, 2.26, -0.36);
+        pivot.add(strobeLight);
+        lights.push(strobeLight);
+
+        const headLight = new THREE.SpotLight(0xffe6ba, 0, 14, 0.72, 0.85, 2);
+        headLight.position.set(-0.68, 1.62, 0);
+        headLight.target.position.set(-5.8, 0, 0);
+        pivot.add(headLight);
+        pivot.add(headLight.target);
+        lights.push(headLight);
+
+        spaceRoot.add(pivot);
+        const startS = 2.6;
+        const p0 = sampleForkliftPath(startS);
+        pivot.position.set(p0.x, 0, p0.z);
+        pivot.rotation.y = p0.yaw;
+        floor.forklift = {
+          pivot: pivot, strobeMat: strobeMat, headMat: headMat,
+          strobeLight: strobeLight, headLight: headLight,
+          s: startS, speed: 1.5, speedBlend: 0
+        };
+      }
+
+      // 3. Conveyor belt UV scroll texture along the +X bracket direction.
+      const beltsNode = spaceRoot.getObjectByName("plant_floor_belts");
+      if (beltsNode) {
+        const beltTex = createBeltTexture();
+        let beltMat = null;
+        beltsNode.traverse(function (c) {
+          if (!c.isMesh || !c.material) return;
+          if (!beltMat) {
+            beltMat = c.material.clone();
+            beltMat.name = "pf_belt_moving";
+            beltMat.map = beltTex;
+            beltMat.roughness = 0.78;
+            beltMat.needsUpdate = true;
+            owned.mats.add(beltMat);
+          }
+          c.material = beltMat;
+        });
+        if (beltMat) floor.belt = { tex: beltTex, mat: beltMat, speedBlend: 0 };
+      }
+
+      // 4. Rhythmic amber press-cycle strobes synchronized to each press ram bottoming out.
+      const pressXs = [-11.0, -3.5, 4.0, 11.5];
+      if (floor.rams.length) {
+        const baseGeo = new THREE.CylinderGeometry(0.055, 0.06, 0.05, 10);
+        const domeGeo = new THREE.CylinderGeometry(0.045, 0.05, 0.095, 10);
+        const baseMat = new THREE.MeshStandardMaterial({ name: "pf_press_strobe_base", color: 0x242628, roughness: 0.6, metalness: 0.4 });
+        owned.geos.add(baseGeo);
+        owned.geos.add(domeGeo);
+        owned.mats.add(baseMat);
+        pressXs.forEach(function (px, idx) {
+          const ram = pressRamByIndex[idx + 1] || floor.rams[idx];
+          if (!ram) return;
+          const domeMat = new THREE.MeshStandardMaterial({
+            name: "pf_press_strobe_" + (idx + 1), color: 0xd67c14, emissive: 0xff9614, emissiveIntensity: 0.1, roughness: 0.25, metalness: 0.08
+          });
+          owned.mats.add(domeMat);
+          const bx = px + 1.12, by = 3.32, bz = -34.22;
+          const bm = new THREE.Mesh(baseGeo, baseMat);
+          bm.position.set(bx, by, bz);
+          const dm = new THREE.Mesh(domeGeo, domeMat);
+          dm.position.set(bx, by + 0.072, bz);
+          const pl = new THREE.PointLight(0xff9614, 0, 5.5, 2);
+          pl.position.set(bx, by + 0.14, bz + 0.18);
+          spaceRoot.add(bm);
+          spaceRoot.add(dm);
+          spaceRoot.add(pl);
+          lights.push(pl);
+          floor.strobes.push({ ram: ram, mat: domeMat, light: pl });
+        });
+      }
+
+      // 5. Office wall clock hands: pivot existing hands + add a crisp ticking red second hand.
+      const clockHands = spaceRoot.getObjectByName("plant_floor_office_clock_hands");
+      if (clockHands) {
+        const cx = 23.2, cy = 2.2, cz = -20.355;
+        const handPivot = new THREE.Group();
+        handPivot.name = "plant_floor_office_clock_pivot";
+        handPivot.position.set(cx, cy, cz);
+        const handOffset = new THREE.Group();
+        handOffset.position.set(-cx, -cy, -cz);
+        handOffset.add(clockHands);
+        handPivot.add(handOffset);
+
+        const secGeo = new THREE.BoxGeometry(0.004, 0.112, 0.003);
+        secGeo.translate(0, 0.042, 0);
+        const secMat = new THREE.MeshStandardMaterial({ name: "pf_clock_second_hand", color: 0xb8241e, roughness: 0.45, metalness: 0.1 });
+        owned.geos.add(secGeo);
+        owned.mats.add(secMat);
+        const secHand = new THREE.Mesh(secGeo, secMat);
+        secHand.name = "plant_floor_office_clock_second_hand";
+        secHand.position.set(0, 0, 0.004);
+        handPivot.add(secHand);
+
+        spaceRoot.add(handPivot);
+        floor.clock = { pivot: handPivot, secondHand: secHand, t: 0 };
+      }
     }
 
     // 0 = dark before dawn, 1 = overcast day through the clerestory windows.
@@ -319,6 +641,9 @@
       });
     }
     function setSignal(state) {
+      signalState = state || "green";
+      if (roadTraffic && signalState === "red" && roadTraffic.redElapsed < 0) roadTraffic.redElapsed = 0;
+      if (roadTraffic && signalState !== "red") roadTraffic.redElapsed = -1;
       Object.keys(signal).forEach(function (k) { signal[k].mat.emissiveIntensity = k === state ? signal[k].base : 0; });
     }
 
@@ -331,16 +656,78 @@
     }
 
     // The rams stroke while the line runs (20 strokes a minute, each press a little behind the one before) and
-    // settle at the top when it stops.
+    // settle at the top when it stops. Crane, forklift, belts, press strobes, and office clock all tick here.
     function updateFloor(dt) {
-      if (!floor.rams.length) return;
-      floor.t += dt;
+      const hasFloorWork = floor.rams.length || floor.crane || floor.forklift || floor.belt || floor.clock;
+      if (!hasFloorWork) return;
+      const step = Math.min(Math.max(dt || 0, 0), 0.15);
+      floor.t += step;
+      const runTarget = floor.running ? 1 : 0;
+
       floor.rams.forEach(function (r) {
         const cyc = 0.5 - 0.5 * Math.cos(2 * Math.PI * (floor.t / floor.period - r.phase));
+        r.cyc = cyc;
         const cur = r.y0 - r.obj.position.y;
         const target = floor.running ? floor.stroke * cyc : 0;
-        r.obj.position.y = r.y0 - (floor.running ? target : Math.max(0, cur - dt * 0.6));
+        r.obj.position.y = r.y0 - (floor.running ? target : Math.max(0, cur - step * 0.6));
       });
+
+      if (floor.crane) {
+        const C = floor.crane;
+        C.speedBlend += (runTarget - C.speedBlend) * Math.min(1, step * 2.2);
+        C.phase += step * C.omega * C.speedBlend;
+        C.bridge.position.z = C.centerDz + C.ampDz * Math.sin(C.phase);
+        const pulse = 0.5 + 0.5 * Math.sin(floor.t * 6.5);
+        const glow = C.speedBlend * (0.2 + 0.8 * pulse * pulse);
+        C.beaconMat.emissiveIntensity = 0.12 + 5.5 * glow;
+        C.beaconLight.intensity = 18 * glow;
+      }
+
+      if (floor.forklift) {
+        const F = floor.forklift;
+        F.speedBlend += (runTarget - F.speedBlend) * Math.min(1, step * 2.0);
+        if (F.speedBlend > 0.002) {
+          F.s += step * F.speed * F.speedBlend;
+          const p = sampleForkliftPath(F.s);
+          F.pivot.position.set(p.x, 0, p.z);
+          F.pivot.rotation.y = p.yaw;
+        }
+        // Rotating-beacon double-flash waveform when moving; dims cleanly during all-hands halt.
+        const rot = (floor.t * 2.2) % 1;
+        const flash = Math.pow(Math.max(0, Math.sin(rot * Math.PI * 2)), 4) + 0.55 * Math.pow(Math.max(0, Math.sin((rot + 0.35) * Math.PI * 2)), 6);
+        const strobePower = F.speedBlend * Math.min(1, flash);
+        if (F.strobeMat) F.strobeMat.emissiveIntensity = 0.12 + 8.0 * strobePower;
+        F.strobeLight.intensity = 28 * strobePower;
+        F.headLight.intensity = 75 * F.speedBlend;
+        if (F.headMat) F.headMat.emissiveIntensity = 2.4 * F.speedBlend;
+      }
+
+      if (floor.belt) {
+        const B = floor.belt;
+        B.speedBlend += (runTarget - B.speedBlend) * Math.min(1, step * 3.0);
+        if (B.speedBlend > 0.001) {
+          // 0.18 m/s bracket speed * 4 repeats/m = 0.72 UV units/sec toward +X.
+          B.tex.offset.x = (B.tex.offset.x - step * 0.72 * B.speedBlend) % 1;
+        }
+      }
+
+      if (floor.strobes.length) {
+        floor.strobes.forEach(function (st) {
+          const cyc = st.ram.cyc || 0;
+          const pulse = floor.running ? Math.pow(cyc, 6) : 0;
+          st.mat.emissiveIntensity = 0.12 + 6.5 * pulse;
+          st.light.intensity = 14 * pulse;
+        });
+      }
+
+      if (floor.clock) {
+        floor.clock.t += step;
+        const sec = Math.floor(floor.clock.t);
+        const frac = floor.clock.t - sec;
+        const tick = sec + Math.min(1, frac / 0.12);
+        floor.clock.secondHand.rotation.z = -(tick % 60) * (Math.PI * 2 / 60);
+        floor.clock.pivot.rotation.z = -(floor.clock.t / 3600) * Math.PI * 2;
+      }
     }
 
     function addLight(l, x, y, z) {
@@ -444,16 +831,32 @@
     }
 
     // Parked with the engine off: no lamp glows, no transmission pass for the glass.
+    // Mirror glass stays opaque with crisp metallic reflection instead of turning see-through.
     function prepareCar(obj) {
       obj.traverse(function (o) {
         if (!o.isMesh) return;
         o.castShadow = true;
         o.receiveShadow = true;
+        const on = (o.name || "").toLowerCase();
         (Array.isArray(o.material) ? o.material : [o.material]).forEach(function (m) {
+          if (!m) return;
+          const mn = (m.name || "").toLowerCase();
           if (/lamp|bulb|lens/.test(m.name || "") && m.emissive) m.emissiveIntensity = 0;
+          const isMirror = mn.indexOf("mirror") !== -1 || (on.indexOf("mirror") !== -1 && mn.indexOf("glass") !== -1);
+          if (isMirror) {
+            m.transmission = 0;
+            m.transparent = false;
+            m.opacity = 1;
+            m.depthWrite = true;
+            m.metalness = 0.96;
+            m.roughness = 0.04;
+            m.envMapIntensity = 1.3;
+            m.needsUpdate = true;
+            return;
+          }
           // The player's car and its repainted copies have cabins to see into; the period cars have none, so their
           // glass stays opaque (dark and glossy).
-          if ((m.name || "").indexOf("glass") !== -1 && m.name !== "pc_glass") {
+          if (mn.indexOf("glass") !== -1 && m.name !== "pc_glass") {
             m.transmission = 0;
             m.transparent = true;
             m.opacity = Math.min(m.opacity, 0.35);
@@ -466,7 +869,7 @@
     // Roger's car is one car in the garage, the lot and the drive (PR12): its paint gets the garage's treatment
     // (no clear-coat swirl map, sun-faded upper panels from garage_lighting.js weatherCarPaint).
     function weatherPaint(root) {
-      const GL = window.EPIPHANY_GARAGE_LIGHTING;
+      const GL = typeof window !== "undefined" ? window.EPIPHANY_GARAGE_LIGHTING : null;
       root.traverse(function (o) {
         const m = o.isMesh && o.material;
         if (!m || m.name !== "gw_car_paint" || m.userData.weathered) return;
@@ -476,6 +879,7 @@
     }
 
     function placePlayerCar(carScene, contract) {
+      playerCarObj = carScene;
       const hood = carScene.getObjectByName("car_hood");
       if (hood) hood.quaternion.identity();
       ["hood_prop_rod", "hood_prop_rod_pivot"].forEach(function (n) {
@@ -706,6 +1110,141 @@
       group.add(parked);
     }
 
+    // Moving morning road traffic: 5 varied westbound oncoming vehicles in the opposite lane (z = 51.7) plus 2
+    // cross-traffic vehicles rolling through the crossroad intersection (x = 560) once the signal turns red.
+    function placeRoadTraffic(variantsScene) {
+      if (!variantsScene || !handle.road || lightKey !== "morning") return;
+      const trafficRoot = new THREE.Group();
+      trafficRoot.name = "plant_road_traffic";
+      let sharedLampMat = null;
+
+      function prepTrafficCar(spec) {
+        const car = variantCar(variantsScene, spec);
+        if (!car) return null;
+        car.name = spec.name;
+        prepareCar(car);
+        car.traverse(function (o) {
+          if (!o.isMesh || !o.material || o.material.name !== "pc_glass") return;
+          if (!sharedLampMat) {
+            sharedLampMat = o.material.clone();
+            sharedLampMat.name = "pc_glass_traffic_lamps";
+            sharedLampMat.emissive = new THREE.Color(1, 1, 1);
+            sharedLampMat.emissiveIntensity = 2.6;
+            sharedLampMat.onBeforeCompile = function (sh) {
+              sh.fragmentShader = sh.fragmentShader.replace("vec3 totalEmissiveRadiance = emissive;",
+                "vec3 totalEmissiveRadiance = emissive * vColor.rgb * step(0.15, max(vColor.r, max(vColor.g, vColor.b)));");
+            };
+            owned.mats.add(sharedLampMat);
+          }
+          o.material = sharedLampMat;
+        });
+        trafficRoot.add(car);
+        return car;
+      }
+
+      const oncomingSpecs = [
+        { name: "plant_road_traffic_on_0", class: "pickup", paint: "#6e2c26", x: 375, speed: 12.0 },
+        { name: "plant_road_traffic_on_1", class: "midsize90", paint: "#c8c4b8", x: 438, speed: 11.5 },
+        { name: "plant_road_traffic_on_2", class: "workvan", paint: "#e0dfd8", x: 496, speed: 11.0 },
+        { name: "plant_road_traffic_on_3", class: "compact", paint: "#2c4259", x: 548, speed: 10.5 },
+        { name: "plant_road_traffic_on_4", class: "minivan", paint: "#3f5946", x: 260, speed: 11.5 }
+      ];
+      const oncoming = [];
+      oncomingSpecs.forEach(function (sp) {
+        const car = prepTrafficCar(sp);
+        if (!car) return;
+        car.position.set(sp.x, 0, 51.7);
+        car.rotation.y = Math.PI / 2; // nose toward -X (westbound)
+        oncoming.push({ car: car, x: sp.x, speed: sp.speed, active: true });
+      });
+
+      const crossSpecs = [
+        { name: "plant_road_traffic_cross_s", class: "fullsize", paint: "#6b242a", x: 558.15, zStart: 42.5, zWrap: -28.0, zEnd: 130.0, dir: 1, yaw: Math.PI, speed: 11.0, delay: 0.45 },
+        { name: "plant_road_traffic_cross_n", class: "suv_small", paint: "#d8d5cc", x: 561.85, zStart: 86.0, zWrap: 132.0, zEnd: -35.0, dir: -1, yaw: 0, speed: 10.5, delay: 0.65 }
+      ];
+      const cross = [];
+      crossSpecs.forEach(function (sp) {
+        const car = prepTrafficCar(sp);
+        if (!car) return;
+        car.position.set(sp.x, 0, sp.zStart);
+        car.rotation.y = sp.yaw;
+        cross.push({
+          car: car, x: sp.x, z: sp.zStart, zStart: sp.zStart, zWrap: sp.zWrap, zEnd: sp.zEnd,
+          dir: sp.dir, maxSpeed: sp.speed, v: 0, delay: sp.delay
+        });
+      });
+
+      group.add(trafficRoot);
+      roadTraffic = {
+        root: trafficRoot, oncoming: oncoming, cross: cross,
+        redElapsed: signalState === "red" ? 0 : -1, minX: 110, respawnX: 553
+      };
+    }
+
+    function updateRoadTraffic(dt) {
+      if (!roadTraffic) return;
+      const step = Math.min(Math.max(dt || 0, 0), 0.15);
+      const T = roadTraffic;
+      const playerX = playerCarObj ? playerCarObj.position.x : -20;
+
+      // Westbound oncoming lane (z = 51.7): clear of Roger's eastbound lane (z = 55.6) and parked oncoming SUV (x = 568.95).
+      T.oncoming.forEach(function (item) {
+        if (item.active) {
+          item.x -= item.speed * step;
+          if (item.x < T.minX) {
+            item.active = false;
+            item.car.visible = false;
+          } else {
+            item.car.position.x = item.x;
+          }
+        }
+        if (!item.active && signalState === "green" && playerX < T.respawnX - 70) {
+          let blocked = false;
+          for (let i = 0; i < T.oncoming.length; i++) {
+            const other = T.oncoming[i];
+            if (other !== item && other.active && Math.abs(other.x - T.respawnX) < 48) { blocked = true; break; }
+          }
+          if (!blocked) {
+            item.x = T.respawnX;
+            item.active = true;
+            item.car.visible = true;
+            item.car.position.x = item.x;
+          }
+        }
+      });
+
+      // Cross-traffic on crossroad (x = 560, lanes at 558.15 southbound and 561.85 northbound): rolls through on red.
+      if (signalState === "red") {
+        T.redElapsed = T.redElapsed < 0 ? 0 : T.redElapsed + step;
+      } else {
+        T.redElapsed = -1;
+      }
+      T.cross.forEach(function (c) {
+        const go = signalState === "red" && T.redElapsed >= c.delay;
+        const inIntersection = c.z > 45 && c.z < 65;
+        if (go || inIntersection) {
+          c.v = Math.min(c.maxSpeed, c.v + 5.0 * step);
+          c.z += c.dir * c.v * step;
+          if ((c.dir > 0 && c.z > c.zEnd) || (c.dir < 0 && c.z < c.zEnd)) {
+            if (signalState === "red") {
+              c.z = c.zWrap;
+              c.v = c.maxSpeed * 0.7;
+            } else {
+              c.z = c.zStart;
+              c.v = 0;
+            }
+          }
+          c.car.position.z = c.z;
+        } else {
+          c.v = Math.max(0, c.v - 6.0 * step);
+          if (c.v > 0.01) {
+            c.z += c.dir * c.v * step;
+            c.car.position.z = c.z;
+          }
+        }
+      });
+    }
+
     function worldSpawn(contract) {
       const n = nodes[def.spawnNode];
       if (!n) return { x: def.origin[0], z: def.origin[1] + 2, yaw: 0, pitch: 0 };
@@ -727,6 +1266,25 @@
       toWorld: function (x, z) { return { x: x + def.origin[0], z: z + def.origin[1] }; },
       // The 5:41 arrival's progress (night lot only): meters driven of total; parkedFor >= 0 once stopped.
       get arrival() { return arrival ? { s: arrival.s, total: arrival.total, parkedFor: arrival.parkedFor } : null; },
+      // Floor machinery telemetry (floor only): crane dz, forklift pose, belt offset, clock angle.
+      get floorState() {
+        return {
+          running: floor.running,
+          craneZ: floor.crane ? floor.crane.bridge.position.z : null,
+          forklift: floor.forklift ? { x: floor.forklift.pivot.position.x, z: floor.forklift.pivot.position.z, yaw: floor.forklift.pivot.rotation.y, strobe: floor.forklift.strobeLight.intensity } : null,
+          beltOffsetX: floor.belt ? floor.belt.tex.offset.x : null,
+          clockSecAngle: floor.clock ? floor.clock.secondHand.rotation.z : null
+        };
+      },
+      // Morning road traffic telemetry (morning lot only).
+      get trafficState() {
+        if (!roadTraffic) return null;
+        return {
+          signal: signalState,
+          oncoming: roadTraffic.oncoming.map(function (c) { return { name: c.car.name, x: c.x, z: c.car.position.z, visible: c.car.visible }; }),
+          cross: roadTraffic.cross.map(function (c) { return { name: c.car.name, x: c.x, z: c.z, v: c.v }; })
+        };
+      },
       // Floor only (no-ops elsewhere).
       setDaylight: function (f) { setDaylight(f); },
       setAndon: function (state) { setAndon(state); },
@@ -735,6 +1293,7 @@
       setSignal: function (state) { setSignal(state); },
       update: function (dt) {
         if (arrival && !disposed) updateArrival(dt);
+        if (roadTraffic && !disposed) updateRoadTraffic(dt);
         if (!disposed) updateFloor(dt);
         if (!flicker || disposed) return;
         // A failing T8: steady for a few seconds, then a short burst of dips.
@@ -779,7 +1338,6 @@
         handle.contract = contract;
         handle.collision = shiftCollision(res[2], def.origin[0], def.origin[1]);
         prepareMaterials(spaceRoot);
-        prepareFloor(spaceRoot);
         // Everything but the doors (hinge Empties carry an open angle) and the space's keepSeparate nodes is static:
         // batch it by material.
         const keep = new Set(def.keepSeparate || []);
@@ -803,6 +1361,8 @@
         const shadowsOff = spaceRoot.getObjectByName(lightKey === "morning" ? "plant_lot_car_shadows_night" : "plant_lot_car_shadows_morning");
         if (shadowsOff) shadowsOff.visible = false;
         if (PERF && PERF.mergeStaticSceneGroups) PERF.mergeStaticSceneGroups(spaceRoot, { THREE: THREE, keepNames: true, trackGeo: function (g) { owned.geos.add(g); } });
+        track(spaceRoot);
+        prepareFloor(spaceRoot);
         group.add(spaceRoot);
         track(spaceRoot);
         if (res[4]) {
@@ -835,6 +1395,7 @@
           const roadCars = handle.road && handle.road.parkedCars ? handle.road.parkedCars : [];
           placeParked(car.scene, variants ? variants.scene : null, roadCars.length ? { parkedCars: (contract.parkedCars || []).concat(roadCars) } : contract);
           placeArrival(variants ? variants.scene : null, contract);
+          placeRoadTraffic(variants ? variants.scene : null);
           group.updateMatrixWorld(true);
           return handle;
         });

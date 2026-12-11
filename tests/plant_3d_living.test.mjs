@@ -1,0 +1,265 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { createRequire } from "node:module";
+
+const require = createRequire(import.meta.url);
+const PLANT_3D = require("../plant_3d.js");
+const THREE = require("../.cache/three-r187/pkg/node_modules/three");
+
+function makeTriangleGeo(tris) {
+  const geo = new THREE.BufferGeometry();
+  const pos = new Float32Array(tris.length * 9);
+  const uv = new Float32Array(tris.length * 6);
+  const col = new Float32Array(tris.length * 9).fill(1);
+  for (let t = 0; t < tris.length; t++) {
+    for (let v = 0; v < 3; v++) {
+      const p = tris[t][v];
+      const o = t * 9 + v * 3;
+      pos[o] = p[0]; pos[o + 1] = p[1]; pos[o + 2] = p[2];
+      uv[t * 6 + v * 2] = p[0]; uv[t * 6 + v * 2 + 1] = p[2];
+    }
+  }
+  geo.setAttribute("position", new THREE.BufferAttribute(pos, 3));
+  geo.setAttribute("uv", new THREE.BufferAttribute(uv, 2));
+  geo.setAttribute("color", new THREE.BufferAttribute(col, 3));
+  return geo;
+}
+
+function makeMockFloorScene() {
+  const root = new THREE.Group();
+  root.name = "plant_floor";
+
+  // Spawn marker
+  const spawn = new THREE.Object3D();
+  spawn.name = "plant_floor_spawn";
+  spawn.position.set(0.3, 0, -17.6);
+  root.add(spawn);
+
+  // Crane with both long stationary runway rail (-60.2 to -16.6) and moving bridge (-51.5 to -50.5)
+  const crane = new THREE.Group();
+  crane.name = "plant_floor_crane";
+  const mixedGeo = makeTriangleGeo([
+    [[-13, 8, -60.2], [-13, 8, -16.6], [-12.8, 8, -16.6]], // static runway rail
+    [[-13, 8.2, -51.4], [0, 8.2, -51.4], [0, 8.2, -50.6]]  // moving bridge girder
+  ]);
+  const craneMesh = new THREE.Mesh(mixedGeo, new THREE.MeshStandardMaterial({ name: "pi_paint" }));
+  craneMesh.name = "plant_floor_crane_rails_and_wheels";
+  crane.add(craneMesh);
+  const yellowGeo = makeTriangleGeo([
+    [[-13, 8.4, -51.5], [0, 8.4, -51.5], [0, 8.4, -50.5]]
+  ]);
+  const craneYellow = new THREE.Mesh(yellowGeo, new THREE.MeshStandardMaterial({ name: "pf_guard_paint" }));
+  craneYellow.name = "plant_floor_crane_girder";
+  crane.add(craneYellow);
+  root.add(crane);
+
+  const ratingN = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.1, 0.01), new THREE.MeshStandardMaterial({ name: "pi_plastic" }));
+  ratingN.name = "plant_floor_crane_rating_n";
+  root.add(ratingN);
+
+  // Forklift + strobe + brand
+  const fk = new THREE.Group();
+  fk.name = "plant_floor_forklift";
+  const fkBody = new THREE.Mesh(new THREE.BoxGeometry(2, 1.5, 1), new THREE.MeshStandardMaterial({ name: "pf_guard_paint" }));
+  const fkStrobe = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 0.08, 8), new THREE.MeshStandardMaterial({ name: "pf_strobe_amber" }));
+  fk.add(fkBody, fkStrobe);
+  root.add(fk);
+  const fkBrand = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.05, 0.01), new THREE.MeshStandardMaterial({ name: "pi_plastic" }));
+  fkBrand.name = "plant_floor_forklift_brand_back";
+  root.add(fkBrand);
+
+  // Conveyor belts
+  const belts = new THREE.Mesh(new THREE.BoxGeometry(20, 0.1, 0.8), new THREE.MeshStandardMaterial({ name: "pi_plastic" }));
+  belts.name = "plant_floor_belts";
+  root.add(belts);
+
+  // 4 press rams
+  for (let i = 1; i <= 4; i++) {
+    const ram = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshStandardMaterial({ name: "pf_press_paint" }));
+    ram.name = "plant_floor_press_" + i + "_ram";
+    ram.position.set(-11 + (i - 1) * 7.5, 3.5, -36);
+    root.add(ram);
+  }
+
+  // Office clock hands
+  const hands = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.1, 0.01), new THREE.MeshStandardMaterial({ name: "pi_plastic" }));
+  hands.name = "plant_floor_office_clock_hands";
+  root.add(hands);
+
+  return root;
+}
+
+function makeMockVariantsScene() {
+  const root = new THREE.Group();
+  ["compact", "midsize90", "fullsize", "pickup", "minivan", "suv_small", "suv_boxy", "workvan"].forEach((cls) => {
+    const g = new THREE.Group();
+    g.name = "pc_" + cls;
+    const body = new THREE.Mesh(makeTriangleGeo([[[0, 0, -2], [1, 0, 2], [-1, 0, 2]]]), new THREE.MeshStandardMaterial({ name: "pc_paint" }));
+    body.name = "pc_" + cls + "_body";
+    const glass = new THREE.Mesh(new THREE.BoxGeometry(1, 0.5, 2), new THREE.MeshStandardMaterial({ name: "pc_glass" }));
+    glass.name = "pc_" + cls + "_glass";
+    g.add(body, glass);
+    root.add(g);
+  });
+  return root;
+}
+
+function makeMockPlayerCarScene() {
+  const root = new THREE.Group();
+  const prop = new THREE.Group();
+  prop.name = "prop_car";
+  const mirrorL = new THREE.Mesh(new THREE.PlaneGeometry(0.2, 0.12), new THREE.MeshStandardMaterial({ name: "gw_car_mirror_glass", transparent: true, opacity: 0.35, depthWrite: false, metalness: 0.2, roughness: 0.5 }));
+  mirrorL.name = "car_mirror_glass_l";
+  const mirrorInt = new THREE.Mesh(new THREE.PlaneGeometry(0.2, 0.06), new THREE.MeshStandardMaterial({ name: "gw_int_mirror", transparent: true, opacity: 0.5, depthWrite: false }));
+  mirrorInt.name = "car_rearview_mirror";
+  const mirrorHousing = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.14, 0.08), new THREE.MeshStandardMaterial({ name: "gw_car_trim_black", metalness: 0, roughness: 0.6 }));
+  mirrorHousing.name = "car_mirror_l";
+  const windshield = new THREE.Mesh(new THREE.PlaneGeometry(1.4, 0.7), new THREE.MeshStandardMaterial({ name: "gw_car_glass", opacity: 0.9 }));
+  windshield.name = "car_glass_windshield";
+  prop.add(mirrorL, mirrorInt, mirrorHousing, windshield);
+  root.add(prop);
+  return root;
+}
+
+test("SPACES.plant_floor.keepSeparate protects crane, forklift, belts, and clock hands", () => {
+  const keep = new Set(PLANT_3D.SPACES.plant_floor.keepSeparate);
+  for (const name of [
+    "plant_floor_crane", "plant_floor_crane_rating_n", "plant_floor_crane_rating_s",
+    "plant_floor_forklift", "plant_floor_forklift_brand_back", "plant_floor_forklift_brand_l",
+    "plant_floor_forklift_brand_r", "plant_floor_forklift_capacity",
+    "plant_floor_belts", "plant_floor_office_clock_hands"
+  ]) {
+    assert.ok(keep.has(name), "Missing keepSeparate node: " + name);
+  }
+});
+
+test("plant_floor animates crane, forklift, belts, press strobes, clock hands and pauses cleanly", async () => {
+  const origFetch = globalThis.fetch;
+  globalThis.fetch = async () => ({
+    ok: true,
+    json: async () => ({ x0: -26, z0: -60, footprints: {} })
+  });
+  try {
+    const scene = new THREE.Scene();
+    const floorScene = makeMockFloorScene();
+    const loader = { load: (_url, onLoad) => onLoad({ scene: floorScene }) };
+    const handle = await PLANT_3D.mount("plant_floor", { THREE, scene, renderer: null, loader });
+
+    const s0 = handle.floorState;
+    assert.equal(s0.running, false);
+    assert.ok(s0.craneZ !== null, "crane bridge initialized");
+    assert.ok(s0.forklift !== null, "forklift rig initialized");
+    assert.ok(s0.beltOffsetX !== null, "conveyor belt texture initialized");
+
+    // Verify crane runway rail remained stationary while bridge split into separate group
+    const bridge = handle.root.getObjectByName("plant_floor_crane_bridge");
+    assert.ok(bridge, "bridge group exists");
+    const staticRail = handle.root.getObjectByName("plant_floor_crane_rails_and_wheels");
+    assert.ok(staticRail, "stationary crane runway rail preserved");
+    assert.notEqual(staticRail.parent, bridge, "runway rail is not moved with the bridge");
+    assert.ok(staticRail.geometry.index && staticRail.geometry.index.isBufferAttribute && staticRail.geometry.index.array.byteLength > 0, "split crane static geometry has valid BufferAttribute index");
+    const splitBridge = bridge.getObjectByName("plant_floor_crane_rails_and_wheels_bridge");
+    assert.ok(splitBridge && splitBridge.geometry.index && splitBridge.geometry.index.isBufferAttribute && splitBridge.geometry.index.array.byteLength > 0, "split crane bridge geometry has valid BufferAttribute index");
+
+    // Run for 6 seconds with line active
+    handle.setLineRunning(true);
+    for (let i = 0; i < 60; i++) handle.update(0.1);
+    const s6 = handle.floorState;
+    assert.ok(Math.abs(s6.craneZ - s0.craneZ) > 1.5, "crane traversed visibly over 6s");
+    assert.ok(Math.hypot(s6.forklift.x - s0.forklift.x, s6.forklift.z - s0.forklift.z) > 2.0, "forklift patrolled over 6s");
+    assert.ok(s6.forklift.x < -16.5 && s6.forklift.x > -21.0, "forklift stays inside west aisle X bounds");
+    assert.ok(s6.forklift.z < -18.0 && s6.forklift.z > -29.0, "forklift stays inside west aisle Z bounds");
+    assert.notEqual(s6.beltOffsetX, s0.beltOffsetX, "conveyor belt UV offset scrolled");
+    assert.notEqual(s6.clockSecAngle, s0.clockSecAngle, "office clock second hand ticked");
+
+    // Halt line (all-hands) and verify crane and forklift settle to a stop
+    handle.setLineRunning(false);
+    for (let i = 0; i < 40; i++) handle.update(0.1);
+    const sPause1 = handle.floorState;
+    for (let i = 0; i < 10; i++) handle.update(0.1);
+    const sPause2 = handle.floorState;
+    assert.ok(Math.abs(sPause2.craneZ - sPause1.craneZ) < 0.05, "crane pauses when line stops");
+    assert.ok(Math.hypot(sPause2.forklift.x - sPause1.forklift.x, sPause2.forklift.z - sPause1.forklift.z) < 0.05, "forklift halts when line stops");
+
+    handle.dispose();
+    assert.equal(scene.children.length, 0, "scene cleaned on dispose");
+  } finally {
+    globalThis.fetch = origFetch;
+  }
+});
+
+test("plant_lot morning fixes wing mirror glass and animates oncoming and cross-traffic cleanly", async () => {
+  const origFetch = globalThis.fetch;
+  globalThis.fetch = async (url) => ({
+    ok: true,
+    json: async () => {
+      if (url.includes("plant_lot.json")) {
+        return { playerCar: { pos: [-20.95, 0, 23.45], yawDeg: 0 }, parkedCars: [] };
+      }
+      if (url.includes("plant_road.json")) {
+        return { road: { crossRoadX: 560, eastboundLaneZ: 55.6 }, parkedCars: [] };
+      }
+      return { x0: -50, z0: 0, footprints: {} };
+    }
+  });
+  try {
+    const scene = new THREE.Scene();
+    const loader = {
+      load: (url, onLoad) => {
+        if (url.includes("garage_car.glb")) return onLoad({ scene: makeMockPlayerCarScene() });
+        if (url.includes("plant_cars.glb")) return onLoad({ scene: makeMockVariantsScene() });
+        const g = new THREE.Group();
+        const sp = new THREE.Object3D();
+        sp.name = "plant_lot_player_stand";
+        g.add(sp);
+        return onLoad({ scene: g });
+      }
+    };
+    const handle = await PLANT_3D.mount("plant_lot", { THREE, scene, renderer: null, loader, timeOfDay: "morning" });
+
+    // 1. Verify wing mirror & interior mirror glass are opaque metallic, housing stays matte, windshield stays transparent
+    const mirrorL = handle.nodes.car_mirror_glass_l;
+    assert.equal(mirrorL.material.transparent, false);
+    assert.equal(mirrorL.material.depthWrite, true);
+    assert.equal(mirrorL.material.metalness, 0.96);
+    assert.equal(mirrorL.material.roughness, 0.04);
+    assert.equal(mirrorL.material.envMapIntensity, 1.3);
+
+    const mirrorInt = handle.nodes.car_rearview_mirror;
+    assert.equal(mirrorInt.material.transparent, false);
+    assert.equal(mirrorInt.material.depthWrite, true);
+    assert.equal(mirrorInt.material.metalness, 0.96);
+
+    const housing = handle.nodes.car_mirror_l;
+    assert.equal(housing.material.metalness, 0, "mirror housing trim stays non-metallic");
+
+    const windshield = handle.nodes.car_glass_windshield;
+    assert.equal(windshield.material.transparent, true, "windshield stays transparent");
+    assert.equal(windshield.material.depthWrite, false);
+
+    // 2. Verify moving road traffic: 5 oncoming cars in westbound lane (z=51.7), 2 cross-traffic cars at x=558.15/561.85
+    const t0 = handle.trafficState;
+    assert.equal(t0.oncoming.length, 5);
+    assert.equal(t0.cross.length, 2);
+    t0.oncoming.forEach((c) => assert.equal(c.z, 51.7, "oncoming traffic stays in westbound lane, clear of Roger (z=55.6)"));
+
+    // Green light: oncoming traffic drives west, cross-traffic waits clear of intersection
+    for (let i = 0; i < 30; i++) handle.update(0.1);
+    const tGreen = handle.trafficState;
+    assert.ok(tGreen.oncoming[0].x < t0.oncoming[0].x - 30, "oncoming vehicle drove west during green");
+    assert.equal(tGreen.cross[0].z, t0.cross[0].z, "cross-traffic waits during green light");
+
+    // Red light: cross-traffic accelerates cleanly across the intersection
+    handle.setSignal("red");
+    for (let i = 0; i < 40; i++) handle.update(0.1);
+    const tRed = handle.trafficState;
+    assert.ok(tRed.cross[0].z > 55, "southbound cross-traffic rolled through intersection on red");
+    assert.ok(tRed.cross[1].z < 65, "northbound cross-traffic rolled through intersection on red");
+    assert.ok(Math.abs(tRed.cross[0].x - 558.15) < 0.01 && Math.abs(tRed.cross[1].x - 561.85) < 0.01);
+
+    handle.dispose();
+    assert.equal(scene.children.length, 0, "scene cleaned on dispose");
+  } finally {
+    globalThis.fetch = origFetch;
+  }
+});
