@@ -77,6 +77,12 @@ async function checkWorld(step, want) {
   expect(s.lidClosed === (e.shipBox === "sealed"), step, "lid closed=" + s.lidClosed + " state=" + e.shipBox);
   expect(s.lidOnBox !== false, step, "the closed lid or the tape is drawn away from the box");
   expect(s.shipTape === (e.shipBox === "sealed"), step, "tape drawn=" + s.shipTape + " state=" + e.shipBox);
+  if (s.packing) {
+    for (const k of Object.keys(s.packing)) {
+      const want = e.packing[k] ? (e.shipBox === "gone" ? "hidden" : "seat") : "out";
+      expect(s.packing[k] === want, step, k + " drawn " + s.packing[k] + ", state wants " + want);
+    }
+  }
   expect(s.courierReceipt === e.courierReceipt, step, "receipt drawn=" + s.courierReceipt + " state=" + e.courierReceipt);
   expect(!s.boxValve || e.boxValve, step, "valve drawn in the box but state says " + e.valveAt);
   const drawn = [s.benchValve, s.dynoValve, s.boxValve].filter(Boolean).length;

@@ -6337,7 +6337,8 @@ window.EPI_BOOT = (function () {
         // (the merge would also prune the empties, which carry no mesh).
         PACK_NODE_NAMES.forEach(function (n) { const node = root.getObjectByName(n); if (node) node.userData.dynamic = true; });
         optimizeGarageShell(root, [glbDynoNeedle, glbDynoFluid, glbShipBox, glbShipLid, glbPhoneHandset]);
-        if (SIM.isHandPackEnabled()) setupPackBench(root);
+        // The bench is inert without hand-packing (packBenchLive); its rest poses also draw a box packed by the Pack button.
+        setupPackBench(root);
         // The aim ray's trees build on idle time behind the loading screen, which waits for them
         expectGarageAsset("occluders");
         Promise.resolve(FP.prepareOccluders(root)).then(function () { garageAssetDone("occluders"); }, function () { garageAssetDone("occluders"); });
@@ -7086,15 +7087,18 @@ window.EPI_BOOT = (function () {
     shipGroup.visible = boxHere;
     if (glbShipBox) glbShipBox.visible = boxHere;
     const glbBox = glbShipBox && glbGarageLoaded;
-    // prop_ship_lid holds the four flaps: a box packed by hand stays closed by them once sealed.
-    const handBox = !!packBench && SIM.isHandPackEnabled();
-    if (glbShipLid) glbShipLid.visible = boxHere && (!sealed || handBox);
+    // prop_ship_lid holds the four flaps: garage.glb's box closes with them and its own tape strip (packRestPoses),
+    // whether it was packed by hand or with the Pack button.
+    const flapBox = !!packBench;
+    if (glbShipLid) glbShipLid.visible = boxHere && (!sealed || flapBox);
+    // What is packed rides under box_root, so the box and its contents leave the garage together.
+    if (flapBox) packN.box_root.visible = boxHere;
     courierReceipt.visible = w.courierReceipt;
     // The packed valve is inside the closed box: it is drawn only while the lid is still closing.
     shipReplicaHolder.visible = w.boxValve && shipPackAnim;
-    // A box packed by hand closes with its own flaps and tape (packRestPoses); the slab lid is the Pack button's.
-    sealedLidPivot.visible = sealed && glbBox && !handBox;
-    shipTape.visible = sealed && (glbBox || !shipPackAnim) && !handBox;
+    // The slab lid and its tape close only a garage.glb box without flaps.
+    sealedLidPivot.visible = sealed && glbBox && !flapBox;
+    shipTape.visible = sealed && (glbBox || !shipPackAnim) && !flapBox;
     if (!shipPackAnim) {
       shipLidPivot.rotation.x = sealed ? 0.0 : -1.65;
       sealedLidPivot.rotation.x = 0.0;
@@ -8332,7 +8336,7 @@ window.EPI_BOOT = (function () {
 
   // Every node where the state says it rests; what a hand holds is left alone.
   function packRestPoses() {
-    if (!packBench || !SIM.isHandPackEnabled()) return;
+    if (!packBench) return;
     const w = WORLD.getGarageWorld(state, { cameraMode: cameraMode }).packing;
     const doneFor = { foam_in: w.foam, valve_boxed: w.valve, card_in: w.card, label_on: w.labeled };
     PACK_ITEMS.forEach(function (it) {
@@ -8344,7 +8348,7 @@ window.EPI_BOOT = (function () {
       }
       if (it.id === "valve") {
         const boxed = doneFor.valve_boxed;
-        obj.visible = boxed ? !w.flapsClosed : packBenchLive();
+        obj.visible = boxed ? !w.flapsClosed || shipPackAnim : packBenchLive();
         if (boxed) packPlace(obj, it.seat, null);
         else { scene.attach(obj); packValveRest(obj.position); obj.quaternion.identity(); }
         return;
@@ -8354,13 +8358,14 @@ window.EPI_BOOT = (function () {
     });
     const flapKnobLive = window.EPIPHANY_PACK_BENCH_ACTIVE;
     PACK_FLAPS.forEach(function (n) {
+      if (shipPackAnim) return; // the Pack button's close poses them (packCloseFlaps)
       const k = packBench.knobs.get(n);
       if (w.flapsClosed) k.value = 1;
       else if (!flapKnobLive) k.value = 0;
       packSetFlap(n, k.value);
     });
     if (!packTapeOn) {
-      packN.tape_strip.visible = !!w.taped;
+      packN.tape_strip.visible = !!w.taped && !shipPackAnim;
       packN.tape_strip.scale.x = 1;
     }
     PACK_ITEMS.forEach(function (it) {
@@ -8369,6 +8374,15 @@ window.EPI_BOOT = (function () {
         const seated = it.step ? !!doneFor[it.step] : packTapeOn;
         if (seated) packBench.markSeated(it.id); else h.state = "rest";
       }
+    });
+  }
+
+  // The Pack button's close: the end flaps fold in the first half, the long flaps over them in the second.
+  function packCloseFlaps(k) {
+    PACK_FLAPS.forEach(function (n) {
+      const v = Math.max(0, Math.min(1, n.indexOf("flap_end") === 0 ? k * 2 : k * 2 - 1));
+      packBench.knobs.get(n).value = v;
+      packSetFlap(n, v);
     });
   }
 
@@ -10293,9 +10307,11 @@ window.EPI_BOOT = (function () {
       const lidK = lidT * lidT * (3 - 2 * lidT);
       shipLidPivot.rotation.x = -1.65 * (1 - lidK);
       sealedLidPivot.rotation.x = SEALED_LID_OPEN * (1 - lidK);
+      if (packBench) packCloseFlaps(lidK);
       if (lidT >= 1) {
         shipPackAnim = false;
         syncGarageWorld();
+        packRestPoses();
       }
     }
 
@@ -10775,22 +10791,38 @@ window.EPI_BOOT = (function () {
           boxValve: isShownInScene(shipReplicaHolder),
           shipBox: isShownInScene(boxObj),
           shelfShipBox: glbShelfShipBox ? isShownInScene(glbShelfShipBox) : null,
+          // garage.glb's box is shut when its flaps are; the slab lid when it lies flat.
           lidClosed: glbShipBox && glbGarageLoaded
-            ? isShownInScene(sealedLidPivot) && Math.abs(sealedLidPivot.rotation.x) < 0.02
+            ? (packBench
+              ? isShownInScene(glbShipLid) && PACK_FLAPS.every(function (n) { return packBench.knobs.get(n).value >= 1; })
+              : isShownInScene(sealedLidPivot) && Math.abs(sealedLidPivot.rotation.x) < 0.02)
             : Math.abs(shipLidPivot.rotation.x) < 0.02,
           shipLid: glbShipBox && glbGarageLoaded ? (isShownInScene(glbShipLid) || isShownInScene(sealedLidPivot)) : isShownInScene(shipLidPivot),
-          shipTape: isShownInScene(shipTape),
+          shipTape: isShownInScene(packBench ? packN.tape_strip : shipTape),
           // Whether the closed lid and the tape that are drawn actually sit on the box: their centers over its
-          // footprint and their bottoms within 3 cm of its rim. null when neither is drawn.
+          // footprint and their bottoms within 3 cm of its rim (the top of garage.glb's strip, which also runs down
+          // both ends). null when neither is drawn.
           lidOnBox: (function () {
-            const drawn = [sealedLidPivot, shipTape].filter(isShownInScene);
+            const drawn = [sealedLidPivot, shipTape, packBench ? packN.tape_strip : null].filter(function (o) { return o && isShownInScene(o); });
             if (!drawn.length || !isShownInScene(boxObj)) return null;
             const box = new THREE.Box3().setFromObject(boxObj);
             return drawn.every(function (o) {
               const b = new THREE.Box3().setFromObject(o), c = b.getCenter(new THREE.Vector3());
-              return c.x > box.min.x && c.x < box.max.x && c.z > box.min.z && c.z < box.max.z && Math.abs(b.min.y - box.max.y) < 0.03;
+              const y = o === packN.tape_strip ? b.max.y : b.min.y;
+              return c.x > box.min.x && c.x < box.max.x && c.z > box.min.z && c.z < box.max.z && Math.abs(y - box.max.y) < 0.03;
             });
           })(),
+          // Each loose packing item drawn on its seat in the box ("seat", within 5 mm), off it ("out") or not at all
+          // ("hidden"), keyed like WORLD.getGarageWorld(state).packing. null without garage.glb's box.
+          packing: packBench ? (function () {
+            const out = {};
+            [["foam", "foam_insert", "foam_seat"], ["card", "card", "card_seat"], ["labeled", "label", "label_seat"]].forEach(function (r) {
+              const o = packN[r[1]];
+              const at = o.getWorldPosition(new THREE.Vector3()).distanceTo(packN[r[2]].getWorldPosition(new THREE.Vector3()));
+              out[r[0]] = !isShownInScene(o) ? "hidden" : at < 0.005 ? "seat" : "out";
+            });
+            return out;
+          })() : null,
           courierReceipt: isShownInScene(courierReceipt),
           parts: partPlaces
         },

@@ -11,7 +11,9 @@ const { chromium } = require(process.env.PLAYWRIGHT_PATH);
 const BASE = process.argv[2], OUT = process.argv[3], PREFIX = process.argv[4] || "pack";
 const browser = await chromium.launch({ executablePath: "/run/current-system/sw/bin/chromium", headless: true,
   args: ["--use-gl=angle", "--use-angle=vulkan", "--enable-features=Vulkan", "--ignore-gpu-blocklist", "--no-sandbox", "--disable-dev-shm-usage"] });
-const page = await (await browser.newContext({ viewport: { width: 1280, height: 720 } })).newPage();
+const context = await browser.newContext({ viewport: { width: 1280, height: 720 } });
+await context.addInitScript(() => localStorage.setItem("epiphany_dev_prologue", "0"));
+const page = await context.newPage();
 const errs = [];
 page.on("pageerror", (e) => errs.push(e.message));
 page.on("console", (m) => { if (m.type() === "error") errs.push(m.text()); });
