@@ -39,7 +39,18 @@
   "plant_lkr_bench",
   "plant_entrance_men_locker_door",
   "plant_entrance_locker_name",
-  "plant_entrance_locker_clothes"
+  "plant_entrance_locker_clothes",
+  "plant_entrance_allhands_stage",
+  "plant_entrance_allhands_player",
+  "plant_entrance_allhands_dale",
+  "plant_entrance_allhands_crowd_0",
+  "plant_entrance_allhands_crowd_1",
+  "plant_entrance_allhands_crowd_2",
+  "plant_entrance_allhands_crowd_3",
+  "plant_entrance_allhands_crowd_4",
+  "plant_entrance_allhands_crowd_5",
+  "plant_entrance_allhands_crowd_6",
+  "plant_entrance_allhands_crowd_7"
  ],
  "ceilingY": 2.59,
  "rooms": {
@@ -98,6 +109,7 @@
    "plant_int_floor",
    "plant_int_ceiling",
    "plant_int_ceiling_trim",
+   "plant_int_exhaust_grilles",
    "plant_int_troffer_lenses",
    "plant_int_troffer_frames",
    "plant_entrance_floor_mat",
@@ -195,6 +207,16 @@
     -3.0,
     2.54,
     -9.2
+   ],
+   [
+    -6.65,
+    2.54,
+    -7.6
+   ],
+   [
+    -4.25,
+    2.54,
+    -7.45
    ],
    [
     2.9,

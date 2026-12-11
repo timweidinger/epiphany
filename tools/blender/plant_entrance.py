@@ -272,6 +272,32 @@ def brushed_stainless_images(size=256, seed=79):
     return col.astype(np.float32), orm, nrm
 
 
+def oak_wood_images(size=512, seed=83):
+    """Worn varnished red-oak locker bench plank texture: warm amber grain, subtle cathedral arcs, satin varnish."""
+    yy, xx = np.mgrid[0:size, 0:size].astype(np.float32) / size
+    warp = gw.fbm((size, size), 6, seed, 3, periodic=True)
+    fine_x = gw.fbm((size, size), 18, seed + 1, 3, periodic=True)
+    # Longitudinal wood fibers running along X with gentle cathedral ring undulation.
+    rings = np.sin((yy * 18.0 + 1.8 * warp + 0.45 * fine_x) * 2.0 * math.pi) * 0.5 + 0.5
+    rings = rings ** 0.75
+    fibers = np.repeat(gw.fbm((size, 32), 28, seed + 2, 3, periodic=True), size // 32, axis=1)
+    pores = (gw.fbm((size, size), 120, seed + 3, 2, periodic=True) > 0.72).astype(np.float32)
+    wear = gw.fbm((size, size), 5, seed + 4, 3, periodic=True)
+    # Warm honey-amber varnished oak palette (neutralized slightly so vertex colors add plank-to-plank variation).
+    c_light = np.array([0.74, 0.54, 0.32], dtype=np.float32)
+    c_dark = np.array([0.46, 0.30, 0.16], dtype=np.float32)
+    mix_r = np.clip(0.62 * rings + 0.28 * fibers + 0.10 * wear, 0.0, 1.0)[:, :, None]
+    col = c_dark * (1.0 - mix_r) + c_light * mix_r
+    col = col * (1.0 - 0.22 * pores[:, :, None]) * (0.90 + 0.14 * wear[:, :, None])
+    orm = np.ones((size, size, 3), dtype=np.float32)
+    orm[:, :, 0] = np.clip(1.0 - 0.18 * pores - 0.08 * (1.0 - rings), 0.72, 1.0)
+    orm[:, :, 1] = np.clip(0.36 + 0.16 * pores + 0.12 * (1.0 - wear) + 0.06 * fibers, 0.28, 0.62)
+    orm[:, :, 2] = 0.0
+    h = 0.00026 * rings + 0.00014 * fibers - 0.00042 * pores
+    nrm = gw.height_to_normal(h, 1.0)
+    return col.astype(np.float32), orm, nrm
+
+
 def load_label_art(stem, embed_as):
     """Load a pre-rendered texture from tools/label_art/out/<stem>.webp and pack it into the blend."""
     path = os.path.join(gw.REPO_ROOT, "tools", "label_art", "out", f"{stem}.webp")
@@ -661,6 +687,277 @@ def bulletin_atlas_image():
     return atlas[::-1].copy()
 
 
+PROP_ATLAS_N = (1024, 1024)
+PROP_RECTS = {
+    "osha_ppe": (0, 0, 512, 384),
+    "card_0": (512, 0, 640, 384),
+    "card_1": (640, 0, 768, 384),
+    "card_2": (768, 0, 896, 384),
+    "card_3": (896, 0, 1024, 384),
+    "break_sched": (0, 384, 512, 768),
+    "wet_floor": (512, 384, 768, 768),
+    "glasses_lbl": (768, 384, 1024, 480),
+    "earplugs_lbl": (768, 480, 1024, 576),
+    "sugar_lbl": (768, 576, 896, 672),
+    "creamer_lbl": (896, 576, 1024, 672),
+    "coffee_lbl": (768, 672, 1024, 768),
+    "newspaper": (0, 768, 512, 1024),
+    "rack_in": (512, 768, 640, 896),
+    "rack_out": (640, 768, 768, 896),
+    "fire_pull": (768, 768, 1024, 896),
+    "fountain_splash": (512, 896, 1024, 1024),
+}
+
+
+def prop_atlas_image():
+    """1024 x 1024 crisp printed industrial signage, timecards, OSHA plaque, dispenser labels, and break-room graphics."""
+    W, H = PROP_ATLAS_N
+    atlas = np.ones((H, W, 3), dtype=np.float32) * 0.88
+    gc = glyphs()
+    ink = _srgb("#18191b")
+    ink_soft = _srgb("#33363b")
+    ink_red = _srgb("#a81f18")
+    ink_blue = _srgb("#1b407d")
+    ink_green = _srgb("#22583a")
+    safety_yel = _srgb("#e6b619")
+    paper_w = _srgb("#f0ece0")
+
+    def sub_rect(key):
+        x0, y0, x1, y1 = PROP_RECTS[key]
+        return atlas[y0:y1, x0:x1], x1 - x0, y1 - y0
+
+    def fill_grain(sub, hex_c, seed, amp=0.045):
+        sh, sw = sub.shape[:2]
+        n = gw.fbm((sh, sw), 36, seed, 3)
+        sub[:] = np.clip(_srgb(hex_c) * (1.0 - amp * 0.5 + amp * n[:, :, None]), 0.0, 1.0)
+
+    def draw_circle(sub, cx, cy, r, col, thick=None):
+        sh, sw = sub.shape[:2]
+        yy, xx = np.mgrid[0:sh, 0:sw].astype(np.float32)
+        d = np.hypot(xx - cx, yy - cy)
+        mask = (np.abs(d - r) <= thick * 0.5) if thick is not None else (d <= r)
+        sub[mask] = col
+
+    # 1. OSHA Door Plaque: EYE & HEARING PROTECTION REQUIRED BEYOND THIS DOOR
+    s, sw, sh = sub_rect("osha_ppe")
+    fill_grain(s, "#ece9df", 401, 0.03)
+    # Thick outer yellow/black OSHA frame and CAUTION header bar.
+    s[8:sh - 8, 8:sw - 8] = ink
+    s[16:sh - 16, 16:sw - 16] = paper_w
+    s[20:112, 20:sw - 20] = safety_yel
+    s[30:102, 74:sw - 74] = ink
+    s[35:97, 80:sw - 80] = safety_yel
+    gc.draw(s, "CAUTION", sw // 2, 86, 54, ink, bold=True, align="center")
+    # Crisp safety-glasses & hearing-protection icons flanking the upper body.
+    # Left icon: safety goggles silhouette
+    draw_circle(s, 72, 164, 22, ink_blue, thick=6)
+    draw_circle(s, 118, 164, 22, ink_blue, thick=6)
+    s[154:162, 88:102] = ink_blue
+    s[148:156, 46:144] = ink_blue
+    # Right icon: ear protection muff silhouette
+    draw_circle(s, 418, 164, 28, ink_blue, thick=6)
+    s[154:194, 384:402] = ink_blue
+    s[154:194, 434:452] = ink_blue
+    s[172:200, 404:432] = paper_w
+    gc.draw(s, "EYE & HEARING", sw // 2, 166, 32, ink, bold=True, align="center", max_w=228)
+    gc.draw(s, "PROTECTION", sw // 2, 202, 32, ink, bold=True, align="center", max_w=228)
+    s[218:222, 34:sw - 34] = ink
+    gc.draw(s, "REQUIRED BEYOND THIS DOOR", sw // 2, 268, 30, ink_red, bold=True, align="center", max_w=448)
+    gc.draw(s, "SAFETY GLASSES & EARPLUGS PROVIDED BELOW", sw // 2, 314, 20, ink, bold=True, align="center", max_w=452)
+    gc.draw(s, "OSHA 1910.133 / 1910.95  -  HALVORSEN STAMPING", sw // 2, 352, 15, ink_soft, bold=True, align="center", max_w=448)
+    for (rx, ry) in ((26, 26), (sw - 26, 26), (26, sh - 26), (sw - 26, sh - 26)):
+        draw_circle(s, rx, ry, 5, _srgb("#5e6166"))
+
+    # 2. Four staggered Manila Weekly Timecards (visible tops with printed worker names)
+    card_workers = [
+        ("card_0", "114", "HALVORSEN", "L-4"),
+        ("card_1", "118", "NOWAK", "L-4"),
+        ("card_2", "122", "PRICE", "L-2"),
+        ("card_3", "127", "KOWALSKI", "L-1"),
+    ]
+    for ci, (key, num, name, dept) in enumerate(card_workers):
+        s, sw, sh = sub_rect(key)
+        fill_grain(s, "#e2ce98", 410 + ci, 0.05)
+        s[:, :2] = _srgb("#b8a36f")
+        s[:, sw - 2:] = _srgb("#b8a36f")
+        s[:3, :] = _srgb("#cbb680")
+        # Top printed header band (visible sticking out of steel pocket slots!).
+        s[12:15, 8:sw - 8] = ink_green
+        gc.draw(s, f"NO. {num}   {dept}", sw // 2, 32, 13, ink_green, bold=True, align="center", max_w=sw - 14)
+        gc.draw(s, name, sw // 2, 58, 17, ink, bold=True, align="center", max_w=sw - 12)
+        s[68:71, 8:sw - 8] = ink_green
+        gc.draw(s, "WEEK END 10/25", sw // 2, 92, 11, ink_green, bold=True, align="center", max_w=sw - 14)
+        gc.draw(s, "IN        OUT", sw // 2, 118, 11, ink_blue, bold=True, align="center", max_w=sw - 16)
+        s[126:128, 8:sw - 8] = ink_green
+        # Ruled daily punch rows with stamped blue time punches.
+        days = ["M", "T", "W", "T", "F", "S"]
+        for di, dch in enumerate(days):
+            ry = 132 + di * 36
+            s[ry + 34:ry + 36, 8:sw - 8] = _srgb("#6d8c74")
+            s[ry:ry + 36, 26:28] = _srgb("#6d8c74")
+            s[ry:ry + 36, sw // 2 + 8:sw // 2 + 10] = _srgb("#6d8c74")
+            gc.draw(s, dch, 17, ry + 24, 13, ink_green, bold=True, align="center")
+            if di < 4:
+                gc.draw(s, "5:56", 50, ry + 24, 12, ink_blue, bold=True, align="center")
+                gc.draw(s, "2:31", 98, ry + 24, 12, ink_blue, bold=True, align="center")
+
+    # 3. Laminated Break Room Schedule Flyer
+    s, sw, sh = sub_rect("break_sched")
+    fill_grain(s, "#eeebe0", 420, 0.03)
+    # Subtle glossy lamination border around outer 12 px.
+    s[:10, :] = _srgb("#d6d8db")
+    s[sh - 10:, :] = _srgb("#d6d8db")
+    s[:, :10] = _srgb("#d6d8db")
+    s[:, sw - 10:] = _srgb("#d6d8db")
+    s[18:84, 22:sw - 22] = ink_blue
+    gc.draw(s, "BREAK ROOM SCHEDULE", sw // 2, 62, 34, _srgb("#f4f2eb"), bold=True, align="center", max_w=444)
+    gc.draw(s, "HALVORSEN STAMPING  -  ALL SHIFTS", sw // 2, 116, 20, ink_soft, bold=True, align="center", max_w=444)
+    s[128:131, 26:sw - 26] = ink
+    sched = [
+        ("1ST SHIFT START:", "6:00 AM"),
+        ("MORNING BREAK:", "9:00 - 9:15 AM"),
+        ("LUNCH PERIOD:", "11:30 - 12:00 PM"),
+        ("AFTERNOON BREAK:", "2:00 - 2:15 PM"),
+        ("2ND SHIFT LUNCH:", "7:00 - 7:30 PM"),
+    ]
+    for si, (k_t, v_t) in enumerate(sched):
+        ry = 166 + si * 34
+        gc.draw(s, k_t, 32, ry, 19, ink, bold=True)
+        gc.draw(s, v_t, sw - 32, ry, 19, ink_blue, bold=True, align="right")
+        s[ry + 10:ry + 12, 30:sw - 30] = _srgb("#b2b4b8")
+    s[312:360, 26:sw - 26] = ink_red
+    gc.draw(s, "SHUT OFF COFFEE POT AFTER 2ND BREAK", sw // 2, 344, 20, _srgb("#f6f4ee"), bold=True, align="center", max_w=440)
+
+    # 4. Yellow CAUTION WET FLOOR A-frame cone face
+    s, sw, sh = sub_rect("wet_floor")
+    fill_grain(s, "#e6b817", 430, 0.04)
+    s[10:sh - 10, 10:sw - 10] = ink
+    s[16:sh - 16, 16:sw - 16] = safety_yel
+    gc.draw(s, "CAUTION", sw // 2, 68, 42, ink, bold=True, align="center", max_w=212)
+    # Bold black warning triangle in center
+    yy, xx = np.mgrid[0:sh, 0:sw].astype(np.float32)
+    tx0, ty0, t_h = sw * 0.5, 96.0, 128.0
+    in_tri = (yy >= ty0) & (yy <= ty0 + t_h) & (np.abs(xx - tx0) <= (yy - ty0) * 0.58)
+    inner_tri = (yy >= ty0 + 18) & (yy <= ty0 + t_h - 12) & (np.abs(xx - tx0) <= (yy - ty0 - 18) * 0.55)
+    s[in_tri] = ink
+    s[inner_tri] = safety_yel
+    # Simple geometric slipping figure inside triangle
+    draw_circle(s, tx0 + 6, ty0 + 48, 9, ink)
+    s[int(ty0 + 60):int(ty0 + 88), int(tx0 - 4):int(tx0 + 12)] = ink
+    s[int(ty0 + 86):int(ty0 + 96), int(tx0 - 26):int(tx0 + 18)] = ink
+    s[int(ty0 + 96):int(ty0 + 106), int(tx0 + 6):int(tx0 + 34)] = ink
+    s[int(ty0 + 108):int(ty0 + 114), int(tx0 - 42):int(tx0 + 42)] = ink
+    gc.draw(s, "WET FLOOR", sw // 2, 286, 36, ink, bold=True, align="center", max_w=214)
+    gc.draw(s, "SLIPPERY WHEN WET", sw // 2, 326, 18, ink, bold=True, align="center", max_w=214)
+
+    # 5. Dispenser & Coffee-station labels
+    s, sw, sh = sub_rect("glasses_lbl")
+    fill_grain(s, "#f2efe4", 440, 0.025)
+    s[:44, :] = ink_blue
+    gc.draw(s, "SAFETY GLASSES", sw // 2, 33, 24, _srgb("#f6f4ee"), bold=True, align="center", max_w=240)
+    gc.draw(s, "REQUIRED ON PRESS FLOOR", sw // 2, 74, 15, ink, bold=True, align="center", max_w=240)
+
+    s, sw, sh = sub_rect("earplugs_lbl")
+    fill_grain(s, "#f2efe4", 441, 0.025)
+    s[:44, :] = safety_yel
+    gc.draw(s, "EARPLUGS", sw // 2, 34, 28, ink, bold=True, align="center", max_w=236)
+    gc.draw(s, "TURN KNOB FOR FOAM PLUGS", sw // 2, 74, 15, ink, bold=True, align="center", max_w=240)
+
+    s, sw, sh = sub_rect("sugar_lbl")
+    fill_grain(s, "#f0eee6", 442, 0.03)
+    s[8:42, 6:sw - 6] = ink_blue
+    gc.draw(s, "SUGAR", sw // 2, 34, 24, _srgb("#f5f4ee"), bold=True, align="center", max_w=110)
+    gc.draw(s, "PURE CANE", sw // 2, 68, 14, ink_blue, bold=True, align="center", max_w=112)
+
+    s, sw, sh = sub_rect("creamer_lbl")
+    fill_grain(s, "#f3e8c8", 443, 0.03)
+    s[8:42, 6:sw - 6] = ink_red
+    gc.draw(s, "CREAMER", sw // 2, 33, 20, _srgb("#f8f5ea"), bold=True, align="center", max_w=112)
+    gc.draw(s, "NON-DAIRY", sw // 2, 68, 14, ink_red, bold=True, align="center", max_w=112)
+
+    s, sw, sh = sub_rect("coffee_lbl")
+    fill_grain(s, "#a8211a", 444, 0.04)
+    s[8:14, :] = _srgb("#d8aa38")
+    s[sh - 14:sh - 8, :] = _srgb("#d8aa38")
+    gc.draw(s, "GREAT LAKES", sw // 2, 42, 24, _srgb("#f2d06b"), bold=True, align="center", max_w=236)
+    gc.draw(s, "CLASSIC ROAST COFFEE", sw // 2, 74, 18, _srgb("#f7f4ec"), bold=True, align="center", max_w=236)
+
+    # 6. Folded Newspaper Front Page
+    s, sw, sh = sub_rect("newspaper")
+    fill_grain(s, "#dcd8cc", 450, 0.05)
+    s[14:18, 16:sw - 16] = ink
+    gc.draw(s, "MICHIGAN MORNING CHRONICLE", sw // 2, 48, 28, ink, bold=True, align="center", max_w=470)
+    s[56:59, 16:sw - 16] = ink
+    gc.draw(s, "AUTO SUPPLIERS BRACE FOR Q4 ORDERS", sw // 2, 92, 24, ink, bold=True, align="center", max_w=472)
+    # Halftone photo rectangle + 3-column newsprint copy lines.
+    s[108:218, 22:234] = _srgb("#595b5e")
+    s[114:212, 28:228] = _srgb("#7c8085")
+    for ci_col, cx0 in enumerate((250, 376)):
+        for row_i in range(11):
+            ry = 114 + row_i * 11
+            ln_w = 104 if (row_i % 4 != 3) else 72
+            s[ry:ry + 4, cx0:cx0 + ln_w] = _srgb("#4a4c50")
+
+    # 7. Timecard Rack IN / OUT Headers & Fire Alarm Faceplate
+    for key, txt, bg in (("rack_in", "IN", "#1d4a35"), ("rack_out", "OUT", "#7d221c")):
+        s, sw, sh = sub_rect(key)
+        fill_grain(s, bg, 460 if txt == "IN" else 461, 0.03)
+        s[6:sh - 6, 6:sw - 6] = _srgb("#e9e6dc")
+        s[12:sh - 12, 12:sw - 12] = _srgb(bg)
+        gc.draw(s, txt, sw // 2, 82, 48, _srgb("#f5f3ea"), bold=True, align="center", max_w=96)
+
+    s, sw, sh = sub_rect("fire_pull")
+    fill_grain(s, "#b41d16", 465, 0.03)
+    s[6:44, 10:sw - 10] = _srgb("#f4f2ec")
+    gc.draw(s, "FIRE ALARM", sw // 2, 34, 26, _srgb("#a81c16"), bold=True, align="center", max_w=228)
+    gc.draw(s, "PULL DOWN", sw // 2, 84, 24, _srgb("#f4f2ec"), bold=True, align="center", max_w=228)
+    gc.draw(s, "IN CASE OF FIRE", sw // 2, 114, 15, _srgb("#f4f2ec"), bold=True, align="center", max_w=228)
+
+    # 8. Stainless water-spot backing plate for drinking fountain (bright brushed silver matching Elkay basin)
+    s, sw, sh = sub_rect("fountain_splash")
+    yy, xx = np.mgrid[0:sh, 0:sw].astype(np.float32)
+    streak = np.repeat(gw.fbm((sh, 16), 24, 470, 3), sw // 16, axis=1)
+    base_g = 0.84 + 0.05 * (streak - 0.5)
+    col = np.stack([base_g * 0.99, base_g, base_g * 1.01], -1)
+    # Subtle mineral water-spot rings low on the splash plate.
+    rng_sp = np.random.default_rng(471)
+    for _ in range(24):
+        sx = rng_sp.uniform(35, sw - 35)
+        sy = rng_sp.uniform(sh * 0.50, sh - 12)
+        sr = rng_sp.uniform(4, 13)
+        d = np.hypot(xx - sx, yy - sy)
+        ring = np.exp(-((d - sr) / 2.2) ** 2) * rng_sp.uniform(0.05, 0.11)
+        fill = (d < sr).astype(np.float32) * 0.025
+        col = np.clip(col * (1.0 - fill[:, :, None]) + ring[:, :, None] * _srgb("#eceee9"), 0.0, 1.0)
+    s[:] = col
+
+    return atlas[::-1].copy()
+
+
+def allhands_flyer_image():
+    """Crisp 512 x 640 printed ALL-HANDS MEETING flyer (Break room) baked onto plant_entrance_flyer (0..1 UVs)."""
+    W, H = 512, 640
+    n = gw.fbm((H, W), 36, 512, 3)
+    img = np.clip(_srgb("#f2eee2") * (0.96 + 0.05 * n[:, :, None]), 0.0, 1.0)
+    gc = glyphs()
+    ink = _srgb("#191a1d")
+    ink_red = _srgb("#a32018")
+    # Crisp printed border rule and bold industrial typography
+    img[22:26, 28:W - 28] = ink
+    img[H - 26:H - 22, 28:W - 28] = ink
+    img[22:H - 22, 28:32] = ink
+    img[22:H - 22, W - 32:W - 28] = ink
+    gc.draw(img, "ALL-HANDS", W // 2, 118, 56, ink, bold=True, align="center", max_w=424)
+    gc.draw(img, "MEETING", W // 2, 180, 56, ink, bold=True, align="center", max_w=424)
+    img[204:209, 54:W - 54] = ink_red
+    gc.draw(img, "Friday, 9:00 AM", W // 2, 286, 38, ink, bold=True, align="center", max_w=416)
+    gc.draw(img, "Break room", W // 2, 348, 40, ink_red, bold=True, align="center", max_w=416)
+    img[388:391, 76:W - 76] = _srgb("#55585e")
+    gc.draw(img, "Attendance required", W // 2, 476, 30, ink, bold=True, align="center", max_w=410)
+    gc.draw(img, "Management", W // 2, 562, 28, _srgb("#35383e"), bold=True, align="center", max_w=410)
+    return img[::-1].copy()
+
+
 def prism_image(size=256):
     """A12 prismatic acrylic lens lit from behind: a fine grid of pyramids catching the tubes."""
     yy, xx = np.mgrid[0:size, 0:size].astype(np.float32) / size
@@ -694,6 +991,8 @@ def build_materials():
                                 orm=gw.np_image("pi_cork_orm", orm[::2, ::2], "Non-Color"), vertex_color=False, normal_strength=0.65)
     m["notices"] = gw.pbr_material("pi_bulletin_notices", color=gw.np_image("pi_bulletin_notices_color", bulletin_atlas_image()),
                                    roughness=0.88, metallic=0.0, vertex_color=False, double_sided=True)
+    m["allhands_flyer"] = gw.pbr_material("pi_allhands_flyer", color=gw.np_image("pi_allhands_flyer_color", allhands_flyer_image()),
+                                          roughness=0.86, metallic=0.0, vertex_color=False, double_sided=True)
     m["paint"] = gw.worn_paint_material("pi_paint", (0.93, 0.93, 0.93), size=1024, seed=9, dirt=0.25, roughness=0.45, vertex_color=True)
     m["steel"] = gw.pbr_material("pi_steel", base=(0.8, 0.8, 0.8), roughness=0.32, metallic=1.0, vertex_color=True)
     m["brass"] = gw.pbr_material("pi_brass", base=pc.hexc("#c8a048"), roughness=0.26, metallic=0.92, vertex_color=False)
@@ -745,10 +1044,31 @@ def build_materials():
     tex = next(n for n in nt.nodes if n.type == "TEX_IMAGE")
     nt.links.new(tex.outputs["Color"], bsdf.inputs["Emission Color"])
     bsdf.inputs["Emission Strength"].default_value = 1.1
-    m["exit"] = gw.pbr_material("pi_exit_glow", base=(0.8, 0.1, 0.08), roughness=0.3, emission=(1.0, 0.08, 0.05), emission_strength=5.0)
-    m["led_green"] = gw.pbr_material("pi_led_green", base=(0.1, 0.6, 0.2), roughness=0.3, emission=(0.2, 1.0, 0.3), emission_strength=3.0)
+    m["exit"] = gw.pbr_material("pi_exit_glow", base=(0.62, 0.015, 0.012), roughness=0.25, emission=(1.0, 0.03, 0.015), emission_strength=1.8)
+    m["led_green"] = gw.pbr_material("pi_led_green", base=(0.08, 0.55, 0.18), roughness=0.26, emission=(0.18, 0.95, 0.28), emission_strength=1.8)
     m["lcd"] = gw.pbr_material("pi_lcd", base=(0.32, 0.38, 0.30), roughness=0.25, emission=(0.55, 0.68, 0.5), emission_strength=0.6)
-    m["vend_glow"] = gw.pbr_material("pi_vend_glow", base=(0.9, 0.9, 0.85), roughness=0.3, emission=(1.0, 0.97, 0.9), emission_strength=1.4)
+    m["vend_glow"] = gw.pbr_material("pi_vend_glow", base=(0.82, 0.84, 0.84), roughness=0.35, emission=(0.88, 0.92, 0.94), emission_strength=0.45)
+    m["vend_soda"] = gw.pbr_material("pi_vend_soda", base=pc.hexc("#b6201a"), roughness=0.28, emission=(0.75, 0.10, 0.07), emission_strength=0.55)
+    col, orm, nrm = oak_wood_images()
+    m["oak_wood"] = gw.pbr_material("pi_oak_wood", color=gw.np_image("pi_oak_wood_color", col),
+                                    normal=gw.np_image("pi_oak_wood_normal", nrm, "Non-Color"),
+                                    orm=gw.np_image("pi_oak_wood_orm", orm[::2, ::2], "Non-Color"),
+                                    vertex_color=True, normal_strength=0.55)
+    prop_img = gw.np_image("pi_prop_atlas_color", prop_atlas_image())
+    m["prop_atlas"] = gw.pbr_material("pi_prop_atlas", color=prop_img, roughness=0.72, metallic=0.0, vertex_color=False, double_sided=True)
+    m["prop_atlas_gloss"] = gw.pbr_material("pi_prop_atlas_gloss", color=prop_img, roughness=0.26, metallic=0.04, coat=0.45,
+                                            vertex_color=False, double_sided=True)
+    m["fountain_splash"] = gw.pbr_material("pi_fountain_splash", color=prop_img, roughness=0.34, metallic=0.72, vertex_color=False)
+    poly_arr = np.empty((16, 16, 4), dtype=np.float32)
+    poly_arr[:, :, :3] = _srgb("#dce8ef")
+    poly_arr[:, :, 3] = 0.24
+    m["polycarb"] = gw.pbr_material("pi_polycarb", color=gw.np_image("pi_polycarb_color", poly_arr),
+                                    roughness=0.08, metallic=0.0, coat=0.55, alpha=True, double_sided=True)
+    m["chrome"] = gw.pbr_material("pi_chrome", base=(0.90, 0.91, 0.92), roughness=0.10, metallic=0.98, vertex_color=False)
+    m["mirror"] = gw.pbr_material("pi_mirror", base=(0.66, 0.72, 0.74), roughness=0.09, metallic=0.76, coat=0.85, vertex_color=False)
+    m["cast_iron"] = gw.pbr_material("pi_cast_iron", base=(0.11, 0.115, 0.12), roughness=0.58, metallic=0.82, vertex_color=False)
+    m["porcelain"] = gw.pbr_material("pi_porcelain", base=(0.91, 0.91, 0.89), roughness=0.14, metallic=0.0, coat=0.65, vertex_color=False)
+    m["earplug_yellow"] = gw.pbr_material("pi_earplug_yellow", base=pc.hexc("#f0c818"), roughness=0.88, metallic=0.0, vertex_color=False)
     return m
 
 
@@ -800,9 +1120,127 @@ def wall_paint(q):
 DOORS = []
 
 
-def door_leaf(m, name, hinge, width, height, open_deg, side, parent, lite=None, color=None, kick=True, sign=None, swing=90.0):
+def atlas_quad(bm, a, b, c, d, rect_key, mat=0):
+    """Map quad (a=BL, b=BR, c=TR, d=TL counterclockwise from front) onto PROP_RECTS[rect_key] in prop_atlas_image()."""
+    x0, y0, x1, y1 = PROP_RECTS[rect_key]
+    W, H = PROP_ATLAS_N
+    u0, u1 = (x0 + 1.5) / W, (x1 - 1.5) / W
+    v1, v0 = 1.0 - (y0 + 1.5) / H, 1.0 - (y1 - 1.5) / H
+    f = pc.bm_quad(bm, a, b, c, d, mat=mat)
+    uv = bm.loops.layers.uv.verify()
+    for lp, uvp in zip(f.loops, ((u0, v0), (u1, v0), (u1, v1), (u0, v1))):
+        lp[uv].uv = uvp
+    return f
+
+
+def wall_atlas_quad(bm, pos, normal, w, h, rect_key, mat=0, off=0.002):
+    """Wall-aligned quad facing normal=(nx, nz) mapped to PROP_RECTS[rect_key]."""
+    nx, nz = normal
+    ux, uz = nz, -nx
+    cx, cy, cz = pos[0] + nx * off, pos[1], pos[2] + nz * off
+    hw, hh = w * 0.5, h * 0.5
+    a = (cx - ux * hw, cy - hh, cz - uz * hw)
+    b = (cx + ux * hw, cy - hh, cz + uz * hw)
+    c = (cx + ux * hw, cy + hh, cz + uz * hw)
+    d = (cx - ux * hw, cy + hh, cz - uz * hw)
+    return atlas_quad(bm, a, b, c, d, rect_key, mat=mat)
+
+
+def exit_sign_assembly(m, name, pos, normal_z, parent, double_sided=False, stem_top=None):
+    """Illuminated industrial red EXIT sign housing with satin dark-steel stencil face and optional ceiling stems."""
+    cx, cy, cz = pos
+    w, h, d = 0.34, 0.195, 0.058
+
+    def housing(bm):
+        # mat 0: satin white/enamel steel housing, mat 1: brushed stainless trim & ceiling stems, mat 2: dark charcoal stencil plate
+        gw.bm_box(bm, (cx, cy, cz), (w, h, d), mat=0, bevel=0.005, segs=1, uv_scale=1.0)
+        sides = (1, -1) if double_sided else (normal_z,)
+        for sgn in sides:
+            fz = cz + sgn * (d * 0.5 + 0.001)
+            # Dark anodized stencil faceplate so glowing red EXIT letters read with crisp contrast
+            gw.bm_box(bm, (cx, cy, fz), (w - 0.022, h - 0.022, 0.003), mat=2, uv_scale=1.0)
+            for dy in (-h * 0.47, h * 0.47):
+                gw.bm_box(bm, (cx, cy + dy, fz + sgn * 0.001), (w, 0.012, 0.005), mat=1, uv_scale=1.0)
+            for dx in (-w * 0.47, w * 0.47):
+                gw.bm_box(bm, (cx + dx, cy, fz + sgn * 0.001), (0.012, h, 0.005), mat=1, uv_scale=1.0)
+        if stem_top is not None and stem_top > cy + h * 0.5 + 0.005:
+            for dx in (-0.10, 0.10):
+                gw.bm_cyl(bm, (cx + dx, cy + h * 0.5, cz), (cx + dx, stem_top, cz), 0.0065, mat=1, segs=10)
+            gw.bm_box(bm, (cx, stem_top - 0.006, cz), (0.26, 0.012, 0.064), mat=1, bevel=0.002, segs=1, uv_scale=1.0)
+
+    hs = pc.bm_obj(name, housing, [m["ceil_trim"], m["thermos_steel"], m["rubber_black"]], parent=parent, smooth_angle=35)
+    sides = (1, -1) if double_sided else (normal_z,)
+    txts = []
+    for k, sgn in enumerate(sides):
+        u = (1, 0, 0) if sgn > 0 else (-1, 0, 0)
+        txts.append(pc.text_object(f"{name}_t{k}", "EXIT", 0.114, m["exit"], (cx, cy - 0.044, cz + sgn * (d * 0.5 + 0.0035)),
+                                   u, (0, 1, 0), depth=0.0025, parent=parent))
+    join(txts, name + "_text", parent)
+    return hs
+
+
+def fire_pull_station(m, name, pos, normal, parent):
+    """Recessed red Simplex-style T-bar fire alarm pull-station with white FIRE lettering and stainless trim."""
+    nx, nz = normal
+    ux, uz = nz, -nx
+    x, y, z = pos
+
+    def P(lu, ly, ln):
+        return (x + ux * lu + nx * ln, y + ly, z + uz * lu + nz * ln)
+
+    def sz(su, sy, sn):
+        return (abs(ux) * su + abs(nx) * sn, sy, abs(uz) * su + abs(nz) * sn)
+
+    def body(bm):
+        # mat 0: glossy fire red enamel, mat 1: brushed stainless trim, mat 2: white plastic T-bar, mat 3: prop_atlas
+        # Recessed brushed-steel wall trim plate
+        gw.bm_box(bm, P(0.0, 0.0, 0.004), sz(0.128, 0.168, 0.008), mat=1, bevel=0.002, segs=1, uv_scale=1.0)
+        # Die-cast red alarm housing with recessed center pull channel
+        gw.bm_box(bm, P(0.0, 0.0, 0.022), sz(0.106, 0.146, 0.036), mat=0, bevel=0.006, segs=2, uv_scale=1.0)
+        # Recessed center vertical pull slot trim
+        gw.bm_box(bm, P(0.0, -0.012, 0.041), sz(0.068, 0.072, 0.005), mat=1, bevel=0.001, segs=1, uv_scale=1.0)
+        # Protruding white T-bar pull handle
+        gw.bm_box(bm, P(0.0, -0.008, 0.049), sz(0.058, 0.018, 0.014), mat=2, bevel=0.003, segs=1, uv_scale=1.0)
+        gw.bm_box(bm, P(0.0, -0.024, 0.047), sz(0.018, 0.034, 0.012), mat=2, bevel=0.002, segs=1, uv_scale=1.0)
+        # Small top key-reset cylinder
+        gw.bm_cyl(bm, P(0.0, 0.059, 0.038), P(0.0, 0.059, 0.043), 0.0055, mat=1, segs=10)
+        # Crisp printed FIRE ALARM / PULL DOWN upper faceplate strip
+        wall_atlas_quad(bm, (x, y + 0.036, z), normal, 0.094, 0.040, "fire_pull", mat=3, off=0.0412)
+
+    obj = pc.bm_obj(name, body, [m["ext_red"], m["thermos_steel"], m["porcelain"], m["prop_atlas"]], parent=parent, smooth_angle=35)
+    t = pc.text_object(name + "_text", "FIRE", 0.020, m["porcelain"], P(0.0, 0.042, 0.042), (ux, 0, uz), (0, 1, 0),
+                       depth=0.0006, parent=parent)
+    return obj, t
+
+
+def light_switch_plate(bm, pos, normal, gangs=2, mat_plate=0, mat_toggle=1):
+    """Brushed-stainless industrial light switch wallplate with toggle levers and slot screws."""
+    nx, nz = normal
+    ux, uz = nz, -nx
+    x, y, z = pos
+    w = 0.074 if gangs == 1 else 0.118
+
+    def P(lu, ly, ln):
+        return (x + ux * lu + nx * ln, y + ly, z + uz * lu + nz * ln)
+
+    def sz(su, sy, sn):
+        return (abs(ux) * su + abs(nx) * sn, sy, abs(uz) * su + abs(nz) * sn)
+
+    gw.bm_box(bm, P(0.0, 0.0, 0.0035), sz(w, 0.118, 0.007), mat=mat_plate, bevel=0.002, segs=1, uv_scale=1.0)
+    offsets = (0.0,) if gangs == 1 else (-0.024, 0.024)
+    for du in offsets:
+        # Dark recessed toggle slot + angled toggle bat
+        gw.bm_box(bm, P(du, 0.0, 0.0075), sz(0.011, 0.026, 0.002), mat=mat_toggle, uv_scale=1.0)
+        gw.bm_box(bm, P(du, 0.004, 0.015), sz(0.0075, 0.012, 0.016), mat=mat_toggle, bevel=0.0015, segs=1, uv_scale=1.0)
+        for dy in (-0.032, 0.032):
+            gw.bm_cyl(bm, P(du, dy, 0.0068), P(du, dy, 0.0086), 0.0026, mat=mat_plate, segs=8)
+
+
+def door_leaf(m, name, hinge, width, height, open_deg, side, parent, lite=None, color=None, kick=True, sign=None, swing=90.0,
+              crash_bar_side=0):
     """A hollow metal door on a hinge Empty. hinge (glTF), side +1 hinge on the left looking from +normal, the leaf
-    spans +local x. open_deg rotates it about +y (negative opens toward the viewer's side)."""
+    spans +local x. open_deg rotates it about +y (negative opens toward the viewer's side).
+    crash_bar_side: +1 or -1 in local Z puts an industrial horizontal panic crash bar on that face."""
     # openDeg: how far the door opens from closed (positive turns the leaf's free edge from +x toward -z);
     # currentDeg: how it stands in the GLB.
     piv = pc.marker(name, hinge, 0.0, parent=parent, extras={"openDeg": swing, "currentDeg": open_deg})
@@ -823,19 +1261,47 @@ def door_leaf(m, name, hinge, width, height, open_deg, side, parent, lite=None, 
     pc.tint(lf, color or C["door"], grime=lambda q: 0.85 + 0.15 * np.clip(q[:, 1] / 0.5, 0, 1))
 
     def hw(bm):
+        # mat 0: brushed stainless steel (kick plates, crash bar rail, bezels), mat 1: chrome levers/hinges, mat 2: dark rubber/anodized push pad
         hx = width - 0.07
         for zz in (t / 2, -t / 2):
             sgn = 1 if zz > 0 else -1
-            gw.bm_cyl(bm, (hx, 1.0, zz), (hx, 1.0, zz + sgn * 0.016), 0.032, segs=16)
-            gw.bm_cyl(bm, (hx, 1.0, zz + sgn * 0.016), (hx, 1.0, zz + sgn * 0.055), 0.01, segs=10)
-            gw.bm_cyl(bm, (hx, 1.0, zz + sgn * 0.055), (hx - 0.12, 1.0, zz + sgn * 0.062), 0.009, segs=10)
+            if crash_bar_side == sgn:
+                # Heavy-duty industrial panic crash bar across the corridor-facing side of the press floor doors.
+                y_bar = 0.99
+                x0_b, x1_b = 0.085, width - 0.085
+                # Latch-side & hinge-side chassis housings
+                gw.bm_box(bm, (x0_b, y_bar, zz + sgn * 0.024), (0.056, 0.125, 0.048), mat=0, bevel=0.004, segs=1, uv_scale=1.0)
+                gw.bm_box(bm, (x1_b, y_bar, zz + sgn * 0.028), (0.072, 0.138, 0.056), mat=0, bevel=0.005, segs=1, uv_scale=1.0)
+                # Stainless mounting channel & protruding push-bar rail
+                gw.bm_box(bm, ((x0_b + x1_b) * 0.5, y_bar, zz + sgn * 0.022), (x1_b - x0_b - 0.02, 0.068, 0.036), mat=0, bevel=0.003, segs=1, uv_scale=1.0)
+                gw.bm_box(bm, ((x0_b + x1_b) * 0.5, y_bar, zz + sgn * 0.058), (x1_b - x0_b - 0.06, 0.054, 0.026), mat=1, bevel=0.005, segs=2, uv_scale=1.0)
+                # Dark anodized inset touch-bar pad along center
+                gw.bm_box(bm, ((x0_b + x1_b) * 0.5, y_bar, zz + sgn * 0.072), (x1_b - x0_b - 0.12, 0.036, 0.006), mat=2, bevel=0.002, segs=1, uv_scale=1.0)
+                # Pivot arms linking end cases to the push rail
+                for bx in (x0_b + 0.015, x1_b - 0.015):
+                    gw.bm_box(bm, (bx, y_bar, zz + sgn * 0.046), (0.020, 0.032, 0.032), mat=0, uv_scale=1.0)
+            else:
+                gw.bm_cyl(bm, (hx, 1.0, zz), (hx, 1.0, zz + sgn * 0.016), 0.032, mat=1, segs=16)
+                gw.bm_cyl(bm, (hx, 1.0, zz + sgn * 0.016), (hx, 1.0, zz + sgn * 0.055), 0.01, mat=1, segs=10)
+                gw.bm_cyl(bm, (hx, 1.0, zz + sgn * 0.055), (hx - 0.12, 1.0, zz + sgn * 0.062), 0.009, mat=1, segs=10)
             if kick:
-                gw.bm_box(bm, (width / 2, 0.13, zz + sgn * 0.001), (width - 0.05, 0.25, 0.002), uv_scale=1.0)
+                # Brushed stainless-steel kick plate with crisp beveled edge and tiny corner fasteners.
+                kw, kh = width - 0.04, 0.27
+                gw.bm_box(bm, (width / 2, 0.015 + kh / 2, zz + sgn * 0.0022), (kw, kh, 0.004), mat=0, bevel=0.001, segs=1, uv_scale=2.2)
+                for sx in (0.04, width - 0.04):
+                    for sy in (0.035, kh - 0.005):
+                        gw.bm_cyl(bm, (sx, sy, zz + sgn * 0.0038), (sx, sy, zz + sgn * 0.0052), 0.003, mat=1, segs=6)
+            if lite:
+                lx0, lx1, ly0, ly1 = lite
+                # Stainless steel vision-lite glazing bead trim frame
+                gw.bm_box(bm, ((lx0 + lx1) / 2, ly0 - 0.010, zz + sgn * 0.003), (lx1 - lx0 + 0.04, 0.020, 0.008), mat=0, uv_scale=1.0)
+                gw.bm_box(bm, ((lx0 + lx1) / 2, ly1 + 0.010, zz + sgn * 0.003), (lx1 - lx0 + 0.04, 0.020, 0.008), mat=0, uv_scale=1.0)
+                gw.bm_box(bm, (lx0 - 0.010, (ly0 + ly1) / 2, zz + sgn * 0.003), (0.020, ly1 - ly0 + 0.04, 0.008), mat=0, uv_scale=1.0)
+                gw.bm_box(bm, (lx1 + 0.010, (ly0 + ly1) / 2, zz + sgn * 0.003), (0.020, ly1 - ly0 + 0.04, 0.008), mat=0, uv_scale=1.0)
         for y in (0.28, 1.06, 1.86):
-            gw.bm_cyl(bm, (-0.004, y - 0.057, 0.0), (-0.004, y + 0.057, 0.0), 0.011, segs=10)
+            gw.bm_cyl(bm, (-0.004, y - 0.057, 0.0), (-0.004, y + 0.057, 0.0), 0.011, mat=1, segs=10)
 
-    h = pc.bm_obj(name + "_hardware", hw, [m["steel"]], parent=piv, smooth_angle=40)
-    pc.tint(h, C["alum"])
+    pc.bm_obj(name + "_hardware", hw, [m["thermos_steel"], m["chrome"], m["rubber_black"]], parent=piv, smooth_angle=40)
     if lite:
         def g(bm):
             lx0, lx1, ly0, ly1 = lite
@@ -1134,6 +1600,9 @@ def troffer_spots():
         z -= 2.44
     for (x, z) in ((-5.6, -5.6), (-3.0, -5.6), (-5.6, -9.2), (-3.0, -9.2)):
         spots.append((x, z, "x"))
+    # Two extra break-room troffers over Glen's west All-Hands stage and the central gathering zone.
+    spots.append((-6.65, -7.6, "z"))
+    spots.append((-4.25, -7.45, "x"))
     # The locker corridor (a fixture every 4.9 m), then three across the locker room over each aisle and by the
     # coverall wall.
     for x in (2.9, 7.8, 12.7, 17.6):
@@ -1371,7 +1840,7 @@ def build_bulletin(m, root):
 
     pc.bm_obj("plant_entrance_notices", all_notices, [m["notices"]], parent=root, smooth_angle=35)
 
-    # The story's flyer: letter size, portrait, its own mesh with UVs 0..1 across the face (textured at runtime).
+    # The story's flyer: letter size, portrait, its own mesh with UVs 0..1 across the face (baked Break room text + runtime override).
     fz_hero, fy_hero, fw_hero, fh_hero = zc + 0.07, 1.56, 0.216, 0.279
 
     def flyer(bm):
@@ -1379,8 +1848,7 @@ def build_bulletin(m, root):
         uv_quad(bm, (xf, fy_hero - fh_hero / 2, fz_hero - fw_hero / 2), (xf, fy_hero - fh_hero / 2, fz_hero + fw_hero / 2),
                 (xf, fy_hero + fh_hero / 2, fz_hero + fw_hero / 2), (xf, fy_hero + fh_hero / 2, fz_hero - fw_hero / 2))
 
-    fl = pc.bm_obj("plant_entrance_flyer", flyer, [m["paper"]], parent=root, smooth_angle=None)
-    pc.tint(fl, C["white"])
+    pc.bm_obj("plant_entrance_flyer", flyer, [m["allhands_flyer"]], parent=root, smooth_angle=None)
 
     # Realistic lathe-turned red plastic pushpins with brass pin collars on every notice AND the hero ALL-HANDS flyer.
     def pushpin(bm, px, py, pz):
@@ -1529,23 +1997,14 @@ def build_hall_details(m, root):
     mt = pc.bm_obj("plant_entrance_floor_mat", mat, [m["plastic"]], parent=root, smooth_angle=None)
     pc.tint(mt, C["rubber"], grime=lambda q: 0.9 + 0.2 * np.exp(-(q[:, 0] ** 2) / 0.1))
 
-    # Exit sign over the door, inside, and the pull station on the latch side.
-    def exit_box(bm):
-        gw.bm_box(bm, (0.0, 2.38, EXT_IN - 0.035), (0.33, 0.2, 0.07), bevel=0.006, segs=1, uv_scale=1.0)
+    # Illuminated red EXIT sign over the lot door + double-sided ceiling-hung EXIT sign at the vestibule/corridor header.
+    exit_sign_assembly(m, "plant_entrance_exit_sign", (0.0, 2.38, EXT_IN - 0.035), -1, root, double_sided=False, stem_top=CEIL)
+    exit_sign_assembly(m, "plant_entrance_corridor_exit_sign", (0.0, 2.35, HALL[3] + 0.02), 1, root, double_sided=True, stem_top=CEIL)
 
-    ex = pc.bm_obj("plant_entrance_exit_sign", exit_box, [m["plastic"]], parent=root, smooth_angle=None)
-    pc.tint(ex, C["white"])
-    et = pc.text_object("plant_entrance_exit_sign_text", "EXIT", 0.11, m["exit"], (0.0, 2.33, EXT_IN - 0.071), (-1, 0, 0), (0, 1, 0), depth=0.002,
-                        parent=root)
-
-    def pull(bm):
-        gw.bm_box(bm, (0.85, 1.2, EXT_IN - 0.03), (0.11, 0.15, 0.06), bevel=0.008, segs=2, uv_scale=1.0)
-
-    pl = pc.bm_obj("plant_entrance_pull_station", pull, [m["plastic"]], parent=root, smooth_angle=None)
-    pc.tint(pl, C["red"])
-    pt = pc.text_object("plant_entrance_pull_station_text", "FIRE", 0.022, m["plastic"], (0.85, 1.235, EXT_IN - 0.061), (-1, 0, 0), (0, 1, 0), depth=0.0005,
-                        parent=root)
-    pc.tint(pt, C["white"])
+    # Detailed T-bar fire alarm pull stations at the lot door and along the corridor.
+    fire_pull_station(m, "plant_entrance_pull_station", (0.85, 1.22, EXT_IN), (0, -1), root)
+    fire_pull_station(m, "plant_corridor_pull_station_south", (COR[0], 1.26, -4.62), (1, 0), root)
+    fire_pull_station(m, "plant_corridor_pull_station_north", (COR[0], 1.26, -15.62), (1, 0), root)
 
     # Detailed 10 lb ABC fire extinguisher on its wall bracket, east wall, with the red sign above.
     ez = -3.7
@@ -1660,13 +2119,22 @@ def build_hall_details(m, root):
     pc.bm_obj("plant_entrance_trash_can", lambda bm: trash_can_with_liner(bm, 1.55, -3.75),
               [m["trash_bin"], m["liner_bag"]], parent=root, smooth_angle=45)
 
-    # Thermostat and light switch.
+    # Thermostat on the south vestibule wall + brushed-metal light switch plates near doorways.
     def small(bm):
         gw.bm_box(bm, (-1.7, 1.45, EXT_IN - 0.015), (0.12, 0.08, 0.03), bevel=0.008, segs=2, uv_scale=1.0)
-        gw.bm_box(bm, (HALL[0] + 0.01, 1.22, -0.6), (0.01, 0.115, 0.07), uv_scale=1.0)
 
     sm = pc.bm_obj("plant_entrance_controls", small, [m["plastic"]], parent=root, smooth_angle=None)
     pc.tint(sm, C["beige"])
+
+    def switch_plates(bm):
+        # mat 0: brushed stainless wallplate, mat 1: dark toggle levers
+        light_switch_plate(bm, (HALL[0], 1.22, -0.65), (1, 0), gangs=2)
+        light_switch_plate(bm, (COR[0], 1.22, -5.28), (1, 0), gangs=2)
+        light_switch_plate(bm, (COR[1], 1.22, -5.12), (-1, 0), gangs=1)
+        light_switch_plate(bm, (COR[1], 1.24, -15.37), (-1, 0), gangs=2)
+        light_switch_plate(bm, (LKR[0], 1.22, -10.80), (1, 0), gangs=2)
+
+    pc.bm_obj("plant_entrance_light_switches", switch_plates, [m["thermos_steel"], m["rubber_black"]], parent=root, smooth_angle=35)
 
 
 # ---------------------------------------------------------------------------
@@ -1696,15 +2164,157 @@ def build_corridor(m, root):
                ["WOMEN'S", "LOCKER ROOM"], C["white"], root, sizes=[0.03, 0.03])
     pc.marker("plant_entrance_spawn", (0.25, 0.0, -0.75), 0.0, parent=root)
     pc.marker("plant_entrance_door_floor", (0.0, 1.1, FLOOR_DOORS_Z + 0.3), 0.0, parent=root, extras={"radius": 1.2})
-    # Double doors to the floor, vision lites, closed; PUSH plates on the corridor side.
+    # Double doors to the floor, vision lites, closed; stainless kick plates & panic crash bars on corridor side.
     zf = FLOOR_DOORS_Z - 0.1
-    door_leaf(m, "plant_entrance_door_floor_l", (-0.915, 0.0, zf), 0.905, DOOR_H + 0.05, 0.0, 0.0, root, lite=(0.3, 0.6, 1.15, 1.85), color=C["frame"])
+    door_leaf(m, "plant_entrance_door_floor_l", (-0.915, 0.0, zf), 0.905, DOOR_H + 0.05, 0.0, 0.0, root, lite=(0.3, 0.6, 1.15, 1.85), color=C["frame"],
+              crash_bar_side=1)
     door_leaf(m, "plant_entrance_door_floor_r", (0.915, 0.0, zf), 0.905, DOOR_H + 0.05, 0.0, 180.0, root, lite=(0.3, 0.6, 1.15, 1.85), color=C["frame"],
-              swing=-90.0)
-    sign_plate(m, "plant_entrance_floor_sign", (0.0, 2.42, zf + 0.105), (0, 1), 1.6, 0.26, C["yellow"],
-               ["CAUTION", "HEARING AND EYE PROTECTION REQUIRED BEYOND THIS POINT"], C["black"], root, sizes=[0.075, 0.04])
+              swing=-90.0, crash_bar_side=-1)
+    sign_plate(m, "plant_entrance_floor_sign", (0.0, 2.295, zf + 0.105), (0, 1), 1.62, 0.135, pc.hexc("#d8a614"),
+               ["CAUTION: EYE & HEARING PROTECTION REQUIRED BEYOND THIS DOOR"], C["black"], root, sizes=[0.046])
+    exit_sign_assembly(m, "plant_entrance_floor_exit_sign", (0.0, 2.47, FLOOR_DOORS_Z + 0.045), 1, root, double_sided=False, stem_top=CEIL)
     sign_plate(m, "plant_entrance_floor_sign_area", (-1.4 + 0.0, 1.55, zf + 0.105), (0, 1), 0.36, 0.16, C["white"], ["PRESS LINE 4", "STAMPING"],
                C["black"], root, sizes=[0.04, 0.03])
+
+    # Painted-steel dual-pocket wall timecard rack (IN / OUT) right beside the time clock on the east corridor wall.
+    def timecard_rack(bm):
+        # mat 0: slate-gray painted steel chassis/pockets, mat 1: prop_atlas (manila timecards + IN/OUT headers)
+        xw = COR[1]
+        z_rc, y_rc = -13.63, 1.38
+        rw, rh = 0.26, 0.62
+        # Steel backing plate & side/center dividing flanges
+        gw.bm_box(bm, (xw - 0.006, y_rc, z_rc), (0.012, rh, rw), mat=0, bevel=0.002, segs=1, uv_scale=1.0)
+        for dz in (-rw * 0.5 + 0.004, 0.0, rw * 0.5 - 0.004):
+            gw.bm_box(bm, (xw - 0.020, y_rc - 0.025, z_rc + dz), (0.028, rh - 0.07, 0.007), mat=0, bevel=0.001, segs=1, uv_scale=1.0)
+        # Header hood bar with crisp IN (left, -z) and OUT (right, +z) enamel labels
+        gw.bm_box(bm, (xw - 0.018, y_rc + rh * 0.5 - 0.028, z_rc), (0.032, 0.056, rw + 0.004), mat=0, bevel=0.002, segs=1, uv_scale=1.0)
+        wall_atlas_quad(bm, (xw - 0.034, y_rc + rh * 0.5 - 0.028, z_rc - 0.064), (-1, 0), 0.112, 0.044, "rack_in", mat=1, off=0.0012)
+        wall_atlas_quad(bm, (xw - 0.034, y_rc + rh * 0.5 - 0.028, z_rc + 0.064), (-1, 0), 0.112, 0.044, "rack_out", mat=1, off=0.0012)
+        # Two columns of 6 stepped steel pockets (generous 7.8 cm vertical pitch so every manila card name header shows!)
+        card_keys = ("card_0", "card_1", "card_2", "card_3")
+        rng_tc = np.random.default_rng(1994)
+        for col_i, dz_col in enumerate((-0.064, 0.064)):
+            zc_p = z_rc + dz_col
+            for slot_i in range(6):
+                yp = y_rc - 0.258 + slot_i * 0.078
+                # Compact sheet-metal pocket front lip (2.6 cm tall) leaving ~4.8 cm of manila card exposed above!
+                gw.bm_box(bm, (xw - 0.030, yp, zc_p), (0.005, 0.026, 0.116), mat=0, bevel=0.001, segs=1, uv_scale=1.0)
+                gw.bm_box(bm, (xw - 0.020, yp - 0.012, zc_p), (0.024, 0.004, 0.116), mat=0, uv_scale=1.0)
+                occupied = (slot_i in (0, 1, 3, 4, 5)) if col_i == 0 else (slot_i in (0, 2, 3, 4))
+                if occupied:
+                    ckey = card_keys[(slot_i + col_i * 2) % 4]
+                    jz = float(rng_tc.uniform(-0.004, 0.004))
+                    jy = float(rng_tc.uniform(-0.003, 0.005))
+                    # Exposed upper portion of manila card with printed worker name header (HALVORSEN, NOWAK, PRICE, KOWALSKI)
+                    cw, ch = 0.092, 0.068
+                    xc = xw - 0.022 - 0.0012 * (slot_i % 2)
+                    yc_c = yp + 0.032 + jy
+                    zc_c = zc_p + jz
+                    # Map top 42% of the card texture (containing NO., NAME, WEEK END, and punch columns) onto visible card face!
+                    x0_r, y0_r, x1_r, y1_r = PROP_RECTS[ckey]
+                    W_a, H_a = PROP_ATLAS_N
+                    u0, u1 = (x0_r + 1.5) / W_a, (x1_r - 1.5) / W_a
+                    v1 = 1.0 - (y0_r + 1.5) / H_a
+                    v0 = 1.0 - (y0_r + (y1_r - y0_r) * 0.44) / H_a
+                    xf_c = xc - 0.0018
+                    f_c = pc.bm_quad(bm, (xf_c, yc_c - ch * 0.5, zc_c - cw * 0.5), (xf_c, yc_c - ch * 0.5, zc_c + cw * 0.5),
+                                     (xf_c, yc_c + ch * 0.5, zc_c + cw * 0.5), (xf_c, yc_c + ch * 0.5, zc_c - cw * 0.5), mat=1)
+                    uv_l = bm.loops.layers.uv.verify()
+                    for lp, uvp in zip(f_c.loops, ((u0, v0), (u1, v0), (u1, v1), (u0, v1))):
+                        lp[uv_l].uv = uvp
+                    gw.bm_box(bm, (xc - 0.001, yc_c + ch * 0.5, zc_c), (0.0018, 0.0018, cw), mat=0, uv_scale=1.0)
+
+    tcr = pc.bm_obj("plant_entrance_timecard_rack", timecard_rack, [m["paint"], m["prop_atlas"]], parent=root, smooth_angle=None)
+    pc.tint(tcr, pc.hexc("#4b5359"))
+
+    # PPE Station right beside the double press-floor doors (east corridor wall, z = -15.52..-16.08):
+    # OSHA wall plaque + clear polycarbonate safety-glasses dispenser bin + yellow foam earplug dispenser.
+    def ppe_station_solid(bm):
+        # mat 0: white/slate painted housing, mat 1: brushed stainless trim, mat 2: prop_atlas_gloss,
+        # mat 3: dark rubber/black dispenser knob, mat 4: yellow foam earplugs
+        xw = COR[1]
+        # 1. Crisp OSHA wall plaque: EYE & HEARING PROTECTION REQUIRED BEYOND THIS DOOR
+        gw.bm_box(bm, (xw - 0.006, 1.76, -15.80), (0.012, 0.34, 0.50), mat=1, bevel=0.002, segs=1, uv_scale=1.0)
+        wall_atlas_quad(bm, (xw - 0.012, 1.76, -15.80), (-1, 0), 0.484, 0.324, "osha_ppe", mat=2, off=0.0015)
+
+        # 2. Safety-glasses dispenser backing plate, top hinged lid, bottom chute lip, and header decal
+        gz, gy = -15.65, 1.32
+        gw.bm_box(bm, (xw - 0.006, gy, gz), (0.012, 0.34, 0.215), mat=0, bevel=0.002, segs=1, uv_scale=1.0)
+        gw.bm_box(bm, (xw - 0.056, gy + 0.172, gz), (0.112, 0.012, 0.218), mat=0, bevel=0.003, segs=1, uv_scale=1.0)
+        gw.bm_box(bm, (xw - 0.056, gy - 0.168, gz), (0.112, 0.012, 0.218), mat=0, bevel=0.003, segs=1, uv_scale=1.0)
+        # Bottom tray retainer lip holding the ready-to-grab pair
+        gw.bm_box(bm, (xw - 0.110, gy - 0.145, gz), (0.008, 0.044, 0.214), mat=0, bevel=0.002, segs=1, uv_scale=1.0)
+        # Printed SAFETY GLASSES label on upper front face
+        wall_atlas_quad(bm, (xw - 0.111, gy + 0.115, gz), (-1, 0), 0.188, 0.072, "glasses_lbl", mat=2, off=0.002)
+        # Temple frames of wrap-around safety glasses stacked inside bin (dark translucent/slate frames visible through clear bin)
+        rng_g = np.random.default_rng(1995)
+        for gi in range(7):
+            gy_i = gy - 0.132 + gi * 0.036
+            gz_i = gz + float(rng_g.uniform(-0.018, 0.018))
+            gx_i = xw - 0.062 + float(rng_g.uniform(-0.010, 0.010))
+            rot_g = Matrix.Rotation(float(rng_g.uniform(-0.18, 0.18)), 3, "Z")
+            # Left & right wrap-around safety temple arms + brow bar
+            gw.bm_box(bm, (gx_i - 0.024, gy_i + 0.010, gz_i), (0.016, 0.007, 0.132), mat=3, bevel=0.002, segs=1, rot=rot_g, uv_scale=1.0)
+            for sgn_t in (-1.0, 1.0):
+                gw.bm_box(bm, (gx_i + 0.016, gy_i + 0.008, gz_i + sgn_t * 0.066), (0.088, 0.008, 0.005), mat=3, rot=rot_g, uv_scale=1.0)
+
+        # 3. Yellow foam earplug dispenser right beside the glasses bin (z = -15.96)
+        ez, ey = -15.96, 1.33
+        # Wall bracket & lower funnel + black rotary dispensing knob + catch tray
+        gw.bm_box(bm, (xw - 0.010, ey - 0.01, ez), (0.020, 0.31, 0.125), mat=0, bevel=0.003, segs=1, uv_scale=1.0)
+        gw.bm_lathe(bm, (xw - 0.068, ey - 0.145, ez), (0, 1, 0), [
+            (0.0, 0.0), (0.032, 0.0), (0.038, 0.018), (0.034, 0.034), (0.066, 0.072), (0.068, 0.084), (0.0, 0.084),
+        ], mat=3, segs=22)
+        # Star-knob grip for turning to dispense plugs
+        gw.bm_cyl(bm, (xw - 0.095, ey - 0.125, ez), (xw - 0.122, ey - 0.125, ez), 0.018, mat=3, segs=12)
+        # Small catch tray below funnel
+        gw.bm_box(bm, (xw - 0.068, ey - 0.168, ez), (0.096, 0.012, 0.118), mat=0, bevel=0.002, segs=1, uv_scale=1.0)
+        gw.bm_box(bm, (xw - 0.114, ey - 0.156, ez), (0.008, 0.024, 0.118), mat=0, uv_scale=1.0)
+        # Top cap dome above the clear cylindrical hopper
+        gw.bm_lathe(bm, (xw - 0.068, ey + 0.140, ez), (0, 1, 0), [
+            (0.0, 0.0), (0.072, 0.0), (0.072, 0.018), (0.062, 0.028), (0.0, 0.032),
+        ], mat=0, segs=24)
+        # EARPLUGS label plaque on lower front bracket
+        wall_atlas_quad(bm, (xw - 0.106, ey - 0.086, ez), (-1, 0), 0.096, 0.038, "earplugs_lbl", mat=2, off=0.002)
+        # Pile of bright yellow foam earplugs visible inside the translucent hopper!
+        rng_ep = np.random.default_rng(1996)
+        for epi in range(42):
+            ang = float(rng_ep.uniform(0.0, 2.0 * math.pi))
+            rad = float(rng_ep.uniform(0.010, 0.052))
+            epx = xw - 0.068 + rad * math.cos(ang)
+            epz = ez + rad * math.sin(ang)
+            epy = ey - 0.055 + float(rng_ep.uniform(0.0, 0.145))
+            dx, dy, dz = float(rng_ep.uniform(-1, 1)), float(rng_ep.uniform(-0.6, 0.6)), float(rng_ep.uniform(-1, 1))
+            ln = max(1e-4, math.sqrt(dx * dx + dy * dy + dz * dz))
+            dx, dy, dz = dx / ln * 0.011, dy / ln * 0.011, dz / ln * 0.011
+            gw.bm_cyl(bm, (epx - dx, epy - dy, epz - dz), (epx + dx, epy + dy, epz + dz), 0.0062, mat=4, segs=8)
+
+    ppe = pc.bm_obj("plant_entrance_ppe_station", ppe_station_solid,
+                    [m["paint"], m["thermos_steel"], m["prop_atlas_gloss"], m["rubber_black"], m["earplug_yellow"]],
+                    parent=root, smooth_angle=35)
+    pc.tint(ppe, pc.hexc("#e0e2e4"))
+
+    def ppe_station_clear(bm):
+        # Clear polycarbonate walls for the safety-glasses bin + clear wrap-around lenses + clear earplug hopper cylinder
+        xw = COR[1]
+        gz, gy = -15.65, 1.32
+        # Polycarbonate bin front, left, and right walls (open at bottom dispensing gap)
+        gw.bm_box(bm, (xw - 0.108, gy + 0.028, gz), (0.005, 0.275, 0.212), uv_scale=1.0)
+        for sgn_z in (-1.0, 1.0):
+            gw.bm_box(bm, (xw - 0.058, gy + 0.002, gz + sgn_z * 0.104), (0.102, 0.332, 0.005), uv_scale=1.0)
+        # Clear wrap-around safety-glasses lenses inside the bin
+        rng_g = np.random.default_rng(1995)
+        for gi in range(7):
+            gy_i = gy - 0.132 + gi * 0.036
+            gz_i = gz + float(rng_g.uniform(-0.018, 0.018))
+            gx_i = xw - 0.062 + float(rng_g.uniform(-0.010, 0.010))
+            rot_g = Matrix.Rotation(float(rng_g.uniform(-0.18, 0.18)), 3, "Z")
+            gw.bm_box(bm, (gx_i - 0.028, gy_i - 0.005, gz_i), (0.014, 0.034, 0.132), bevel=0.003, segs=1, rot=rot_g, uv_scale=1.0)
+        # Clear cylindrical hopper shell for yellow foam earplug dispenser
+        ez, ey = -15.96, 1.33
+        gw.bm_cyl(bm, (xw - 0.068, ey - 0.065, ez), (xw - 0.068, ey + 0.142, ez), 0.068, segs=24, cap=False)
+
+    pc.bm_obj("plant_entrance_ppe_clear", ppe_station_clear, [m["polycarb"]], parent=root, smooth_angle=45)
 
     # Yellow and black hazard tape across the threshold.
     def tape(bm):
@@ -1723,18 +2333,50 @@ def build_corridor(m, root):
     tb = pc.bm_obj("plant_entrance_threshold_tape_b", tape_b, [m["plastic"]], parent=root, smooth_angle=None)
     pc.tint(tb, C["black"])
 
-    # Drinking fountain on the west wall between the window and the restrooms.
-    fz = -10.9
+    # Upgraded Elkay-style stainless corridor drinking fountain (clear of the wall phone at z=-10.9).
+    fz = -11.45
 
     def fountain(bm):
-        x = COR[0] + 0.0
-        gw.bm_box(bm, (x + 0.2, 0.92, fz), (0.4, 0.12, 0.4), bevel=0.03, segs=3, uv_scale=1.0)
-        gw.bm_box(bm, (x + 0.06, 0.65, fz), (0.12, 0.45, 0.3), bevel=0.01, segs=1, uv_scale=1.0)
-        gw.bm_cyl(bm, (x + 0.12, 0.99, fz), (x + 0.16, 1.02, fz), 0.012, segs=10)
-        gw.bm_box(bm, (x + 0.37, 0.95, fz - 0.15), (0.03, 0.04, 0.05), uv_scale=1.0)
+        # mat 0: brushed stainless basin/deck, mat 1: chrome bubbler/pushbar/P-trap, mat 2: dark drain grate & louvers,
+        # mat 3: slate-enamel cooler shroud, mat 4: water-spot stainless backsplash plate
+        x = COR[0]
+        # Water-spot stainless wall backing / backsplash plate behind & above the basin
+        gw.bm_box(bm, (x + 0.004, 0.87, fz), (0.008, 0.62, 0.44), mat=0, bevel=0.002, segs=1, uv_scale=1.5)
+        wall_atlas_quad(bm, (x + 0.008, 1.03, fz), (1, 0), 0.42, 0.24, "fountain_splash", mat=4, off=0.0012)
+        # Concave stainless top basin deck (outer raised rim walls around a recessed sunken bowl floor!)
+        by0, by1 = 0.88, 0.945
+        # Rear, front, left, right raised rims framing the recessed bowl
+        gw.bm_box(bm, (x + 0.045, (by0 + by1) * 0.5, fz), (0.090, by1 - by0, 0.42), mat=0, bevel=0.008, segs=2, uv_scale=2.0)
+        gw.bm_box(bm, (x + 0.345, (by0 + by1) * 0.5, fz), (0.070, by1 - by0, 0.42), mat=0, bevel=0.008, segs=2, uv_scale=2.0)
+        for sgn_z in (-1.0, 1.0):
+            gw.bm_box(bm, (x + 0.20, (by0 + by1) * 0.5, fz + sgn_z * 0.175), (0.28, by1 - by0, 0.070), mat=0, bevel=0.008, segs=2, uv_scale=2.0)
+        # Sunken basin bottom floor (recessed 3.8 cm below rim)
+        gw.bm_box(bm, (x + 0.20, by0 + 0.014, fz), (0.25, 0.028, 0.30), mat=0, uv_scale=2.0)
+        # Dark recessed circular drain grate with radial slots
+        gw.bm_cyl(bm, (x + 0.195, by0 + 0.026, fz), (x + 0.195, by0 + 0.031, fz), 0.036, mat=2, segs=20)
+        gw.bm_cyl(bm, (x + 0.195, by0 + 0.029, fz), (x + 0.195, by0 + 0.032, fz), 0.039, mat=1, segs=20, cap=False)
+        for k in range(4):
+            a = k * math.pi / 4.0
+            gw.bm_box(bm, (x + 0.195, by0 + 0.0315, fz), (0.064, 0.002, 0.004), mat=1, rot=Matrix.Rotation(a, 3, "Z"), uv_scale=1.0)
+        # Chrome arched bubbler spout with protective mouthguard hood & escutcheon base
+        gw.bm_cyl(bm, (x + 0.320, by1 - 0.004, fz + 0.075), (x + 0.320, by1 + 0.014, fz + 0.075), 0.022, mat=1, segs=16)
+        gw.bm_cyl(bm, (x + 0.320, by1 + 0.014, fz + 0.075), (x + 0.285, by1 + 0.056, fz + 0.055), 0.009, mat=1, segs=12)
+        gw.bm_box(bm, (x + 0.304, by1 + 0.052, fz + 0.065), (0.036, 0.024, 0.026), mat=1, bevel=0.006, segs=2, uv_scale=1.0)
+        # Wide front Elkay stainless push-bar actuator + side push-pad
+        gw.bm_box(bm, (x + 0.382, by0 + 0.030, fz), (0.014, 0.038, 0.22), mat=1, bevel=0.003, segs=1, uv_scale=1.0)
+        gw.bm_box(bm, (x + 0.31, by0 + 0.030, fz - 0.212), (0.09, 0.032, 0.012), mat=1, bevel=0.003, segs=1, uv_scale=1.0)
+        # Louvered charcoal/slate wall-hung refrigeration cabinet below basin + exposed chrome P-trap
+        gw.bm_box(bm, (x + 0.18, 0.67, fz), (0.34, 0.42, 0.38), mat=3, bevel=0.010, segs=2, uv_scale=1.0)
+        for sgn_z in (-1.0, 1.0):
+            for li in range(6):
+                gw.bm_box(bm, (x + 0.18, 0.54 + li * 0.038, fz + sgn_z * 0.191), (0.20, 0.012, 0.004), mat=2, uv_scale=1.0)
+        gw.bm_cyl(bm, (x + 0.16, 0.38, fz), (x + 0.16, 0.47, fz), 0.018, mat=1, segs=12)
+        gw.bm_cyl(bm, (x + 0.0, 0.38, fz), (x + 0.16, 0.38, fz), 0.018, mat=1, segs=12)
 
-    fo = pc.bm_obj("plant_entrance_drinking_fountain", fountain, [m["steel"]], parent=root, smooth_angle=40)
-    pc.tint(fo, C["stainless"])
+    fo = pc.bm_obj("plant_entrance_drinking_fountain", fountain,
+                   [m["thermos_steel"], m["chrome"], m["rubber_black"], m["paint"], m["fountain_splash"]],
+                   parent=root, smooth_angle=40)
+    pc.tint(fo, pc.hexc("#585d61"))
 
 
 # ---------------------------------------------------------------------------
@@ -1755,65 +2397,85 @@ def chair(bm, x, z, yaw):
 
 def build_break_room(m, root):
     x0, x1, z0, z1 = BREAK
+    # Two break tables neatly flanking the open central All-Hands gathering floor (z = -8.6..-6.0):
+    # south table (-3.65, -5.18) and north table (-4.55, -9.42, visible straight through BREAK_WIN).
+    tbl_spots = ((-3.65, -5.18), (-4.55, -9.42))
 
     def tables(bm):
-        for (tx, tz) in ((-4.3, -6.3), (-4.3, -8.9)):
-            gw.bm_box(bm, (tx, 0.735, tz), (1.83, 0.03, 0.76), bevel=0.01, segs=1, uv_scale=1.0)
+        for (tx, tz) in tbl_spots:
+            gw.bm_box(bm, (tx, 0.735, tz), (1.64, 0.03, 0.72), bevel=0.01, segs=1, uv_scale=1.0)
 
     t = pc.bm_obj("plant_brk_tables", tables, [m["plastic"]], parent=root, smooth_angle=None)
     pc.tint(t, pc.hexc("#b8ad94"))
 
     def legs(bm):
-        for (tx, tz) in ((-4.3, -6.3), (-4.3, -8.9)):
-            for dx in (-0.8, 0.8):
-                for dz in (-0.3, 0.3):
+        for (tx, tz) in tbl_spots:
+            for dx in (-0.72, 0.72):
+                for dz in (-0.28, 0.28):
                     gw.bm_cyl(bm, (tx + dx, 0.0, tz + dz), (tx + dx, 0.72, tz + dz), 0.014, segs=8)
-        for (tx, tz) in ((-4.3, -6.3), (-4.3, -8.9)):
-            for k, dx in enumerate((-0.55, 0.0, 0.55)):
-                chair(bm, tx + dx, tz + 0.62, math.pi + RNG.normal(0, 0.15))
+        for (tx, tz) in tbl_spots:
+            for k, dx in enumerate((-0.48, 0.0, 0.48)):
+                # Chair backrest is at local +z: yaw=0 puts backrest on +z (south outer edge), yaw=pi on -z (north outer edge).
+                chair(bm, tx + dx, tz + 0.48, 0.0)
                 if k != 1:
-                    chair(bm, tx + dx, tz - 0.62, RNG.normal(0, 0.15))
+                    chair(bm, tx + dx, tz - 0.48, math.pi)
 
     lg = pc.bm_obj("plant_brk_frames", legs, [m["steel"]], parent=root, smooth_angle=40)
     pc.tint(lg, (0.75, 0.75, 0.75))
 
     def seats(bm):
-        for (tx, tz) in ((-4.3, -6.3), (-4.3, -8.9)):
-            for k, dx in enumerate((-0.55, 0.0, 0.55)):
-                for side in ((1, math.pi), (-1, 0.0)) if k != 1 else ((1, math.pi),):
+        for (tx, tz) in tbl_spots:
+            for k, dx in enumerate((-0.48, 0.0, 0.48)):
+                for side in ((1, 0.0), (-1, math.pi)) if k != 1 else ((1, 0.0),):
                     sgn, yaw = side
-                    cz = tz + sgn * 0.62
-                    gw.bm_box(bm, (tx + dx, 0.455, cz), (0.44, 0.03, 0.42), bevel=0.01, segs=1, uv_scale=1.0)
-                    gw.bm_box(bm, (tx + dx, 0.72, cz + sgn * 0.22), (0.42, 0.26, 0.025), bevel=0.01, segs=1, uv_scale=1.0)
+                    cz = tz + sgn * 0.48
+                    gw.bm_box(bm, (tx + dx, 0.455, cz), (0.42, 0.03, 0.38), bevel=0.01, segs=1, uv_scale=1.0)
+                    gw.bm_box(bm, (tx + dx, 0.72, cz + sgn * 0.22), (0.40, 0.26, 0.025), bevel=0.01, segs=1, uv_scale=1.0)
 
     st = pc.bm_obj("plant_brk_seats", seats, [m["plastic"]], parent=root, smooth_angle=None)
     pc.tint(st, pc.hexc("#3f5d78"))
 
-    # Vending machines against the west wall, a counter with a microwave and coffee maker on the north wall.
+    # Soda & snack vending machines cleanly parked against the south side wall (facing -z into the room),
+    # freeing the entire west wall as Glen's All-Hands stage backdrop!
     def vend(bm):
-        for vz in (-5.0, -6.05):
-            gw.bm_box(bm, (x0 + 0.45, 0.915, vz), (0.9, 1.83, 0.92), bevel=0.01, segs=1, uv_scale=1.0)
+        # Snack machine (-6.85): recessed dark cabinet with glass-front product bay; Cold Drinks (-5.80): full cabinet
+        vx_sn = -6.85
+        gw.bm_box(bm, (vx_sn, 0.915, z0 - 0.39), (0.92, 1.83, 0.74), bevel=0.012, segs=1, uv_scale=1.0)
+        # Perimeter frame & right-side coin/keypad panel around the recessed snack window
+        gw.bm_box(bm, (vx_sn - 0.36, 0.915, z0 - 0.81), (0.20, 1.83, 0.12), bevel=0.008, segs=1, uv_scale=1.0)
+        gw.bm_box(bm, (vx_sn + 0.42, 0.915, z0 - 0.81), (0.08, 1.83, 0.12), bevel=0.008, segs=1, uv_scale=1.0)
+        gw.bm_box(bm, (vx_sn, 1.77, z0 - 0.81), (0.92, 0.12, 0.12), bevel=0.008, segs=1, uv_scale=1.0)
+        gw.bm_box(bm, (vx_sn, 0.25, z0 - 0.81), (0.92, 0.50, 0.12), bevel=0.008, segs=1, uv_scale=1.0)
+        # Snack trays inside the recessed window bay
+        for r in range(6):
+            gw.bm_box(bm, (vx_sn + 0.06, 0.56 + r * 0.185, z0 - 0.80), (0.62, 0.014, 0.10), uv_scale=1.0)
+        # Cold drinks soda machine (-5.80)
+        vx_dk = -5.80
+        gw.bm_box(bm, (vx_dk, 0.915, z0 - 0.45), (0.92, 1.83, 0.86), bevel=0.012, segs=1, uv_scale=1.0)
+        gw.bm_box(bm, (vx_dk - 0.35, 1.12, z0 - 0.89), (0.14, 0.42, 0.024), bevel=0.004, segs=1, uv_scale=1.0)
+        gw.bm_box(bm, (vx_dk + 0.06, 0.30, z0 - 0.885), (0.64, 0.22, 0.025), bevel=0.005, segs=1, uv_scale=1.0)
 
     v = pc.bm_obj("plant_brk_vending", vend, [m["paint"]], parent=root, smooth_angle=None)
-    pc.tint(v, pc.hexc("#2b2d30"))
+    pc.tint(v, pc.hexc("#26292d"))
 
     def vend_faces(bm):
-        gw.bm_box(bm, (x0 + 0.905, 1.05, -5.08), (0.01, 1.3, 0.62), uv_scale=1.0)
-        gw.bm_box(bm, (x0 + 0.905, 1.0, -6.05), (0.01, 1.55, 0.82), uv_scale=1.0)
+        # mat 0: subtle top interior light strip inside snack window, mat 1: clear glass window, mat 2: backlit red soda panel
+        gw.bm_box(bm, (-6.79, 1.69, z0 - 0.81), (0.60, 0.03, 0.05), mat=0, uv_scale=1.0)
+        gw.bm_box(bm, (-6.79, 1.11, z0 - 0.865), (0.64, 1.22, 0.008), mat=1, uv_scale=1.0)
+        gw.bm_box(bm, (-5.72, 1.16, z0 - 0.884), (0.66, 1.28, 0.012), mat=2, bevel=0.004, segs=1, uv_scale=1.0)
 
-    pc.bm_obj("plant_brk_vending_glow", vend_faces, [m["vend_glow"]], parent=root, smooth_angle=None)
+    pc.bm_obj("plant_brk_vending_glow", vend_faces, [m["vend_glow"], m["glass"], m["vend_soda"]], parent=root, smooth_angle=None)
 
     def snacks(bm):
         for r in range(6):
             for c in range(6):
-                gw.bm_box(bm, (x0 + 0.88, 0.55 + r * 0.19, -5.32 + c * 0.095), (0.03, 0.12, 0.07), uv_scale=1.0)
+                gw.bm_box(bm, (-7.03 + c * 0.095, 0.63 + r * 0.185, z0 - 0.825), (0.070, 0.120, 0.036), bevel=0.006, segs=1, uv_scale=1.0)
 
     sn = pc.bm_obj("plant_brk_snacks", snacks, [m["plastic"]], parent=root, smooth_angle=None)
-    pc.tint(sn, np.array([[0.7, 0.2, 0.1], [0.9, 0.7, 0.1], [0.2, 0.4, 0.8], [0.8, 0.5, 0.2]])[
+    pc.tint(sn, np.array([[0.72, 0.18, 0.12], [0.90, 0.72, 0.12], [0.18, 0.42, 0.82], [0.85, 0.48, 0.16]])[
         (np.arange(len(sn.data.vertices)) // 8) % 4])
-    tv = pc.text_object("plant_brk_vending_brand", "COLD DRINKS", 0.08, m["plastic"], (x0 + 0.912, 1.6, -6.05), (0, 0, 1), (0, 1, 0), depth=0.001,
-                        parent=root, max_width=0.7)
-    pc.tint(tv, C["red"])
+    tv = pc.text_object("plant_brk_vending_brand", "COLD DRINKS", 0.082, m["porcelain"], (-5.72, 1.56, z0 - 0.893), (-1, 0, 0), (0, 1, 0), depth=0.002,
+                        parent=root, max_width=0.58)
 
     def counter(bm):
         gw.bm_box(bm, (-3.4, 0.45, z1 + 0.32), (2.4, 0.9, 0.6), uv_scale=1.0)
@@ -1825,24 +2487,55 @@ def build_break_room(m, root):
 
     ct = pc.bm_obj("plant_brk_counter", counter, [m["paint"]], parent=root, smooth_angle=None)
     pc.tint(ct, pc.hexc("#d8d2c2"))
-    gw.import_ph_model("vintage_microwave", "plant_brk_microwave", res="1k", tex_size=512, parent=root, loc=(-4.15, 0.93, z1 + 0.33), yaw_deg=0.0)
+    # Scale vintage_microwave to true 1990s countertop scale (~0.54 m wide) so canisters & mugs sit completely clear!
+    mw_obj = gw.import_ph_model("vintage_microwave", "plant_brk_microwave", res="1k", tex_size=512, parent=root, loc=(-4.24, 0.93, z1 + 0.32), yaw_deg=0.0)
+    mw_obj.scale = (0.72, 0.72, 0.72)
     box = gw.import_ph_model("cardboard_box_01", "plant_brk_box_on_fridge", res="1k", tex_size=512, parent=root, loc=(-1.55, 1.7, z1 + 0.4), yaw_deg=8.0)
 
+    # Digital green LED clock display aligned cleanly inside the microwave's upper-right recessed display window.
+    bpy.context.view_layer.update()
+    mw_pts = []
+    for o in [mw_obj] + list(mw_obj.children_recursive):
+        if o.type == "MESH":
+            for c_pt in o.bound_box:
+                w = o.matrix_world @ Vector(c_pt)
+                mw_pts.append((w.x, w.z, -w.y))  # glTF (x, y, z)
+    if mw_pts:
+        mw_arr = np.array(mw_pts, dtype=np.float32)
+        mw_x0, mw_x1 = float(mw_arr[:, 0].min()), float(mw_arr[:, 0].max())
+        mw_y0, mw_y1 = float(mw_arr[:, 1].min()), float(mw_arr[:, 1].max())
+        mw_z1 = float(mw_arr[:, 2].max())
+        clk_x = mw_x0 + (mw_x1 - mw_x0) * 0.855
+        clk_y = mw_y0 + (mw_y1 - mw_y0) * 0.815
+        clk_z = mw_z1 + 0.002
+
+        def mw_clk_bezel(bm):
+            gw.bm_box(bm, (clk_x, clk_y, clk_z), (0.068, 0.028, 0.004), uv_scale=1.0)
+
+        pc.bm_obj("plant_brk_microwave_clock_bezel", mw_clk_bezel, [m["rubber_black"]], parent=root, smooth_angle=None)
+        pc.text_object("plant_brk_microwave_clock", "5:48", 0.020, m["led_green"], (clk_x, clk_y - 0.007, clk_z + 0.0028),
+                       (1, 0, 0), (0, 1, 0), depth=0.0005, parent=root)
+
+    # Bunn-style commercial stainless & black break-room coffee brewer + refrigerator handles.
     def coffee(bm):
-        cx, cz = -3.35, z1 + 0.3
-        gw.bm_box(bm, (cx, 0.95, cz), (0.22, 0.04, 0.26), bevel=0.008, segs=1, uv_scale=1.0)            # warmer base
-        gw.bm_box(bm, (cx, 1.13, cz - 0.09), (0.22, 0.36, 0.08), bevel=0.01, segs=1, uv_scale=1.0)      # reservoir tower
-        gw.bm_box(bm, (cx, 1.27, cz - 0.01), (0.22, 0.08, 0.22), bevel=0.01, segs=1, uv_scale=1.0)      # brew head
+        # mat 0: matte black brew head/warmer trim/fridge handles, mat 1: brushed stainless Bunn reservoir & deck, mat 2: glowing red power rocker
+        cx, cz = -3.35, z1 + 0.30
+        gw.bm_box(bm, (cx, 0.952, cz + 0.01), (0.22, 0.044, 0.27), mat=1, bevel=0.006, segs=1, uv_scale=1.8)       # stainless warmer base
+        gw.bm_cyl(bm, (cx, 0.974, cz + 0.06), (cx, 0.980, cz + 0.06), 0.068, mat=0, segs=20)                        # black hotplate ring
+        gw.bm_box(bm, (cx, 1.155, cz - 0.085), (0.21, 0.38, 0.11), mat=1, bevel=0.008, segs=1, uv_scale=1.8)        # stainless water tower
+        gw.bm_box(bm, (cx, 1.315, cz + 0.005), (0.215, 0.072, 0.25), mat=1, bevel=0.008, segs=1, uv_scale=1.8)      # upper brew hood
+        gw.bm_cyl(bm, (cx, 1.245, cz + 0.06), (cx, 1.285, cz + 0.06), 0.056, mat=0, segs=18)                        # black brew funnel basket
+        gw.bm_box(bm, (cx, 1.262, cz + 0.125), (0.020, 0.018, 0.036), mat=0, bevel=0.003, segs=1, uv_scale=1.0)     # funnel pull tab
+        gw.bm_box(bm, (cx - 0.072, 0.955, cz + 0.146), (0.016, 0.012, 0.006), mat=2, uv_scale=1.0)                  # red warmer switch
         # Fridge: freezer and fresh-food doors, long handles.
         fz = z1 + 0.72
-        gw.bm_box(bm, (-1.6, 1.24, fz + 0.004), (0.74, 0.012, 0.008), uv_scale=1.0)
+        gw.bm_box(bm, (-1.6, 1.24, fz + 0.004), (0.74, 0.012, 0.008), mat=0, uv_scale=1.0)
         for (y0, y1) in ((1.3, 1.62), (0.55, 1.18)):
-            gw.bm_cyl(bm, (-1.3, y0, fz + 0.04), (-1.3, y1, fz + 0.04), 0.012, segs=8)
-            gw.bm_box(bm, (-1.3, y0, fz + 0.02), (0.02, 0.02, 0.04), uv_scale=1.0)
-            gw.bm_box(bm, (-1.3, y1, fz + 0.02), (0.02, 0.02, 0.04), uv_scale=1.0)
+            gw.bm_cyl(bm, (-1.3, y0, fz + 0.04), (-1.3, y1, fz + 0.04), 0.012, mat=0, segs=8)
+            gw.bm_box(bm, (-1.3, y0, fz + 0.02), (0.02, 0.02, 0.04), mat=0, uv_scale=1.0)
+            gw.bm_box(bm, (-1.3, y1, fz + 0.02), (0.02, 0.02, 0.04), mat=0, uv_scale=1.0)
 
-    cf = pc.bm_obj("plant_brk_appliances", coffee, [m["plastic"]], parent=root, smooth_angle=30)
-    pc.tint(cf, (0.05, 0.05, 0.05))
+    pc.bm_obj("plant_brk_appliances", coffee, [m["rubber_black"], m["thermos_steel"], m["exit"]], parent=root, smooth_angle=35)
 
     def sink(bm):
         cz = z1 + 0.3
@@ -1862,9 +2555,12 @@ def build_break_room(m, root):
         cx, cz = -3.35, z1 + 0.3
         gw.bm_box(bm, (cx, 1.13, cz - 0.135), (0.225, 0.37, 0.012), uv_scale=1.0)
         gw.bm_box(bm, (cx, 0.952, cz + 0.135), (0.2, 0.035, 0.012), uv_scale=1.0)
+        # Brewed coffee liquid & black pouring handle inside/on the carafe
+        gw.bm_lathe(bm, (cx, 0.982, cz + 0.06), (0, 1, 0), [(0.0, 0.0), (0.062, 0.0), (0.070, 0.065), (0.065, 0.090), (0.0, 0.090)], segs=16)
+        gw.bm_box(bm, (cx, 1.075, cz + 0.145), (0.018, 0.085, 0.026), bevel=0.004, segs=1, uv_scale=1.0)
 
     wp = pc.bm_obj("plant_brk_coffee_body", warmer_plastic, [m["plastic"]], parent=root, smooth_angle=None)
-    pc.tint(wp, pc.hexc("#1e1e1e"))
+    pc.tint(wp, pc.hexc("#1b130e"))
 
     def mugs(bm):
         for (mx, mz, yaw) in ((-3.0, z1 + 0.42, 0.4), (-2.95, z1 + 0.2, 2.0), (-3.7, z1 + 0.45, -0.6), (-2.2, z1 + 0.5, 1.2)):
@@ -1883,8 +2579,13 @@ def build_break_room(m, root):
     mgn = pc.bm_obj("plant_brk_fridge_magnets", magnets, [m["plastic"]], parent=root, smooth_angle=None)
     pc.tint(mgn, np.array([pc.hexc(c) for c in ("#c8402a", "#e0b31a", "#2f6db0", "#3a8a3a")])[(np.arange(len(mgn.data.vertices)) // 8) % 4])
 
+    # Utility trash bin with draped dark liner tucked cleanly beside the west end of the break counter.
+    pc.bm_obj("plant_brk_trash_can", lambda bm: trash_can_with_liner(bm, -5.18, z1 + 0.44),
+              [m["trash_bin"], m["liner_bag"]], parent=root, smooth_angle=45)
+
+    # Pedestal fan tucked cleanly near the NW corner beside the chair stack (clear of Glen's All-Hands stage!).
     def fan(bm):
-        x, z = x0 + 0.5, -7.6
+        x, z = x0 + 0.48, -9.55
         gw.bm_cyl(bm, (x, 0.0, z), (x, 0.03, z), 0.2, segs=20)
         gw.bm_cyl(bm, (x, 0.03, z), (x, 1.12, z), 0.014, segs=8)
         gw.bm_cyl(bm, (x - 0.05, 1.18, z), (x + 0.07, 1.18, z), 0.06, segs=14)
@@ -1927,12 +2628,238 @@ def build_break_room(m, root):
         gw.bm_lathe(bm, (-3.35, 0.97, z1 + 0.36), (0, 1, 0), [(0.0, 0.0), (0.065, 0.0), (0.075, 0.08), (0.055, 0.15), (0.0, 0.15)], segs=16)
 
     pt = pc.bm_obj("plant_brk_coffee_pot", pot, [m["glass"]], parent=root, smooth_angle=50)
-    # Wall clock and a notice in the break room.
-    def bclock(bm):
-        gw.bm_cyl(bm, (-4.3, 2.0, z1 + 0.0), (-4.3, 2.0, z1 + 0.04), 0.15, segs=28)
 
-    bc = pc.bm_obj("plant_brk_clock", bclock, [m["plastic"]], parent=root, smooth_angle=None)
-    pc.tint(bc, C["white"])
+    # Lived-in coffee station props on the north counter (clear of existing mugs, sink, microwave, and coffee maker):
+    # nested styrofoam cup stacks, sugar & creamer canisters, red coffee tin, wooden stir-stick jar, and napkin holder.
+    def coffee_station_props(bm):
+        # mat 0: white styrofoam/porcelain, mat 1: prop_atlas_gloss (canister labels), mat 2: chrome lids/napkin holder,
+        # mat 3: red plastic/tin lids, mat 4: natural oak/wood stir sticks, mat 5: dark black tin lid
+        y_c = 0.93
+        # Nested styrofoam cup stacks (tapered inverted foam cups with crisp rolled rims)
+        for (sx, sz, count) in ((-3.12, z1 + 0.24, 9), (-3.14, z1 + 0.44, 4)):
+            for ci in range(count):
+                yc_i = y_c + ci * 0.014
+                gw.bm_lathe(bm, (sx, yc_i, sz), (0, 1, 0), [
+                    (0.038, 0.0), (0.041, 0.002), (0.041, 0.006), (0.038, 0.008),
+                    (0.034, 0.045), (0.029, 0.090), (0.0, 0.090),
+                ], mat=0, segs=18)
+        # Upright styrofoam cup ready beside the stack
+        gw.bm_lathe(bm, (-3.00, y_c, z1 + 0.30), (0, 1, 0), [
+            (0.0, 0.0), (0.028, 0.0), (0.037, 0.088), (0.040, 0.092), (0.036, 0.094), (0.033, 0.086), (0.025, 0.008), (0.0, 0.008),
+        ], mat=0, segs=18)
+
+        # Helper to wrap a cylindrical label strip facing +z (toward the break room & corridor window!)
+        def cyl_label(cx, cz, y0, y1, r, rect_key):
+            x0_r, y0_r, x1_r, y1_r = PROP_RECTS[rect_key]
+            W, H = PROP_ATLAS_N
+            u0, u1 = (x0_r + 1.5) / W, (x1_r - 1.5) / W
+            v1, v0 = 1.0 - (y0_r + 1.5) / H, 1.0 - (y1_r - 1.5) / H
+            uv = bm.loops.layers.uv.verify()
+            n_seg = 12
+            th0, th1 = math.pi * 0.12, math.pi * 0.88  # spans front +z arc
+            cols = []
+            for i in range(n_seg + 1):
+                t = i / n_seg
+                th = th1 - (th1 - th0) * t  # left (-x) to right (+x)
+                cols.append((t, bm.verts.new(gw.g2b(cx + r * math.cos(th), y0, cz + r * math.sin(th))),
+                             bm.verts.new(gw.g2b(cx + r * math.cos(th), y1, cz + r * math.sin(th)))))
+            for (t0, b0, t0v), (t1, b1, t1v) in zip(cols, cols[1:]):
+                f = bm.faces.new((b0, b1, t1v, t0v))
+                f.material_index = 1
+                f.smooth = True
+                for lp, uvp in zip(f.loops, ((u0 + t0 * (u1 - u0), v0), (u0 + t1 * (u1 - u0), v0),
+                                             (u0 + t1 * (u1 - u0), v1), (u0 + t0 * (u1 - u0), v1))):
+                    lp[uv].uv = uvp
+                gw.keep_winding(bm, [f])
+
+        # Classic red Great Lakes coffee tin (-3.64, z1 + 0.22)
+        cx_cf, cz_cf = -3.64, z1 + 0.22
+        gw.bm_lathe(bm, (cx_cf, y_c, cz_cf), (0, 1, 0), [
+            (0.0, 0.0), (0.056, 0.0), (0.058, 0.006), (0.058, 0.158), (0.060, 0.162), (0.0, 0.162),
+        ], mat=3, segs=22)
+        gw.bm_lathe(bm, (cx_cf, y_c + 0.160, cz_cf), (0, 1, 0), [
+            (0.0, 0.0), (0.061, 0.0), (0.061, 0.014), (0.056, 0.016), (0.0, 0.016),
+        ], mat=5, segs=22)
+        cyl_label(cx_cf, cz_cf, y_c + 0.022, y_c + 0.140, 0.0592, "coffee_lbl")
+
+        # Sugar pour canister (-3.53, z1 + 0.40) with chrome flip-spout dome lid
+        cx_sg, cz_sg = -3.53, z1 + 0.40
+        gw.bm_lathe(bm, (cx_sg, y_c, cz_sg), (0, 1, 0), [
+            (0.0, 0.0), (0.034, 0.0), (0.036, 0.010), (0.036, 0.118), (0.031, 0.128), (0.0, 0.128),
+        ], mat=0, segs=20)
+        gw.bm_lathe(bm, (cx_sg, y_c + 0.126, cz_sg), (0, 1, 0), [
+            (0.0, 0.0), (0.033, 0.0), (0.033, 0.012), (0.026, 0.024), (0.012, 0.028), (0.0, 0.028),
+        ], mat=2, segs=18)
+        cyl_label(cx_sg, cz_sg, y_c + 0.022, y_c + 0.104, 0.0370, "sugar_lbl")
+
+        # Non-dairy powdered creamer tub (-3.78, z1 + 0.24) with red snap lid
+        cx_cr, cz_cr = -3.78, z1 + 0.24
+        gw.bm_lathe(bm, (cx_cr, y_c, cz_cr), (0, 1, 0), [
+            (0.0, 0.0), (0.038, 0.0), (0.040, 0.010), (0.040, 0.142), (0.0, 0.142),
+        ], mat=0, segs=20)
+        gw.bm_lathe(bm, (cx_cr, y_c + 0.140, cz_cr), (0, 1, 0), [
+            (0.0, 0.0), (0.043, 0.0), (0.043, 0.015), (0.038, 0.017), (0.0, 0.017),
+        ], mat=3, segs=20)
+        cyl_label(cx_cr, cz_cr, y_c + 0.024, y_c + 0.122, 0.0410, "creamer_lbl")
+
+        # Ceramic stir-stick cup with fanned wooden stir sticks (-2.86, z1 + 0.34)
+        cx_st, cz_st = -2.86, z1 + 0.34
+        gw.bm_lathe(bm, (cx_st, y_c, cz_st), (0, 1, 0), [
+            (0.0, 0.0), (0.026, 0.0), (0.029, 0.072), (0.024, 0.072), (0.021, 0.008), (0.0, 0.008),
+        ], mat=0, segs=16)
+        rng_st = np.random.default_rng(1997)
+        for _ in range(14):
+            a_st = float(rng_st.uniform(0.0, 2.0 * math.pi))
+            r_st = float(rng_st.uniform(0.004, 0.018))
+            gw.bm_cyl(bm, (cx_st + r_st * 0.4 * math.cos(a_st), y_c + 0.012, cz_st + r_st * 0.4 * math.sin(a_st)),
+                      (cx_st + r_st * 1.45 * math.cos(a_st), y_c + 0.132 + float(rng_st.uniform(-0.008, 0.008)),
+                       cz_st + r_st * 1.45 * math.sin(a_st)), 0.0022, mat=4, segs=5)
+
+        # Chrome counter napkin dispenser with white napkins (-2.22, z1 + 0.28)
+        gw.bm_box(bm, (-2.22, y_c + 0.070, z1 + 0.28), (0.105, 0.140, 0.088), mat=2, bevel=0.008, segs=2, uv_scale=1.0)
+        gw.bm_box(bm, (-2.22, y_c + 0.074, z1 + 0.326), (0.076, 0.102, 0.006), mat=0, uv_scale=1.0)
+
+    pc.bm_obj("plant_brk_coffee_station", coffee_station_props,
+              [m["porcelain"], m["prop_atlas_gloss"], m["chrome"], m["ext_red"], m["oak_wood"], m["rubber_black"]],
+              parent=root, smooth_angle=40)
+
+    # Laminated BREAK ROOM SCHEDULE flyer on the north wall right above the coffee station (clearly visible through window!).
+    def brk_schedule_flyer(bm):
+        # mat 0: laminated prop_atlas_gloss, mat 1: brushed-steel corner mounting strip/clips
+        wall_atlas_quad(bm, (-3.35, 1.68, z1), (0, 1), 0.36, 0.46, "break_sched", mat=0, off=0.006)
+        for dx in (-0.15, 0.15):
+            for dy in (-0.20, 0.20):
+                gw.bm_cyl(bm, (-3.35 + dx, 1.68 + dy, z1 + 0.005), (-3.35 + dx, 1.68 + dy, z1 + 0.011), 0.006, mat=1, segs=10)
+
+    pc.bm_obj("plant_brk_schedule_flyer", brk_schedule_flyer, [m["prop_atlas_gloss"], m["chrome"]], parent=root, smooth_angle=None)
+
+    # Table props visible straight through the break room window and during the All-Hands meeting:
+    # north table (-4.55, -9.42) has domed steel lunchbox, styrofoam cup, folded newspaper, salt/pepper & napkin dispenser;
+    # south table (-3.65, -5.18) has red/white Playmate cooler lunchbox & styrofoam cup.
+    def table_props(bm):
+        # mat 0: dark blue-slate painted metal lunchbox, mat 1: chrome latches/handles/shaker tops,
+        # mat 2: white styrofoam/cooler lid/napkins, mat 3: red cooler base, mat 4: prop_atlas (newspaper), mat 5: black handle grip
+        yt = 0.750
+        # North table (-4.55, -9.42): classic domed steel worker's lunchbox angled toward the window
+        lx, lz = -4.05, -9.36
+        rot_lb = Matrix.Rotation(math.radians(22), 3, "Z")
+        gw.bm_box(bm, (lx, yt + 0.056, lz), (0.26, 0.112, 0.135), mat=0, bevel=0.008, segs=2, rot=rot_lb, uv_scale=1.0)
+        ca_l, sa_l = math.cos(math.radians(22)), math.sin(math.radians(22))
+        p0_d = (lx - 0.128 * ca_l, yt + 0.112, lz + 0.128 * sa_l)
+        p1_d = (lx + 0.128 * ca_l, yt + 0.112, lz - 0.128 * sa_l)
+        gw.bm_cyl(bm, p0_d, p1_d, 0.066, mat=0, segs=18)
+        gw.bm_box(bm, (lx + 0.070 * sa_l, yt + 0.105, lz + 0.070 * ca_l), (0.026, 0.044, 0.012), mat=1, bevel=0.002, segs=1, rot=rot_lb, uv_scale=1.0)
+        h_pts = [
+            (lx - 0.060 * ca_l, yt + 0.175, lz + 0.060 * sa_l),
+            (lx - 0.056 * ca_l, yt + 0.214, lz + 0.056 * sa_l),
+            (lx + 0.056 * ca_l, yt + 0.214, lz - 0.056 * sa_l),
+            (lx + 0.060 * ca_l, yt + 0.175, lz - 0.060 * sa_l),
+        ]
+        gw.bm_tube(bm, h_pts, 0.004, mat=1, segs=8)
+        gw.bm_cyl(bm, (lx - 0.040 * ca_l, yt + 0.214, lz + 0.040 * sa_l), (lx + 0.040 * ca_l, yt + 0.214, lz - 0.040 * sa_l), 0.009, mat=5, segs=10)
+
+        # Styrofoam coffee cup beside lunchbox (-4.32, -9.26)
+        gw.bm_lathe(bm, (-4.32, yt, -9.26), (0, 1, 0), [
+            (0.0, 0.0), (0.028, 0.0), (0.038, 0.090), (0.041, 0.094), (0.036, 0.095), (0.033, 0.086), (0.024, 0.008), (0.0, 0.008),
+        ], mat=2, segs=18)
+
+        # Folded Michigan newspaper on north table (-4.66, -9.32)
+        nx_p, nz_p = -4.66, -9.32
+        rot_np = Matrix.Rotation(math.radians(-12), 3, "Z")
+        gw.bm_box(bm, (nx_p, yt + 0.005, nz_p), (0.31, 0.010, 0.24), mat=2, bevel=0.002, segs=1, rot=rot_np, uv_scale=1.0)
+        c_n, s_n = math.cos(math.radians(-12)), math.sin(math.radians(-12))
+
+        def np_pt(dx, dz):
+            return (nx_p + dx * c_n - dz * s_n, yt + 0.0108, nz_p + dx * s_n + dz * c_n)
+
+        atlas_quad(bm, np_pt(-0.15, 0.115), np_pt(0.15, 0.115), np_pt(0.15, -0.115), np_pt(-0.15, -0.115), "newspaper", mat=4)
+
+        # North table chrome napkin holder & salt/pepper shakers (-4.96, -9.48)
+        gw.bm_box(bm, (-4.96, yt + 0.068, -9.48), (0.10, 0.136, 0.082), mat=1, bevel=0.007, segs=2, uv_scale=1.0)
+        for (sx_p, sz_p) in ((-5.08, -9.44), (-5.08, -9.53)):
+            gw.bm_lathe(bm, (sx_p, yt, sz_p), (0, 1, 0), [(0.0, 0.0), (0.018, 0.0), (0.020, 0.066), (0.014, 0.072), (0.0, 0.072)], mat=2, segs=12)
+            gw.bm_lathe(bm, (sx_p, yt + 0.068, sz_p), (0, 1, 0), [(0.0, 0.0), (0.016, 0.0), (0.015, 0.014), (0.0, 0.018)], mat=1, segs=12)
+
+        # South table (-3.65, -5.18): iconic red & white Playmate-style tent-top cooler lunchbox + styrofoam cup
+        ix, iz = -3.30, -5.16
+        rot_ig = Matrix.Rotation(math.radians(-18), 3, "Z")
+        gw.bm_box(bm, (ix, yt + 0.078, iz), (0.28, 0.156, 0.19), mat=3, bevel=0.014, segs=2, rot=rot_ig, uv_scale=1.0)
+        gw.bm_box(bm, (ix, yt + 0.192, iz), (0.285, 0.084, 0.172), mat=2, bevel=0.018, segs=2, rot=rot_ig, uv_scale=1.0)
+        gw.bm_box(bm, (ix, yt + 0.252, iz), (0.18, 0.024, 0.030), mat=2, bevel=0.006, segs=1, rot=rot_ig, uv_scale=1.0)
+        gw.bm_lathe(bm, (-3.62, yt, -5.26), (0, 1, 0), [
+            (0.0, 0.0), (0.028, 0.0), (0.038, 0.090), (0.041, 0.094), (0.036, 0.095), (0.033, 0.086), (0.024, 0.008), (0.0, 0.008),
+        ], mat=2, segs=18)
+
+    tp_o = pc.bm_obj("plant_brk_table_props", table_props,
+                     [m["paint"], m["chrome"], m["porcelain"], m["ext_red"], m["prop_atlas"], m["rubber_black"]],
+                     parent=root, smooth_angle=40)
+    pc.tint(tp_o, pc.hexc("#385b82"))
+
+    # West-wall framed break-room bulletin/safety board & round wall clock behind Glen's All-Hands stage (x = x0 = -8.0).
+    def west_board(bm):
+        # mat 0: pressed cork, mat 1: brushed stainless trim frame, mat 2: prop_atlas_gloss (OSHA + break schedule), mat 3: allhands_flyer
+        bw, bh = 1.42, 0.88
+        by, bz = 1.56, -7.60
+        gw.bm_box(bm, (x0 + 0.012, by, bz), (0.024, bh, bw), mat=0, uv_scale=2.2)
+        for dy in (-bh * 0.5, bh * 0.5):
+            gw.bm_box(bm, (x0 + 0.018, by + dy, bz), (0.030, 0.028, bw + 0.028), mat=1, uv_scale=1.0)
+        for dz in (-bw * 0.5, bw * 0.5):
+            gw.bm_box(bm, (x0 + 0.018, by, bz + dz), (0.030, bh + 0.028, 0.028), mat=1, uv_scale=1.0)
+        # Posted notices on the break-room west board (OSHA PPE, Break Room Schedule, and ALL-HANDS MEETING Break room flyer)
+        wall_atlas_quad(bm, (x0 + 0.025, by + 0.14, bz + 0.36), (1, 0), 0.44, 0.32, "osha_ppe", mat=2, off=0.0015)
+        wall_atlas_quad(bm, (x0 + 0.025, by - 0.02, bz - 0.38), (1, 0), 0.34, 0.44, "break_sched", mat=2, off=0.0015)
+        # Copy of the ALL-HANDS MEETING (Break room) flyer pinned center-top on the break room board
+        fx, fy, fz_b, fw, fh = x0 + 0.0265, by + 0.08, bz + 0.01, 0.22, 0.28
+        f_ah = uv_quad(bm, (fx, fy - fh * 0.5, fz_b + fw * 0.5), (fx, fy - fh * 0.5, fz_b - fw * 0.5),
+                       (fx, fy + fh * 0.5, fz_b - fw * 0.5), (fx, fy + fh * 0.5, fz_b + fw * 0.5))
+        f_ah.material_index = 3
+
+    pc.bm_obj("plant_brk_west_board", west_board,
+              [m["cork"], m["thermos_steel"], m["prop_atlas_gloss"], m["allhands_flyer"]],
+              parent=root, smooth_angle=None)
+
+    # Upgraded break-room wall clocks: north wall above counter (visible through window) + west wall above Glen's stage.
+    def bclock_body(bm):
+        # North wall clock (-4.3, 2.0, z1), facing +z
+        gw.bm_cyl(bm, (-4.3, 2.0, z1 + 0.0), (-4.3, 2.0, z1 + 0.044), 0.16, mat=0, segs=28)
+        gw.bm_cyl(bm, (-4.3, 2.0, z1 + 0.044), (-4.3, 2.0, z1 + 0.046), 0.145, mat=1, segs=28)
+        for k in range(12):
+            a = k * math.pi / 6
+            gw.bm_box(bm, (-4.3 + math.sin(a) * 0.124, 2.0 + math.cos(a) * 0.124, z1 + 0.048), (0.007, 0.012 if k % 3 == 0 else 0.007, 0.002), mat=0, uv_scale=1.0)
+        for (ang, ln, w) in ((math.radians((6 + 52 / 60) * 30), 0.072, 0.008), (math.radians(52 * 6), 0.112, 0.005)):
+            gw.bm_cyl(bm, (-4.3, 2.0, z1 + 0.050), (-4.3 + math.sin(ang) * ln, 2.0 + math.cos(ang) * ln, z1 + 0.050), w / 2, mat=0, segs=6)
+        # West wall round clock above notice board (x0, 2.20, -7.60), facing +x (visible in All-Hands framing!)
+        cy_w, cz_w = 2.20, -7.60
+        gw.bm_cyl(bm, (x0, cy_w, cz_w), (x0 + 0.044, cy_w, cz_w), 0.16, mat=0, segs=28)
+        gw.bm_cyl(bm, (x0 + 0.044, cy_w, cz_w), (x0 + 0.046, cy_w, cz_w), 0.145, mat=1, segs=28)
+        for k in range(12):
+            a = k * math.pi / 6
+            gw.bm_box(bm, (x0 + 0.048, cy_w + math.cos(a) * 0.124, cz_w - math.sin(a) * 0.124), (0.002, 0.012 if k % 3 == 0 else 0.007, 0.007), mat=0, uv_scale=1.0)
+        for (ang, ln, w) in ((math.radians(9 * 30), 0.072, 0.008), (math.radians(0.0), 0.112, 0.005)):
+            gw.bm_cyl(bm, (x0 + 0.050, cy_w, cz_w), (x0 + 0.050, cy_w + math.cos(ang) * ln, cz_w - math.sin(ang) * ln), w / 2, mat=0, segs=6)
+
+    pc.bm_obj("plant_brk_clock", bclock_body, [m["rubber_black"], m["porcelain"]], parent=root, smooth_angle=None)
+
+    # All-Hands Meeting contract anchors inside the Break Room (strictly collision-free, >= 0.86 m pairwise spacing,
+    # clear direct sightline from Roger at plant_entrance_allhands_player straight to Glen at plant_entrance_allhands_stage).
+    ah_stage = (-6.85, -7.60)
+    ah_player = (-3.20, -7.50)
+    ah_dale = (-2.05, -6.30)
+    ah_crowd = [
+        (-5.45, -6.70),
+        (-5.45, -8.40),
+        (-4.55, -6.50),
+        (-4.50, -8.22),
+        (-3.65, -6.55),
+        (-3.55, -8.32),
+        (-2.55, -8.65),
+        (-2.35, -7.65),
+    ]
+    pc.marker("plant_entrance_allhands_stage", (ah_stage[0], 0.0, ah_stage[1]), yaw_to(ah_stage, ah_player), parent=root)
+    pc.marker("plant_entrance_allhands_player", (ah_player[0], 0.0, ah_player[1]), yaw_to(ah_player, ah_stage), parent=root)
+    pc.marker("plant_entrance_allhands_dale", (ah_dale[0], 0.0, ah_dale[1]), yaw_to(ah_dale, ah_stage), parent=root)
+    for ci, spot in enumerate(ah_crowd):
+        pc.marker(f"plant_entrance_allhands_crowd_{ci}", (spot[0], 0.0, spot[1]), yaw_to(spot, ah_stage), parent=root)
 
 
 def fquad(bm, x0, x1, y0, y1, z, f):
@@ -2789,25 +3716,119 @@ def build_locker_room(m, root):
     bo = pc.bm_obj("plant_entrance_locker_boots", boots, [m["plastic"]], parent=root, smooth_angle=40)
     pc.tint(bo, pc.hexc("#5a3e26"))
 
-    # Benches: oak tops on bolted steel pedestals, one down the middle of each aisle.
+    # Upgraded locker benches: worn varnished oak plank slats (top exact y = 0.464), rounded beveled edges,
+    # recessed carriage bolt heads, and cast-iron pedestal legs bolted to the VCT tile floor.
     def benches(bm):
+        # mat 0: worn varnished oak slats, mat 1: recessed dark cast-iron carriage bolt heads
+        slat_w = 0.076
+        slat_gap = 0.006
+        slat_h = 0.040
+        slat_yc = 0.464 - slat_h * 0.5  # top surface stays exact y = 0.464 for sitting coworker seatY!
         for (bx0, bx1, bz) in BENCHES:
-            gw.bm_box(bm, ((bx0 + bx1) / 2, 0.445, bz), (bx1 - bx0, 0.038, 0.24), bevel=0.008, segs=1, uv_scale=1.0)
+            blen = bx1 - bx0
+            bxc = (bx0 + bx1) * 0.5
+            n = max(2, int(blen / 1.6) + 1)
+            ped_xs = [bx0 + 0.3 + k * (blen - 0.6) / (n - 1) for k in range(n)]
+            for si in (-1, 0, 1):
+                sz = bz + si * (slat_w + slat_gap)
+                gw.bm_box(bm, (bxc, slat_yc, sz), (blen, slat_h, slat_w), mat=0, bevel=0.007, segs=2, uv_scale=1.6)
+                # Recessed carriage bolt heads seated into each oak slat over every cast-iron pedestal
+                for px in ped_xs:
+                    gw.bm_lathe(bm, (px, 0.4625, sz), (0, 1, 0), [
+                        (0.0, 0.0), (0.0085, 0.0), (0.0085, 0.0022), (0.0062, 0.0040), (0.0, 0.0046),
+                    ], mat=1, segs=12)
 
-    be = pc.bm_obj("plant_lkr_bench", benches, [m["paint"]], parent=root, smooth_angle=None)
-    pc.tint(be, C["wood"], grime=lambda q: 0.8 + 0.2 * np.abs(np.sin(q[:, 0] * 3.1)))
+    be = pc.bm_obj("plant_lkr_bench", benches, [m["oak_wood"], m["cast_iron"]], parent=root, smooth_angle=45)
+    bq = pc.world_verts(be)
+    # Natural plank-to-plank oak warmth variation + subtle worn sheen along the bench seating span.
+    slat_var = 0.92 + 0.12 * np.sin(bq[:, 2] * 38.0 + 0.7)
+    seat_wear = 0.90 + 0.10 * np.abs(np.sin(bq[:, 0] * 1.9))
+    pc.tint(be, np.ones((len(bq), 3), dtype=np.float32) * (slat_var * seat_wear)[:, None])
 
     def pedestals(bm):
+        # Cast-iron industrial bench pedestal legs: flared 4-bolt floor flange, ribbed column, and wide saddle bracket.
         for (bx0, bx1, bz) in BENCHES:
-            n = max(2, int((bx1 - bx0) / 1.6) + 1)
+            blen = bx1 - bx0
+            n = max(2, int(blen / 1.6) + 1)
             for k in range(n):
-                px = bx0 + 0.3 + k * (bx1 - bx0 - 0.6) / (n - 1)
-                gw.bm_cyl(bm, (px, 0.0, bz), (px, 0.425, bz), 0.024, segs=10)
-                gw.bm_cyl(bm, (px, 0.0, bz), (px, 0.01, bz), 0.08, segs=12)
-                gw.bm_box(bm, (px, 0.42, bz), (0.1, 0.008, 0.2), uv_scale=1.0)
+                px = bx0 + 0.3 + k * (blen - 0.6) / (n - 1)
+                # Flared cast-iron floor base + tapered collar + heavy tubular column
+                gw.bm_lathe(bm, (px, 0.0, bz), (0, 1, 0), [
+                    (0.0, 0.0), (0.092, 0.0), (0.092, 0.012), (0.072, 0.022), (0.044, 0.048),
+                    (0.032, 0.075), (0.028, 0.365), (0.038, 0.395), (0.048, 0.416), (0.0, 0.416),
+                ], segs=18)
+                # Four hex anchor bolts fastening the floor flange to the VCT tile
+                for ba in range(4):
+                    ang = ba * math.pi * 0.5 + math.pi * 0.25
+                    ax, az = px + 0.074 * math.cos(ang), bz + 0.074 * math.sin(ang)
+                    gw.bm_cyl(bm, (ax, 0.011, az), (ax, 0.021, az), 0.008, segs=6)
+                # Heavy cast-iron top saddle cross-bracket supporting all three oak planks
+                gw.bm_box(bm, (px, 0.418, bz), (0.072, 0.012, 0.228), bevel=0.003, segs=1, uv_scale=1.0)
+                gw.bm_box(bm, (px, 0.402, bz), (0.024, 0.026, 0.205), bevel=0.003, segs=1, uv_scale=1.0)
 
-    pe = pc.bm_obj("plant_lkr_bench_pedestals", pedestals, [m["steel"]], parent=root, smooth_angle=40)
-    pc.tint(pe, (0.35, 0.36, 0.36))
+    pc.bm_obj("plant_lkr_bench_pedestals", pedestals, [m["cast_iron"]], parent=root, smooth_angle=42)
+
+    # Lived-in props resting flush on top of the 2 m tall sloped locker banks (strictly clear of Roger's locker & pathways!):
+    # scuffed yellow/white hard hats and folded dark-blue shop rags/coveralls tilted to match the exact 23.9 deg slope.
+    def locker_top_props(bm):
+        # mat 0: scuffed yellow/white plastic hard hats (vertex-tinted), mat 1: dark-blue shop cotton twill (folded coveralls/rags)
+        yb0, yb1 = LK_BASE + LK_H, LK_BASE + LK_H + 0.2
+        slope_ang = math.atan2(yb1 - yb0, LK_D - 0.006)  # ~23.9 deg
+
+        def bank_pose(bname, px, t_slope=0.52):
+            zf, f = next((zf_, f_) for nm, zf_, f_ in LOCKER_BANKS if nm == bname)
+            zb = zf - f * LK_D
+            zf_e = zf - f * 0.006
+            pz = zf_e + (zb - zf_e) * t_slope
+            py = yb0 + (yb1 - yb0) * t_slope
+            # Surface normal tilts toward +z when f > 0, -z when f < 0.
+            nrm_g = Vector((0.0, math.cos(slope_ang), float(f) * math.sin(slope_ang))).normalized()
+            return (px, py, pz), nrm_g, float(f)
+
+        # Three scuffed hard hats resting neatly on locker bank tops (clear of Roger's locker x=23.286)
+        hat_specs = [
+            ("i2s", 22.65, 0.56),   # Roger's aisle, west of Roger's locker (clearly visible in aisle shot!)
+            ("i1n", 24.75, 0.56),   # Roger's aisle opposite bank
+            ("i1s", 23.65, 0.56),   # South aisle bank
+        ]
+        for (bname, hx, ts) in hat_specs:
+            (px, py, pz), nrm_g, f = bank_pose(bname, hx, ts)
+            # Full-brim industrial hard hat shell aligned to locker-top slope normal
+            gw.bm_lathe(bm, (px, py + 0.002, pz), tuple(nrm_g), [
+                (0.0, 0.0), (0.145, 0.0), (0.148, 0.008), (0.118, 0.018), (0.114, 0.068),
+                (0.098, 0.115), (0.064, 0.140), (0.0, 0.148),
+            ], mat=0, segs=20)
+            # Raised center stiffening rib across the hard hat crown
+            rot_h = Matrix.Rotation(f * slope_ang, 3, "X")
+            gw.bm_box(bm, (px, py + nrm_g.y * 0.132, pz + nrm_g.z * 0.132), (0.026, 0.026, 0.185), mat=0,
+                      bevel=0.006, segs=1, rot=rot_h, uv_scale=1.0)
+
+        # Folded dark-blue shop coveralls and shop rag stacks resting flush on the sloped locker tops
+        rag_specs = [
+            ("i2s", 24.45, 0.50, 3),
+            ("i1n", 22.35, 0.50, 2),
+            ("i2n", 23.50, 0.50, 3),
+        ]
+        for (bname, rx_p, ts, layers) in rag_specs:
+            (px, py, pz), nrm_g, f = bank_pose(bname, rx_p, ts)
+            rot_r = Matrix.Rotation(f * slope_ang, 3, "X")
+            for li in range(layers):
+                off_n = 0.016 + li * 0.026
+                w_l = 0.26 - li * 0.018
+                d_l = 0.21 - li * 0.012
+                gw.bm_box(bm, (px + (li - 1) * 0.008, py + nrm_g.y * off_n, pz + nrm_g.z * off_n),
+                          (w_l, 0.026, d_l), mat=1, bevel=0.008, segs=2, rot=rot_r, uv_scale=3.0)
+
+    ltp = pc.bm_obj("plant_lkr_top_props", locker_top_props, [m["plastic"], m["work_twill"]], parent=root, smooth_angle=45)
+    lq = pc.world_verts(ltp)
+    # Assign scuffed yellow/white colors to hard hats and dark shop-navy to folded coveralls/rags by world position.
+    lcols = np.broadcast_to(np.array(pc.hexc("#22344d"), dtype=np.float32), (len(lq), 3)).copy()
+    hat_centers = [(22.65, C["yellow"]), (24.75, C["white"]), (23.65, C["yellow"])]
+    for hx, hcol in hat_centers:
+        sel = np.abs(lq[:, 0] - hx) < 0.22
+        scuff = 0.88 + 0.12 * np.sin(lq[sel, 0] * 45.0 + lq[sel, 2] * 33.0)
+        lcols[sel] = np.array(hcol, dtype=np.float32)[None, :] * scuff[:, None]
+    pc.tint(ltp, lcols)
 
     # The coverall wall on the north wall: a hook board with the uniform service's coveralls and two work jackets,
     # a hard hat shelf above.
@@ -2871,12 +3892,157 @@ def build_locker_room(m, root):
     pc.tint(pt, C["beige"], grime=lambda q: 0.85 + 0.15 * np.clip((q[:, 1] - 0.3) / 1.0, 0, 1))
 
     def change_bench(bm):
-        gw.bm_box(bm, ((cx0 + x1) / 2, 0.445, z1 + 0.2), (x1 - cx0 - 0.1, 0.038, 0.3), bevel=0.008, segs=1, uv_scale=1.0)
+        # Matching varnished oak plank slats & cast-iron pedestals inside the changing corner.
+        blen = x1 - cx0 - 0.1
+        bxc = (cx0 + x1) * 0.5
+        cz_b = z1 + 0.22
+        for si in (-1, 0, 1):
+            gw.bm_box(bm, (bxc, 0.444, cz_b + si * 0.082), (blen, 0.040, 0.076), mat=0, bevel=0.007, segs=2, uv_scale=1.6)
         for xx in (cx0 + 0.25, x1 - 0.25):
-            gw.bm_cyl(bm, (xx, 0.0, z1 + 0.2), (xx, 0.425, z1 + 0.2), 0.024, segs=10)
+            gw.bm_lathe(bm, (xx, 0.0, cz_b), (0, 1, 0), [
+                (0.0, 0.0), (0.085, 0.0), (0.085, 0.012), (0.042, 0.042), (0.028, 0.415), (0.0, 0.415),
+            ], mat=1, segs=16)
+            gw.bm_box(bm, (xx, 0.418, cz_b), (0.068, 0.012, 0.23), mat=1, bevel=0.002, segs=1, uv_scale=1.0)
 
-    cb = pc.bm_obj("plant_lkr_change_bench", change_bench, [m["paint"]], parent=root, smooth_angle=None)
-    pc.tint(cb, C["wood"])
+    cb = pc.bm_obj("plant_lkr_change_bench", change_bench, [m["oak_wood"], m["cast_iron"]], parent=root, smooth_angle=42)
+    pc.tint(cb, (0.96, 0.94, 0.90))
+
+    # East-wall locker-room wash station (x = 29.0, z = -11.2..-13.5, strictly clear of showers door, coworkers, and changing corner):
+    # two wall-hung porcelain hand-wash basins, brushed-stainless framed mirror, wall-mounted brushed-steel paper towel
+    # dispenser & soap dispensers, and a yellow CAUTION WET FLOOR A-frame cone tucked neatly against the wash-area corner wall.
+    def wash_station(bm):
+        # mat 0: glazed porcelain basins, mat 1: brushed stainless mirror frame & dispensers, mat 2: mirror glass,
+        # mat 3: chrome faucets & P-traps, mat 4: dark drain grates/trim, mat 5: white paper towel & translucent soap tank
+        xw = x1
+        # Brushed-stainless framed locker-room mirror above the wash basins (z = -12.42, y = 1.56, cleanly above soap dispensers!)
+        mz, my, mw, mh = -12.42, 1.56, 1.52, 0.72
+        gw.bm_box(bm, (xw - 0.010, my, mz), (0.020, mh + 0.044, mw + 0.044), mat=1, bevel=0.004, segs=1, uv_scale=1.5)
+        gw.bm_box(bm, (xw - 0.020, my, mz), (0.004, mh, mw), mat=2, uv_scale=1.0)
+        # Stainless bottom toiletry ledge under the mirror (y = 1.17, clear of soap dispensers below!)
+        gw.bm_box(bm, (xw - 0.052, my - mh * 0.5 - 0.030, mz), (0.104, 0.014, mw + 0.04), mat=1, bevel=0.002, segs=1, uv_scale=1.5)
+
+        # Two wall-hung glazed porcelain hand-wash basins with concave bowls, chrome faucets, drain grates, and P-traps
+        for sz in (-11.95, -12.90):
+            sy = 0.84
+            # Back splash lip + outer porcelain rim enclosing a recessed concave bowl
+            gw.bm_box(bm, (xw - 0.020, sy + 0.045, sz), (0.040, 0.14, 0.52), mat=0, bevel=0.008, segs=2, uv_scale=1.0)
+            gw.bm_box(bm, (xw - 0.065, sy, sz), (0.130, 0.095, 0.52), mat=0, bevel=0.010, segs=2, uv_scale=1.0)
+            gw.bm_box(bm, (xw - 0.385, sy, sz), (0.070, 0.095, 0.52), mat=0, bevel=0.010, segs=2, uv_scale=1.0)
+            for sgn_z in (-1.0, 1.0):
+                gw.bm_box(bm, (xw - 0.225, sy, sz + sgn_z * 0.222), (0.34, 0.095, 0.076), mat=0, bevel=0.010, segs=2, uv_scale=1.0)
+            # Sunken porcelain bowl bottom + tapered under-bowl apron
+            gw.bm_box(bm, (xw - 0.225, sy - 0.042, sz), (0.28, 0.032, 0.38), mat=0, bevel=0.008, segs=2, uv_scale=1.0)
+            gw.bm_box(bm, (xw - 0.20, sy - 0.092, sz), (0.26, 0.088, 0.34), mat=0, bevel=0.016, segs=2, uv_scale=1.0)
+            # Chrome drain ring + dark center bore
+            gw.bm_cyl(bm, (xw - 0.21, sy - 0.026, sz), (xw - 0.21, sy - 0.021, sz), 0.028, mat=3, segs=16)
+            gw.bm_cyl(bm, (xw - 0.21, sy - 0.025, sz), (xw - 0.21, sy - 0.019, sz), 0.019, mat=4, segs=14)
+            # Chrome deck-mounted dual-handle faucet + curved gooseneck spout
+            gw.bm_box(bm, (xw - 0.072, sy + 0.056, sz), (0.048, 0.018, 0.165), mat=3, bevel=0.004, segs=1, uv_scale=1.0)
+            for dz_h in (-0.062, 0.062):
+                gw.bm_cyl(bm, (xw - 0.072, sy + 0.065, sz + dz_h), (xw - 0.072, sy + 0.098, sz + dz_h), 0.012, mat=3, segs=10)
+                gw.bm_box(bm, (xw - 0.088, sy + 0.098, sz + dz_h), (0.042, 0.010, 0.012), mat=3, bevel=0.002, segs=1, uv_scale=1.0)
+            sp_pts = [
+                (xw - 0.072, sy + 0.065, sz),
+                (xw - 0.078, sy + 0.145, sz),
+                (xw - 0.125, sy + 0.175, sz),
+                (xw - 0.178, sy + 0.155, sz),
+                (xw - 0.185, sy + 0.128, sz),
+            ]
+            gw.bm_tube(bm, sp_pts, 0.009, mat=3, segs=10)
+            # Exposed chrome P-trap & wall supply stop valves underneath
+            gw.bm_cyl(bm, (xw - 0.21, sy - 0.28, sz), (xw - 0.21, sy - 0.12, sz), 0.018, mat=3, segs=12)
+            gw.bm_cyl(bm, (xw, sy - 0.24, sz), (xw - 0.21, sy - 0.24, sz), 0.018, mat=3, segs=12)
+            for dz_v in (-0.09, 0.09):
+                gw.bm_cyl(bm, (xw, sy - 0.22, sz + dz_v), (xw - 0.08, sy - 0.22, sz + dz_v), 0.007, mat=3, segs=8)
+                gw.bm_cyl(bm, (xw - 0.08, sy - 0.22, sz + dz_v), (xw - 0.08, sy - 0.06, sz + dz_v), 0.006, mat=3, segs=8)
+
+        # Wall-mounted brushed-steel C-fold paper towel dispenser beside the mirror (z = -11.34, y = 1.40)
+        ptz, pty = -11.34, 1.40
+        gw.bm_box(bm, (xw - 0.058, pty, ptz), (0.116, 0.38, 0.27), mat=1, bevel=0.006, segs=2, uv_scale=1.8)
+        gw.bm_box(bm, (xw - 0.117, pty + 0.155, ptz), (0.004, 0.014, 0.014), mat=3, uv_scale=1.0)  # key lock
+        # Dark bottom towel dispensing slot + folded white paper towel sheet peeking out
+        gw.bm_box(bm, (xw - 0.065, pty - 0.188, ptz), (0.044, 0.008, 0.21), mat=4, uv_scale=1.0)
+        gw.bm_box(bm, (xw - 0.072, pty - 0.214, ptz), (0.006, 0.052, 0.185), mat=5, bevel=0.001, segs=1, uv_scale=1.0)
+
+        # Two wall-mounted brushed-steel liquid soap dispensers cleanly below the mirror ledge (y = 1.03, clear of y=1.17 ledge!)
+        for spz in (-11.62, -12.42):
+            spy = 1.03
+            gw.bm_box(bm, (xw - 0.044, spy, spz), (0.088, 0.165, 0.098), mat=1, bevel=0.006, segs=2, uv_scale=2.0)
+            gw.bm_box(bm, (xw - 0.088, spy + 0.012, spz), (0.006, 0.068, 0.020), mat=5, uv_scale=1.0)  # level window
+            gw.bm_box(bm, (xw - 0.080, spy - 0.064, spz), (0.024, 0.036, 0.048), mat=3, bevel=0.003, segs=1, uv_scale=1.0)  # push paddle
+            gw.bm_cyl(bm, (xw - 0.058, spy - 0.098, spz), (xw - 0.058, spy - 0.080, spz), 0.006, mat=3, segs=8)
+
+    pc.bm_obj("plant_lkr_wash_station", wash_station,
+              [m["porcelain"], m["thermos_steel"], m["mirror"], m["chrome"], m["rubber_black"], m["ceil_trim"]],
+              parent=root, smooth_angle=40)
+
+    # Small yellow CAUTION WET FLOOR A-frame cone tucked neatly against the wash-area corner wall (x = 28.56, z = -10.55).
+    def wet_floor_cone(bm):
+        # mat 0: molded safety-yellow plastic frame, mat 1: prop_atlas_gloss (CAUTION WET FLOOR graphic)
+        wx, wz = 28.56, -10.55
+        yaw = math.radians(18.0)
+        cy_a, sy_a = math.cos(yaw), math.sin(yaw)
+        ch_cone = 0.56
+        cw_bot, cw_top = 0.28, 0.20
+        spread = 0.155
+        thick = 0.012
+
+        def P(lx, ly, lz):
+            return (wx + lx * cy_a - lz * sy_a, ly, wz + lx * sy_a + lz * cy_a)
+
+        # Build each angled A-frame leaf directly from exact vertices so the printed CAUTION graphic sits 100% flush!
+        tilt = math.atan2(spread, ch_cone)
+        for sgn in (-1.0, 1.0):
+            nx_l, ny_l = sgn * math.cos(tilt), math.sin(tilt)
+            hw_b, hw_t = cw_bot * 0.5, cw_top * 0.5
+            # Outer & inner 4 corners of the tapered yellow leaf
+            o_bl = P(sgn * spread, 0.0, hw_b)
+            o_br = P(sgn * spread, 0.0, -hw_b)
+            o_tr = P(sgn * 0.008, ch_cone, -hw_t)
+            o_tl = P(sgn * 0.008, ch_cone, hw_t)
+            i_bl = P(sgn * spread - nx_l * thick, 0.0, hw_b)
+            i_br = P(sgn * spread - nx_l * thick, 0.0, -hw_b)
+            i_tr = P(sgn * 0.008 - nx_l * thick, ch_cone, -hw_t)
+            i_tl = P(sgn * 0.008 - nx_l * thick, ch_cone, hw_t)
+            if sgn > 0:
+                pc.bm_quad(bm, o_bl, o_br, o_tr, o_tl, mat=0)
+                pc.bm_quad(bm, i_br, i_bl, i_tl, i_tr, mat=0)
+                pc.bm_quad(bm, i_bl, o_bl, o_tl, i_tl, mat=0)
+                pc.bm_quad(bm, o_br, i_br, i_tr, o_tr, mat=0)
+                pc.bm_quad(bm, o_tl, o_tr, i_tr, i_tl, mat=0)
+            else:
+                pc.bm_quad(bm, o_br, o_bl, o_tl, o_tr, mat=0)
+                pc.bm_quad(bm, i_bl, i_br, i_tr, i_tl, mat=0)
+                pc.bm_quad(bm, o_bl, i_bl, i_tl, o_tl, mat=0)
+                pc.bm_quad(bm, i_br, o_br, o_tr, i_tr, mat=0)
+                pc.bm_quad(bm, o_tr, o_tl, i_tl, i_tr, mat=0)
+            # Crisp CAUTION WET FLOOR graphic sitting 1.6 mm proud and exactly parallel to the outer leaf face!
+            out_off = 0.0018
+            y_lo, y_hi = 0.08, 0.48
+            t_lo, t_hi = y_lo / ch_cone, y_hi / ch_cone
+            x_lo = sgn * (spread * (1.0 - t_lo) + 0.008 * t_lo) + nx_l * out_off
+            x_hi = sgn * (spread * (1.0 - t_hi) + 0.008 * t_hi) + nx_l * out_off
+            y_lo_o = y_lo + ny_l * out_off
+            y_hi_o = y_hi + ny_l * out_off
+            hw_lo = (hw_b * (1.0 - t_lo) + hw_t * t_lo) * 0.86
+            hw_hi = (hw_b * (1.0 - t_hi) + hw_t * t_hi) * 0.86
+            if sgn > 0:
+                a = P(x_lo, y_lo_o, hw_lo)
+                b = P(x_lo, y_lo_o, -hw_lo)
+                c = P(x_hi, y_hi_o, -hw_hi)
+                d = P(x_hi, y_hi_o, hw_hi)
+            else:
+                a = P(x_lo, y_lo_o, -hw_lo)
+                b = P(x_lo, y_lo_o, hw_lo)
+                c = P(x_hi, y_hi_o, hw_hi)
+                d = P(x_hi, y_hi_o, -hw_hi)
+            atlas_quad(bm, a, b, c, d, "wet_floor", mat=1)
+        # Top hinge crown & molded carry-handle bar
+        rot_yaw = Matrix.Rotation(yaw, 3, "Z")
+        gw.bm_box(bm, P(0.0, ch_cone + 0.012, 0.0), (0.028, 0.026, cw_top), mat=0, bevel=0.004, segs=1, rot=rot_yaw, uv_scale=1.0)
+
+    wf_c = pc.bm_obj("plant_lkr_wet_floor_cone", wet_floor_cone, [m["plastic"], m["prop_atlas_gloss"]], parent=root, smooth_angle=None)
+    pc.tint(wf_c, C["yellow"])
     # Showers door on the east wall, closed; a soiled-uniform hamper cart; a trash can; the clock; a floor drain;
     # the corkboard by the door.
     door_leaf(m, "plant_entrance_door_showers", (x1 + 0.1, 0.0, SHOWER_DOOR_Z - DOOR_W / 2), DOOR_W, DOOR_H, 0.0, -90.0, root)
@@ -2947,6 +4113,10 @@ REQUIRED_NODES = [
     "plant_locker_talk_center", "plant_locker_talk_0", "plant_locker_talk_1", "plant_locker_talk_2", "plant_locker_talk_3", "plant_locker_player_listen",
     "plant_lkr_bench",
     "plant_entrance_men_locker_door", "plant_entrance_locker_name", "plant_entrance_locker_clothes",
+    "plant_entrance_allhands_stage", "plant_entrance_allhands_player", "plant_entrance_allhands_dale",
+    "plant_entrance_allhands_crowd_0", "plant_entrance_allhands_crowd_1", "plant_entrance_allhands_crowd_2",
+    "plant_entrance_allhands_crowd_3", "plant_entrance_allhands_crowd_4", "plant_entrance_allhands_crowd_5",
+    "plant_entrance_allhands_crowd_6", "plant_entrance_allhands_crowd_7",
 ]
 
 
@@ -3032,25 +4202,75 @@ HORNS = ((COR[1], -7.5, -1), (COR[0], -13.8, 1), (HALL[1], -0.8, -1), (LKR[0], -
 
 def build_services_and_wear(m, root):
     rng = np.random.default_rng(77)
-    # EMT conduit high on the east corridor wall, with boxes and two drops.
+    # Industrial EMT steel conduit runs high along both corridor walls and vestibule, with 4x4 junction boxes,
+    # mounting straps, and vertical drops into fire alarm pull-stations, horn-strobes, and light switch plates.
     def conduit(bm):
-        x = COR[1] - 0.025
-        y = CEIL - 0.09
-        gw.bm_cyl(bm, (x, y, HALL[3] - 0.1), (x, y, FLOOR_DOORS_Z + 0.05), 0.011, segs=8)
+        ye = CEIL - 0.085
+        ye2 = CEIL - 0.145
+        # East corridor wall: dual parallel EMT runs + 4x4 galvanized junction boxes + straps
+        xe = COR[1] - 0.022
+        gw.bm_cyl(bm, (xe, ye, HALL[3] - 0.06), (xe, ye, FLOOR_DOORS_Z + 0.05), 0.011, segs=10)
+        gw.bm_cyl(bm, (xe, ye2, HALL[3] - 0.06), (xe, ye2, FLOOR_DOORS_Z + 0.05), 0.009, segs=10)
         z = -5.0
         while z > FLOOR_DOORS_Z + 0.5:
-            gw.bm_box(bm, (x - 0.01, y, z), (0.05, 0.1, 0.1), uv_scale=1.0)
+            gw.bm_box(bm, (xe - 0.008, ye, z), (0.048, 0.105, 0.105), bevel=0.004, segs=1, uv_scale=1.0)
             z -= 3.0
-        for (dz, y1) in ((-7.5, 2.25), (-15.7, 1.25)):
-            gw.bm_cyl(bm, (x, y, dz), (x, y1 + 0.08, dz), 0.011, segs=8)
-        # Straps.
+        for (dz, y1) in ((-5.12, 1.28), (-7.5, 2.30), (-15.37, 1.30)):
+            gw.bm_cyl(bm, (xe, ye, dz), (xe, y1, dz), 0.010, segs=8)
+            gw.bm_box(bm, (xe - 0.006, ye, dz), (0.044, 0.088, 0.088), bevel=0.003, segs=1, uv_scale=1.0)
         z = -4.6
         while z > FLOOR_DOORS_Z + 0.3:
-            gw.bm_box(bm, (x - 0.005, y, z), (0.03, 0.03, 0.02), uv_scale=1.0)
+            gw.bm_box(bm, (xe - 0.004, ye, z), (0.028, 0.032, 0.020), uv_scale=1.0)
+            gw.bm_box(bm, (xe - 0.004, ye2, z), (0.026, 0.028, 0.018), uv_scale=1.0)
             z -= 1.2
 
+        # West corridor wall: EMT run + junction boxes + drops to pull stations, horn-strobe, and break-room switch
+        xw = COR[0] + 0.022
+        gw.bm_cyl(bm, (xw, ye, HALL[3] - 0.06), (xw, ye, FLOOR_DOORS_Z + 0.05), 0.011, segs=10)
+        for zj in (-4.62, -7.2, -10.5, -13.8, -15.62):
+            gw.bm_box(bm, (xw + 0.008, ye, zj), (0.046, 0.100, 0.100), bevel=0.004, segs=1, uv_scale=1.0)
+        for (dz, y1) in ((-4.62, 1.34), (-5.28, 1.28), (-13.8, 2.30), (-15.62, 1.34)):
+            gw.bm_cyl(bm, (xw, ye, dz), (xw, y1, dz), 0.010, segs=8)
+        z = -4.8
+        while z > FLOOR_DOORS_Z + 0.3:
+            gw.bm_box(bm, (xw + 0.004, ye, z), (0.028, 0.032, 0.020), uv_scale=1.0)
+            z -= 1.25
+
+        # Vestibule west-wall EMT run feeding entry switch + east-wall horn-strobe drop
+        gw.bm_cyl(bm, (HALL[0] + 0.022, ye, EXT_IN - 0.08), (HALL[0] + 0.022, ye, HALL[3] + 0.08), 0.010, segs=8)
+        gw.bm_cyl(bm, (HALL[0] + 0.022, ye, -0.65), (HALL[0] + 0.022, 1.28, -0.65), 0.010, segs=8)
+        gw.bm_box(bm, (HALL[0] + 0.030, ye, -0.65), (0.044, 0.095, 0.095), bevel=0.003, segs=1, uv_scale=1.0)
+        gw.bm_box(bm, (HALL[0] + 0.030, ye, -2.5), (0.044, 0.095, 0.095), bevel=0.003, segs=1, uv_scale=1.0)
+        gw.bm_cyl(bm, (HALL[1] - 0.022, ye, -0.8), (HALL[1] - 0.022, 2.30, -0.8), 0.010, segs=8)
+        gw.bm_cyl(bm, (0.85, CEIL, EXT_IN - 0.022), (0.85, 1.30, EXT_IN - 0.022), 0.010, segs=8)
+
     cd = pc.bm_obj("plant_int_conduit", conduit, [m["steel"]], parent=root, smooth_angle=40)
-    pc.tint(cd, (0.62, 0.62, 0.6))
+    pc.tint(cd, (0.66, 0.67, 0.66))
+
+    # Brushed-stainless HVAC ceiling exhaust vent grilles (locker room, break room, and main corridor).
+    def exhaust_grilles(bm):
+        # mat 0: brushed stainless frame & angled louver blades, mat 1: recessed dark plenum box
+        grilles = [
+            (23.45, -9.27),
+            (23.45, -12.18),
+            (28.00, -12.42),
+            (-1.95, -7.50),
+            (0.00, -6.60),
+        ]
+        for (gx, gz) in grilles:
+            sz = 0.56
+            # Dark plenum recess just below ceiling plane + beveled stainless perimeter bezel
+            gw.bm_box(bm, (gx, CEIL - 0.004, gz), (sz - 0.05, 0.006, sz - 0.05), mat=1, uv_scale=1.0)
+            for sgn in (-1.0, 1.0):
+                gw.bm_box(bm, (gx, CEIL - 0.008, gz + sgn * (sz * 0.5 - 0.018)), (sz, 0.012, 0.036), mat=0, bevel=0.002, segs=1, uv_scale=1.5)
+                gw.bm_box(bm, (gx + sgn * (sz * 0.5 - 0.018), CEIL - 0.008, gz), (0.036, 0.012, sz - 0.068), mat=0, bevel=0.002, segs=1, uv_scale=1.5)
+            # Seven crisp stainless louver slats across the diffuser opening
+            for li in range(7):
+                lz = gz - 0.21 + li * 0.070
+                gw.bm_box(bm, (gx, CEIL - 0.010, lz), (sz - 0.072, 0.006, 0.022), mat=0,
+                          rot=Matrix.Rotation(math.radians(24), 3, "X"), uv_scale=1.5)
+
+    pc.bm_obj("plant_int_exhaust_grilles", exhaust_grilles, [m["thermos_steel"], m["rubber_black"]], parent=root, smooth_angle=35)
 
     # Pendent sprinkler heads in the lay-in ceiling, and the riser with its control valve by the floor doors.
     def heads(bm):
@@ -3241,7 +4461,7 @@ def write_contract(spots):
             "out": "assets/plant_entrance_collision.json",
             "bounds": {"x": [-8.6, 29.6], "z": [-17.4, 0.6]},
             "cell": 0.08,
-            "skipNodes": ["plant_int_floor", "plant_int_ceiling", "plant_int_ceiling_trim", "plant_int_troffer_lenses", "plant_int_troffer_frames", "plant_entrance_floor_mat", "plant_int_wear",
+            "skipNodes": ["plant_int_floor", "plant_int_ceiling", "plant_int_ceiling_trim", "plant_int_exhaust_grilles", "plant_int_troffer_lenses", "plant_int_troffer_frames", "plant_entrance_floor_mat", "plant_int_wear",
                           "plant_entrance_threshold_tape", "plant_entrance_threshold_tape_b", "plant_int_cove_base", "plant_lkr_cove_base",
                           "plant_lkr_floor_drain"],
             "boxes": [
