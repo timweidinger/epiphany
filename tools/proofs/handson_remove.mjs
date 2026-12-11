@@ -34,9 +34,11 @@ page.setDefaultTimeout(180000);
 const errors = [];
 page.on("console", (m) => { if (m.type() === "error") errors.push(m.text()); });
 page.on("pageerror", (e) => errors.push("PAGEERROR " + e.message));
+// A new game opens in the plant-lot prologue unless this switch is "0"; it is read when the page boots.
+await page.addInitScript(() => { try { localStorage.setItem("epiphany_dev_prologue", "0"); } catch (e) {} });
 await page.goto(`http://localhost:${port}/index.html`, { timeout: 240000 });
 await page.waitForFunction(() => !!window.__EPIPHANY__, null, { timeout: 90000 });
-await page.evaluate(() => { try { localStorage.clear(); } catch (e) {} window.__EPIPHANY__.startNew(); window.__EPIPHANY__.setCameraMode("workbench"); });
+await page.evaluate(() => { try { localStorage.clear(); localStorage.setItem("epiphany_dev_prologue", "0"); } catch (e) {} window.__EPIPHANY__.startNew(); window.__EPIPHANY__.setCameraMode("workbench"); });
 await page.waitForFunction(() => { const s = window.__EPIPHANY__.getGlbStatus(); return s.garage && s.thermolock; }, null, { timeout: 180000 });
 // startNew() asks for pointer lock in first person; it can land after the switch to the bench, so let go of it here.
 await page.evaluate(() => { if (document.pointerLockElement) document.exitPointerLock(); });
