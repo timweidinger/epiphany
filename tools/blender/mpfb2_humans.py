@@ -1048,6 +1048,8 @@ def build_garment_material(cw, spec, g, shared, part=None, joints=None):
     nres = g.get("normal_res", res // (2 * shared["tex_scale"])) * shared["tex_scale"]
     if nres:
         npath = mh.get("normalmapTexture")
+        if not npath and g.get("normal_file"):
+            npath = os.path.join(os.path.dirname(asset_path("clothes", g["asset"], ".mhmat")), g["normal_file"])
         bpath = mh.get("bumpmapTexture") or mh.get("bumpTexture")
         if npath and os.path.exists(npath):
             kw["normal_img"] = pack_image("tex_" + g["mat"] + "_norm", area_resize(load_rgba(npath, "Non-Color")[:, :, :3], nres, nres),
@@ -1314,7 +1316,7 @@ def finalize_rig(rig, spec, scale, ground, root):
 _GROOMS_PATCHED = False
 
 
-def _closed_solid_scalp_cap(fit, mesh, hl, pal, *, offset=0.0022, d_theta=6.5, d_psi=9.0, shade=0.72, alpha=0.88, theta_max=168.0):
+def _closed_solid_scalp_cap(fit, mesh, hl, pal, *, offset=0.0022, d_theta=6.5, d_psi=9.0, shade=0.72, alpha=0.88, theta_max=168.0, ear_grow=1.12):
     """Smooth solid scalp underlayer closed at the crown whorl pole (no crown bullseye hole or concentric ring tiles)."""
     axis = human_hair._norm(fit.whorl - fit.C)
     b1 = human_hair._norm(np.cross(axis, fit.F))
@@ -1334,7 +1336,7 @@ def _closed_solid_scalp_cap(fit, mesh, hl, pal, *, offset=0.0022, d_theta=6.5, d
     flat = P.reshape(-1, 3)
     rho, _dd = fit.density(flat, hl)
     al = rho * alpha
-    al[fit.ear_mask(flat, 1.12)] = 0.0
+    al[fit.ear_mask(flat, ear_grow)] = 0.0
     al = (al * ok.reshape(-1)).reshape(R, Cn)
     if fit.cap_bvh is not None:
         for i in range(R):
@@ -1433,11 +1435,53 @@ def _groom_bob_clean(fit, mesh, rng, pal, hl):
     )
 
 
+def _groom_short_taper_clean(fit, mesh, rng, pal, hl):
+    """worker_carpenter: clean men's short tapered crop (tight sides and nape, textured short top, zero bun)."""
+    _closed_solid_scalp_cap(fit, mesh, hl, pal, offset=0.0020, d_theta=5.5, d_psi=8.0, shade=0.62, alpha=0.96, ear_grow=0.96)
+    roots = human_hair.scalp_roots(fit, rng, hl)
+    # Tapered short sides and back hugging the scalp cleanly around the temples and above the ears.
+    sides_flow = human_hair.flow_vec(fit, fwd=-0.30, up=-1.0, lat=0.10)
+    human_hair.card_layer(
+        fit, mesh, rng, roots, pal, sides_flow, radius=0.0115, where=lambda r: r["zn"] < 0.48,
+        length=(0.014, 0.022), width=(0.016, 0.021), len_rho=0.62,
+        tiles=(("dense", 0.60), ("clumpy", 0.40)), jitter=9.0, nseg=2, lift=0.12,
+        off=(0.0010, 0.0038), hug=0.94,
+    )
+    # Short textured men's crop on top swept naturally forward and slightly to the side.
+    top_flow = human_hair.flow_mix(
+        human_hair.flow_part(fit, 0.030, back=0.25, down=0.75),
+        human_hair.flow_vec(fit, fwd=0.85, up=-0.10, lat=0.35),
+        lambda p: human_hair._smoothstep(-0.02, 0.06, (p[1] - fit.ear_y) * fit.fy),
+    )
+    human_hair.card_layer(
+        fit, mesh, rng, roots, pal, top_flow, radius=0.0135, where=lambda r: r["zn"] >= 0.30,
+        length=(0.024, 0.036), width=(0.018, 0.024), len_rho=0.50,
+        tiles=(("dense", 0.55), ("clumpy", 0.45)), jitter=13.0, nseg=3, lift=0.22,
+        off=(0.0016, 0.0080), hug=0.78, gravity=0.15,
+    )
+    # Feathered short hairline layer along the front temple/forehead edge.
+    human_hair.card_layer(
+        fit, mesh, rng, roots, pal, top_flow, radius=0.0105,
+        where=lambda r: (r["a"] < 72) & (r["d"] < 0.14),
+        length=(0.016, 0.024), width=(0.012, 0.016), len_rho=0.45,
+        tiles=(("wispy", 0.60), ("clumpy", 0.40)), jitter=11.0, nseg=2, lift=0.16,
+        off=(0.0009, 0.0048), hug=0.90,
+    )
+
+
 def _configure_groom_fixes():
     global _GROOMS_PATCHED
     if _GROOMS_PATCHED:
         return
     _GROOMS_PATCHED = True
+    human_hair.GROOMS["worker_carpenter"] = dict(
+        groom=_groom_short_taper_clean,
+        hl=dict(f0=0.54, rec=0.05, tp=0.22, sb=-0.16, nape=-0.56, soft=0.05),
+        hair=dict(base_srgb=(0.105, 0.095, 0.092), tip_srgb=(0.145, 0.132, 0.125)),
+        brows=dict(thick=1.15, length=1.0, arch=0.001, density=0.95, tail_drop=0.002),
+        lashes=dict(length=0.8, density=0.8),
+        stubble=dict(parts=("mustache", "chin", "jaw"), density=0.55, sb=-0.14),
+    )
     human_hair.GROOMS["worker_packer"]["groom"] = _groom_buzz_clean
     human_hair.GROOMS["investor_exec_f"]["groom"] = _groom_bob_clean
     human_hair.GROOMS["investor_exec_f"]["hl"] = dict(f0=0.545, rec=0.0, tp=0.25, sb=-0.2, nape=-0.56, soft=0.06)
@@ -1832,16 +1876,19 @@ SPECS = [
         "pose": {"weight_shift": 0.02, "arm_l": {"bend": 0.26, "out": 0.11}, "arm_r": {"bend": 0.26, "out": 0.11,
                  "curl": (0.5, 0.62, 0.7, 0.74)}},
     },
-    {   # East Asian carpenter, late 20s, slim, ponytail, rust overshirt and tan duck pants.
-        "name": "worker_carpenter", "key": "carpenter", "skin_key": "east_asian", "height": 1.67,
-        "macro": {"gender": 1.0, "age": 0.53, "muscle": 0.52, "weight": 0.42, "proportions": 0.45, "race": _race(a=1.0)},
-        "details": {"head-oval": 0.3, "lr-cheek-bones-incr": 0.25, "chin-width-decr": 0.2},
-        "skin": "young_asian_male", "skin_tint": (0.97, 0.90, 0.80), "skin_relief": "smooth", "eyes": "espresso",
-        "brows": "eyebrow010", "hair": {"asset": "ponytail01", "color": "dark", "scalp": 0.8},
+    {   # East Asian plant worker, early 30s, athletic male build, short tapered cut, steel-blue shop polo and tan duck pants.
+        "name": "worker_carpenter", "key": "carpenter", "skin_key": "east_asian", "height": 1.75,
+        "macro": {"gender": 1.0, "age": 0.56, "muscle": 0.68, "weight": 0.52, "proportions": 0.62, "race": _race(a=1.0)},
+        "details": {"head-square": 0.35, "chin-width-incr": 0.30, "chin-prominent-incr": 0.22,
+                    "lr-cheek-bones-incr": 0.20, "measure-neck-circ-incr": 0.25},
+        "skin": "young_asian_male", "skin_tint": (0.95, 0.88, 0.78), "skin_relief": "standard", "eyes": "espresso", "stubble": 0.35,
+        "brows": "eyebrow010", "hair": {"asset": "short01", "color": "dark", "scalp": 0.9},
         "garments": [
-            {"asset": "elvs_male_shirt_untucked_bd1", "mat": "flannel_rust", "roll_sleeves": 0.06, "recolor": [{"sel": "all", "to": (0.36, 0.13, 0.08)}]},
-            {"asset": "mindfront_male_trousers_1", "mat": "canvas_duck", "recolor": [{"sel": "all", "to": (0.40, 0.31, 0.19)}]},
-            {"asset": "shoes01", "mat": "boot_brown", "kind": "shoes", "res": 256},
+            {"asset": "namuhekam_male_polo_shirt", "mat": "shirt_shop", "subdiv": 1, "inflate": 0.0008,
+             "normal_file": "Polo_Normal_OpenGL.png", "normal_strength": 1.0,
+             "recolor": [{"sel": "light", "v": 0.20, "s": 0.5, "to": (0.19, 0.28, 0.37)}]},
+            {"asset": "mindfront_male_trousers_1", "mat": "canvas_duck", "recolor": [{"sel": "all", "to": (0.38, 0.30, 0.19)}]},
+            {"asset": "shoes03", "mat": "boot_black", "kind": "shoes", "res": 256},
         ],
         "pose": {"weight_shift": -0.04, "arm_l": {"bend": 0.36}, "arm_r": {"bend": 0.18}, "leg_l": {"toe_out": 0.26, "fwd": 0.05}},
     },
