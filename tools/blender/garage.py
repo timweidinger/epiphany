@@ -4536,10 +4536,21 @@ def build_workbench_zone(mats):
     peg_front_z = -3.101
     peg_parts = []
 
-    # Top Row Left-to-Mid: 7 Graduated Real Scanned Combination Wrenches (combination_wrench) on 3D Steel J-Hooks!
+    # Dedicated pair of steel J-hooks on upper-left pegboard cradling the interactive hacksaw from act1_stage2.js
+    # (saw rests at local x=-0.62, y=1.82, z=-3.085; top spine runs x=-0.766..-0.474 at y=1.906, clear of wrenches).
+    for hx_saw in (-0.71, -0.52):
+        hy_saw = 1.900
+        bm_beveled_box(bm, (hx_saw, hy_saw + 0.008, peg_front_z + 0.003), (0.012, 0.024, 0.005), bevel_w=0.001, segs=1, mat_idx=0)
+        bm_tube_gltf(bm, [
+            (hx_saw, hy_saw, peg_front_z + 0.001),
+            (hx_saw, hy_saw, peg_front_z + 0.020),
+            (hx_saw, hy_saw + 0.009, peg_front_z + 0.027),
+        ], 0.0026, segs=8, mat_idx=0)
+
+    # Top Row Mid-to-Right: 7 Graduated Real Scanned Combination Wrenches shifted clear of the hanging hacksaw!
     wrench_scales = [0.92, 0.85, 0.78, 0.72, 0.66, 0.60, 0.54]
     for i, sc_w in enumerate(wrench_scales):
-        wx = -0.68 + i * 0.155
+        wx = -0.32 + i * 0.108
         wy_top = 1.94
         bm_beveled_box(bm, (wx, wy_top + 0.010, peg_front_z + 0.003), (0.014, 0.028, 0.005), bevel_w=0.001, segs=1, mat_idx=0)
         bm_tube_gltf(bm, [
@@ -4564,7 +4575,7 @@ def build_workbench_zone(mats):
         )
 
     # Top Row Right: 2 Real Scanned Forged Ratchet Wrenches (ratchet_wrench, 1/2" & 3/8" drives) on twin J-hooks!
-    for idx_r, (rx_p, sc_r) in enumerate(((+0.46, 1.06), (+0.64, 0.86))):
+    for idx_r, (rx_p, sc_r) in enumerate(((+0.50, 1.06), (+0.68, 0.86))):
         wy_top = 1.93
         for hx_off in (-0.018, +0.018):
             bm_beveled_box(bm, (rx_p + hx_off, wy_top + 0.008, peg_front_z + 0.003), (0.010, 0.022, 0.005), bevel_w=0.001, segs=1, mat_idx=0)
@@ -6709,10 +6720,10 @@ def _build_slotted_shelving_unit(name, loc_gltf, yaw_deg, mats, bay_variant=Fals
         bm_cyl(bm, (+0.24, 0.430 + 0.008, -0.08), 0.011, 0.011, 0.016, axis="Y", segs=10, mat_idx=5)
     else:
         # Back-right shelving extra automotive brake-cleaner & penetrant cans seated flush on shelves + blue shop-towel roll
-        # Placed well behind/aside from shelf_family_photo (which stands at x=0.03, z=0.15 on Shelf 2)
+        # Placed clear of prop_family_photo (Shelf 2 x=0.03, z=0.15) and prop_shop_radio (Shelf 3 x=+0.21, z=+0.045)
         prev_cf = set(bm.faces)
         bm_labeled_can(bm, (+0.25, 0.920 + 0.1075, -0.06), 0.032, 0.215, mat_idx=10, cap_mat_idx=5, segs=14, yaw_deg=-18.0)
-        bm_labeled_can(bm, (+0.24, 1.410 + 0.095, -0.06), 0.029, 0.190, mat_idx=11, cap_mat_idx=5, segs=14, yaw_deg=26.0)
+        bm_labeled_can(bm, (+0.08, 1.900 + 0.095, -0.05), 0.029, 0.190, mat_idx=11, cap_mat_idx=5, segs=14, yaw_deg=26.0)
         clutter_custom_uv.update(set(bm.faces) - prev_cf)
         bm_cyl(bm, (-0.23, 1.410 + 0.138, -0.09), 0.064, 0.064, 0.276, axis="Y", segs=16, mat_idx=8)
 
@@ -6782,29 +6793,531 @@ def _build_slotted_shelving_unit(name, loc_gltf, yaw_deg, mats, bay_variant=Fals
         _add_ph("oil_tin", "s2_oil", 0.94, (+0.16, 0.920, -0.08), yaw_d=14.0, decimate=0.20)
         _add_ph("lubricant_spray", "s2_lube2", 0.96, (+0.36, 0.920, 0.03), yaw_d=110.0, decimate=0.14)
 
-        _add_ph("plastic_bottle_gallon", "s3_jug1", 1.00, (-0.33, 1.410, 0.03), yaw_d=16.0, decimate=0.06)
-        _add_ph("bleach_bottle", "s3_bleach", 0.96, (-0.11, 1.410, 0.02), yaw_d=-18.0, decimate=0.20, max_res=256)
-        _add_ph("plastic_bottle_gallon", "s3_jug2", 0.92, (+0.14, 1.410, 0.04), yaw_d=-18.0, decimate=0.06)
-        _add_ph("spray_paint_bottles", "s3_sp", 1.02, (+0.36, 1.410, 0.02), yaw_d=42.0, decimate=0.18, submeshes=["spray_paint_bottles"])
+        _add_ph("plastic_bottle_gallon", "s3_jug1", 1.00, (-0.34, 1.410, 0.03), yaw_d=16.0, decimate=0.06)
+        _add_ph("bleach_bottle", "s3_bleach", 0.96, (-0.12, 1.410, 0.02), yaw_d=-18.0, decimate=0.20, max_res=256)
 
-        _add_ph("cardboard_box_01", "s4_box", 0.84, (-0.14, 1.900, 0.01), yaw_d=-6.0, decimate=0.05)
-        _add_ph("oil_tin", "s4_oil", 0.96, (+0.28, 1.900, 0.01), yaw_d=30.0, decimate=0.20)
+        _add_ph("cardboard_box_01", "s4_box", 0.84, (-0.16, 1.900, 0.01), yaw_d=-6.0, decimate=0.05)
+        _add_ph("oil_tin", "s4_oil", 0.96, (+0.26, 1.900, 0.01), yaw_d=30.0, decimate=0.20)
+        _add_ph("spray_paint_bottles", "s4_sp", 1.00, (+0.39, 1.900, 0.04), yaw_d=42.0, decimate=0.18, submeshes=["spray_paint_bottles"])
 
     return _join_objects_into(name, parts, loc_gltf=loc_gltf, rot_euler=(0.0, 0.0, math.radians(yaw_deg)))
+
+
+def _make_radio_dial_material():
+    """Procedural 512x128 backlit warm-amber 1980s AM/FM shop radio tuning dial with red needle."""
+    w, h = 512, 128
+    yy, xx = np.mgrid[0:h, 0:w].astype(np.float32)
+    u = xx / float(w)
+    v = yy / float(h)
+
+    # Warm incandescent backlit amber scale gradient with recessed edge vignette
+    edge_x = np.clip(np.minimum(u, 1.0 - u) / 0.06, 0.0, 1.0)
+    edge_y = np.clip(np.minimum(v, 1.0 - v) / 0.12, 0.0, 1.0)
+    vig = 0.42 + 0.58 * (edge_x * edge_y) ** 0.55
+    lamp_glow = 0.85 + 0.22 * np.exp(-((u - 0.50) / 0.42) ** 2) * np.exp(-((v - 0.50) / 0.45) ** 2)
+    base = np.zeros((h, w, 3), dtype=np.float32)
+    base[..., 0] = np.clip(0.96 * vig * lamp_glow, 0.0, 1.0)
+    base[..., 1] = np.clip(0.64 * vig * lamp_glow, 0.0, 1.0)
+    base[..., 2] = np.clip(0.22 * vig * lamp_glow, 0.0, 1.0)
+
+    # Dark anodized top & bottom bezel borders
+    dark = np.array([0.07, 0.06, 0.05], dtype=np.float32)
+    ink = np.array([0.14, 0.09, 0.05], dtype=np.float32)
+    base[(v < 0.09) | (v > 0.91) | (u < 0.02) | (u > 0.98)] = dark
+
+    # Horizontal FM (upper) and AM (lower) frequency rule lines
+    base[(np.abs(v - 0.62) < 0.012) & (u > 0.07) & (u < 0.93)] = ink
+    base[(np.abs(v - 0.34) < 0.012) & (u > 0.07) & (u < 0.93)] = ink
+
+    # Major and minor frequency graduation ticks across FM and AM bands
+    for k in range(25):
+        tu = 0.09 + 0.82 * (k / 24.0)
+        is_maj = (k % 4 == 0)
+        hw = 0.0032 if is_maj else 0.0018
+        fm_hi = 0.77 if is_maj else 0.71
+        am_lo = 0.19 if is_maj else 0.25
+        m_u = np.abs(u - tu) < hw
+        base[m_u & (v >= 0.62) & (v <= fm_hi)] = ink
+        base[m_u & (v >= am_lo) & (v <= 0.34)] = ink
+        # Crisp numeric block callouts above major FM ticks and below major AM ticks
+        if is_maj:
+            base[(np.abs(u - tu) < 0.018) & (v >= 0.80) & (v <= 0.86)] = ink
+            base[(np.abs(u - tu) < 0.016) & (v >= 0.12) & (v <= 0.16)] = ink
+
+    # Left-side FM / AM band badges
+    base[(u >= 0.032) & (u <= 0.064) & (v >= 0.60) & (v <= 0.74)] = ink
+    base[(u >= 0.032) & (u <= 0.064) & (v >= 0.24) & (v <= 0.38)] = ink
+
+    # Bright orange-red mechanical tuning pointer needle at 101.1 FM (~62% across dial)
+    needle_u = 0.62
+    m_ndl = (np.abs(u - needle_u) < 0.0055) & (v >= 0.12) & (v <= 0.88)
+    base[m_ndl] = np.array([0.96, 0.22, 0.08], dtype=np.float32)
+
+    img = _make_image("Mat_Radio_Dial_albedo", base, "sRGB")
+    _HQ_JPEG_IMAGES.add("Mat_Radio_Dial_albedo")
+
+    mat = bpy.data.materials.new("Mat_Radio_Dial")
+    mat.use_nodes = True
+    nt = mat.node_tree
+    nt.nodes.clear()
+    out = nt.nodes.new("ShaderNodeOutputMaterial")
+    bsdf = nt.nodes.new("ShaderNodeBsdfPrincipled")
+    nt.links.new(bsdf.outputs["BSDF"], out.inputs["Surface"])
+    t_col = nt.nodes.new("ShaderNodeTexImage")
+    t_col.image = img
+    nt.links.new(t_col.outputs["Color"], bsdf.inputs["Base Color"])
+    nt.links.new(t_col.outputs["Color"], bsdf.inputs["Emission Color"])
+    bsdf.inputs["Emission Strength"].default_value = 1.15
+    bsdf.inputs["Roughness"].default_value = 0.16
+    bsdf.inputs["Metallic"].default_value = 0.0
+    if "Coat Weight" in bsdf.inputs:
+        bsdf.inputs["Coat Weight"].default_value = 0.85
+        bsdf.inputs["Coat Roughness"].default_value = 0.06
+    return mat
+
+
+def _build_shop_radio_obj(mats):
+    """Vintage 1980s/90s portable AM/FM shop radio (prop_shop_radio), front facing +Z in local glTF space."""
+    dial_mat = _make_radio_dial_material()
+    led_mat = make_simple_mat("Mat_Radio_Power_LED", (0.95, 0.12, 0.08), roughness=0.20, metallic=0.0)
+    led_bsdf = led_mat.node_tree.nodes.get("Principled BSDF")
+    if led_bsdf is not None:
+        led_bsdf.inputs["Emission Color"].default_value = (1.0, 0.16, 0.08, 1.0)
+        led_bsdf.inputs["Emission Strength"].default_value = 2.4
+
+    # Material indices: 0=dark_iron (charcoal housing), 1=brushed_stainless (silver trim),
+    # 2=rubber_black (feet, recessed grille backing, grip bands), 3=chrome (antenna, knob rings, badge),
+    # 4=dial_mat (backlit amber AM/FM scale), 5=led_mat (power LED)
+    bm = bmesh.new()
+    uv_l = bm.loops.layers.uv.verify()
+
+    # 4 rubber anti-vibration feet seated flush at y = 0.000..0.006
+    for fx_r in (-0.104, +0.104):
+        for fz_r in (-0.032, +0.032):
+            bm_cyl(bm, (fx_r, 0.003, fz_r), 0.011, 0.010, 0.006, axis="Y", segs=12, mat_idx=2)
+
+    # Main brushed-charcoal ABS/aluminum cabinet (width 0.256, height 0.144, depth 0.090; bottom at y=0.006)
+    bm_beveled_box(bm, (0.0, 0.078, 0.0), (0.256, 0.144, 0.090), bevel_w=0.006, segs=2, mat_idx=0)
+    # Brushed silver anodized front fascia rim framing speaker + dial + controls
+    bm_beveled_box(bm, (0.0, 0.078, +0.044), (0.246, 0.132, 0.006), bevel_w=0.002, segs=1, mat_idx=1)
+    # Recessed dark charcoal front face panel inside the silver rim
+    bm_box(bm, (0.0, 0.078, +0.0462), (0.236, 0.122, 0.003), mat_idx=0)
+
+    # Left speaker grille cavity + dark acoustic cloth backing + 11 brushed silver horizontal louver bars
+    bm_box(bm, (-0.044, 0.068, +0.0472), (0.132, 0.094, 0.0025), mat_idx=2)
+    for k in range(11):
+        ly = 0.025 + k * 0.0086
+        bm_box(bm, (-0.044, ly, +0.0488), (0.130, 0.0024, 0.0026), mat_idx=1)
+    # Vertical speaker center stiffener + brushed chrome emblem plate
+    bm_box(bm, (-0.044, 0.068, +0.0482), (0.004, 0.094, 0.0020), mat_idx=0)
+    bm_beveled_box(bm, (-0.088, 0.106, +0.0502), (0.032, 0.010, 0.0022), bevel_w=0.0006, segs=1, mat_idx=3)
+
+    # Recessed backlit amber AM/FM tuning dial window (upper right + top strip above speaker)
+    dial_cx, dial_cy, dial_z = +0.022, 0.123, +0.0485
+    dial_w, dial_h = 0.180, 0.024
+    # Recessed dark bezel frame around tuning window
+    bm_beveled_box(bm, (dial_cx, dial_cy, dial_z - 0.0006), (dial_w + 0.008, dial_h + 0.006, 0.0035), bevel_w=0.001, segs=1, mat_idx=2)
+    # UV-mapped backlit dial quad facing +Z
+    v0 = bm.verts.new(g2b(dial_cx - dial_w * 0.5, dial_cy - dial_h * 0.5, dial_z + 0.0014))
+    v1 = bm.verts.new(g2b(dial_cx + dial_w * 0.5, dial_cy - dial_h * 0.5, dial_z + 0.0014))
+    v2 = bm.verts.new(g2b(dial_cx + dial_w * 0.5, dial_cy + dial_h * 0.5, dial_z + 0.0014))
+    v3 = bm.verts.new(g2b(dial_cx - dial_w * 0.5, dial_cy + dial_h * 0.5, dial_z + 0.0014))
+    dial_face = bm.faces.new((v0, v1, v2, v3))
+    dial_face.material_index = 4
+    for lp, uv in zip(dial_face.loops, ((0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0))):
+        lp[uv_l].uv = uv
+
+    # Tiny glowing red power LED beside the dial window
+    bm_cyl(bm, (-0.092, 0.123, +0.0492), 0.0028, 0.0028, 0.0035, axis="Z", segs=12, mat_idx=5)
+
+    # Right-side rotary controls: Tuning knob (upper, larger) and Volume knob (lower) with chrome collars
+    for ky, kr in ((0.082, 0.0175), (0.039, 0.0145)):
+        kx = +0.072
+        bm_cyl(bm, (kx, ky, +0.050), kr + 0.0025, kr + 0.0025, 0.004, axis="Z", segs=24, mat_idx=3)
+        bm_cyl(bm, (kx, ky, +0.056), kr, kr * 0.94, 0.012, axis="Z", segs=24, mat_idx=2)
+        bm_cyl(bm, (kx, ky, +0.0622), kr * 0.78, kr * 0.78, 0.0018, axis="Z", segs=24, mat_idx=1)
+        # Indicator notch on knob face
+        bm_box(bm, (kx + kr * 0.42, ky + kr * 0.25, +0.0634), (kr * 0.45, 0.0022, 0.0014),
+               rot_euler_gltf=(0.0, 0.0, 0.52), mat_idx=0)
+
+    # Band selector slide switch (AM / FM / OFF) + recessed 3.5mm headphone jack
+    bm_box(bm, (+0.104, 0.082, +0.0480), (0.010, 0.026, 0.003), mat_idx=2)
+    bm_beveled_box(bm, (+0.104, 0.088, +0.0510), (0.008, 0.009, 0.006), bevel_w=0.001, segs=1, mat_idx=3)
+    bm_cyl(bm, (+0.104, 0.039, +0.0485), 0.0052, 0.0052, 0.003, axis="Z", segs=14, mat_idx=3)
+    bm_cyl(bm, (+0.104, 0.039, +0.0498), 0.0026, 0.0026, 0.002, axis="Z", segs=10, mat_idx=2)
+
+    # Hinged top carry bail handle tilted neatly back above the cabinet top
+    for sx in (-0.129, +0.129):
+        bm_cyl(bm, (sx, 0.120, -0.002), 0.009, 0.009, 0.006, axis="X", segs=14, mat_idx=3)
+    h_pts = [
+        (-0.129, 0.120, -0.002),
+        (-0.129, 0.168, -0.020),
+        (-0.118, 0.178, -0.024),
+        (+0.118, 0.178, -0.024),
+        (+0.129, 0.168, -0.020),
+        (+0.129, 0.120, -0.002),
+    ]
+    bm_tube_gltf(bm, h_pts, 0.0046, segs=10, mat_idx=1)
+    # Molded rubber grip sleeve along top bar of handle
+    bm_beveled_box(bm, (0.0, 0.178, -0.024), (0.110, 0.012, 0.013), bevel_w=0.003, segs=2, mat_idx=2)
+
+    # Extended 4-stage chrome telescopic whip antenna rising diagonally from rear-left corner
+    # Max tip height = 0.40m in local space (clears Shelf 4 underside at 0.48m with 8cm margin).
+    ant_base = Vector((-0.100, 0.150, -0.030))
+    bm_cyl(bm, (ant_base.x, ant_base.y + 0.004, ant_base.z), 0.0065, 0.0055, 0.010, axis="Y", segs=12, mat_idx=3)
+    ant_dir = Vector((0.36, 0.93, -0.05)).normalized()
+    seg_lens = [(0.00, 0.085, 0.0033), (0.082, 0.160, 0.0027), (0.157, 0.228, 0.0021), (0.225, 0.285, 0.0016)]
+    for s0, s1, rad in seg_lens:
+        p0 = ant_base + ant_dir * s0
+        p1 = ant_base + ant_dir * s1
+        bm_tube_gltf(bm, [(p0.x, p0.y, p0.z), (p1.x, p1.y, p1.z)], rad, segs=10, mat_idx=3)
+    tip = ant_base + ant_dir * 0.288
+    bmesh.ops.create_uvsphere(bm, u_segments=10, v_segments=8, radius=0.0036, matrix=Matrix.Translation(g2b(tip.x, tip.y, tip.z)))
+    for f in bm.faces:
+        if f != dial_face and f.material_index == 0 and all((v.co - Vector(g2b(tip.x, tip.y, tip.z))).length < 0.005 for v in f.verts):
+            f.material_index = 3
+
+    # Box-project UVs on all non-dial faces while preserving exact [0, 1] UVs on dial_face
+    for f in bm.faces:
+        if f == dial_face:
+            continue
+        n = f.normal
+        ax, ay, az = abs(n.x), abs(n.y), abs(n.z)
+        for lp in f.loops:
+            v = lp.vert.co
+            if ax >= ay and ax >= az:
+                lp[uv_l].uv = (v.y * 4.5, v.z * 4.5)
+            elif ay >= ax and ay >= az:
+                lp[uv_l].uv = (v.x * 4.5, v.z * 4.5)
+            else:
+                lp[uv_l].uv = (v.x * 4.5, v.y * 4.5)
+
+    return finish_obj(
+        "prop_shop_radio",
+        bm,
+        [mats["dark_iron"], mats["brushed_stainless"], mats["rubber_black"], mats["chrome"], dial_mat, led_mat],
+        custom_uv=True,
+        smooth_angle=35.0,
+    )
+
+
+def _extract_top_drawer_and_build(chest_body, mats):
+    """Split the top full-width drawer out of Poly Haven metal_tool_chest into articulated node
+    red_tool_chest_drawer_0 (slides cleanly along local +Z) with a recessed inner steel drawer box,
+    ball-bearing glides, ribbed rubber liner, chrome socket rail + sockets, screwdrivers & wrenches.
+    Also returns a dark steel interior bay liner for chest_body so opening the drawer shows a crisp cavity."""
+    me = chest_body.data
+    bm_src = bmesh.new()
+    bm_src.from_mesh(me)
+    bm_src.verts.ensure_lookup_table()
+    bm_src.faces.ensure_lookup_table()
+
+    # Group faces by spatial-position connectivity (preserving UV/sharp seam split vertices intact).
+    def _pos_key(co):
+        return (int(round(co.x * 2000)), int(round(co.y * 2000)), int(round(co.z * 2000)))
+
+    key_to_faces = {}
+    for f in bm_src.faces:
+        for v in f.verts:
+            key_to_faces.setdefault(_pos_key(v.co), []).append(f)
+
+    visited = set()
+    drawer_faces = None
+    drawer_bbox = None
+    for f in bm_src.faces:
+        if f.index in visited:
+            continue
+        stack = [f]
+        comp = []
+        visited.add(f.index)
+        while stack:
+            cur = stack.pop()
+            comp.append(cur)
+            for v in cur.verts:
+                for nb in key_to_faces[_pos_key(v.co)]:
+                    if nb.index not in visited:
+                        visited.add(nb.index)
+                        stack.append(nb)
+        xs = [v.co.x for cf in comp for v in cf.verts]
+        ys = [v.co.y for cf in comp for v in cf.verts]
+        zs = [v.co.z for cf in comp for v in cf.verts]
+        w_x = max(xs) - min(xs)
+        h_z = max(zs) - min(zs)
+        # Match the top full-width drawer island (scaled 1.40: width ~0.85m, height ~0.069m, z_bl ~0.221..0.290, front y_bl < -0.14)
+        if w_x > 0.72 and 0.045 < h_z < 0.095 and min(zs) >= 0.200 and max(zs) <= 0.312 and max(ys) < -0.12:
+            drawer_faces = comp
+            drawer_bbox = (min(xs), max(xs), min(ys), max(ys), min(zs), max(zs))
+            break
+
+    if not drawer_faces:
+        bm_src.free()
+        raise RuntimeError("Could not locate top full-width drawer island in metal_tool_chest")
+
+    x0, x1, y0_bl, y1_bl, z0_bl, z1_bl = drawer_bbox
+    d_cx = 0.5 * (x0 + x1)
+    d_cy_gltf = 0.5 * (z0_bl + z1_bl)
+    d_front_z_gltf = -y0_bl  # frontmost face in glTF +Z
+    d_w = x1 - x0
+    d_h = z1_bl - z0_bl
+    pivot_bl = Vector(g2b(d_cx, d_cy_gltf, d_front_z_gltf))
+
+    # Build drawer front mesh keeping exact Poly Haven UVs & material, centered at drawer local pivot
+    drawer_set = set(drawer_faces)
+    bm_front = bmesh.new()
+    src_uv = bm_src.loops.layers.uv.active
+    dst_uv = bm_front.loops.layers.uv.verify()
+    vmap = {}
+    for f in drawer_faces:
+        nverts = []
+        for v in f.verts:
+            nv = vmap.get(v.index)
+            if nv is None:
+                nv = bm_front.verts.new(v.co - pivot_bl)
+                vmap[v.index] = nv
+            nverts.append(nv)
+        nf = bm_front.faces.new(nverts)
+        nf.material_index = f.material_index
+        nf.smooth = f.smooth
+        if src_uv is not None:
+            for slp, dlp in zip(f.loops, nf.loops):
+                dlp[dst_uv].uv = slp[src_uv].uv.copy()
+
+    me_front = bpy.data.meshes.new("_ph_drawer_front")
+    bm_front.to_mesh(me_front)
+    bm_front.free()
+    for m in me.materials:
+        me_front.materials.append(m)
+    drawer_front_obj = bpy.data.objects.new("_ph_drawer_front", me_front)
+    bpy.context.collection.objects.link(drawer_front_obj)
+
+    # Delete extracted drawer faces from chest_body and write back
+    bmesh.ops.delete(bm_src, geom=list(drawer_set), context="FACES")
+    bm_src.to_mesh(me)
+    bm_src.free()
+    me.update()
+
+    # Dark charcoal interior cabinet bay liner inside chest_body behind the extracted drawer opening
+    bay_bm = bmesh.new()
+    bay_w = d_w + 0.014
+    bay_h = d_h + 0.006
+    bay_depth = 0.35
+    bay_z_front = d_front_z_gltf - 0.032
+    bay_z_mid = bay_z_front - bay_depth * 0.5
+    t_bay = 0.004
+    bm_box(bay_bm, (d_cx, d_cy_gltf - bay_h * 0.5, bay_z_mid), (bay_w, t_bay, bay_depth), mat_idx=0)  # cavity floor
+    bm_box(bay_bm, (d_cx, d_cy_gltf + bay_h * 0.5, bay_z_mid), (bay_w, t_bay, bay_depth), mat_idx=0)  # cavity ceiling
+    bm_box(bay_bm, (d_cx - bay_w * 0.5, d_cy_gltf, bay_z_mid), (t_bay, bay_h, bay_depth), mat_idx=0)  # left wall
+    bm_box(bay_bm, (d_cx + bay_w * 0.5, d_cy_gltf, bay_z_mid), (t_bay, bay_h, bay_depth), mat_idx=0)  # right wall
+    bm_box(bay_bm, (d_cx, d_cy_gltf, bay_z_front - bay_depth), (bay_w, bay_h, t_bay), mat_idx=0)      # back wall
+    chest_bay_liner = finish_obj("_ph_chest_bay_liner", bay_bm, [mats["dark_iron"]], uv_scale=3.0, smooth_angle=35.0)
+
+    # Recessed inner steel drawer box, side ball-bearing glides, rubber mat & laid-in mechanic's tools
+    # Material indices: 0=tool_red, 1=dark_iron, 2=rubber_black, 3=brushed_stainless, 4=chrome, 5=oil_yellow, 6=aged_brass
+    in_bm = bmesh.new()
+    box_w = d_w - 0.036  # ~0.817m inner width
+    box_d = 0.330        # extends backward into cabinet from z=-0.018 to z=-0.348
+    box_h = d_h - 0.012  # ~0.057m wall height
+    wall_t = 0.0045
+    y_bot = -d_h * 0.5 + 0.004
+    z_rear = -0.018 - box_d
+    z_mid = -0.018 - box_d * 0.5
+
+    # Sheet-steel drawer pan (bottom, left/right walls, rear wall)
+    bm_box(in_bm, (0.0, y_bot, z_mid), (box_w, wall_t, box_d), mat_idx=1)
+    bm_box(in_bm, (-box_w * 0.5, y_bot + box_h * 0.5, z_mid), (wall_t, box_h, box_d), mat_idx=0)
+    bm_box(in_bm, (+box_w * 0.5, y_bot + box_h * 0.5, z_mid), (wall_t, box_h, box_d), mat_idx=0)
+    bm_box(in_bm, (0.0, y_bot + box_h * 0.5, z_rear), (box_w, box_h, wall_t), mat_idx=0)
+    # Brushed steel telescoping ball-bearing slide tracks along both exterior drawer sides
+    for sx in (-box_w * 0.5 - 0.0055, +box_w * 0.5 + 0.0055):
+        bm_box(in_bm, (sx, y_bot + box_h * 0.45, z_mid), (0.007, 0.022, box_d - 0.015), mat_idx=3)
+        bm_box(in_bm, (sx + (0.003 if sx > 0 else -0.003), y_bot + box_h * 0.45, z_mid), (0.003, 0.010, box_d - 0.030), mat_idx=4)
+
+    # Anti-slip ribbed black rubber drawer liner mat
+    mat_y = y_bot + wall_t * 0.5 + 0.002
+    bm_box(in_bm, (0.0, mat_y, z_mid), (box_w - 0.012, 0.003, box_d - 0.012), mat_idx=2)
+    floor_y = mat_y + 0.0018
+
+    # Left half: Red socket organizer rail + 10 graduated chrome metric sockets (8mm..19mm)
+    rail_z = -0.105
+    bm_box(in_bm, (-0.21, floor_y + 0.004, rail_z), (0.31, 0.008, 0.022), mat_idx=0)
+    for si in range(10):
+        sx = -0.345 + si * 0.030
+        r_sk = 0.0072 + si * 0.00072
+        h_sk = 0.024 + si * 0.0014
+        bm_cyl(in_bm, (sx, floor_y + 0.007 + h_sk * 0.5, rail_z), r_sk, r_sk, h_sk, axis="Y", segs=14, mat_idx=4)
+        bm_cyl(in_bm, (sx, floor_y + 0.007 + h_sk * 0.22, rail_z), r_sk + 0.0007, r_sk + 0.0007, 0.0035, axis="Y", segs=14, mat_idx=1)
+
+    # 3/8" chrome drive extension bar + deep spark plug socket lying parallel behind socket rail
+    bm_cyl(in_bm, (-0.24, floor_y + 0.007, -0.185), 0.0055, 0.0055, 0.175, axis="X", segs=12, mat_idx=4)
+    bm_cyl(in_bm, (-0.332, floor_y + 0.0085, -0.185), 0.0095, 0.0095, 0.022, axis="X", segs=12, mat_idx=4)
+    bm_box(in_bm, (-0.148, floor_y + 0.007, -0.185), (0.012, 0.0095, 0.0095), mat_idx=4)
+    bm_cyl(in_bm, (-0.09, floor_y + 0.0115, -0.185), 0.0115, 0.0115, 0.056, axis="X", segs=14, mat_idx=4)
+    bm_cyl(in_bm, (-0.09, floor_y + 0.0115, -0.185), 0.0122, 0.0122, 0.006, axis="X", segs=14, mat_idx=2)
+
+    # Center: 2 flat brushed-steel combination wrenches + folded brass feeler gauge set
+    for wy_i, (wx_c, wz_c, wlen, wyaw) in enumerate(((+0.01, -0.095, 0.17, 0.14), (+0.05, -0.145, 0.145, -0.10))):
+        bm_box(in_bm, (wx_c, floor_y + 0.004, wz_c), (0.013, 0.0055, wlen), rot_euler_gltf=(0.0, wyaw, 0.0), mat_idx=3)
+        sx_e, sz_e = math.sin(wyaw) * wlen * 0.52, math.cos(wyaw) * wlen * 0.52
+        bm_cyl(in_bm, (wx_c + sx_e, floor_y + 0.0045, wz_c + sz_e), 0.013, 0.013, 0.007, axis="Y", segs=12, mat_idx=3)
+        bm_cyl(in_bm, (wx_c - sx_e, floor_y + 0.0045, wz_c - sz_e), 0.011, 0.011, 0.007, axis="Y", segs=12, mat_idx=3)
+    # Brass feeler gauge pack near front center
+    bm_beveled_box(in_bm, (-0.03, floor_y + 0.006, -0.052), (0.088, 0.010, 0.016), bevel_w=0.002, segs=1, rot_euler_gltf=(0.0, 0.22, 0.0), mat_idx=6)
+
+    # Right half: 3 detailed mechanic's screwdrivers (red, yellow, charcoal handles) laid along Z so they show immediately on pull
+    sd_specs = [
+        (+0.165, -0.145, 0.092, 0.125, 0, 0.04),   # red handle Phillips
+        (+0.235, -0.140, 0.086, 0.105, 5, -0.05),  # amber-yellow handle slotted
+        (+0.305, -0.135, 0.078, 0.088, 1, 0.08),   # charcoal handle stubby
+    ]
+    for sx_d, sz_d, h_len, s_len, h_mat, yaw_sd in sd_specs:
+        # Handle sits toward front (+Z) so grabbing/seeing handles happens even at half-open pull
+        ux_s, uz_s = math.sin(yaw_sd), math.cos(yaw_sd)
+        hc_x, hc_z = sx_d + ux_s * (s_len * 0.5), sz_d + uz_s * (s_len * 0.5)
+        sc_x, sc_z = sx_d - ux_s * (h_len * 0.5), sz_d - uz_s * (h_len * 0.5)
+        bm_cyl(in_bm, (hc_x, floor_y + 0.013, hc_z), 0.013, 0.011, h_len, axis="Z", segs=8, rot_euler_gltf=(0.0, yaw_sd, 0.0), mat_idx=h_mat)
+        # Chrome bolster ring between handle and steel blade
+        bx_c = sx_d + ux_s * (s_len * 0.5 - h_len * 0.5 - 0.005)
+        bz_c = sz_d + uz_s * (s_len * 0.5 - h_len * 0.5 - 0.005)
+        bm_cyl(in_bm, (bx_c, floor_y + 0.011, bz_c), 0.0075, 0.0075, 0.012, axis="Z", segs=12, rot_euler_gltf=(0.0, yaw_sd, 0.0), mat_idx=4)
+        # Brushed steel shaft
+        bm_cyl(in_bm, (sc_x, floor_y + 0.009, sc_z), 0.0034, 0.0034, s_len, axis="Z", segs=10, rot_euler_gltf=(0.0, yaw_sd, 0.0), mat_idx=3)
+
+    drawer_inner_obj = finish_obj(
+        "_ph_drawer_inner",
+        in_bm,
+        [mats["tool_red"], mats["dark_iron"], mats["rubber_black"], mats["brushed_stainless"], mats["chrome"], mats["oil_yellow"], mats["aged_brass"]],
+        uv_scale=4.0,
+        smooth_angle=35.0,
+    )
+    drawer_obj = _join_objects_into(
+        "red_tool_chest_drawer_0",
+        [drawer_front_obj, drawer_inner_obj],
+        loc_gltf=(d_cx, d_cy_gltf, d_front_z_gltf),
+        rot_euler=(0.0, 0.0, 0.0),
+    )
+    drawer_obj["dynamic"] = True
+    drawer_obj["pullAxis"] = "z"
+    drawer_obj["pullMax"] = 0.24
+    return drawer_obj, chest_bay_liner
+
+
+def _build_articulated_pedestal_fan(mats):
+    """Articulated pedestal fan by the right-wall shelving, split into 3 clean runtime-animatable nodes:
+      - prop_fan_base: floor base, telescoping stand pole, neck collar at (2.55, 0.0, -0.82)
+      - prop_fan_head: child of prop_fan_base at neck pivot (0.0, 0.88, 0.0), oscillates around local +Y (rotation.y)
+      - prop_fan_blades: child of prop_fan_head at hub center (0.095, 0.10, 0.0), spins around local +X (rotation.x)
+    """
+    fx, fz = 2.55, -0.82
+    neck_y = 0.88
+    hub_local = (0.095, 0.10, 0.0)
+    fdir = Vector((-0.95, 0.0, -0.30)).normalized()
+    fan_yaw = math.atan2(-fdir.z, fdir.x)
+    fan_mats = [mats["dark_iron"], mats["brushed_stainless"], mats["rubber_black"], mats["chrome"]]
+
+    # 1. prop_fan_base: grounded weighted base, telescoping chrome stand, height collar, neck swivel collar & power cord
+    bm_base = bmesh.new()
+    bm_cyl(bm_base, (0.0, 0.003, 0.0), 0.178, 0.178, 0.006, axis="Y", segs=32, mat_idx=2)     # rubber anti-slip base pad
+    bm_cyl(bm_base, (0.0, 0.020, 0.0), 0.175, 0.162, 0.030, axis="Y", segs=32, mat_idx=0)     # weighted cast-iron base
+    bm_cyl(bm_base, (0.0, 0.044, 0.0), 0.042, 0.030, 0.022, axis="Y", segs=16, mat_idx=0)     # base column flange
+    bm_cyl(bm_base, (0.0, 0.370, 0.0), 0.0185, 0.0185, 0.660, axis="Y", segs=16, mat_idx=1)   # lower outer stand tube
+    bm_cyl(bm_base, (0.0, 0.700, 0.0), 0.024, 0.024, 0.038, axis="Y", segs=16, mat_idx=0)     # height adjustment collar
+    bm_cyl(bm_base, (0.0, 0.790, 0.0), 0.0145, 0.0145, 0.180, axis="Y", segs=14, mat_idx=3)   # telescoping inner chrome pole
+    bm_cyl(bm_base, (0.0, 0.874, 0.0), 0.021, 0.019, 0.022, axis="Y", segs=16, mat_idx=0)     # neck pivot collar
+    # Short grounded rubber power cord exiting rear of base toward east wall
+    cord_pts = [(0.165, 0.009, 0.045), (0.28, 0.006, 0.08), (0.45, 0.005, 0.04), (0.62, 0.005, -0.02)]
+    bm_tube_gltf(bm_base, cord_pts, 0.0042, segs=8, mat_idx=2)
+    base_obj = finish_obj("prop_fan_base", bm_base, fan_mats, loc_gltf=(fx, 0.0, fz), uv_scale=3.0, smooth_angle=35.0)
+    base_obj["dynamic"] = True
+
+    # 2. prop_fan_head: neck swivel cup, tilt yoke, motor housing, oscillation pull-knob, front/rear wire guards & badge.
+    #    Local frame: +X forward (airstream), +Y up (oscillation axis), +Z lateral right.
+    bm_head = bmesh.new()
+    hx, hy, hz = hub_local
+    bm_cyl(bm_head, (0.0, 0.014, 0.0), 0.020, 0.020, 0.028, axis="Y", segs=16, mat_idx=0)            # neck swivel sleeve
+    bm_box(bm_head, (0.0, 0.052, 0.0), (0.034, 0.068, 0.024), mat_idx=0)                              # tilt yoke
+    bm_cyl(bm_head, (0.0, 0.042, 0.019), 0.011, 0.011, 0.014, axis="Z", segs=14, mat_idx=2)           # tilt lock thumbscrew
+    bm_cyl(bm_head, (-0.018, hy, 0.0), 0.072, 0.060, 0.124, axis="X", segs=24, mat_idx=0)             # motor housing
+    bm_cyl(bm_head, (-0.090, hy, 0.0), 0.058, 0.040, 0.030, axis="X", segs=24, mat_idx=0)             # rear motor cap
+    bm_cyl(bm_head, (+0.046, hy, 0.0), 0.046, 0.046, 0.010, axis="X", segs=20, mat_idx=0)             # front motor collar
+    # Oscillation pull-knob rising cleanly out of top-rear motor housing
+    bm_cyl(bm_head, (-0.056, hy + 0.072, 0.0), 0.0042, 0.0042, 0.024, axis="Y", segs=10, mat_idx=3)
+    bm_cyl(bm_head, (-0.056, hy + 0.086, 0.0), 0.0105, 0.0095, 0.014, axis="Y", segs=14, mat_idx=2)
+
+    # Rear & front domed chrome wire cages centered around hub_local = (0.095, 0.10, 0.0)
+    R_G = 0.225
+    for front in (True, False):
+        base_u = hx + (0.045 if front else -0.050)
+        dome = 0.035 if front else 0.012
+
+        def g_u(r):
+            return base_u + (dome if front else -dome) * (1.0 - (r / R_G) ** 2)
+
+        for r_ring in (0.225, 0.185, 0.145, 0.105, 0.065):
+            pts = [(g_u(r_ring), hy + r_ring * math.sin(2 * math.pi * i / 40), r_ring * math.cos(2 * math.pi * i / 40)) for i in range(41)]
+            bm_tube_gltf(bm_head, pts, 0.0019, segs=4, mat_idx=1)
+        for k_w in range(28):
+            th = 2 * math.pi * k_w / 28
+            pts = [(g_u(r), hy + r * math.sin(th), r * math.cos(th)) for r in (0.045, 0.10, 0.16, 0.225)]
+            bm_tube_gltf(bm_head, pts, 0.0015, segs=4, mat_idx=1)
+
+    rim = [(hx, hy + 0.229 * math.sin(2 * math.pi * i / 48), 0.229 * math.cos(2 * math.pi * i / 48)) for i in range(49)]
+    bm_tube_gltf(bm_head, rim, 0.0045, segs=6, mat_idx=1)                                             # outer rim clip
+    bm_cyl(bm_head, (hx + 0.083, hy, 0.0), 0.042, 0.042, 0.006, axis="X", segs=24, mat_idx=3)         # center chrome badge
+
+    head_obj = finish_obj("prop_fan_head", bm_head, fan_mats, loc_gltf=(0.0, neck_y, 0.0), uv_scale=3.0, smooth_angle=35.0)
+    head_obj.rotation_euler = (0.0, 0.0, fan_yaw)
+    head_obj.parent = base_obj
+    head_obj.matrix_parent_inverse.identity()
+    head_obj["dynamic"] = True
+    head_obj["oscillateAxis"] = "y"
+    head_obj["baseYawRad"] = float(round(fan_yaw, 5))
+
+    # 3. prop_fan_blades: motor shaft stub, spinner hub & 3 pitched swept blades centered at (0, 0, 0).
+    #    EXACT SPIN AXIS: local +X (Three.js prop_fan_blades.rotation.x += dt * omega).
+    bm_blades = bmesh.new()
+    bm_cyl(bm_blades, (-0.032, 0.0, 0.0), 0.0065, 0.0065, 0.046, axis="X", segs=12, mat_idx=3)        # motor shaft stub
+    bm_cyl(bm_blades, (+0.002, 0.0, 0.0), 0.032, 0.025, 0.038, axis="X", segs=18, mat_idx=0)          # central blade hub
+    bm_cyl(bm_blades, (+0.024, 0.0, 0.0), 0.024, 0.012, 0.010, axis="X", segs=18, mat_idx=3)          # spinner nose cap
+    for k_b in range(3):
+        a0 = 2 * math.pi * k_b / 3 + 0.4
+        grid = []
+        for r in (0.032, 0.078, 0.128, 0.172, 0.198):
+            half = 0.22 + 0.42 * (r - 0.032) / 0.166
+            row = []
+            for t in (-1.0, -0.33, 0.33, 1.0):
+                th = a0 + t * half
+                row.append((-0.006 + 0.021 * t, r * math.sin(th), r * math.cos(th)))
+            grid.append(row)
+        for side in (0.0, 0.0025):
+            vs = [[bm_blades.verts.new(g2b(p[0] + side, p[1], p[2])) for p in row] for row in grid]
+            for i in range(len(vs) - 1):
+                for j in range(len(vs[0]) - 1):
+                    quad = (vs[i][j], vs[i][j + 1], vs[i + 1][j + 1], vs[i + 1][j])
+                    f = bm_blades.faces.new(quad if side == 0.0 else tuple(reversed(quad)))
+                    f.material_index = 1
+
+    blades_obj = finish_obj("prop_fan_blades", bm_blades, fan_mats, loc_gltf=hub_local, uv_scale=3.0, smooth_angle=35.0)
+    blades_obj.parent = head_obj
+    blades_obj.matrix_parent_inverse.identity()
+    blades_obj["dynamic"] = True
+    blades_obj["spinAxis"] = "x"
+
+    return [base_obj, head_obj, blades_obj]
 
 
 def build_garage_dressing(mats):
     objs = []
 
     # 1A. Back-Right Real Scanned Weathered Steel Shelving Unit (visible in Hero FP opening shot!)
-    objs.append(_build_slotted_shelving_unit("metal_shelving", (2.48, 0.0, -2.52), -24.0, mats, bay_variant=False))
+    shelving_main = _build_slotted_shelving_unit("metal_shelving", (2.48, 0.0, -2.52), -24.0, mats, bay_variant=False)
+    objs.append(shelving_main)
     # The sample's shipping box, knocked flat and laid on the other cartons on the bottom shelf; game.html shows it
     # only while the story says it is on the shelf (beat 37)
     flat = finish_obj("prop_flat_ship_box", _flat_carton_bm(*SHIP_BOX, seed=7),
                       [mats["kraft"], mats["kraft_print"], mats["kraft_edge"]],
                       loc_gltf=(-0.07, 0.430 + 0.022, 0.006), custom_uv=True, smooth_angle=30.0)
     flat.rotation_euler = (0.0, 0.0, math.radians(7.0))
-    flat.parent = objs[-1]
+    flat.parent = shelving_main
     flat.matrix_parent_inverse.identity()
     # The other knocked-down cartons under it, one node in the shelving's space, lit live like prop_flat_ship_box
     cartons = []
@@ -6816,15 +7329,33 @@ def build_garage_dressing(mats):
         o.rotation_euler = (0.0, 0.0, math.radians(yaw))
         cartons.append(o)
     stack = _join_objects_into("shelf_flat_cartons", cartons)
-    stack.parent = objs[-1]
+    stack.parent = shelving_main
     stack.matrix_parent_inverse.identity()
-    # The family snapshot, standing at the front of shelf 2 (epi-story's look-at), its own node
-    photo = finish_obj("shelf_family_photo", _family_photo_bm(),
+    # Family snapshot standing at the front of Shelf 2 (keeps 91b1085 non-clipping placement).
+    # Parent empty shelf_family_photo keeps act1_story.js look-at lookup working while exposing prop_family_photo mesh.
+    photo_anchor = bpy.data.objects.new("shelf_family_photo", None)
+    bpy.context.collection.objects.link(photo_anchor)
+    photo_anchor.location = g2b(0.03, 0.9205, 0.15)
+    photo_anchor.rotation_euler = (0.0, 0.0, math.radians(-6.0))
+    photo_anchor.parent = shelving_main
+    photo_anchor.matrix_parent_inverse.identity()
+    photo_anchor["dynamic"] = True
+    photo = finish_obj("prop_family_photo", _family_photo_bm(),
                        [mats["timber"], _sheet_mat("Mat_Family_Photo", "family_photo", 0.32), mats["kraft"]],
-                       loc_gltf=(0.03, 0.9205, 0.15), custom_uv=True, smooth_angle=30.0)
-    photo.rotation_euler = (0.0, 0.0, math.radians(-6.0))
-    photo.parent = objs[-1]
+                       loc_gltf=(0.0, 0.0, 0.0), custom_uv=True, smooth_angle=30.0)
+    photo.parent = photo_anchor
     photo.matrix_parent_inverse.identity()
+    photo["dynamic"] = True
+    objs.append(photo)
+
+    # Vintage 1980s/90s portable AM/FM shop radio sitting on Shelf 3 of NE shelving (eye-level, clear of bench packing).
+    radio = _build_shop_radio_obj(mats)
+    radio.location = g2b(0.21, 1.410, 0.045)
+    radio.rotation_euler = (0.0, 0.0, math.radians(-10.0))
+    radio.parent = shelving_main
+    radio.matrix_parent_inverse.identity()
+    radio["dynamic"] = True
+    objs.append(radio)
 
     # 1B. Car-Bay Left-Wall Real Scanned Weathered Steel Shelving Unit (beside Open-Hood Sedan & Red Tool Chest!)
     objs.append(_build_slotted_shelving_unit("metal_shelving_bay", (-3.14, 0.0, -1.16), 90.0, mats, bay_variant=True))
@@ -6832,6 +7363,7 @@ def build_garage_dressing(mats):
     # 2. Real CC0 Poly Haven Red Mechanic's Tool Chest (red_tool_chest <- metal_tool_chest, hero 1024px!)
     # Seated flush on concrete floor (y=0.0) beside car-bay shelving, with scanned combination_wrench,
     # ratchet_wrench & folded red shop rag resting cleanly inside the open top tray (tray floor y=0.362m)!
+    # Top full-width drawer is split into articulated child node red_tool_chest_drawer_0 (slides out along local +Z).
     chest_scale = 1.40
     tray_y = 0.274 * chest_scale  # exact top tray interior deck height = 0.3836m
     chest_body = import_polyhaven_asset(
@@ -6843,6 +7375,7 @@ def build_garage_dressing(mats):
         decimate_ratio=0.34,
         max_tex_res=1024,
     )
+    drawer_obj, chest_bay_liner = _extract_top_drawer_and_build(chest_body, mats)
     chest_wrench = import_polyhaven_asset(
         "combination_wrench",
         target_parent_or_name="_ph_chest_wrench",
@@ -6873,14 +7406,17 @@ def build_garage_dressing(mats):
     rag_bm = bmesh.new()
     _add_sculpted_folded_rag(rag_bm, +0.22, tray_y + 0.001, 0.03, 0.115, 0.090, 5.4, midx=0, yaw_deg=14.0, thickness=0.0085, nx=10, nz=8)
     chest_rag = finish_obj("_ph_chest_rag", rag_bm, [mats["red_shop_rag"]], smooth_angle=42.0, custom_uv=True)
-    objs.append(
-        _join_objects_into(
-            "red_tool_chest",
-            [chest_body, chest_wrench, chest_ratchet, chest_hammer, chest_rag],
-            loc_gltf=(-2.98, 0.0, -2.14),
-            rot_euler=(0.0, 0.0, math.radians(78.0)),
-        )
+    chest_obj = _join_objects_into(
+        "red_tool_chest",
+        [chest_body, chest_bay_liner, chest_wrench, chest_ratchet, chest_hammer, chest_rag],
+        loc_gltf=(-2.98, 0.0, -2.14),
+        rot_euler=(0.0, 0.0, math.radians(78.0)),
     )
+    chest_obj["dynamic"] = True
+    drawer_obj.parent = chest_obj
+    drawer_obj.matrix_parent_inverse.identity()
+    objs.append(chest_obj)
+    objs.append(drawer_obj)
 
     # 3. Extra Authentic Garage Storytelling Props:
     # Jack Stands (pair), Oil Drain Pan under car, Floor Coiled Yellow Extension Cord, Oscillating Metal Floor Fan,
@@ -7073,63 +7609,14 @@ def build_garage_dressing(mats):
         bm_cyl(bm, (p_end[0] + ux_p * 0.018, 0.012, p_end[2] + uz_p * 0.018), 0.0125, 0.011, 0.044,
                axis="X", segs=14, rot_euler_gltf=(0.0, yaw_p, 0.0), mat_idx=6)
 
-    # 3F. Pedestal fan by the right-wall shelving, turned toward the room: weighted round base, pole, tilt yoke,
-    #     motor housing, three pitched blades on a hub, and a domed front and a back wire guard (concentric rings and
-    #     radial wires) joined by a rim clip, with a center badge.
-    fx, fz, fc_y = 2.55, -0.82, 0.98
-    fdir = Vector((-0.95, 0.0, -0.30)).normalized()
-    flat = Vector((-fdir.z, 0.0, fdir.x))
-    fan_yaw = math.atan2(-fdir.z, fdir.x)
-
-    def fan_p(u, v, w):
-        return (fx + fdir.x * u + flat.x * w, fc_y + v, fz + fdir.z * u + flat.z * w)
-
-    bm_cyl(bm, (fx, 0.016, fz), 0.175, 0.165, 0.032, axis="Y", segs=32, mat_idx=1)
-    bm_cyl(bm, (fx, 0.040, fz), 0.040, 0.030, 0.020, axis="Y", segs=16, mat_idx=1)
-    bm_cyl(bm, (fx, 0.42, fz), 0.016, 0.016, 0.76, axis="Y", segs=12, mat_idx=5)
-    bm_cyl(bm, (fx, 0.70, fz), 0.021, 0.021, 0.035, axis="Y", segs=12, mat_idx=1)  # height collar
-    bm_box(bm, fan_p(-0.12, -0.10, 0.0), (0.030, 0.07, 0.020), rot_euler_gltf=(0, fan_yaw, 0), mat_idx=1)  # tilt yoke
-    bm_cyl(bm, fan_p(-0.115, 0.0, 0.0), 0.072, 0.060, 0.120, axis="X", segs=24, rot_euler_gltf=(0, fan_yaw, 0), mat_idx=1)  # motor
-    bm_cyl(bm, fan_p(-0.185, 0.0, 0.0), 0.058, 0.040, 0.030, axis="X", segs=24, rot_euler_gltf=(0, fan_yaw, 0), mat_idx=1)  # rear cap
-    bm_cyl(bm, fan_p(-0.030, 0.0, 0.0), 0.030, 0.030, 0.040, axis="X", segs=16, rot_euler_gltf=(0, fan_yaw, 0), mat_idx=1)  # hub
-    R_G = 0.225
-    for front in (True, False):
-        base_u = 0.045 if front else -0.050
-        dome = 0.035 if front else 0.012
-
-        def g_u(r):
-            return base_u + (dome if front else -dome) * (1.0 - (r / R_G) ** 2)
-        for r_ring in (0.225, 0.185, 0.145, 0.105, 0.065):
-            pts = [fan_p(g_u(r_ring), r_ring * math.sin(2 * math.pi * i / 40), r_ring * math.cos(2 * math.pi * i / 40)) for i in range(41)]
-            bm_tube_gltf(bm, pts, 0.0019, segs=4, mat_idx=5)
-        for k_w in range(28):
-            th = 2 * math.pi * k_w / 28
-            pts = [fan_p(g_u(r), r * math.sin(th), r * math.cos(th)) for r in (0.045, 0.10, 0.16, 0.225)]
-            bm_tube_gltf(bm, pts, 0.0015, segs=4, mat_idx=5)
-    rim = [fan_p(0.0, 0.229 * math.sin(2 * math.pi * i / 48), 0.229 * math.cos(2 * math.pi * i / 48)) for i in range(49)]
-    bm_tube_gltf(bm, rim, 0.0045, segs=6, mat_idx=5)  # rim clip joining the two guards
-    bm_cyl(bm, fan_p(0.083, 0.0, 0.0), 0.042, 0.042, 0.006, axis="X", segs=24, rot_euler_gltf=(0, fan_yaw, 0), mat_idx=5)  # badge
-    # Blades: thin pitched surfaces, two-sided, wider at the tip
-    for k_b in range(3):
-        a0 = 2 * math.pi * k_b / 3 + 0.4
-        grid = []
-        for r in (0.035, 0.08, 0.13, 0.175, 0.200):
-            half = 0.22 + 0.42 * (r - 0.035) / 0.165
-            row = []
-            for t in (-1.0, -0.33, 0.33, 1.0):
-                th = a0 + t * half
-                row.append(fan_p(-0.010 + 0.022 * t, r * math.sin(th), r * math.cos(th)))
-            grid.append(row)
-        for side in (0.0, 0.0025):
-            vs = [[bm.verts.new(g2b(p[0] + fdir.x * side, p[1], p[2] + fdir.z * side)) for p in row] for row in grid]
-            for i in range(len(vs) - 1):
-                for j in range(len(vs[0]) - 1):
-                    quad = (vs[i][j], vs[i][j + 1], vs[i + 1][j + 1], vs[i + 1][j])
-                    f = bm.faces.new(quad if side == 0.0 else tuple(reversed(quad)))
-                    f.material_index = 5
-
     extras_mats = [mats["tool_red"], mats["dark_iron"], mats["ext_cord"], mats["oil_yellow"], mats["used_oil"], mats["brushed_stainless"], mats["rubber_black"], mats["tig_weld"]]
     objs.append(finish_obj("garage_extras", bm, extras_mats, uv_scale=3.0, smooth_angle=35.0))
+
+    # 3F. Articulated Pedestal Fan split into prop_fan_base -> prop_fan_head -> prop_fan_blades:
+    #     - prop_fan_base: weighted base, telescoping stand pole, neck collar at (2.55, 0.0, -0.82)
+    #     - prop_fan_head: child at neck pivot (0.0, 0.88, 0.0), oscillates smoothly around local +Y (rotation.y)
+    #     - prop_fan_blades: child of prop_fan_head at blade hub (0.095, 0.10, 0.0), spins smoothly around local +X (rotation.x)
+    objs.extend(_build_articulated_pedestal_fan(mats))
 
     # The extinguisher's printed wrap label (front 120 degrees of the cylinder) and its gauge face, mapped onto
     # tools/label_art extinguisher_label: label in the top 640 px, gauge face in the bottom-left 128 px cell.
@@ -8203,6 +8690,8 @@ def write_manifest(all_objs):
     total_tris = 0
     nodes_info = {}
     for o in all_objs:
+        if o is None or o.type != "MESH" or o.data is None:
+            continue
         tris = sum(len(p.vertices) - 2 for p in o.data.polygons)
         total_tris += tris
         gx, gy, gz = o.location.x, o.location.z, -o.location.y
@@ -8211,6 +8700,8 @@ def write_manifest(all_objs):
             "triangles": tris,
             "materials": len(o.data.materials),
         }
+    fan_dir = Vector((-0.95, 0.0, -0.30)).normalized()
+    fan_base_yaw = round(math.atan2(-fan_dir.z, fan_dir.x), 5)
     manifest = {
         "scene": "Epiphany_Act1_Garage",
         "units": "meters_gltf_yup",
@@ -8230,6 +8721,38 @@ def write_manifest(all_objs):
             "prop_ship_lid": {"pos": [0.88, 0.90, -2.45], "role": "Group of the box's four top flaps (flap_end_a/b, flap_long_a/b; extras.closedDeg)"},
             "prop_house_door": {"pos": [3.35, 0.0, 0.80], "role": "Interior house door (click to sleep & advance day)"},
             "prop_car": {"pos": [-1.85, 0.0, 0.35], "role": "Subdivision-smooth late-90s metallic sedan with stamped open hood & detailed DOHC engine bay"},
+            "prop_fan_base": {"pos": [2.55, 0.0, -0.82], "role": "Articulated pedestal fan weighted base, telescoping stand pole and neck collar"},
+            "prop_fan_head": {
+                "parent": "prop_fan_base",
+                "localPos": [0.0, 0.88, 0.0],
+                "worldPos": [2.55, 0.88, -0.82],
+                "oscillateAxis": "y",
+                "baseYawRad": fan_base_yaw,
+                "role": "Oscillating pedestal fan head (yoke, motor, wire cages, badge, oscillation knob; rotate around local Y)",
+            },
+            "prop_fan_blades": {
+                "parent": "prop_fan_head",
+                "localPos": [0.095, 0.10, 0.0],
+                "spinAxis": "x",
+                "role": "Pedestal fan 3-blade rotor pivoted at exact blade hub center (spin around local +X via rotation.x)",
+            },
+            "red_tool_chest_drawer_0": {
+                "parent": "red_tool_chest",
+                "pullAxis": "z",
+                "pullMax": 0.24,
+                "role": "Articulated top full-width drawer of red_tool_chest with inner box, socket rail, sockets, screwdrivers and wrenches (slide along local +Z)",
+            },
+            "prop_family_photo": {
+                "parent": "shelf_family_photo",
+                "shelfParent": "metal_shelving",
+                "shelfLocalPos": [0.03, 0.9205, 0.15],
+                "role": "Framed family photo standing on NE shelving middle shelf (shelf_family_photo anchor preserved)",
+            },
+            "prop_shop_radio": {
+                "parent": "metal_shelving",
+                "shelfLocalPos": [0.21, 1.41, 0.045],
+                "role": "Vintage 1980s/90s portable AM/FM shop radio with backlit amber tuning dial, speaker grille, knobs and extended chrome antenna",
+            },
         },
         "pbrPhotographic": {
             "plates": [

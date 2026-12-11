@@ -106,6 +106,65 @@
         0.35
       ],
       "role": "Subdivision-smooth late-90s metallic sedan with stamped open hood & detailed DOHC engine bay"
+    },
+    "prop_fan_base": {
+      "pos": [
+        2.55,
+        0.0,
+        -0.82
+      ],
+      "role": "Articulated pedestal fan weighted base, telescoping stand pole and neck collar"
+    },
+    "prop_fan_head": {
+      "parent": "prop_fan_base",
+      "localPos": [
+        0.0,
+        0.88,
+        0.0
+      ],
+      "worldPos": [
+        2.55,
+        0.88,
+        -0.82
+      ],
+      "oscillateAxis": "y",
+      "baseYawRad": 2.83571,
+      "role": "Oscillating pedestal fan head (yoke, motor, wire cages, badge, oscillation knob; rotate around local Y)"
+    },
+    "prop_fan_blades": {
+      "parent": "prop_fan_head",
+      "localPos": [
+        0.095,
+        0.1,
+        0.0
+      ],
+      "spinAxis": "x",
+      "role": "Pedestal fan 3-blade rotor pivoted at exact blade hub center (spin around local +X via rotation.x)"
+    },
+    "red_tool_chest_drawer_0": {
+      "parent": "red_tool_chest",
+      "pullAxis": "z",
+      "pullMax": 0.24,
+      "role": "Articulated top full-width drawer of red_tool_chest with inner box, socket rail, sockets, screwdrivers and wrenches (slide along local +Z)"
+    },
+    "prop_family_photo": {
+      "parent": "shelf_family_photo",
+      "shelfParent": "metal_shelving",
+      "shelfLocalPos": [
+        0.03,
+        0.9205,
+        0.15
+      ],
+      "role": "Framed family photo standing on NE shelving middle shelf (shelf_family_photo anchor preserved)"
+    },
+    "prop_shop_radio": {
+      "parent": "metal_shelving",
+      "shelfLocalPos": [
+        0.21,
+        1.41,
+        0.045
+      ],
+      "role": "Vintage 1980s/90s portable AM/FM shop radio with backlit amber tuning dial, speaker grille, knobs and extended chrome antenna"
     }
   },
   "pbrPhotographic": {
@@ -161,8 +220,8 @@
     "displaced3dBackWall": true,
     "displaced3dReliefMm": 10.0
   },
-  "totalTriangles": 296949,
-  "objectCount": 54,
+  "totalTriangles": 301013,
+  "objectCount": 60,
   "objects": {
     "garage_floor": {
       "positionGltf": [
@@ -485,7 +544,7 @@
         0.0,
         0.0
       ],
-      "triangles": 12270,
+      "triangles": 12446,
       "materials": 5
     },
     "prop_phone": {
@@ -530,8 +589,26 @@
         0.0,
         -2.52
       ],
-      "triangles": 14542,
+      "triangles": 13720,
       "materials": 22
+    },
+    "prop_family_photo": {
+      "positionGltf": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "triangles": 84,
+      "materials": 3
+    },
+    "prop_shop_radio": {
+      "positionGltf": [
+        0.21,
+        1.41,
+        0.045
+      ],
+      "triangles": 1910,
+      "materials": 6
     },
     "metal_shelving_bay": {
       "positionGltf": [
@@ -548,8 +625,17 @@
         0.0,
         -2.14
       ],
-      "triangles": 9819,
-      "materials": 5
+      "triangles": 9831,
+      "materials": 6
+    },
+    "red_tool_chest_drawer_0": {
+      "positionGltf": [
+        -0.0003,
+        0.2558,
+        0.2402
+      ],
+      "triangles": 1980,
+      "materials": 8
     },
     "garage_extras": {
       "positionGltf": [
@@ -557,8 +643,35 @@
         0.0,
         -0.0
       ],
-      "triangles": 14590,
+      "triangles": 8434,
       "materials": 8
+    },
+    "prop_fan_base": {
+      "positionGltf": [
+        2.55,
+        0.0,
+        -0.82
+      ],
+      "triangles": 600,
+      "materials": 4
+    },
+    "prop_fan_head": {
+      "positionGltf": [
+        0.0,
+        0.88,
+        0.0
+      ],
+      "triangles": 5956,
+      "materials": 4
+    },
+    "prop_fan_blades": {
+      "positionGltf": [
+        0.095,
+        0.1,
+        0.0
+      ],
+      "triangles": 324,
+      "materials": 4
     },
     "fire_extinguisher_label": {
       "positionGltf": [
