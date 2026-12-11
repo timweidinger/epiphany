@@ -38,7 +38,7 @@
     Q.panUnder[0] = Q.cock[0] - 0.004;
     Q.panUnder[2] = Q.cock[2] - 0.008;
     // Lying on the floor 0.95 m in front of the cock, under the nose: the cock, the pan sliding under it, the cardboard.
-    Q.drain.pos = [Q.cock[0] + 0.05, 0.22, Q.cock[2] - 0.95]; Q.drain.look = [Q.cock[0], Q.cock[1] - 0.05, Q.cock[2]];
+    Q.drain.pos = [Q.cock[0] + 0.05, 0.245, Q.cock[2] - 0.95]; Q.drain.look = [Q.cock[0], Q.cock[1] - 0.06, Q.cock[2]];
     // Over the vise at arm's length, framing the cast-iron vise, clamped valve, shop rag, calipers, and dyno rig.
     Q.viseView.pos = [Q.vise[0] + 0.34, Q.vise[1] + 0.48, Q.vise[2] + 0.34]; Q.viseView.look = [Q.vise[0] + 0.06, Q.vise[1] + 0.11, Q.vise[2] + 0.03];
     // The valve's removal view leans in from the left aisle; the tools and bolts lie on the left fender beside it.
@@ -339,30 +339,88 @@
 
     // Drain pan and the radiator's drain cock.
     const pan = new THREE.Group(); K.group.add(pan);
-    const panMat = mat({ color: 0x151517, roughness: 0.55 });
+    const panMat = K.own(new THREE.MeshPhysicalMaterial({
+      name: "act1_drain_pan", color: 0x1b1e22, roughness: 0.38, metalness: 0.04,
+      clearcoat: 0.28, clearcoatRoughness: 0.30, envMapIntensity: 0.65, side: THREE.DoubleSide
+    }));
+    const panRimMat = K.own(new THREE.MeshPhysicalMaterial({
+      name: "act1_drain_pan_rim", color: 0x2a2f34, roughness: 0.28, metalness: 0.06,
+      clearcoat: 0.48, clearcoatRoughness: 0.22, envMapIntensity: 0.78
+    }));
     (function () {
       const pts = [[0, 0], [0.2, 0], [0.215, 0.01], [0.235, 0.07], [0.245, 0.075]].map(function (p) { return new THREE.Vector2(p[0], p[1]); });
-      const body = mesh(new THREE.LatheGeometry(pts, 36), panMat, pan); body.scale.set(1, 1, 0.7);
-      panMat.side = THREE.DoubleSide;
-      const floor = mesh(new THREE.CircleGeometry(0.2, 36), panMat, pan); floor.rotation.x = -Math.PI / 2; floor.scale.set(1, 0.7, 1); floor.position.y = 0.002;
+      const body = mesh(new THREE.LatheGeometry(pts, 40), panMat, pan); body.scale.set(1, 1, 0.7);
+      const floor = mesh(new THREE.CircleGeometry(0.2, 40), panMat, pan); floor.rotation.x = -Math.PI / 2; floor.scale.set(1, 0.7, 1); floor.position.y = 0.002;
+      const rim = mesh(new THREE.TorusGeometry(0.241, 0.0030, 8, 44), panRimMat, pan);
+      rim.rotation.x = Math.PI / 2; rim.scale.set(1, 0.7, 1); rim.position.y = 0.0745; rim.castShadow = false;
     })();
-    // Dark wet amber/olive-green coolant pool with subtle radial depth gradient so it reads cleanly under the car.
+    // Glossy wet olive-emerald coolant pool with capillary meniscus rim, subtle concentric rings, and downward catchlight.
     const panFluidTex = K.canvasTex(256, 256, function (g, w, h) {
-      const cx = w / 2, cy = h / 2;
-      const gr = g.createRadialGradient(cx, cy, w * 0.04, cx, cy, w * 0.5);
-      gr.addColorStop(0, "#3a4c18");
-      gr.addColorStop(0.65, "#283610");
-      gr.addColorStop(0.92, "#3f501a");
-      gr.addColorStop(1, "#1c250b");
+      const cx = w / 2, cy = h / 2, maxR = w * 0.5;
+      const gr = g.createRadialGradient(cx, cy, w * 0.02, cx, cy, maxR);
+      gr.addColorStop(0.00, "#3f661d");
+      gr.addColorStop(0.20, "#2b4713");
+      gr.addColorStop(0.64, "#1b2e0c");
+      gr.addColorStop(0.88, "#2c4914");
+      gr.addColorStop(0.96, "#4d7823");
+      gr.addColorStop(1.00, "#152309");
       g.fillStyle = gr; g.fillRect(0, 0, w, h);
+      // Subtle concentric surface wave rings radiating from the falling stream impact center.
+      for (let ri = 0; ri < 6; ri++) {
+        const rr = w * (0.08 + ri * 0.072);
+        g.strokeStyle = "rgba(150,196,82," + (0.38 - ri * 0.045).toFixed(3) + ")";
+        g.lineWidth = 2.4 - ri * 0.22;
+        g.beginPath(); g.arc(cx, cy, rr, 0, Math.PI * 2); g.stroke();
+      }
+      // Subtle micro-foam aeration specks near the stream entry point.
+      const r = K.rnd(107);
+      for (let bi = 0; bi < 24; bi++) {
+        const ang = r() * Math.PI * 2, dist = (0.015 + r() * 0.095) * w;
+        g.fillStyle = "rgba(182,216,118," + (0.22 + r() * 0.24).toFixed(3) + ")";
+        g.beginPath(); g.arc(cx + Math.cos(ang) * dist, cy + Math.sin(ang) * dist, 1.0 + r() * 1.8, 0, Math.PI * 2); g.fill();
+      }
     });
     const panFluidMat = K.own(new THREE.MeshPhysicalMaterial({
       name: "act1_drain_pool", color: 0xffffff, map: panFluidTex,
-      roughness: 0.04, metalness: 0.02, clearcoat: 1.0, clearcoatRoughness: 0.03,
-      ior: 1.38, specularIntensity: 1.0, envMapIntensity: 0.85,
-      transparent: true, opacity: 0.94, emissive: 0x101805, emissiveIntensity: 0.08
+      roughness: 0.04, metalness: 0.04, clearcoat: 1.0, clearcoatRoughness: 0.03,
+      ior: 1.38, specularIntensity: 1.0, envMapIntensity: 0.92,
+      transparent: true, opacity: 0.96,
+      emissive: 0x1b2e0b, emissiveMap: panFluidTex, emissiveIntensity: 0.10
     }));
-    const panFluid = mesh(new THREE.CircleGeometry(0.21, 36), panFluidMat, pan); panFluid.rotation.x = -Math.PI / 2; panFluid.scale.set(0.95, 0.7, 1); panFluid.position.y = 0.004; panFluid.visible = false; panFluid.castShadow = false;
+    const panFluid = mesh(new THREE.CircleGeometry(1.0, 44), panFluidMat, pan);
+    panFluid.rotation.x = -Math.PI / 2; panFluid.position.y = 0.012; panFluid.visible = false;
+    panFluid.castShadow = false; panFluid.receiveShadow = false;
+    // Wet capillary meniscus ring hugging the sloped inner pan wall at the rising coolant waterline.
+    const panMeniscusMat = K.own(new THREE.MeshPhysicalMaterial({
+      name: "act1_drain_meniscus", color: 0x679433, roughness: 0.05, metalness: 0.02,
+      clearcoat: 1.0, clearcoatRoughness: 0.03, transparent: true, opacity: 0.68,
+      depthWrite: false, emissive: 0x263f10, emissiveIntensity: 0.12
+    }));
+    const panMeniscus = mesh(new THREE.RingGeometry(0.955, 1.0, 44), panMeniscusMat, pan);
+    panMeniscus.rotation.x = -Math.PI / 2; panMeniscus.position.y = 0.013; panMeniscus.visible = false;
+    panMeniscus.castShadow = false; panMeniscus.receiveShadow = false;
+    // Persistent impact meniscus ripple ring centered right on the stream entry point while draining.
+    const impactRingMat = K.own(new THREE.MeshPhysicalMaterial({
+      name: "act1_drain_impact_ring", color: 0xa4ce5e, roughness: 0.06, metalness: 0.0,
+      clearcoat: 1.0, transparent: true, opacity: 0.82, depthWrite: false,
+      emissive: 0x45681c, emissiveIntensity: 0.28
+    }));
+    const panImpactRing = mesh(new THREE.RingGeometry(0.68, 1.0, 40), impactRingMat, K.group);
+    panImpactRing.rotation.x = -Math.PI / 2; panImpactRing.visible = false;
+    panImpactRing.castShadow = false; panImpactRing.receiveShadow = false;
+    // Downward-aimed subtle catchlight focused strictly into the pan bowl during the drain view (zero upward bumper spill).
+    const panCatchTarget = new THREE.Object3D();
+    panCatchTarget.position.set(0, 0.02, 0);
+    pan.add(panCatchTarget);
+    const panCatchLight = new THREE.SpotLight(0xd2e4be, 0, 0.55, Math.PI / 3.0, 0.90, 2);
+    panCatchLight.position.set(0.02, 0.165, -0.09);
+    panCatchLight.target = panCatchTarget;
+    pan.add(panCatchLight);
+    K.onTick(function () {
+      const inDrain = K.station() && (draining || (S().done.pan_under && !S().done.drained));
+      const wantLight = inDrain && panFluid.visible ? 0.26 : (inDrain ? 0.10 : 0);
+      panCatchLight.intensity += (wantLight - panCatchLight.intensity) * 0.14;
+    });
     // Seated on whatever is under it (the cardboard): the pan's base sits on that surface, with a soft contact shadow.
     const panContact = new THREE.Mesh(K.own(new THREE.CircleGeometry(0.27, 32)), K.own(new THREE.MeshBasicMaterial({
       map: K.canvasTex(128, 128, function (g, w, h) { const gr = g.createRadialGradient(w / 2, h / 2, w * 0.3, w / 2, h / 2, w / 2); gr.addColorStop(0, "rgba(0,0,0,0.55)"); gr.addColorStop(1, "rgba(0,0,0,0)"); g.fillStyle = gr; g.fillRect(0, 0, w, h); }),
@@ -431,19 +489,19 @@
           }
         });
       } });
-    // Subtle concentric olive-tinted surface ripples spread across the coolant pool where the stream lands.
+    // Subtle concentric olive-emerald surface ripples spread across the coolant pool where the stream lands.
     const ripples = [];
-    const rippleMat = mat({ color: 0x8ba252, roughness: 0.18, metalness: 0.0, envMapIntensity: 0.28, transparent: true, opacity: 0, depthWrite: false, emissive: 0x161f08, emissiveIntensity: 0.04 });
+    const rippleMat = mat({ color: 0x8bb84a, roughness: 0.06, metalness: 0.0, clearcoat: 0.9, envMapIntensity: 0.72, transparent: true, opacity: 0, depthWrite: false, emissive: 0x3b5818, emissiveIntensity: 0.30 });
     function spawnRipple(x, y, z) {
-      const r = mesh(new THREE.RingGeometry(0.86, 1.0, 36), rippleMat.clone(), K.group); r.castShadow = false; r.receiveShadow = false;
-      r.rotation.x = -Math.PI / 2; r.position.set(x, y + 0.0014, z); r.scale.setScalar(0.009);
+      const r = mesh(new THREE.RingGeometry(0.80, 1.0, 44), rippleMat.clone(), K.group); r.castShadow = false; r.receiveShadow = false;
+      r.rotation.x = -Math.PI / 2; r.position.set(x, y + 0.0014, z); r.scale.setScalar(0.011);
       ripples.push({ m: r, t: 0 });
     }
     K.onTick(function (dt) {
       for (let i = ripples.length - 1; i >= 0; i--) {
         const q = ripples[i]; q.t += dt; const k = q.t / 1.25;
-        q.m.scale.setScalar(0.009 + 0.105 * k);
-        q.m.material.opacity = 0.42 * Math.sin(Math.min(1, k) * Math.PI) * (1 - k * 0.38);
+        q.m.scale.setScalar(0.011 + 0.112 * k);
+        q.m.material.opacity = 0.78 * Math.sin(Math.min(1, k) * Math.PI) * (1 - k * 0.30);
         if (k >= 1) { K.group.remove(q.m); q.m.geometry.dispose(); q.m.material.dispose(); ripples.splice(i, 1); }
       }
     });
@@ -462,13 +520,21 @@
     function startDrain() {
       draining = true;
       panFluid.visible = true;
+      panMeniscus.visible = true;
       lastRippleAt = -1;
       const r0 = K.reservoirLevel();
       tween(5.5, function (k) {
         const tNow = K.now();
         const edge = Math.min(1, k * 6, (1 - k) * 5 + 0.15);
+        panFill = k;
+        const fillH = 0.014 + panFill * 0.048;
+        const poolR = 0.198 + (fillH / 0.070) * 0.032;
+        panFluid.position.y = fillH;
+        panFluid.scale.set(poolR, poolR * 0.7, 1);
+        panMeniscus.position.y = fillH + 0.0008;
+        panMeniscus.scale.set(poolR * 1.004, poolR * 0.703, 1);
         tmpV.copy(cock.position); tmpV.y -= 0.023;
-        const surf = pan.position.y + 0.004 + panFill * 0.05;
+        const surf = pan.position.y + fillH;
         const len = Math.max(0.01, tmpV.y - surf);
         drainStream.visible = true;
         drainStream.position.set(tmpV.x, tmpV.y - len / 2, tmpV.z);
@@ -477,6 +543,11 @@
         drainFlare.visible = edge > 0.2;
         drainFlare.position.set(tmpV.x, surf, tmpV.z);
         drainFlare.scale.set(edge * (0.9 + 0.15 * Math.sin(tNow * 19)), edge, edge * (0.9 + 0.15 * Math.cos(tNow * 17)));
+        panImpactRing.visible = edge > 0.2;
+        panImpactRing.position.set(tmpV.x, surf + 0.0011, tmpV.z);
+        const pulseR = 0.018 + 0.009 * (0.5 + 0.5 * Math.sin(tNow * 11));
+        panImpactRing.scale.setScalar(pulseR * edge);
+        impactRingMat.opacity = 0.58 * edge;
         for (let bi = 0; bi < drainBeads.length; bi++) {
           const b = drainBeads[bi];
           const p = (tNow * 2.3 + b.phase) % 1;
@@ -484,17 +555,14 @@
           const rSpread = 0.005 + p * 0.018;
           b.m.position.set(tmpV.x + Math.cos(b.ang + tNow * 0.8) * rSpread, surf + Math.sin(p * Math.PI) * 0.014 * edge, tmpV.z + Math.sin(b.ang + tNow * 0.8) * rSpread);
         }
-        if (edge > 0.3 && (lastRippleAt < 0 || tNow - lastRippleAt >= 0.24)) {
+        if (edge > 0.3 && (lastRippleAt < 0 || tNow - lastRippleAt >= 0.22)) {
           lastRippleAt = tNow;
           spawnRipple(tmpV.x, surf, tmpV.z);
         }
-        panFill = k;
-        panFluid.position.y = 0.004 + panFill * 0.05;
-        const sc = 0.65 + 0.35 * panFill; panFluid.scale.set(0.95 * sc, 0.7 * sc, 1);
         K.setReservoirLevel(r0 * (1 - 0.85 * k));
         K.setLoop("drain", 0.14 * edge, { type: "bandpass", freq: 1100, q: 1.2, am: [6, 0.05] });
       }, function () {
-        drainStream.visible = false; drainFlare.visible = false;
+        drainStream.visible = false; drainFlare.visible = false; panImpactRing.visible = false;
         drainBeads.forEach(function (b) { b.m.visible = false; });
         K.setLoop("drain", 0);
         K.doStep("drained");
@@ -776,34 +844,155 @@
     // Hacksaw on the pegboard: built along +x (blade), teeth down, origin at the blade's middle.
     const saw = new THREE.Group(); K.group.add(saw);
     (function () {
-      // A 12-inch hacksaw: bent tubular steel frame, pistol grip, wing nut, and a bimetal blade with 18 teeth per inch.
-      const frameM = mat({ color: 0x8e1b17, metalness: 0.35, roughness: 0.38 });
-      const steel = mat({ color: 0xc9ccd0, metalness: 1, roughness: 0.22 });
+      // Weathered 12-inch shop hacksaw: deep oxblood powder-coated tubular bow with edge scuffs,
+      // machined satin steel blade mounts + tension wing-nut, knurled matte-black ergonomic pistol grip,
+      // and a dark gunmetal bi-metal blade with fine milled teeth.
+      const sawFrameTex = K.canvasTex(256, 64, function (g, w, h) {
+        g.fillStyle = "#4d1513"; g.fillRect(0, 0, w, h);
+        const r = K.rnd(191);
+        for (let i = 0; i < 1600; i++) {
+          const d = r() > 0.5 ? "rgba(22,8,7," + (0.08 + r() * 0.14).toFixed(3) + ")" : "rgba(104,34,28," + (0.06 + r() * 0.10).toFixed(3) + ")";
+          g.fillStyle = d; g.fillRect(r() * w, r() * h, 1 + r() * 3, 1 + r() * 2);
+        }
+        // Fine workshop abrasion scratches and subtle bare-steel edge wear scuffs.
+        for (let i = 0; i < 42; i++) {
+          g.strokeStyle = r() > 0.35 ? "rgba(130,134,140," + (0.14 + r() * 0.24).toFixed(3) + ")" : "rgba(32,12,10,0.30)";
+          g.lineWidth = 0.7 + r() * 1.1;
+          const sx = r() * w, sy = r() * h;
+          g.beginPath(); g.moveTo(sx, sy); g.lineTo(sx + (r() - 0.5) * 26, sy + (r() - 0.5) * 8); g.stroke();
+        }
+      });
+      const frameM = K.own(new THREE.MeshPhysicalMaterial({
+        name: "act1_hacksaw_frame", color: 0xffffff, map: sawFrameTex,
+        metalness: 0.28, roughness: 0.52, clearcoat: 0.14, clearcoatRoughness: 0.46, envMapIntensity: 0.54
+      }));
+      const steel = K.own(new THREE.MeshPhysicalMaterial({
+        name: "act1_hacksaw_steel", color: 0xa6acb2, metalness: 0.88, roughness: 0.34, envMapIntensity: 0.68
+      }));
+      const darkSteel = K.own(new THREE.MeshPhysicalMaterial({
+        name: "act1_hacksaw_mount", color: 0x62676d, metalness: 0.84, roughness: 0.42, envMapIntensity: 0.62
+      }));
       const bend = function (x, y) { return new THREE.Vector3(x, y, 0); };
       const framePath = new THREE.CurvePath();
-      [[bend(-0.158, 0.004), bend(-0.158, 0.072)], [bend(-0.158, 0.072), bend(-0.146, 0.086)], [bend(-0.146, 0.086), bend(0.146, 0.086)],
-       [bend(0.146, 0.086), bend(0.158, 0.072)], [bend(0.158, 0.072), bend(0.158, 0.004)]].forEach(function (seg) { framePath.add(new THREE.LineCurve3(seg[0], seg[1])); });
-      mesh(new THREE.TubeGeometry(framePath, 64, 0.0055, 10, false), frameM, saw);
-      // Blade: thin blue body, a bright toothed edge below it, a pin through each end.
-      const blade = mesh(new THREE.BoxGeometry(0.3, 0.0105, 0.0006), mat({ color: 0x2f4f86, metalness: 0.6, roughness: 0.35 }), saw); blade.position.y = 0.0075;
-      const pitch = 0.0254 / 18, teeth = Math.floor(0.296 / pitch);
-      const ts = new THREE.Shape(); ts.moveTo(-0.148, 0.0025);
-      for (let i = 0; i < teeth; i++) { const x = -0.148 + i * pitch; ts.lineTo(x + pitch * 0.25, 0); ts.lineTo(x + pitch, 0.0018); }
-      ts.lineTo(0.148, 0.0025); ts.closePath();
-      const toothGeo = new THREE.ExtrudeGeometry(ts, { depth: 0.0008, bevelEnabled: false }); toothGeo.translate(0, 0, -0.0004);
-      mesh(toothGeo, steel, saw);
-      [-0.152, 0.152].forEach(function (x) { const pinM = mesh(new THREE.CylinderGeometry(0.0022, 0.0022, 0.009, 10), steel, saw); pinM.rotation.x = Math.PI / 2; pinM.position.set(x, 0.0075, 0); });
-      // Wing nut on the front post tensions the blade.
-      const nut = new THREE.Group(); saw.add(nut); nut.position.set(0.168, 0.0075, 0);
-      const boss = mesh(new THREE.CylinderGeometry(0.004, 0.004, 0.008, 12), steel, nut); boss.rotation.z = Math.PI / 2;
-      [-1, 1].forEach(function (sgn) { const w = mesh(new THREE.BoxGeometry(0.004, 0.011, 0.002), steel, nut); w.position.set(0.002, sgn * 0.007, 0); });
-      // Pistol grip behind the rear post, molded black plastic.
+      framePath.add(new THREE.LineCurve3(bend(-0.158, 0.012), bend(-0.158, 0.068)));
+      framePath.add(new THREE.QuadraticBezierCurve3(bend(-0.158, 0.068), bend(-0.158, 0.088), bend(-0.138, 0.088)));
+      framePath.add(new THREE.LineCurve3(bend(-0.138, 0.088), bend(0.138, 0.088)));
+      framePath.add(new THREE.QuadraticBezierCurve3(bend(0.138, 0.088), bend(0.158, 0.088), bend(0.158, 0.068)));
+      framePath.add(new THREE.LineCurve3(bend(0.158, 0.068), bend(0.158, 0.014)));
+      mesh(new THREE.TubeGeometry(framePath, 72, 0.0058, 12, false), frameM, saw);
+      // Stiffening top spine rib along the upper bow bar.
+      const spineRib = mesh(new THREE.BoxGeometry(0.245, 0.0042, 0.0052), frameM, saw);
+      spineRib.position.set(0, 0.0928, 0);
+      // Machined satin steel front and rear blade-mount clevis blocks with locating pins and tension collar.
+      [-0.158, 0.158].forEach(function (bx) {
+        const collar = mesh(new THREE.CylinderGeometry(0.0074, 0.0074, 0.010, 14), steel, saw);
+        collar.position.set(bx, 0.019, 0);
+        const clevis = mesh(new THREE.BoxGeometry(0.013, 0.015, 0.0078), darkSteel, saw);
+        clevis.position.set(bx, 0.0082, 0);
+        const slot = mesh(new THREE.BoxGeometry(0.0136, 0.012, 0.0020), mat({ color: 0x16181a, roughness: 0.7 }), saw);
+        slot.position.set(bx, 0.0080, 0);
+      });
+      // Bi-metal dark gunmetal/steel blade with longitudinal grain, worn markings, and fine milled 24 TPI teeth.
+      const bladeTex = K.canvasTex(512, 32, function (g, w, h) {
+        const bg = g.createLinearGradient(0, 0, 0, h);
+        bg.addColorStop(0.0, "#2b3036");
+        bg.addColorStop(0.68, "#383e45");
+        bg.addColorStop(0.74, "#666c74");
+        bg.addColorStop(1.0, "#8c929a");
+        g.fillStyle = bg; g.fillRect(0, 0, w, h);
+        const r = K.rnd(211);
+        for (let i = 0; i < 420; i++) {
+          g.fillStyle = "rgba(200,208,216," + (0.03 + r() * 0.06).toFixed(3) + ")";
+          g.fillRect(r() * w, r() * h, 14 + r() * 48, 1);
+        }
+        // Subtle worn shop stencil on the upper gunmetal spine.
+        g.fillStyle = "rgba(210,214,218,0.42)";
+        g.font = "700 11px monospace";
+        g.fillText("24 TPI   BI-METAL   HSS", 136, 15);
+        // Dark nylon rub scuffs along the middle working zone of the blade.
+        const wear = g.createLinearGradient(w * 0.3, 0, w * 0.7, 0);
+        wear.addColorStop(0, "rgba(18,20,22,0)");
+        wear.addColorStop(0.5, "rgba(18,20,22,0.32)");
+        wear.addColorStop(1, "rgba(18,20,22,0)");
+        g.fillStyle = wear; g.fillRect(w * 0.3, h * 0.45, w * 0.4, h * 0.55);
+      });
+      const bladeMat = K.own(new THREE.MeshPhysicalMaterial({
+        name: "act1_hacksaw_blade", color: 0xffffff, map: bladeTex,
+        metalness: 0.82, roughness: 0.34, envMapIntensity: 0.66
+      }));
+      const blade = mesh(new THREE.BoxGeometry(0.304, 0.0108, 0.0007), bladeMat, saw); blade.position.y = 0.0076;
+      const pitch = 0.0254 / 24, teeth = Math.floor(0.296 / pitch);
+      const ts = new THREE.Shape(); ts.moveTo(-0.148, 0.0024);
+      for (let i = 0; i < teeth; i++) { const x = -0.148 + i * pitch; ts.lineTo(x + pitch * 0.28, 0); ts.lineTo(x + pitch, 0.0016); }
+      ts.lineTo(0.148, 0.0024); ts.closePath();
+      const toothGeo = new THREE.ExtrudeGeometry(ts, { depth: 0.00075, bevelEnabled: false }); toothGeo.translate(0, 0, -0.000375);
+      mesh(toothGeo, K.own(new THREE.MeshPhysicalMaterial({ name: "act1_hacksaw_teeth", color: 0xbac0c6, metalness: 0.92, roughness: 0.28, envMapIntensity: 0.72 })), saw);
+      [-0.152, 0.152].forEach(function (x) {
+        const pinM = mesh(new THREE.CylinderGeometry(0.0021, 0.0021, 0.0094, 12), steel, saw);
+        pinM.rotation.x = Math.PI / 2; pinM.position.set(x, 0.0080, 0);
+      });
+      // Front threaded tension stud, washer, and machined satin steel wing-nut.
+      const nut = new THREE.Group(); saw.add(nut); nut.position.set(0.165, 0.0082, 0);
+      const stud = mesh(new THREE.CylinderGeometry(0.0026, 0.0026, 0.018, 12), darkSteel, nut);
+      stud.rotation.z = Math.PI / 2; stud.position.x = 0.004;
+      const washer = mesh(new THREE.CylinderGeometry(0.0054, 0.0054, 0.0022, 14), steel, nut);
+      washer.rotation.z = Math.PI / 2; washer.position.x = 0.001;
+      const boss = mesh(new THREE.CylinderGeometry(0.0044, 0.0044, 0.0085, 14), steel, nut);
+      boss.rotation.z = Math.PI / 2; boss.position.x = 0.007;
+      [-1, 1].forEach(function (sgn) {
+        const wingS = new THREE.Shape();
+        wingS.moveTo(-0.003, 0); wingS.lineTo(0.0045, sgn * 0.002);
+        wingS.quadraticCurveTo(0.0065, sgn * 0.011, 0.001, sgn * 0.0125);
+        wingS.quadraticCurveTo(-0.0035, sgn * 0.011, -0.003, 0);
+        const wingG = new THREE.ExtrudeGeometry(wingS, { depth: 0.0024, bevelEnabled: true, bevelThickness: 0.0005, bevelSize: 0.0005, bevelSegments: 2 });
+        wingG.translate(0, 0, -0.0012);
+        const w = mesh(wingG, steel, nut); w.position.set(0.007, sgn * 0.002, 0);
+      });
+      // Knurled matte-black ergonomic closed pistol grip behind the rear post.
+      const gripTex = K.canvasTex(128, 128, function (g, w, h) {
+        g.fillStyle = "#1b1c1f"; g.fillRect(0, 0, w, h);
+        g.strokeStyle = "rgba(8,9,10,0.72)"; g.lineWidth = 1.6;
+        for (let i = -h; i < w + h; i += 7) {
+          g.beginPath(); g.moveTo(i, 0); g.lineTo(i + h, h); g.stroke();
+          g.beginPath(); g.moveTo(i + h, 0); g.lineTo(i, h); g.stroke();
+        }
+        g.strokeStyle = "rgba(72,76,82,0.28)"; g.lineWidth = 0.9;
+        for (let i = -h; i < w + h; i += 7) {
+          g.beginPath(); g.moveTo(i + 1.5, 0); g.lineTo(i + h + 1.5, h); g.stroke();
+        }
+      });
+      gripTex.wrapS = gripTex.wrapT = THREE.RepeatWrapping; gripTex.repeat.set(3, 3);
+      const gripMat = K.own(new THREE.MeshPhysicalMaterial({
+        name: "act1_hacksaw_grip", color: 0xffffff, map: gripTex,
+        roughness: 0.80, metalness: 0.04, envMapIntensity: 0.35
+      }));
       const gs = new THREE.Shape();
-      gs.moveTo(0, 0); gs.bezierCurveTo(-0.012, 0.004, -0.03, -0.01, -0.036, -0.05); gs.bezierCurveTo(-0.04, -0.08, -0.03, -0.1, -0.012, -0.102);
-      gs.bezierCurveTo(0.004, -0.1, 0.008, -0.085, 0.004, -0.06); gs.bezierCurveTo(0.002, -0.04, 0.012, -0.02, 0.016, 0.012); gs.lineTo(0, 0.02); gs.closePath();
-      const gripGeo = new THREE.ExtrudeGeometry(gs, { depth: 0.022, bevelEnabled: true, bevelThickness: 0.003, bevelSize: 0.003, bevelSegments: 3, curveSegments: 10 });
-      gripGeo.translate(0, 0, -0.011);
-      const grip = mesh(gripGeo, mat({ color: 0x141414, roughness: 0.6 }), saw); grip.position.set(-0.16, 0.06, 0); grip.rotation.z = 0.35;
+      // Closed ergonomic shop pistol handle anchored seamlessly to the rear bow leg.
+      gs.moveTo(0.004, 0.072);
+      gs.lineTo(-0.018, 0.074);
+      gs.quadraticCurveTo(-0.046, 0.068, -0.056, 0.036);
+      gs.bezierCurveTo(-0.064, 0.008, -0.068, -0.014, -0.052, -0.022);
+      gs.lineTo(-0.028, -0.020);
+      gs.quadraticCurveTo(-0.018, -0.012, -0.022, 0.010);
+      gs.quadraticCurveTo(-0.025, 0.028, -0.014, 0.044);
+      gs.lineTo(0.004, 0.050);
+      gs.closePath();
+      const gripGeo = new THREE.ExtrudeGeometry(gs, { depth: 0.017, bevelEnabled: true, bevelThickness: 0.0032, bevelSize: 0.0028, bevelSegments: 3, curveSegments: 14 });
+      gripGeo.translate(0, 0, -0.0085);
+      const grip = mesh(gripGeo, gripMat, saw); grip.position.set(-0.158, 0.004, 0);
+      // Lower knuckle guard bar tying the grip base cleanly into the rear clevis block.
+      const guardPath = new THREE.CatmullRomCurve3([
+        new THREE.Vector3(-0.198, -0.014, 0),
+        new THREE.Vector3(-0.178, -0.016, 0),
+        new THREE.Vector3(-0.162, -0.002, 0),
+        new THREE.Vector3(-0.158, 0.008, 0)
+      ]);
+      mesh(new THREE.TubeGeometry(guardPath, 16, 0.0042, 8, false), gripMat, saw);
+      // Recessed satin steel assembly screws on both faces of the pistol grip.
+      [[-0.184, 0.064], [-0.205, 0.010]].forEach(function (sc) {
+        const screw = mesh(new THREE.CylinderGeometry(0.0026, 0.0026, 0.0242, 10), steel, saw);
+        screw.rotation.x = Math.PI / 2; screw.position.set(sc[0], sc[1], 0);
+      });
     })();
     saw.position.copy(V(Q.saw)); saw.rotation.set(0, 0, 0);
     K.setRest("saw", saw.position, saw.quaternion);
@@ -819,9 +1008,90 @@
       n.position.set(Math.cos(a) * 0.0336, 0.001, Math.sin(a) * 0.0336); n.rotation.y = Math.PI / 2 - a; n.visible = false; n.castShadow = false;
       kerf.push({ m: n, z: Math.sin(a) });
     }
-    const dust = [];
-    const dustMat = mat({ color: 0x2c2c2e, roughness: 0.9 });
-    let sawK = 0, sawOff = 0, sawing = false, lastDir = 0;
+    // Live tactile sawing shavings and metal filings rendered with a single InstancedMesh, cleanly disposed on teardown.
+    const MAX_SHAVINGS = 160;
+    const shavingGeo = K.own(new THREE.TorusGeometry(0.0022, 0.00058, 5, 10, Math.PI * 1.18));
+    shavingGeo.scale(1.22, 0.86, 0.56);
+    const shavingMat = K.own(new THREE.MeshStandardMaterial({
+      name: "act1_saw_shavings", color: 0xffffff, roughness: 0.68, metalness: 0.20, envMapIntensity: 0.62
+    }));
+    const shavingMesh = new THREE.InstancedMesh(shavingGeo, shavingMat, MAX_SHAVINGS);
+    shavingMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    shavingMesh.frustumCulled = false; shavingMesh.castShadow = false; shavingMesh.receiveShadow = true;
+    K.group.add(shavingMesh);
+    if (K.onDispose) K.onDispose(function () { K.group.remove(shavingMesh); shavingMesh.dispose(); });
+    const shPalette = [0x1e2024, 0x2c2f35, 0x3b3e44, 0x7a7d82, 0x999790, 0xc8ced6];
+    const shRnd = K.rnd(233);
+    const shColor = new THREE.Color();
+    const shZeroM = new THREE.Matrix4().makeScale(0, 0, 0);
+    const shMat4 = new THREE.Matrix4(), shQuat = new THREE.Quaternion(), shEuler = new THREE.Euler(), shScale = new THREE.Vector3();
+    const shToRag = new THREE.Vector3(), shStrokeAxis = new THREE.Vector3();
+    const shavings = [];
+    for (let i = 0; i < MAX_SHAVINGS; i++) {
+      shColor.setHex(shPalette[Math.floor(shRnd() * shPalette.length)]);
+      shavingMesh.setColorAt(i, shColor);
+      shavingMesh.setMatrixAt(i, shZeroM);
+      shavings.push({ active: false, settled: false, floorY: null, p: new THREE.Vector3(), v: new THREE.Vector3(), r: new THREE.Vector3(), rv: new THREE.Vector3(), s: 1 });
+    }
+    shavingMesh.instanceMatrix.needsUpdate = true;
+    if (shavingMesh.instanceColor) shavingMesh.instanceColor.needsUpdate = true;
+    let shCursor = 0, shDirty = false;
+    let getShavingFloorY = null;
+    function writeShaving(idx) {
+      const p = shavings[idx];
+      if (!p.active) { shavingMesh.setMatrixAt(idx, shZeroM); return; }
+      shEuler.set(p.r.x, p.r.y, p.r.z);
+      shQuat.setFromEuler(shEuler);
+      shScale.setScalar(p.s);
+      shMat4.compose(p.p, shQuat, shScale);
+      shavingMesh.setMatrixAt(idx, shMat4);
+    }
+    function spawnShavings(strokeDir, count) {
+      K.valve.getWorldPosition(tmpV);
+      const depth = 0.032 - sawK * 0.064;
+      const pushDir = strokeDir || (Math.random() > 0.5 ? 1 : -1);
+      shStrokeAxis.set(1, 0, 0).applyQuaternion(gripQuat).normalize();
+      shToRag.set(Q.rag[0] - tmpV.x, 0, Q.rag[2] - tmpV.z);
+      if (shToRag.lengthSq() > 1e-5) shToRag.normalize(); else shToRag.set(1, 0, 0);
+      // Right-hand tangent perpendicular to shToRag for realistic fan spread over vise jaws and red shop rag.
+      const perpX = -shToRag.z, perpZ = shToRag.x;
+      for (let i = 0; i < count; i++) {
+        const idx = shCursor; shCursor = (shCursor + 1) % MAX_SHAVINGS;
+        const p = shavings[idx];
+        p.active = true; p.settled = false; p.floorY = null;
+        // Emit right from the outer kerf rim where the saw teeth exit the 60 mm housing.
+        const exitSide = i % 3 === 0 ? pushDir : 1;
+        tmpV2.set(exitSide * (0.026 + Math.random() * 0.012), 0.006 + Math.random() * 0.008, depth + (Math.random() - 0.5) * 0.010).applyQuaternion(gripQuat);
+        p.p.copy(tmpV).add(tmpV2);
+        // Three ballistic zones: fresh vise-jaw rim, cast-iron vise body/anvil, and red shop rag scatter.
+        const zone = i % 3;
+        const fwd = zone === 0 ? (0.68 + Math.random() * 0.38) : (zone === 1 ? (0.36 + Math.random() * 0.28) : (0.20 + Math.random() * 0.22));
+        const fan = (Math.random() - 0.5) * (zone === 0 ? 0.32 : 0.42);
+        const vy = zone === 0 ? (0.30 + Math.random() * 0.26) : (0.34 + Math.random() * 0.32);
+        p.v.set(
+          shToRag.x * fwd + perpX * fan + shStrokeAxis.x * pushDir * 0.08,
+          vy,
+          shToRag.z * fwd + perpZ * fan + shStrokeAxis.z * pushDir * 0.08
+        );
+        p.r.set(Math.random() * 6.28, Math.random() * 6.28, Math.random() * 6.28);
+        p.rv.set((Math.random() - 0.5) * 28, (Math.random() - 0.5) * 28, (Math.random() - 0.5) * 28);
+        p.s = 0.72 + Math.random() * 0.65;
+        writeShaving(idx);
+        shDirty = true;
+      }
+    }
+    function placeSettledShaving(worldPos) {
+      const idx = shCursor; shCursor = (shCursor + 1) % MAX_SHAVINGS;
+      const p = shavings[idx];
+      p.active = true; p.settled = true; p.floorY = worldPos.y;
+      p.p.copy(worldPos); p.v.set(0, 0, 0);
+      p.r.set(Math.PI / 2 + (Math.random() - 0.5) * 0.4, Math.random() * 6.28, (Math.random() - 0.5) * 0.4);
+      p.rv.set(0, 0, 0);
+      p.s = 0.70 + Math.random() * 0.58;
+      writeShaving(idx);
+      shDirty = true;
+    }
+    let sawK = 0, sawOff = 0, sawing = false, lastDir = 0, sawDustAcc = 0;
     K.addItem({ id: "valve_saw", label: "Valve", mesh: viseHit, station: VISE, when: function () { const h = K.held(); return S().done.valve_in_vise && !S().done.sawn && h && h.id === "saw"; }, action: function () {
       sawing = true;
       busyTool = { obj: saw, place: function () {
@@ -840,7 +1110,14 @@
           const effective = Math.abs(next) < lim ? dk : 0;
           sawOff = Math.max(-lim, Math.min(lim, next));
           sawK = Math.min(1, k - dk + effective); // k already includes dk; only strokes inside the blade travel count
-          if (dir && dir !== lastDir) { lastDir = dir; K.burst(0.16, 0.1, "bandpass", 3000 + Math.random() * 800, 1.1); if (effective > 0) spawnDust(); }
+          if (effective > 0) {
+            sawDustAcc += effective;
+            if (sawDustAcc >= 0.016) {
+              sawDustAcc = 0;
+              spawnShavings(dir, 7);
+            }
+          }
+          if (dir && dir !== lastDir) { lastDir = dir; K.burst(0.16, 0.1, "bandpass", 3000 + Math.random() * 800, 1.1); if (effective > 0) spawnShavings(dir, 8); }
           for (let i = 0; i < kerf.length; i++) kerf[i].m.visible = kerf[i].z > 1 - sawK * 2.05;
           if (sawK >= 1) {
             K.clearDrag(); busyTool = null; sawing = false;
@@ -851,26 +1128,29 @@
         }
       });
     } });
-    // Sawn glass-filled nylon comes off as short curled black shavings, not dust.
-    function shaving() {
-      const d = mesh(new THREE.TorusGeometry(0.0012 + Math.random() * 0.0012, 0.00028, 4, 8, 2.5 + Math.random() * 2), dustMat);
-      d.castShadow = false; d.rotation.set(Math.random() * 6, Math.random() * 6, Math.random() * 6);
-      return d;
-    }
-    function spawnDust() {
-      for (let i = 0; i < 4; i++) {
-        const d = shaving(); K.group.add(d);
-        K.valve.getWorldPosition(d.position); d.position.z += 0.03; d.position.x += (Math.random() - 0.5) * 0.02;
-        dust.push({ m: d, v: new THREE.Vector3((Math.random() - 0.5) * 0.08, 0.02, 0.04 + Math.random() * 0.04), t: 0 });
-      }
-    }
     K.onTick(function (dt) {
-      for (let i = dust.length - 1; i >= 0; i--) {
-        const d = dust[i]; d.t += dt; d.v.y -= 9.81 * dt; d.m.position.addScaledVector(d.v, dt);
-        const onBench = d.m.position.z < -2.125 && d.m.position.y < 0.906;
-        if (onBench || d.m.position.y < 0.006) d.v.set(0, 0, 0);
-        if (d.t > 8) { K.group.remove(d.m); d.m.geometry.dispose(); dust.splice(i, 1); }
+      const stepDt = Math.min(dt, 0.05);
+      for (let i = 0; i < MAX_SHAVINGS; i++) {
+        const p = shavings[i];
+        if (!p.active || p.settled) continue;
+        p.v.y -= 9.81 * stepDt;
+        p.v.multiplyScalar(1 - 1.15 * stepDt);
+        p.p.addScaledVector(p.v, stepDt);
+        p.r.addScaledVector(p.rv, stepDt);
+        if (p.floorY === null && p.v.y < 0 && p.p.y <= gripPos.y + 0.02) {
+          p.floorY = getShavingFloorY ? getShavingFloorY(p.p.x, p.p.z) : (Q.rag[1] + 0.0012);
+        }
+        if (p.floorY !== null && p.p.y <= p.floorY) {
+          p.p.y = p.floorY;
+          p.v.set(0, 0, 0);
+          p.rv.set(0, 0, 0);
+          p.r.x = Math.PI / 2 + (Math.random() - 0.5) * 0.35;
+          p.settled = true;
+        }
+        writeShaving(i);
+        shDirty = true;
       }
+      if (shDirty) { shavingMesh.instanceMatrix.needsUpdate = true; shDirty = false; }
     });
 
     // Inside: a flattened seal on the seam face, the brass core with its pin, the spool and a rusted spring.
@@ -889,27 +1169,57 @@
     const bore = mesh(new THREE.CylinderGeometry(0.0125, 0.0125, 0.03, 24, 1, true), K.storyMat(MATS.createScoredBoreMaterial(THREE)), topHalf); bore.position.y = 0.016;
     bore.material.side = THREE.BackSide; bore.receiveShadow = false; // the wall is seen from inside the tube; the body's shadow would black it out
     bore.rotation.y = Math.PI; // the scored band faces the cut opening
-    // Held up to look in, the half is tipped toward the bench lamp; a small warm light by the player's head stands in for that.
-    const lookInLamp = new THREE.PointLight(0xffd9a8, 0, 0.7, 2); K.group.add(lookInLamp);
+    // Held up to look in, the part catches warm bench-lamp key light so lathe grooves, stainless pin, and bore scores read cleanly.
+    const lookInLamp = new THREE.PointLight(0xffdfa8, 0, 0.72, 2); K.group.add(lookInLamp);
     K.onTick(function () {
-      const h = K.held(), on = h && h.id === "top_half";
-      lookInLamp.intensity += ((on ? 0.6 : 0) - lookInLamp.intensity) * 0.15;
-      if (lookInLamp.intensity > 0.001) lookInLamp.position.copy(K.camera.position).add(new THREE.Vector3(0.12, 0.1, 0).applyQuaternion(K.camera.quaternion));
+      const h = K.held();
+      const targetI = h && h.id === "top_half" ? 0.60 : (h && h.id === "core" ? 0.34 : (h && h.id === "spring" ? 0.22 : 0));
+      lookInLamp.intensity += (targetI - lookInLamp.intensity) * 0.15;
+      if (lookInLamp.intensity > 0.001) lookInLamp.position.copy(K.camera.position).add(new THREE.Vector3(0.12, 0.10, -0.04).applyQuaternion(K.camera.quaternion));
     });
     const boreHole = mesh(new THREE.CircleGeometry(0.0125, 24), mat({ color: 0x050505, roughness: 1 }), K.valve); boreHole.rotation.x = -Math.PI / 2; boreHole.position.y = 0.0003;
     const seal = mesh(new THREE.TorusGeometry(0.022, 0.0019, 8, 36), mat({ color: 0x121212, roughness: 0.8 }), K.valve); seal.rotation.x = Math.PI / 2; seal.scale.z = 0.45; seal.position.y = 0.0008;
+    // Machined C26000 cartridge brass wax thermostat core (~27 mm flange x 39 mm overall with stainless actuator pin).
     const core = new THREE.Group(); K.valve.add(core);
     const brass = K.storyMat(MATS.createCrustedBrassMaterial(THREE));
-    const cup = mesh(new THREE.CylinderGeometry(0.0095, 0.0095, 0.022, 24), brass, core); cup.position.y = -0.011;
-    const flange = mesh(new THREE.CylinderGeometry(0.0135, 0.0135, 0.0025, 24), brass, core); flange.position.y = 0.0;
-    const boot = mesh(new THREE.CylinderGeometry(0.004, 0.0055, 0.006, 16), mat({ color: 0x1a1a1a, roughness: 0.8 }), core); boot.position.y = 0.004;
-    const pin = mesh(new THREE.CylinderGeometry(0.0021, 0.0021, 0.016, 12), mat({ color: 0xc9cdd2, metalness: 1, roughness: 0.25 }), core); pin.position.y = 0.006;
+    const corePts = [
+      [0.0001, -0.0218], [0.0076, -0.0218], [0.0093, -0.0200],
+      [0.0094, -0.0032], [0.0085, -0.0018], [0.0132, -0.0012],
+      [0.0135, 0.0000], [0.0132, 0.0013], [0.0082, 0.0017],
+      [0.0064, 0.0022], [0.0062, 0.0045], [0.0046, 0.0047]
+    ].map(function (p) { return new THREE.Vector2(p[0], p[1]); });
+    mesh(new THREE.LatheGeometry(corePts, 36), brass, core);
+    const boot = mesh(new THREE.CylinderGeometry(0.0040, 0.0054, 0.0048, 20), mat({ color: 0x18191b, roughness: 0.84 }), core);
+    boot.position.y = 0.0066;
+    // Crisp brushed stainless steel actuator piston pin with chamfered tip.
+    const pinTex = K.canvasTex(64, 128, function (g, w, h) {
+      g.fillStyle = "#d8dee4"; g.fillRect(0, 0, w, h);
+      const r = K.rnd(251);
+      for (let y = 0; y < h; y++) {
+        const v = 198 + Math.floor(r() * 34);
+        g.fillStyle = "rgb(" + v + "," + (v + 3) + "," + (v + 7) + ")";
+        g.fillRect(0, y, w, 1);
+      }
+    });
+    const pinMat = K.own(new THREE.MeshPhysicalMaterial({
+      name: "act1_core_pin_stainless", color: 0xe6ebf0, map: pinTex,
+      metalness: 0.90, roughness: 0.25, clearcoat: 0.16, clearcoatRoughness: 0.20, envMapIntensity: 0.96
+    }));
+    const pinPts = [
+      [0.00185, 0.0055], [0.00185, 0.0166], [0.0014, 0.0176], [0.0001, 0.0179]
+    ].map(function (p) { return new THREE.Vector2(p[0], p[1]); });
+    mesh(new THREE.LatheGeometry(pinPts, 20), pinMat, core);
     core.position.y = 0.0012; // the flange sits on the seam face; the cup hangs in the bottom half
     const spool = mesh(new THREE.CylinderGeometry(0.0112, 0.0112, 0.014, 24), mat({ color: 0x8a8578, roughness: 0.55 }), K.valve); spool.position.y = 0.022;
     class Helix extends THREE.Curve {
-      getPoint(t, target) { const a = t * Math.PI * 2 * 6; return (target || new THREE.Vector3()).set(Math.cos(a) * 0.0128, t * 0.028, Math.sin(a) * 0.0128); }
+      getPoint(t, target) {
+        // Squared compression-spring end coils with 5.5 active turns (~28 mm OD x 28 mm tall).
+        const s = t < 0.08 ? (t / 0.08) * 0.03 : (t > 0.92 ? 0.97 + ((t - 0.92) / 0.08) * 0.03 : 0.03 + ((t - 0.08) / 0.84) * 0.94);
+        const a = t * Math.PI * 2 * 6;
+        return (target || new THREE.Vector3()).set(Math.cos(a) * 0.0126, s * 0.0275, Math.sin(a) * 0.0126);
+      }
     }
-    const spring = mesh(new THREE.TubeGeometry(new Helix(), 160, 0.0012, 6, false), K.storyMat(MATS.createRustMaterial(THREE)), K.valve); spring.position.y = 0.0024;
+    const spring = mesh(new THREE.TubeGeometry(new Helix(), 180, 0.00122, 10, false), K.storyMat(MATS.createRustMaterial(THREE)), K.valve); spring.position.y = 0.0024;
     [seal, core, spool, spring, cutBottom, boreHole].forEach(function (m) { m.visible = false; });
     [cutTop, bore].forEach(function (m) { m.visible = false; });
 
@@ -946,10 +1256,21 @@
     rag.rotation.y = RAG_YAW;
     rag.castShadow = true; rag.receiveShadow = true;
     const ragQuat = new THREE.Quaternion().setFromAxisAngle(UP, RAG_YAW);
+    const ragInvQuat = ragQuat.clone().invert();
+    const viseInvQuat = viseQuat.clone().invert();
     function ragWorldPoint(lx, lz, extraY) {
       const f = ragFoldAt(lx, lz);
       return new THREE.Vector3(lx, f.top + (extraY || 0), lz).applyQuaternion(ragQuat).add(rag.position);
     }
+    // Exact landing height for sawing shavings: folded rag surface, or real garage raycast onto cast-iron vise, oak bench, or floor.
+    const shFloorV = new THREE.Vector3();
+    getShavingFloorY = function (wx, wz) {
+      shFloorV.set(wx - rag.position.x, 0, wz - rag.position.z).applyQuaternion(ragInvQuat);
+      if (Math.abs(shFloorV.x) <= RAG_W * 0.49 && Math.abs(shFloorV.z) <= RAG_D * 0.49) {
+        return rag.position.y + ragFoldAt(shFloorV.x, shFloorV.z).top + 0.0010;
+      }
+      return K.surfaceY(wx, wz, gripPos.y + 0.04) + 0.0011;
+    };
 
     // Digital caliper continuity: show 0.00 during Discovery until Roger performs the measurement / design step, then show 82.00.
     const calControl = (function () {
@@ -1065,10 +1386,9 @@
             const p1 = ragWorldPoint(-0.022, 0.016, 0.0485), q1 = new THREE.Quaternion().setFromEuler(new THREE.Euler(Math.PI, 1.25, 0.15));
             tween(0.7, function (q) { const e = ease(q); topHalf.position.lerpVectors(p0, p1, e); topHalf.position.y += Math.sin(e * Math.PI) * 0.05; topHalf.quaternion.slerpQuaternions(q0, q1, e); }, function () {
               K.burst(0.05, 0.05, "lowpass", 500, 0.7);
-              // A few shavings came along on the half and dropped onto the rag surface.
-              for (let i = 0; i < 7; i++) {
-                const d = shaving(); K.group.add(d);
-                d.position.copy(ragWorldPoint(-0.02 + (Math.random() - 0.5) * 0.06, 0.02 + (Math.random() - 0.5) * 0.05, 0.0012));
+              // A scatter of cut shavings came along on the half and dropped onto the rag surface.
+              for (let i = 0; i < 14; i++) {
+                placeSettledShaving(ragWorldPoint(-0.02 + (Math.random() - 0.5) * 0.075, 0.015 + (Math.random() - 0.5) * 0.065, 0.0011));
               }
               K.setRest("top_half", topHalf.position, topHalf.quaternion);
               K.doStep("halves_apart");
@@ -1114,10 +1434,11 @@
         });
       });
     });
-    // Spring outer coil radius is 0.014 m (0.0128 + 0.0012 tube), top_half inverted dome height is 0.049 m, core flange radius is 0.0135 m.
-    inspectable("spring", spring, "Spring", { pos: [0.0, -0.02, -0.2], rot: [0.5, 0, 0.3], read: true }, "spring_seen", "p_rusted", [0.026, 0.0144, -0.036, Math.PI / 2, 0]);
-    inspectable("top_half", topHalf, "Valve half", { pos: [0.0, -0.01, -0.2], rot: [-0.8, 0.45, 0.2], read: true }, "bore_seen", "p_chewed", [-0.022, 0.0485, 0.016, Math.PI, 0.15, 1.25]);
-    inspectable("core", core, "Brass core", { pos: [0.0, -0.01, -0.17], rot: [0.35, 0, 0.25], read: true }, "core_seen", "p_huh", [0.026, 0.0140, 0.032, 0, Math.PI / 2]);
+    // True-scale automotive thermostat components (~28 mm spring, ~27x39 mm brass wax core) held at comfortable arm's-length inspection distance.
+    // Spring outer coil radius is 0.0138 m (0.0126 + 0.00122 tube), top_half inverted dome height is 0.049 m, core flange radius is 0.0135 m.
+    inspectable("spring", spring, "Spring", { pos: [0.01, -0.028, -0.32], rot: [0.48, 0.14, 0.28], read: true }, "spring_seen", "p_rusted", [0.026, 0.0144, -0.036, Math.PI / 2, 0]);
+    inspectable("top_half", topHalf, "Valve half", { pos: [0.0, -0.01, -0.22], rot: [-0.8, 0.45, 0.2], read: true }, "bore_seen", "p_chewed", [-0.022, 0.0485, 0.016, Math.PI, 0.15, 1.25]);
+    inspectable("core", core, "Brass core", { pos: [0.01, -0.028, -0.30], rot: [0.36, 0.22, 0.22], read: true }, "core_seen", "p_huh", [0.026, 0.0140, 0.032, 0, Math.PI / 2]);
 
     // ---------- Debug for proof scripts ----------
     Object.assign(K.debug, {

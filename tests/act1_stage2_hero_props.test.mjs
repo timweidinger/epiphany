@@ -37,3 +37,28 @@ test("Key fob uses molded rounded housing with cut nickel key blade and thermome
   assert.doesNotMatch(stage2Src, /\u2014/, "zero em dashes in act1_stage2.js");
   assert.doesNotMatch(discoverySrc, /\u2014/, "zero em dashes in act1_discovery.js");
 });
+
+test("Beat 8 drain pan shows glossy olive-emerald coolant pool, capillary meniscus, impact ripples, and overhead catchlight", () => {
+  assert.match(stage2Src, /act1_drain_pool/, "uses dedicated drain pool material");
+  assert.match(stage2Src, /act1_drain_meniscus/, "renders wet capillary meniscus ring at waterline");
+  assert.match(stage2Src, /act1_drain_impact_ring/, "renders persistent concentric impact ripple around falling stream");
+  assert.match(stage2Src, /panCatchLight\s*=\s*new THREE\.SpotLight/, "adds subtle localized downward catchlight inside pan");
+  assert.match(stage2Src, /panFluid\.receiveShadow\s*=\s*false/, "prevents undercar shadow from crushing coolant pool black");
+});
+
+test("Beat 10 hacksaw uses weathered shop tooling materials and InstancedMesh sawing shavings disposed on teardown", () => {
+  assert.doesNotMatch(stage2Src, /0x8e1b17/, "removes bright neon-red toy bow material");
+  assert.doesNotMatch(stage2Src, /0x2f4f86/, "removes electric-blue toy blade material");
+  assert.match(stage2Src, /act1_hacksaw_frame/, "uses weathered powder-coated oxblood bow material");
+  assert.match(stage2Src, /act1_hacksaw_blade/, "uses gunmetal bi-metal hacksaw blade material");
+  assert.match(stage2Src, /act1_hacksaw_grip/, "uses knurled matte-black ergonomic pistol grip material");
+  assert.match(stage2Src, /new THREE\.InstancedMesh\(shavingGeo,\s*shavingMat,\s*MAX_SHAVINGS\)/, "renders live sawing shavings with InstancedMesh");
+  assert.match(stage2Src, /shavingMesh\.dispose\(\)/, "disposes sawing shavings InstancedMesh on teardown");
+});
+
+test("Beat 10 rusted spring and lathe-turned C26000 brass wax core inspect at true automotive scale with stainless pin", () => {
+  assert.match(stage2Src, /inspectable\("spring"[\s\S]*-0\.32/, "spring inspects at realistic arm's-length distance");
+  assert.match(stage2Src, /inspectable\("core"[\s\S]*-0\.30/, "brass wax core inspects at realistic arm's-length distance");
+  assert.match(stage2Src, /new THREE\.LatheGeometry\(corePts,\s*36\)/, "wax core uses lathe-turned brass geometry");
+  assert.match(stage2Src, /act1_core_pin_stainless/, "wax core actuator pin uses crisp brushed stainless steel material");
+});

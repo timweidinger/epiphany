@@ -136,3 +136,25 @@ test("tameDynoMetalMaterial raises roughness floor, caps envMapIntensity, and co
   assert.equal(mat.onBeforeCompile, fnFirst, "idempotent on repeated calls");
   assert.equal(mat.envMapIntensity, 0.62);
 });
+
+test("crusted brass models lathe-turned C26000 cartridge brass with mineral scale concentrated along crimp rings", () => {
+  class DataTexture { constructor(px, n) { this.px = px; this.n = n; this.repeat = { set() {} }; } }
+  class Vector2 { constructor(x, y) { Object.assign(this, { x, y }); } }
+  const T = { ...THREE, DataTexture, Vector2, RGBAFormat: 0, UnsignedByteType: 0, RepeatWrapping: 0, LinearMipmapLinearFilter: 0, LinearFilter: 0, SRGBColorSpace: "srgb" };
+  const brass = A.createCrustedBrassMaterial(T);
+  const data = brass.material.metalnessMap;
+  const map = brass.material.map;
+  const n = data.n;
+  const avgMetalAtRow = (y) => {
+    let sum = 0;
+    for (let x = 0; x < n; x++) sum += data.px[(y * n + x) * 4 + 2] / 255;
+    return sum / n;
+  };
+  const bodyMetal = avgMetalAtRow(Math.floor(n * 0.22));
+  const crimpMetal = avgMetalAtRow(Math.floor(n * 0.36));
+  assert.ok(bodyMetal > 0.90, "clean turned brass body stays highly metallic (" + bodyMetal.toFixed(2) + ")");
+  assert.ok(crimpMetal < bodyMetal - 0.15, "glycol mineral scale reduces metalness at crimp ring");
+  // Verify warm C26000 golden brass albedo on clean body (R > G > B).
+  const bodyIdx = (Math.floor(n * 0.28) * n + Math.floor(n * 0.5)) * 4;
+  assert.ok(map.px[bodyIdx] > map.px[bodyIdx + 1] && map.px[bodyIdx + 1] > map.px[bodyIdx + 2] + 50, "C26000 brass body has warm golden-yellow tint");
+});

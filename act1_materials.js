@@ -311,24 +311,59 @@
     return { material: material, textures: [normalMap, map, rough] };
   }
 
-  // Brass crusted with dried coolant deposits: whitish-green mineral crust, matte and slightly raised, in
-  // patches over worn brass that is darker and duller than new.
+  // Lathe-turned C26000 cartridge brass (70/30 Cu-Zn) with fine concentric radial turning grooves,
+  // realistic metallic sheen, and subtle pale green-white glycol mineral scale rings tucked neatly
+  // around the crimps and collar seams rather than blotched across the body.
   function createCrustedBrassMaterial(THREE, opts) {
     const o = opts || {};
-    const a = noise2(41, 6), b = noise2(43, 24), c = noise2(47, 96);
-    const crust = function (u, v) { return Math.min(1, Math.max(0, (a(u, v) * 0.45 + b(u, v) * 0.35 + c(u, v) * 0.2 - 0.58) * 6)); };
+    const a = noise2(41, 12), b = noise2(43, 32), c = noise2(47, 96);
+    const band = function (v, center, width) {
+      const d = (v - center) / width;
+      return Math.exp(-d * d);
+    };
+    // Narrow mineral scale bands concentrated along the lower seam, flange undercut, and upper crimp collar.
+    const crust = function (u, v) {
+      const ringMask = Math.max(
+        band(v, 0.36, 0.048) * 1.05,
+        band(v, 0.74, 0.055) * 1.08,
+        band(v, 0.09, 0.028) * 0.48
+      );
+      const grain = a(u * 1.8, v * 2.4) * 0.45 + b(u * 2.4, v * 3.2) * 0.35 + c(u, v) * 0.2;
+      return Math.min(1, Math.max(0, (ringMask * (0.52 + 0.70 * grain) - 0.48) * 3.6));
+    };
+    // Concentric radial lathe turning feed marks along v (circumferential around u).
+    const latheGroove = function (u, v) {
+      const g1 = Math.sin(v * Math.PI * 2 * 64) * 0.54;
+      const g2 = Math.sin(v * Math.PI * 2 * 128 + 0.9) * 0.28;
+      const g3 = Math.sin(v * Math.PI * 2 * 28 + 0.3) * 0.18;
+      const micro = (b(u * 0.2, v * 5.0) - 0.5) * 0.22;
+      return 0.5 + 0.42 * (g1 + g2 + g3) + micro;
+    };
     const map = makeTexture(THREE, 256, function (u, v) {
-      const k = crust(u, v), t = 0.85 + 0.15 * b(u, v);
-      return [0.58 * t * (1 - k) + 0.66 * k, 0.44 * t * (1 - k) + 0.70 * k, 0.22 * t * (1 - k) + 0.58 * k];
+      const k = crust(u, v);
+      const gr = latheGroove(u, v);
+      const patina = 0.90 + 0.14 * gr - 0.06 * a(u, v * 2.0);
+      // C26000 cartridge brass warm gold-yellow; pale green-white glycol mineral scale in crimp rings.
+      const br = 0.85 * patina, bg = 0.68 * patina, bb = 0.31 * patina;
+      const cr = 0.74 + 0.06 * c(u, v), cg = 0.80 + 0.05 * c(u, v), cb = 0.68 + 0.04 * c(u, v);
+      return [br * (1 - k) + cr * k, bg * (1 - k) + cg * k, bb * (1 - k) + cb * k];
     }, true);
     const data = makeTexture(THREE, 256, function (u, v) {
       const k = crust(u, v);
-      return [1, 0.5 + 0.4 * k, 1 - k];
+      const gr = latheGroove(u, v);
+      const rough = Math.min(0.94, 0.24 + 0.09 * gr + 0.58 * k);
+      const metal = Math.max(0.0, 0.96 * (1 - k));
+      return [1, rough, metal];
     }, false);
-    const normalMap = heightNormalMap(THREE, 256, function (u, v) { return crust(u, v) * 0.7 + c(u, v) * 0.3 * crust(u, v); }, 3.0);
+    const normalMap = heightNormalMap(THREE, 256, function (u, v) {
+      const k = crust(u, v);
+      const gr = latheGroove(u, v);
+      return gr * 0.32 * (1 - k * 0.7) + k * (0.65 + 0.35 * c(u, v));
+    }, 2.4);
     const material = new THREE.MeshPhysicalMaterial({
       name: o.name || "act1_brass_crusted", color: 0xffffff, map: map, roughness: 1, metalness: 1,
-      roughnessMap: data, metalnessMap: data, normalMap: normalMap, normalScale: new THREE.Vector2(0.7, 0.7)
+      roughnessMap: data, metalnessMap: data, normalMap: normalMap, normalScale: new THREE.Vector2(0.55, 0.55),
+      envMapIntensity: 0.95
     });
     return { material: material, textures: [map, data, normalMap] };
   }
@@ -373,13 +408,15 @@
     const o = opts || {};
     const a = noise2(53, 10), b = noise2(59, 48), c = noise2(61, 128);
     const map = makeTexture(THREE, 256, function (u, v) {
-      const k = a(u, v) * 0.5 + b(u, v) * 0.35 + c(u, v) * 0.15;
-      return [0.22 + 0.16 * k, 0.11 + 0.07 * k, 0.06 + 0.03 * k];
+      const k = a(u, v) * 0.48 + b(u, v) * 0.35 + c(u, v) * 0.17;
+      const pit = Math.max(0, 0.42 - b(u, v)) * 1.4;
+      const dark = Math.max(0.45, 1 - pit);
+      return [(0.18 + 0.22 * k) * dark, (0.08 + 0.10 * k) * dark, (0.04 + 0.04 * k) * dark];
     }, true);
-    const normalMap = heightNormalMap(THREE, 256, function (u, v) { return b(u, v) * 0.5 + c(u, v) * 0.5; }, 3.2);
+    const normalMap = heightNormalMap(THREE, 256, function (u, v) { return b(u, v) * 0.5 + c(u, v) * 0.5; }, 3.4);
     const material = new THREE.MeshPhysicalMaterial({
       name: o.name || "act1_rust", color: 0xffffff, map: map, roughness: 0.95, metalness: 0.1,
-      normalMap: normalMap, normalScale: new THREE.Vector2(0.8, 0.8)
+      normalMap: normalMap, normalScale: new THREE.Vector2(0.85, 0.85)
     });
     return { material: material, textures: [map, normalMap] };
   }
