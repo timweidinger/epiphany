@@ -10338,6 +10338,12 @@ window.EPI_BOOT = (function () {
         m.scale.setComponent(Math.abs(a.kin.axis[0]) > 0.5 ? 0 : (Math.abs(a.kin.axis[1]) > 0.5 ? 1 : 2), 1.0 / Math.sqrt(sq));
       }
     }
+    if (handsOn && handsOn.setAutoAction) {
+      const activePartKeys = Object.keys(partAnims);
+      if (benchAuto) handsOn.setAutoAction({ kind: benchAuto.kind });
+      else if (activePartKeys.length > 0) handsOn.setAutoAction({ kind: "part", id: parseInt(activePartKeys[0], 10) });
+      else handsOn.setAutoAction(null);
+    }
 
     const explodedTarget = state.explodedView ? 1.0 : 0.0;
     if (Math.abs(explodedAnim - explodedTarget) > 0.0005) {
@@ -10833,7 +10839,14 @@ window.EPI_BOOT = (function () {
         if (window.EPIPHANY_HUMAN_SHADERS) window.EPIPHANY_HUMAN_SHADERS.loadSkinCtMaps(THREE, gltf);
         fpHands = window.EPIPHANY_FP_HANDS.createHands({
           THREE: THREE, scene: scene, hands: gltf.scene, poses: poses, camera: camera,
-          active: function () { return cameraMode === "fp" || cameraMode === "workbench"; },
+          active: function () { return (cameraMode === "fp" || cameraMode === "workbench") && state.phase !== "title"; },
+          mode: function () { return cameraMode; },
+          seated: function () {
+            if (!FP || !FP.getSeat()) return false;
+            const p = state && state.phase === "prologue" && state.prologue ? state.prologue.phase : "";
+            return (p === "lot" || p === "drive") ? "car" : "chair";
+          },
+          sleeveStyle: function () { return window.EPIPHANY_FP_HANDS.sleeveStyleForState(state); },
           eye: function () {
             camera.getWorldDirection(look);
             eye.pos[0] = camera.position.x; eye.pos[1] = camera.position.y; eye.pos[2] = camera.position.z;
@@ -10842,9 +10855,7 @@ window.EPI_BOOT = (function () {
           },
           held: function () {
             const bench = typeof handsOn !== "undefined" ? handsOn : null;
-            const id = bench && bench.getHeld();
-            const h = id && bench.holdables.get(id);
-            return h ? { object: h.object, grip: h.grip, hand: h.hand || "pinch" } : null;
+            return bench && bench.getHandTarget ? bench.getHandTarget() : null;
           }
         });
       });
@@ -11013,6 +11024,7 @@ window.EPI_BOOT = (function () {
     enterSpot: enterSpot,
     // Live camera and scene, for proof scripts that check what the view could clip into.
     getPlayerBody: function () { return playerBody ? playerBody.root : null; },
+    getFpHands: function () { return fpHands; },
     getView: function () { return { camera: camera, scene: scene }; },
     viewZoom: function () { return viewZoom.state(); },
     getCameraMode: function () { return cameraMode; },

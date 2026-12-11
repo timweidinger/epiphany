@@ -138,10 +138,10 @@ def build_cuffs(part, bones, models):
     rng = np.random.default_rng(21)
     used = np.zeros(len(part["pos"]), bool)
     used[part["tri"][part["keep"]].ravel()] = True
-    pos_l, tri_l, uv_l, src_l, off = [], [], [], [], 0
+    pos_l, tri_l, uv_l, src_l, shade_l, off = [], [], [], [], [], 0
     folds_v = None
     for side in ("L", "R"):
-        p, t, uv, folds_v = cuff.cuff_side(part["pos"], used, bones, side, models[side]["dorsal"], rng)
+        p, t, uv, folds_v, cap_shade = cuff.cuff_side(part["pos"], used, bones, side, models[side]["dorsal"], rng)
         cand = np.nonzero(used & ((part["pos"][:, 0] > 0) == (side == "L")))[0]
         cand = cand[np.linalg.norm(part["pos"][cand] - bones["wrist." + side][0], axis=1) > 0.06]
         near = np.array([cand[np.argmin(np.linalg.norm(part["pos"][cand] - q, axis=1))] for q in p])
@@ -149,6 +149,7 @@ def build_cuffs(part, bones, models):
         tri_l.append(t + off)
         uv_l.append(uv)
         src_l.append(near)
+        shade_l.append(cap_shade)
         off += len(p)
     pos, tri, uv = np.concatenate(pos_l), np.concatenate(tri_l), np.concatenate(uv_l)
     fn = np.cross(pos[tri[:, 1]] - pos[tri[:, 0]], pos[tri[:, 2]] - pos[tri[:, 0]])
@@ -156,7 +157,8 @@ def build_cuffs(part, bones, models):
     for j in range(3):
         np.add.at(vn, tri[:, j], fn)
     vn /= np.maximum(np.linalg.norm(vn, axis=1, keepdims=True), 1e-9)
-    return {"pos": pos, "tri": tri, "uv": uv[tri], "nrm": vn[tri], "src": np.concatenate(src_l), "folds_v": folds_v}
+    return {"pos": pos, "tri": tri, "uv": uv[tri], "nrm": vn[tri], "src": np.concatenate(src_l),
+            "folds_v": folds_v, "cap_shade": np.concatenate(shade_l)}
 
 
 def cuff_material(folds_v):
@@ -252,6 +254,7 @@ def build():
     H.bake_ao([part, hair])
     skin_col = part["col"].copy()
     H.bake_ao([part, cuffp])
+    cuffp["col"] = (cuffp["col"] * cf["cap_shade"][:, None]).astype(np.float32)
     part["col"] = skin_col
 
     root = cw.make_empty("fp_hands", loc_g=(0.0, 0.0, 0.0))

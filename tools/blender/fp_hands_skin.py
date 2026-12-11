@@ -312,7 +312,7 @@ def big_relief(P, N, fr, m, veins):
     return h * (fr["kind"] != 3) + knuck * (fr["kind"] == 3), vm
 
 
-FOLD_DEPTH = {"mcp": 0.65, "pip": 1.5, "dip": 0.8, "tmcp": 0.55, "tip_ip": 0.75}  # mm, deep dorsal folds in the mesh
+FOLD_DEPTH = {"mcp": 0.85, "pip": 1.80, "dip": 0.90, "tmcp": 0.65, "tip_ip": 0.85}  # mm, deep dorsal folds in the mesh
 CREASE_OFFS = lambda j: {"mcp": [0.30 * j["L"]], "pip": [-0.9 * MM, 0.8 * MM], "dip": [-0.4 * MM], "tmcp": [0.0, 1.4 * MM],
                          "tip_ip": [0.0]}[j["kind"]]
 
@@ -507,8 +507,10 @@ def fine_detail(P, N, fr, m, seed):
         kind = j["kind"]
         # Dorsal knuckle wrinkles: nested, irregular oval rings around a smoother knuckle pad, crossed by
         # broken diagonals, as in the references. Each line varies in depth and breaks or forks. Every
-        # second ring is also a deep fold in the mesh (fold_relief); these are the fine lines.
-        depth = {"mcp": 0.10, "pip": 0.28, "dip": 0.18, "tmcp": 0.12, "tip_ip": 0.17}[kind] * MM
+        # second ring is also a deep fold in the mesh (fold_relief); these are the fine lines plus a crisp
+        # normal-map pass of the primary PIP/MCP fold valleys so the backs of the fingers read clearly.
+        depth = {"mcp": 0.19, "pip": 0.42, "dip": 0.22, "tmcp": 0.18, "tip_ip": 0.21}[kind] * MM
+        fold_h = {"mcp": 0.15, "pip": 0.26, "dip": 0.12, "tmcp": 0.12, "tip_ip": 0.14}[kind] * MM
         rings = lines(ell / lam + kf["warp"], 0.15)
         amp, brk, env = kf["amp"], kf["brk"], kf["env"]
         diag = np.zeros(len(idx), np.float32)
@@ -516,7 +518,7 @@ def fine_detail(P, N, fr, m, seed):
             ph = (u * np.cos(ang) + wlat * np.sin(ang)) / (1.7 * lam) + 0.6 * vnoise(p, 2.0 * MM, seed + 90 + ji * 2 + k2)
             diag += lines(ph, 0.11) * smooth(0.45, 0.7, vnoise(p, 1.6 * MM, seed + 95 + ji * 2 + k2))
         wl = rings * brk * amp * env
-        h[idx] -= depth * kf["dv"] * (wl + 0.35 * diag * env)
+        h[idx] -= depth * kf["dv"] * (wl + 0.35 * diag * env) + fold_h * kf["dv"] * kf["valley"] * kf["genv"]
         wrinkle[idx] = np.maximum(wrinkle[idx], np.clip(wl + 0.35 * diag * env + kf["valley"] * kf["genv"], 0.0, 1.0))
         red_w = {"mcp": 7.0, "pip": 5.0, "dip": 3.5, "tmcp": 4.0, "tip_ip": 4.0}[kind] * MM
         knuckle_red[idx] = np.maximum(knuckle_red[idx], gauss(np.linalg.norm(rel - (2.0 * MM) * j["d"], axis=1), red_w) * smooth(0.0, 0.5, cd))

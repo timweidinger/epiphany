@@ -252,6 +252,7 @@
     const box = new THREE.Box3();
     let held = null;
     let knobDrag = null;
+    let autoAction = null; // one-click bench action: { kind: "part" | "vise" | "wrench" | "torque", id? }
     let restingInFit = null; // the last part let go half-way into its hole: the camera stays on it
     let restingKnob = null;  // a handle let go part-way through its travel: the camera stays on it too
     let pendingTurn = 0;
@@ -850,6 +851,48 @@
     function getHeld() { return held ? held.h.id : null; }
     function getHeldPhase() { return held ? held.phase : null; }
     function isBusy() { return !!(held || knobDrag); }
+    function setAutoAction(action) { autoAction = action || null; }
+    function getAutoAction() { return autoAction; }
+
+    const _defaultKnobGrip = { pos: new THREE.Vector3(0, 0, 0), quat: new THREE.Quaternion() };
+    function knobHandTarget(k) {
+      if (!k) return null;
+      if (k.id === "torque") {
+        const w = holdables.get("wrench");
+        if (w) return { object: w.object, grip: w.grip, hand: w.hand || "handle", kind: "torque", id: "torque" };
+      }
+      return {
+        object: k.object,
+        grip: k.handGrip || _defaultKnobGrip,
+        hand: k.hand || "pinch",
+        kind: k.id,
+        id: k.id,
+        spinValue: k.value,
+        spinTurns: k.turns || 1
+      };
+    }
+
+    // Active object and grip for first-person hands: covers manual part drag, manual knob/lever drag,
+    // and one-click auto actions (installing a part, turning the vise handle, placing or pulling the wrench).
+    function getHandTarget() {
+      if (held) {
+        const h = held.h;
+        return { object: h.object, grip: h.grip, hand: h.hand || "pinch", kind: h.id === "wrench" ? "wrench" : "part", id: h.id };
+      }
+      if (knobDrag) return knobHandTarget(knobDrag);
+      if (autoAction) {
+        if (autoAction.kind === "part") {
+          const h = holdables.get(autoAction.id);
+          return h ? { object: h.object, grip: h.grip, hand: h.hand || "pinch", kind: "part", id: h.id } : null;
+        }
+        if (autoAction.kind === "wrench" || autoAction.kind === "torque") {
+          const w = holdables.get("wrench");
+          return w ? { object: w.object, grip: w.grip, hand: w.hand || "handle", kind: autoAction.kind, id: autoAction.kind } : null;
+        }
+        if (autoAction.kind === "vise") return knobHandTarget(knobs.get("vise"));
+      }
+      return null;
+    }
 
     function owns(id) {
       const h = holdables.get(id);
@@ -880,6 +923,7 @@
     function reset() {
       held = null;
       knobDrag = null;
+      autoAction = null;
       restingInFit = null;
       restingKnob = null;
       holdables.forEach(function (h) { h.state = "rest"; h.owned = false; h.st = null; });
@@ -917,6 +961,9 @@
       getFocus: getFocus,
       getHeld: getHeld,
       getHeldPhase: getHeldPhase,
+      setAutoAction: setAutoAction,
+      getAutoAction: getAutoAction,
+      getHandTarget: getHandTarget,
       knobDragDir: knobDragDir,
       isBusy: isBusy,
       owns: owns,

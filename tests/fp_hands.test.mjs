@@ -113,3 +113,137 @@ test("createHands enables receiveShadow and disables frustum culling on every ha
     assert.equal(m.frustumCulled, false, `${m.name} must disable frustum culling`);
   }
 });
+
+test("sleeveStyleForState maps prologue phases to street/coveralls and garage phases to garage", () => {
+  assert.equal(H.sleeveStyleForState({ phase: "prologue", prologue: { phase: "lot" } }), "street");
+  assert.equal(H.sleeveStyleForState({ phase: "prologue", prologue: { phase: "locker_room" } }), "street");
+  for (const p of ["clock_in", "press", "press_2", "press_3", "all_hands", "follow", "take_envelope", "return_badge", "walk_out", "clear_locker"]) {
+    assert.equal(H.sleeveStyleForState({ phase: "prologue", prologue: { phase: p } }), "coveralls", p);
+  }
+  assert.equal(H.sleeveStyleForState({ phase: "prologue", prologue: { phase: "to_car" } }), "street");
+  assert.equal(H.sleeveStyleForState({ phase: "prologue", prologue: { phase: "drive" } }), "street");
+  assert.equal(H.sleeveStyleForState({ phase: "assemble" }), "garage");
+  assert.equal(H.sleeveStyleForState(null), "garage");
+});
+
+test("setSleeveStyle swaps cuff material styling cleanly across street, coveralls, and garage", () => {
+  const mkBone = (name, pos, parent = null) => ({
+    isBone: true, name, parent,
+    position: { _a: pos.slice(), toArray() { return this._a.slice(); }, fromArray(a) { this._a = a.slice(); } },
+    quaternion: { _q: [0, 0, 0, 1], fromArray(a) { this._q = a.slice(); } }
+  });
+  const foreL = mkBone("forearm_l", [-0.2, 1.1, 0.1]);
+  const lowL = mkBone("lowerarm01_l", [-0.05, 0, 0], foreL);
+  const wrL = mkBone("wrist_l", [-0.25, 0, 0], lowL);
+  const foreR = mkBone("forearm_r", [0.2, 1.1, 0.1]);
+  const lowR = mkBone("lowerarm01_r", [0.05, 0, 0], foreR);
+  const wrR = mkBone("wrist_r", [0.25, 0, 0], lowR);
+  const cuffMat = {
+    name: "mat_shirt_fp_cuff_chambray",
+    map: { id: "chambray" },
+    roughness: 0.86,
+    needsUpdate: false,
+    color: { hex: 0xffffff, setHex(v) { this.hex = v; } }
+  };
+  const skinMat = {
+    name: "mat_skin_fp_mechanic",
+    roughness: 0.56,
+    color: { hex: 0xffffff, setHex(v) { this.hex = v; } }
+  };
+  const nodes = [
+    foreL, lowL, wrL, foreR, lowR, wrR,
+    { isMesh: true, name: "fp_hands_mesh", material: skinMat, receiveShadow: false, frustumCulled: true },
+    { isMesh: true, name: "fp_hands_cuff_mesh", material: cuffMat, receiveShadow: false, frustumCulled: true }
+  ];
+  const hands = { visible: true, traverse: (fn) => nodes.forEach(fn) };
+  const scene = { add: () => {}, remove: () => {} };
+  const THREE = { Vector3: function () {}, Quaternion: function () {} };
+
+  const ctrl = H.createHands({ THREE, scene, hands, poses: POSES, active: () => false, eye: () => ({ pos: [0, 0, 0], yaw: 0 }), held: () => null });
+  assert.equal(ctrl.getSleeveStyle(), "garage");
+
+  assert.equal(ctrl.setSleeveStyle("street"), "street");
+  assert.equal(ctrl.getSleeveStyle(), "street");
+  assert.equal(cuffMat.color.hex, H.SLEEVE_STYLES.street.color);
+  assert.equal(cuffMat.roughness, H.SLEEVE_STYLES.street.roughness);
+  assert.equal(skinMat.color.hex, 0xffffff);
+
+  assert.equal(ctrl.setSleeveStyle("coveralls"), "coveralls");
+  assert.equal(ctrl.getSleeveStyle(), "coveralls");
+  assert.equal(cuffMat.color.hex, H.SLEEVE_STYLES.coveralls.color);
+  assert.equal(cuffMat.roughness, H.SLEEVE_STYLES.coveralls.roughness);
+
+  assert.equal(ctrl.setSleeveStyle("garage"), "garage");
+  assert.equal(ctrl.getSleeveStyle(), "garage");
+  assert.equal(cuffMat.color.hex, 0xffffff);
+  assert.equal(cuffMat.roughness, 0.86);
+});
+
+test("idle walking hands hang low at the sides while seated car hands stay framed on the wheel", () => {
+  assert.ok(H.IDLE_SIDE_R.pos[1] < -0.75, "idle walking hands must stay low near hips, not chest-high");
+  assert.ok(H.IDLE_SIDE_R.pos[2] >= 0, "idle walking hands must not float forward in front of the chest");
+  assert.ok(H.CAR_WHEEL_R.pos[2] < -0.25, "seated car hands stay forward on the steering wheel");
+  assert.ok(H.BENCH_ARM.shoulder_r[1] < -0.40, "bench arm anchors low below the workbench camera eye");
+  assert.ok(H.BENCH_ARM.shoulder_r[2] > 0.15, "bench arm anchors behind the workbench camera edge");
+});
+
+test("assembly_verbs getHandTarget exposes one-click part, vise, wrench, and torque actions", () => {
+  const V = require("../assembly_verbs.js");
+  const mkVec3 = (x = 0, y = 0, z = 0) => ({
+    x, y, z,
+    clone() { return mkVec3(this.x, this.y, this.z); },
+    set(a, b, c) { this.x = a; this.y = b; this.z = c; return this; },
+    copy(v) { this.x = v.x; this.y = v.y; this.z = v.z; return this; },
+    toArray() { return [this.x, this.y, this.z]; }
+  });
+  const mkQuat = () => ({
+    x: 0, y: 0, z: 0, w: 1,
+    clone() { return mkQuat(); },
+    copy() { return this; },
+    toArray() { return [this.x, this.y, this.z, this.w]; }
+  });
+  const THREE = {
+    Vector3: function (x, y, z) { return mkVec3(x, y, z); },
+    Quaternion: function () { return mkQuat(); },
+    Raycaster: function () { this.ray = { copy() {} }; },
+    Ray: function () { this.copy = () => {}; },
+    Plane: function () {},
+    Box3: function () {}
+  };
+  const bench = V.createBench({
+    THREE, camera: {}, frame: { updateMatrixWorld() {} }, carryParent: { attach() {} },
+    carryY: 1, bounds: { minX: -1, maxX: 1, minZ: -1, maxZ: 1 }, viewport: () => ({ w: 1280, h: 720 }),
+    groundY: () => 0
+  });
+  const partObj = { position: mkVec3(), quaternion: mkQuat(), visible: true };
+  const wrenchObj = { position: mkVec3(), quaternion: mkQuat(), visible: true };
+  const viseObj = { position: mkVec3(), quaternion: mkQuat(), visible: true };
+  bench.registerHoldable({ id: 1, object: partObj, centroid: mkVec3(), radius: 0.05, axisLocal: mkVec3(0, 1, 0), hand: "can" });
+  bench.registerHoldable({ id: "wrench", object: wrenchObj, centroid: mkVec3(), radius: 0.02, axisLocal: mkVec3(1, 0, 0), hand: "handle" });
+  bench.registerKnob({ id: "vise", object: viseObj, center: () => mkVec3(), axis: mkVec3(0, 0, 1), radius: 0.04, turns: 2.5, value: 0.4 });
+
+  assert.equal(bench.getHandTarget(), null);
+
+  bench.setAutoAction({ kind: "part", id: 1 });
+  const tPart = bench.getHandTarget();
+  assert.equal(tPart.object, partObj);
+  assert.equal(tPart.hand, "can");
+  assert.equal(tPart.kind, "part");
+
+  bench.setAutoAction({ kind: "vise" });
+  const tVise = bench.getHandTarget();
+  assert.equal(tVise.object, viseObj);
+  assert.equal(tVise.kind, "vise");
+  assert.equal(tVise.spinValue, 0.4);
+
+  bench.setAutoAction({ kind: "wrench" });
+  assert.equal(bench.getHandTarget().object, wrenchObj);
+  assert.equal(bench.getHandTarget().hand, "handle");
+
+  bench.setAutoAction({ kind: "torque" });
+  assert.equal(bench.getHandTarget().object, wrenchObj);
+  assert.equal(bench.getHandTarget().kind, "torque");
+
+  bench.setAutoAction(null);
+  assert.equal(bench.getHandTarget(), null);
+});

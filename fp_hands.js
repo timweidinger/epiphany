@@ -14,6 +14,123 @@
 
   const REGRIP_S = 0.25;
 
+  // Bench-mode arm anchor: seated low and behind the workbench camera's bottom-right edge so the
+  // forearm clears bench parts and enters smoothly past the bottom edge of the viewport.
+  const BENCH_ARM = {
+    shoulder_r: [0.18, -0.46, 0.24],
+    upper: 0.34,
+    forearm: 0.32,
+    pole_r: [0.30, -1.0, 0.25]
+  };
+
+  // Relaxed down-at-the-sides idle pose for empty-handed walking in FP (out of the chest viewport).
+  const IDLE_SIDE_R = {
+    pos: [0.30, -0.84, 0.04],
+    pitchRad: -1.30
+  };
+
+  // Workbench idle rest pose tucked below the bottom viewport edge; active hands reach in from here.
+  const BENCH_REST_R = {
+    pos: [0.24, -0.82, -0.14],
+    pitchRad: -0.55
+  };
+
+  // Seated car steering-wheel hand pose (kept framed on the rim when driving or sitting in the lot).
+  const CAR_WHEEL_R = {
+    pos: [0.19, -0.26, -0.42],
+    grip: "handle"
+  };
+
+  const SLEEVE_STYLES = {
+    garage: { color: 0xffffff, roughness: 0.86, label: "garage" },
+    street: { color: 0x6b5c4f, roughness: 0.90, label: "street" },
+    coveralls: { color: 0x24344d, roughness: 0.84, label: "coveralls" }
+  };
+
+  const COVERALLS_PHASES = {
+    clock_in: true,
+    press: true,
+    press_2: true,
+    press_3: true,
+    all_hands: true,
+    follow: true,
+    take_envelope: true,
+    return_badge: true,
+    walk_out: true,
+    clear_locker: true
+  };
+
+  // Maps game state to cuff sleeve style: street before changing at locker 1147 (and driving home after),
+  // dark navy work coveralls during the shift through clear_locker, rolled chambray shirt in the garage.
+  function sleeveStyleForState(state) {
+    if (!state || state.phase !== "prologue") return "garage";
+    const p = state.prologue && state.prologue.phase;
+    return COVERALLS_PHASES[p] ? "coveralls" : "street";
+  }
+
+  function buildSleeveTexture(THREE, style) {
+    if (typeof document === "undefined" || !THREE || !THREE.CanvasTexture) return null;
+    const size = 256;
+    const c = document.createElement("canvas");
+    c.width = size;
+    c.height = size;
+    const g = c.getContext("2d");
+    if (!g) return null;
+    if (style === "coveralls") {
+      // Heavy industrial dark navy cotton twill work coveralls with subtle diagonal weave and stitched seams.
+      g.fillStyle = "#1c2a3f";
+      g.fillRect(0, 0, size, size);
+      g.strokeStyle = "rgba(44, 62, 92, 0.42)";
+      g.lineWidth = 1.5;
+      for (let i = -size; i < size * 2; i += 4) {
+        g.beginPath();
+        g.moveTo(i, 0);
+        g.lineTo(i + size, size);
+        g.stroke();
+      }
+      g.strokeStyle = "rgba(10, 15, 24, 0.30)";
+      for (let y = 0; y < size; y += 6) {
+        g.beginPath();
+        g.moveTo(0, y);
+        g.lineTo(size, y);
+        g.stroke();
+      }
+      // Faint double-needle topstitching bands typical of workwear sleeves.
+      g.strokeStyle = "rgba(72, 92, 120, 0.35)";
+      g.setLineDash([5, 3]);
+      g.lineWidth = 1.2;
+      g.beginPath();
+      g.moveTo(0, 28); g.lineTo(size, 28);
+      g.moveTo(0, 34); g.lineTo(size, 34);
+      g.stroke();
+      g.setLineDash([]);
+    } else if (style === "street") {
+      // Casual street charcoal-brown flannel jacket weave.
+      g.fillStyle = "#4a3f36";
+      g.fillRect(0, 0, size, size);
+      g.fillStyle = "rgba(32, 28, 26, 0.45)";
+      for (let x = 0; x < size; x += 64) g.fillRect(x, 0, 22, size);
+      for (let y = 0; y < size; y += 64) g.fillRect(0, y, size, 22);
+      g.fillStyle = "rgba(118, 86, 62, 0.32)";
+      for (let x = 28; x < size; x += 64) g.fillRect(x, 0, 8, size);
+      for (let y = 28; y < size; y += 64) g.fillRect(0, y, size, 8);
+      g.strokeStyle = "rgba(182, 162, 138, 0.22)";
+      g.lineWidth = 1.2;
+      for (let k = 10; k < size; k += 64) {
+        g.beginPath(); g.moveTo(k, 0); g.lineTo(k, size); g.stroke();
+        g.beginPath(); g.moveTo(0, k); g.lineTo(size, k); g.stroke();
+      }
+    } else {
+      return null;
+    }
+    const tex = new THREE.CanvasTexture(c);
+    tex.wrapS = THREE.RepeatWrapping;
+    tex.wrapT = THREE.RepeatWrapping;
+    if (THREE.SRGBColorSpace) tex.colorSpace = THREE.SRGBColorSpace;
+    tex.needsUpdate = true;
+    return tex;
+  }
+
   // ---------- quaternion and vector math on [x, y, z, w] and [x, y, z] ----------
   function qmul(a, b) {
     return [
@@ -129,22 +246,65 @@
 
   // cfg: { THREE, scene, hands (the loaded fp_hands.glb scene), poses (fp_hand_poses.json), camera,
   //   eye() -> { pos: [x, y, z], yaw: radians } (the player's unpitched frame), active() -> bool,
-  //   held() -> null | { object (Object3D), grip: { pos: Vector3, quat: Quaternion }, hand: grip name } }
+  //   mode?() -> "fp" | "workbench", seated?() -> false | "car" | "chair", sleeveStyle?() -> "street" | "coveralls" | "garage",
+  //   held() -> null | { object (Object3D), grip: { pos: Vector3, quat: Quaternion }, hand: grip name, kind? } }
   function createHands(cfg) {
     const THREE = cfg.THREE;
     const P = cfg.poses;
     const ARM = P.arm;
     const bones = {};
+    const cuffEntries = [];
     cfg.hands.traverse(function (o) {
       if (o.isBone) bones[o.name] = o;
       if (o.isMesh) {
         o.frustumCulled = false;
         // Receive room and sun shadows so interior walls block the dawn sun on the hands and sleeves.
         o.receiveShadow = true;
+        const mName = o.material && o.material.name ? o.material.name : "";
+        if (/cuff/i.test(o.name || "") || /cuff|shirt/i.test(mName)) {
+          const mat = o.material || null;
+          cuffEntries.push({
+            mesh: o,
+            mat: mat,
+            baseMap: mat ? mat.map || null : null,
+            baseRoughness: mat && typeof mat.roughness === "number" ? mat.roughness : 0.86
+          });
+        }
       }
     });
     cfg.hands.visible = false;
     cfg.scene.add(cfg.hands);
+
+    let sleeveStyle = "garage";
+    const sleeveTextures = {};
+    function setSleeveStyle(style) {
+      const next = SLEEVE_STYLES[style] ? style : "garage";
+      if (next === sleeveStyle && cuffEntries.length && cuffEntries[0]._applied) return sleeveStyle;
+      sleeveStyle = next;
+      const spec = SLEEVE_STYLES[next];
+      if (next !== "garage" && !sleeveTextures[next]) {
+        const built = buildSleeveTexture(THREE, next);
+        if (built) sleeveTextures[next] = built;
+      }
+      for (let i = 0; i < cuffEntries.length; i++) {
+        const entry = cuffEntries[i];
+        entry._applied = true;
+        const mat = entry.mat;
+        if (!mat) continue;
+        const tex = next === "garage" ? entry.baseMap : sleeveTextures[next] || null;
+        if (tex) {
+          mat.map = tex;
+          if (mat.color && typeof mat.color.setHex === "function") mat.color.setHex(0xffffff);
+        } else {
+          if (entry.baseMap !== undefined) mat.map = entry.baseMap;
+          if (mat.color && typeof mat.color.setHex === "function") mat.color.setHex(spec.color);
+        }
+        if (typeof mat.roughness === "number") mat.roughness = next === "garage" ? entry.baseRoughness : spec.roughness;
+        mat.needsUpdate = true;
+      }
+      return sleeveStyle;
+    }
+    function getSleeveStyle() { return sleeveStyle; }
 
     // Rest positions in the hands' own frame (all rest rotations are identity, so positions just add up).
     function restWorld(name) {
@@ -166,6 +326,10 @@
     });
 
     const idle = P.holds.idle.wrist_r;
+    function qPitchX(rad) { return [Math.sin(rad / 2), 0, 0, Math.cos(rad / 2)]; }
+    function qRollZ(rad) { return [0, 0, Math.sin(rad / 2), Math.cos(rad / 2)]; }
+    const idleSideQuatR = qnorm(qmul(qPitchX(IDLE_SIDE_R.pitchRad), idle.quat));
+    const benchRestQuatR = qnorm(qmul(qPitchX(BENCH_REST_R.pitchRad), idle.quat));
 
     function toWorld(eye, p) {
       const c = Math.cos(eye.yaw), sn = Math.sin(eye.yaw);
@@ -173,12 +337,13 @@
     }
     function yawQuat(eye) { return [0, Math.sin(eye.yaw / 2), 0, Math.cos(eye.yaw / 2)]; }
 
-    function poseSide(s, hand, grip, eye) {
+    function poseSide(s, hand, grip, eye, armSpec) {
       const sd = sides[s];
-      const sh = s === "r" ? ARM.shoulder_r : mirrorPos(ARM.shoulder_r);
-      const pole = s === "r" ? ARM.pole_r : mirrorPos(ARM.pole_r);
+      const A = armSpec || ARM;
+      const sh = s === "r" ? A.shoulder_r : mirrorPos(A.shoulder_r);
+      const pole = s === "r" ? A.pole_r : mirrorPos(A.pole_r);
       const yq = yawQuat(eye);
-      const elbow = solveElbow(toWorld(eye, sh), hand.pos, ARM.upper, ARM.forearm, qrot(yq, pole));
+      const elbow = solveElbow(toWorld(eye, sh), hand.pos, A.upper, A.forearm, qrot(yq, pole));
       const arm = placeArm(hand, elbow, sd.restAxis);
       const fb = bones["forearm_" + s];
       fb.quaternion.fromArray(arm.fore);
@@ -193,32 +358,106 @@
       }
     }
 
-    function idleHand(s, eye) {
-      const pos = s === "r" ? idle.pos : mirrorPos(idle.pos);
-      const quat = s === "r" ? idle.quat : mirrorQuat(idle.quat);
+    function poseFromEye(s, eye, posR, quatR) {
+      const pos = s === "r" ? posR : mirrorPos(posR);
+      const quat = s === "r" ? quatR : mirrorQuat(quatR);
       return { pos: toWorld(eye, pos), quat: qmul(yawQuat(eye), quat) };
     }
 
+    function idleHand(s, eye) {
+      return poseFromEye(s, eye, IDLE_SIDE_R.pos, idleSideQuatR);
+    }
+
+    function benchRestHand(s, eye) {
+      return poseFromEye(s, eye, BENCH_REST_R.pos, benchRestQuatR);
+    }
+
+    function carWheelHand(s, eye) {
+      return poseFromEye(s, eye, CAR_WHEEL_R.pos, idle.quat);
+    }
+
+    function vlerp(a, b, t) {
+      return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
+    }
+
+    let benchReach = 0;
+    let lastBenchHand = null;
+    let lastBenchGrip = "relaxed";
+
     const _p = new THREE.Vector3(), _q = new THREE.Quaternion();
+    function heldTargetPose(h, eye) {
+      h.object.getWorldPosition(_p);
+      if (h.kind === "vise") {
+        // Grip the vise T-bar handle from the right side with a gentle crank oscillation rather than twisting 900 deg.
+        const crank = Math.sin((h.spinValue || 0) * (h.spinTurns || 1) * Math.PI * 2) * 0.36;
+        const yq = yawQuat(eye);
+        const crankQ = qnorm(qmul(yq, qmul(qRollZ(crank), idle.quat)));
+        const sock = (P.poses[h.hand] || P.poses.pinch).r.socket;
+        const gripWorld = vadd(_p.toArray(), qrot(yq, [0.024, 0.008, 0.012]));
+        return {
+          pos: vsub(gripWorld, qrot(crankQ, sock.pos)),
+          quat: crankQ,
+          grip: P.poses[h.hand] ? h.hand : "pinch"
+        };
+      }
+      h.object.getWorldQuaternion(_q);
+      const gripName = P.poses[h.hand] ? h.hand : "pinch";
+      const sock = P.poses[gripName].r.socket;
+      const hand = wristFromPart({ pos: _p.toArray(), quat: _q.toArray() },
+        { pos: h.grip.pos.toArray(), quat: h.grip.quat.toArray() }, { pos: sock.pos, quat: sock.quat });
+      return { pos: hand.pos, quat: hand.quat, grip: gripName };
+    }
+
     function update(dt) {
       const on = cfg.active();
       cfg.hands.visible = on;
       if (!on) return;
+      if (cfg.sleeveStyle) setSleeveStyle(cfg.sleeveStyle());
       const eye = cfg.eye();
-      sides.l.blend.step(dt);
-      sides.r.blend.step(dt);
+      const mode = cfg.mode ? cfg.mode() : "fp";
+      const seated = cfg.seated ? cfg.seated() : false;
+      const stepDt = Math.max(0, dt || 0);
+      sides.l.blend.step(stepDt);
+      sides.r.blend.step(stepDt);
       const h = cfg.held();
-      if (h && P.poses[h.hand]) {
-        h.object.getWorldPosition(_p);
-        h.object.getWorldQuaternion(_q);
-        const sock = P.poses[h.hand].r.socket;
-        const hand = wristFromPart({ pos: _p.toArray(), quat: _q.toArray() },
-          { pos: h.grip.pos.toArray(), quat: h.grip.quat.toArray() }, { pos: sock.pos, quat: sock.quat });
-        poseSide("r", hand, h.hand, eye);
-      } else {
-        poseSide("r", idleHand("r", eye), "relaxed", eye);
+      if (mode === "workbench") {
+        const restR = benchRestHand("r", eye);
+        if (h && P.poses[h.hand]) {
+          const target = heldTargetPose(h, eye);
+          benchReach = benchReach < 0.7 ? 0.78 : Math.min(1, benchReach + (1 - benchReach) * (1 - Math.exp(-stepDt * 22)));
+          if (benchReach > 0.995) benchReach = 1;
+          lastBenchHand = { pos: target.pos, quat: target.quat };
+          lastBenchGrip = target.grip;
+          const hand = benchReach >= 1 ? target : {
+            pos: vlerp(restR.pos, target.pos, benchReach),
+            quat: qslerp(restR.quat, target.quat, benchReach)
+          };
+          poseSide("r", hand, target.grip, eye, BENCH_ARM);
+        } else {
+          benchReach = Math.max(0, benchReach - benchReach * (1 - Math.exp(-stepDt * 12)));
+          if (benchReach < 0.01) { benchReach = 0; lastBenchHand = null; }
+          const hand = lastBenchHand && benchReach > 0 ? {
+            pos: vlerp(restR.pos, lastBenchHand.pos, benchReach),
+            quat: qslerp(restR.quat, lastBenchHand.quat, benchReach)
+          } : restR;
+          poseSide("r", hand, benchReach > 0.35 ? lastBenchGrip : "relaxed", eye, BENCH_ARM);
+        }
+        poseSide("l", benchRestHand("l", eye), "relaxed", eye, BENCH_ARM);
+        return;
       }
-      poseSide("l", idleHand("l", eye), "relaxed", eye);
+      benchReach = 0;
+      lastBenchHand = null;
+      if (h && P.poses[h.hand]) {
+        const target = heldTargetPose(h, eye);
+        poseSide("r", target, target.grip, eye, ARM);
+        poseSide("l", idleHand("l", eye), "relaxed", eye, ARM);
+      } else if (seated === "car" || seated === true) {
+        poseSide("r", carWheelHand("r", eye), CAR_WHEEL_R.grip, eye, ARM);
+        poseSide("l", carWheelHand("l", eye), CAR_WHEEL_R.grip, eye, ARM);
+      } else {
+        poseSide("r", idleHand("r", eye), "relaxed", eye, ARM);
+        poseSide("l", idleHand("l", eye), "relaxed", eye, ARM);
+      }
     }
 
     // Bench events: a regrip switches the finger pose with a blend; grab and release follow held().
@@ -226,13 +465,30 @@
       if (type === "regrip" && data && P.poses[data.to]) sides.r.blend.set(P.poses[data.to].r.bones);
     }
 
-    function dispose() { cfg.scene.remove(cfg.hands); }
+    function dispose() {
+      cfg.scene.remove(cfg.hands);
+      for (const k in sleeveTextures) {
+        if (sleeveTextures[k] && typeof sleeveTextures[k].dispose === "function") sleeveTextures[k].dispose();
+      }
+    }
 
-    return { update: update, onEvent: onEvent, dispose: dispose };
+    return {
+      update: update,
+      onEvent: onEvent,
+      setSleeveStyle: setSleeveStyle,
+      getSleeveStyle: getSleeveStyle,
+      dispose: dispose
+    };
   }
 
   return {
     REGRIP_S: REGRIP_S,
+    BENCH_ARM: BENCH_ARM,
+    IDLE_SIDE_R: IDLE_SIDE_R,
+    BENCH_REST_R: BENCH_REST_R,
+    CAR_WHEEL_R: CAR_WHEEL_R,
+    SLEEVE_STYLES: SLEEVE_STYLES,
+    sleeveStyleForState: sleeveStyleForState,
     qmul: qmul, qrot: qrot, qslerp: qslerp, mirrorQuat: mirrorQuat,
     wristFromPart: wristFromPart,
     solveElbow: solveElbow,
