@@ -766,11 +766,13 @@ def build_main_sign(m, root):
     zf = 0.36                                   # face plane
 
     def box(bm):
-        gw.bm_box(bm, (cx, cy, 0.2), (w + 0.16, h + 0.16, 0.32), bevel=0.02, segs=1, uv_scale=1.0)
+        # The cabinet's front stops 6 cm behind the face (they were coplanar and flickered, PR17); the retainers
+        # close that gap around the face's edge.
+        gw.bm_box(bm, (cx, cy, 0.17), (w + 0.16, h + 0.16, 0.26), bevel=0.02, segs=1, uv_scale=1.0)
         # Face retainers: a raised frame around the face.
         for (x, y, sx, sy) in ((cx, cy + h / 2 + 0.03, w + 0.16, 0.1), (cx, cy - h / 2 - 0.03, w + 0.16, 0.1),
                                (cx - w / 2 - 0.03, cy, 0.1, h + 0.16), (cx + w / 2 + 0.03, cy, 0.1, h + 0.16)):
-            gw.bm_box(bm, (x, y, zf + 0.012), (sx, sy, 0.03), uv_scale=1.0)
+            gw.bm_box(bm, (x, y, zf - 0.018), (sx, sy, 0.09), uv_scale=1.0)
         # Standoff brackets (steel angles into the girts) above and below, a disconnect box and its conduit.
         for x in (cx - w / 2 + 0.8, cx - w / 6, cx + w / 6, cx + w / 2 - 0.8):
             for yb in (cy + h / 2 + 0.16, cy - h / 2 - 0.16):
@@ -795,18 +797,18 @@ def build_main_sign(m, root):
 
     # Logo: a navy square, a white H of three bars, a red strip bent across it like a formed part.
     lx, ly, ls = cx - w / 2 + 1.15, cy, 1.55
-    zl = zf + 0.004
+    zl = zf + 0.006
 
     def logo_navy(bm):
         pc.bm_quad(bm, (lx - ls / 2, ly - ls / 2, zl), (lx + ls / 2, ly - ls / 2, zl), (lx + ls / 2, ly + ls / 2, zl), (lx - ls / 2, ly + ls / 2, zl))
 
     def logo_white(bm):
-        z = zl + 0.002
+        z = zl + 0.006
         for (x0, x1, y0, y1) in ((-0.42, -0.22, -0.5, 0.5), (0.22, 0.42, -0.5, 0.5), (-0.22, 0.22, -0.08, 0.08)):
             pc.bm_quad(bm, (lx + x0, ly + y0, z), (lx + x1, ly + y0, z), (lx + x1, ly + y1, z), (lx + x0, ly + y1, z))
 
     def logo_red(bm):
-        z = zl + 0.004
+        z = zl + 0.012
         # A strip that runs flat, then bends down at 30 degrees: a stamped flange.
         pts = [(-0.7, -0.52), (0.05, -0.52), (0.62, -0.19), (0.62, -0.05), (0.02, -0.4), (-0.7, -0.4)]
         vs = [bm.verts.new(gw.g2b(lx + x, ly + y, z)) for x, y in pts]
@@ -818,10 +820,10 @@ def build_main_sign(m, root):
         o = pc.bm_obj(nm, fn, [m["paint"]], parent=root, smooth_angle=None)
         pc.tint(o, col)
     tx = cx + 1.0
-    t1 = pc.text_object("plant_lot_main_sign_text", "HALVORSEN", 0.92, m["paint"], (tx, cy - 0.12, zf + 0.004), (1, 0, 0), (0, 1, 0),
+    t1 = pc.text_object("plant_lot_main_sign_text", "HALVORSEN", 0.92, m["paint"], (tx, cy - 0.12, zf + 0.006), (1, 0, 0), (0, 1, 0),
                         depth=0.0, parent=root, max_width=w - 3.2)
     pc.tint(t1, C["blue"])
-    t2 = pc.text_object("plant_lot_main_sign_text_sub", "STAMPING, INC.", 0.4, m["paint"], (tx, cy - 0.78, zf + 0.004), (1, 0, 0), (0, 1, 0),
+    t2 = pc.text_object("plant_lot_main_sign_text_sub", "STAMPING, INC.", 0.4, m["paint"], (tx, cy - 0.78, zf + 0.006), (1, 0, 0), (0, 1, 0),
                         depth=0.0, parent=root, max_width=w - 3.2)
     pc.tint(t2, C["red"])
 
@@ -1771,6 +1773,12 @@ def write_contract(player, cars, poles, arrival):
         sets = ["night", "morning"] if c["name"] == arrival["car"] else c["sets"]
         car_boxes.append({"name": "col_" + c["name"], "center": [c["pos"][0], H / 2, c["pos"][2]], "half": [W / 2, H / 2, L / 2],
                           "yawDeg": c["yawDeg"], "sets": sets})
+    # Roger's own car (the garage car, parked on plant_lot_car_spot) blocks like the others (PR19). Its size is the
+    # garage car contract's; the drive builds its own walk strip, so the box stays in both sets.
+    with open(os.path.join(gw.REPO_ROOT, "assets", "garage_car.json")) as f:
+        gsize = json.load(f)["size"]
+    car_boxes.append({"name": "col_plant_lot_player_car", "center": [round(player[0], 3), gsize["height"] / 2, round(player[1], 3)],
+                      "half": [gsize["width"] / 2, gsize["height"] / 2, gsize["length"] / 2], "yawDeg": 0.0, "sets": ["night", "morning"]})
     # Close slots narrower than a person between neighbors in a row: the walker can slide into a 0.7 m slot and
     # wedge there (PR05). Each filler spans the gap over the length both cars share, for the sets both are in.
     fillers = []
@@ -1814,8 +1822,12 @@ def write_contract(player, cars, poles, arrival):
                           "plant_lot_sidewalk_joints", "plant_lot_curb_paint", "plant_lot_catch_basins", "plant_lot_wheel_stops",
                           "plant_lot_entrance_door", "plant_lot_grime", "plant_lot_weeds", "plant_lot_wall_stencil",
                           "plant_lot_car_shadows_night", "plant_lot_car_shadows_morning"],
-            "boxes": car_boxes + [{"name": "col_entrance_door_closed", "center": [0.0, 1.07, -0.035], "half": [0.46, 1.07, 0.03],
-                                   "dynamic": "plant_lot_entrance_door"}],
+            # The employee door stays shut in the lot (E at the door moves the story inside); open, it let the walker
+            # through the doorway into the strip behind the facade (PR19).
+            # The building itself is solid behind the facade: plant_lot_building_mass is skipped (its roof and units
+            # only show against the sky), so without this the walker went round the east corner into the wall (PR19).
+            "boxes": car_boxes + [{"name": "col_entrance_door_closed", "center": [0.0, 1.07, -0.035], "half": [0.46, 1.07, 0.03]},
+                                  {"name": "col_plant_building", "center": [(FX0 + FX1) / 2, 1.0, -1.65], "half": [(FX1 - FX0) / 2, 1.0, 1.35]}],
             "footprints": ["plant_lot_block_wall", "plant_lot_poles", "plant_lot_picnic_table"],
         },
         "lights": {"poles": [[p[0], 8.15, p[1]] for p in poles], "note": "Empties plant_lot_pole_light_*, plant_lot_wall_light_*, plant_lot_door_light_lamp"},

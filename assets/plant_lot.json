@@ -1516,6 +1516,24 @@
     ]
    },
    {
+    "name": "col_plant_lot_player_car",
+    "center": [
+     -20.95,
+     0.6925,
+     23.45
+    ],
+    "half": [
+     0.845,
+     0.6925,
+     2.21
+    ],
+    "yawDeg": 0.0,
+    "sets": [
+     "night",
+     "morning"
+    ]
+   },
+   {
     "name": "col_gap_plant_lot_parked_1_plant_lot_parked_2",
     "center": [
      -30.413,
@@ -1804,8 +1822,20 @@
      0.46,
      1.07,
      0.03
+    ]
+   },
+   {
+    "name": "col_plant_building",
+    "center": [
+     -5.0,
+     1.0,
+     -1.65
     ],
-    "dynamic": "plant_lot_entrance_door"
+    "half": [
+     51.0,
+     1.0,
+     1.35
+    ]
    }
   ],
   "footprints": [

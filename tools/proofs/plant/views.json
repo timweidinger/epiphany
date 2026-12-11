@@ -269,6 +269,61 @@
    "yaw": 0.0,
    "pitch": -0.12,
    "focus": 3
+  },
+  "25_sign_drive_in_road": {
+   "pos": [
+    50,
+    1.15,
+    51.9
+   ],
+   "yaw": 0.845,
+   "pitch": 0.08,
+   "focus": 78,
+   "perch": true
+  },
+  "26_sign_drive_in_gate": {
+   "pos": [
+    40,
+    1.15,
+    40
+   ],
+   "yaw": 0.88,
+   "pitch": 0.1,
+   "focus": 62,
+   "perch": true
+  },
+  "27_sign_drive_in_aisle": {
+   "pos": [
+    25,
+    1.15,
+    29.85
+   ],
+   "yaw": 0.84,
+   "pitch": 0.14,
+   "focus": 44,
+   "perch": true
+  },
+  "28_sign_oblique": {
+   "pos": [
+    12,
+    1.66,
+    4
+   ],
+   "yaw": 1.39,
+   "pitch": 0.28,
+   "focus": 20,
+   "perch": true
+  },
+  "29_sign_below": {
+   "pos": [
+    -8,
+    1.66,
+    1.4
+   ],
+   "yaw": 0.0,
+   "pitch": 1.0,
+   "focus": 8,
+   "perch": true
   }
  },
  "plant_entrance": {

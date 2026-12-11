@@ -27,6 +27,11 @@
       // Meshes that move, change or get hidden stay out of the static batches (merging joins every mesh that
       // shares a material, so a batch would carry them along).
       keepSeparate: ["plant_lot_car_shadows_night", "plant_lot_car_shadows_morning"],
+      // The main sign's stacked layers (face, logo, lettering) sit millimeters apart; at 50 to 100 m the depth buffer
+      // cannot tell them apart and they flickered through each other (PR17). Each keeps its own material, drawn
+      // with a polygon offset per layer, so the order holds at any distance.
+      decalLayers: { plant_lot_main_sign_face: 1, plant_lot_main_sign_logo: 2, plant_lot_main_sign_text: 2,
+        plant_lot_main_sign_text_sub: 2, plant_lot_main_sign_logo_h: 3, plant_lot_main_sign_logo_strip: 4 },
       // The drive home: with the morning lot, the road east to the red light loads too, and the view reaches further.
       road: Object.freeze({ glb: "assets/plant_road.glb", contract: "assets/plant_road.json", far: 700, keepSeparate: ["plant_road_signal"] })
     }),
@@ -778,9 +783,21 @@
         // Everything but the doors (hinge Empties carry an open angle) and the space's keepSeparate nodes is static:
         // batch it by material.
         const keep = new Set(def.keepSeparate || []);
+        const layers = def.decalLayers || {};
         spaceRoot.traverse(function (o) {
           const u = o.userData || {};
-          if (u.openDeg !== undefined || u.openYawDeg !== undefined || keep.has(o.name)) u.noMerge = true;
+          if (u.openDeg !== undefined || u.openYawDeg !== undefined || keep.has(o.name) || layers[o.name]) u.noMerge = true;
+          const k = layers[o.name];
+          if (!k) return;
+          o.traverse(function (c) {
+            if (!c.isMesh) return;
+            const m = c.material.clone();
+            m.polygonOffset = true;
+            m.polygonOffsetFactor = -k;
+            m.polygonOffsetUnits = -2 * k;
+            owned.mats.add(m);
+            c.material = m;
+          });
         });
         // Contact shadows are baked per car set; show the one for this time of day.
         const shadowsOff = spaceRoot.getObjectByName(lightKey === "morning" ? "plant_lot_car_shadows_night" : "plant_lot_car_shadows_morning");
