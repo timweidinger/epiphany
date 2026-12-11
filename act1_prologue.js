@@ -360,9 +360,11 @@
       if (b.upperarm01_r) b.upperarm01_r.rotation.x = s * 0.6;
     }
     // Who is talking: the others turn their heads to the speaker; a line to Roger turns everyone to the player.
-    const SPEAKER = { Stan: "stan", Devon: "devon", Marek: "marek", Hector: "hector", "Glen Whitlock": "glen", "Dale Pruitt": "dale", "Linda Marsh": "linda" };
-    // Where a character's line is heard from (game.html's opts.at): the speaker's head, following them as they move.
+    const SPEAKER = { "Stan Dombrowski": "stan", "Devon Price": "devon", "Marek Nowak": "marek", "Hector Ruiz": "hector", "Glen Whitlock": "glen", "Dale Pruitt": "dale", "Linda Marsh": "linda" };
+    // Where a crew line is heard from (game.html's opts.at): the speaker's head, following them as they move. Only the
+    // locker room talk and the all-hands reactions (epi-narrator's mix); the manager, the PA and the office stay centered.
     function voiceAt(id) {
+      if (!/^v_(lk|ah)_/.test(id) || /^v_ah_mgr_/.test(id)) return null;
       const line = STORY.LINES[id], sp = line && local.people && local.people[SPEAKER[line.speaker]];
       if (!sp) return null;
       const v = new THREE.Vector3();
@@ -376,6 +378,7 @@
       Object.keys(ppl).forEach(function (k) {
         const g = ppl[k];
         if (k === "dale" && local.dalePinned) return; // walking over to Roger
+      if (id === "v_pa_allhands") return; // the PA is not Dale in the room
         if (g.getWorldPosition(new THREE.Vector3()).distanceTo(spAt) > 9) return; // out of earshot
         g.userData.lookAt = toRoger ? "player" : g === sp ? (g.userData.center || null) : sp;
       });
@@ -594,7 +597,12 @@
         // Changed, in the same hallway: only the clock's time moves on (a resumed save mounts the hallway).
         clockText = hhmm(ctx.getState().clockMin);
         if (!resume && space && space.id === "plant_entrance") drawClock();
-        else enterSpace("plant_entrance");
+        else enterSpace("plant_entrance", function () {
+          // A resumed save starts where the change left him: at his locker (epi-plant's mark), not at the lot door.
+          if (!node("plant_entrance_locker_stand")) return;
+          const st = wp("plant_entrance_locker_stand"), ck = wp("plant_entrance_time_clock");
+          FP().setPose({ x: st.x, z: st.z, yaw: yawTo(st, ck), pitch: 0 });
+        });
       } else if (isPress(id)) {
         // Three short runs; the cut between runs is the fade the last bracket starts (the clock jumps under it).
         local.moved = 0; local.running = true; local.carrying = false;
@@ -636,9 +644,10 @@
       } else if (id === "clear_locker") {
         local.bagged = false; local.saidBadge = false;
         enterSpace("plant_entrance", function () {
-          const d = wp("plant_entrance_door_floor"), sp = space.mount.spawn, lk = wp("plant_entrance_locker");
+          const d = wp("plant_entrance_door_floor"), sp = space.mount.spawn;
           const at = { x: d.x + (sp.x - d.x) * 0.25, z: d.z + (sp.z - d.z) * 0.25 }; // just inside the door from the floor
-          FP().setPose({ x: at.x, z: at.z, yaw: yawTo(at, lk), pitch: 0 });
+          // Facing up the corridor, away from the floor doors (the locker room is off it; the arrow leads there).
+          FP().setPose({ x: at.x, z: at.z, yaw: yawTo(at, sp), pitch: 0 });
         });
       } else if (id === "to_car") {
         enterSpace("plant_lot", function () {
