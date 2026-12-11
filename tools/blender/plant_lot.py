@@ -104,6 +104,299 @@ def glow_material(name, image, color, strength):
     return mat
 
 
+def set_matte_foliage(mat, roughness=0.96, specular_ior_level=0.10):
+    """Ensure foliage, grass, and treeline materials stay dead matte under headlights and sodium lamps."""
+    bsdf = next(n for n in mat.node_tree.nodes if n.type == "BSDF_PRINCIPLED")
+    bsdf.inputs["Roughness"].default_value = roughness
+    bsdf.inputs["Metallic"].default_value = 0.0
+    if "Specular IOR Level" in bsdf.inputs:
+        bsdf.inputs["Specular IOR Level"].default_value = specular_ior_level
+    return mat
+
+
+class _GlyphCache:
+    """Rasterizes Liberation Sans glyphs via Blender's font curve mesh into 2x supersampled alpha masks."""
+
+    def __init__(self, cap_px=48, ss=2):
+        self.cap_px = cap_px
+        self.ss = ss
+        self._cache = {}
+        self._ref_w = {}
+
+    def _font_width(self, text, bold, condensed):
+        cu = bpy.data.curves.new("_pl_gw_c", "FONT")
+        cu.body = text
+        cu.font = pc.font(bold, condensed)
+        cu.size = 1.0
+        cu.resolution_u = 2
+        tmp = bpy.data.objects.new("_pl_gw_o", cu)
+        bpy.context.scene.collection.objects.link(tmp)
+        dg = bpy.context.evaluated_depsgraph_get()
+        me = bpy.data.meshes.new_from_object(tmp.evaluated_get(dg))
+        bpy.data.objects.remove(tmp)
+        bpy.data.curves.remove(cu)
+        n = len(me.vertices)
+        if n == 0:
+            bpy.data.meshes.remove(me)
+            return 0.0
+        co = np.empty(n * 3, dtype=np.float32)
+        me.vertices.foreach_get("co", co)
+        bpy.data.meshes.remove(me)
+        xs = co.reshape(-1, 3)[:, 0]
+        return float(xs.max() - xs.min())
+
+    def get(self, ch, bold=True, condensed=False):
+        key = (ch, bold, condensed)
+        if key in self._cache:
+            return self._cache[key]
+        fk = (bold, condensed)
+        if fk not in self._ref_w:
+            self._ref_w[fk] = self._font_width("II", bold, condensed)
+        adv = max(0.22, self._font_width("I" + ch + "I", bold, condensed) - self._ref_w[fk])
+        if ch == " ":
+            res = (None, 0.0, 0.0, adv)
+            self._cache[key] = res
+            return res
+        cu = bpy.data.curves.new("_pl_gl_c", "FONT")
+        cu.body = ch
+        cu.font = pc.font(bold, condensed)
+        cu.size = 1.0
+        cu.resolution_u = 4
+        tmp = bpy.data.objects.new("_pl_gl_o", cu)
+        bpy.context.scene.collection.objects.link(tmp)
+        dg = bpy.context.evaluated_depsgraph_get()
+        me = bpy.data.meshes.new_from_object(tmp.evaluated_get(dg))
+        bpy.data.objects.remove(tmp)
+        bpy.data.curves.remove(cu)
+        me.calc_loop_triangles()
+        nv, nt = len(me.vertices), len(me.loop_triangles)
+        if nv == 0 or nt == 0:
+            bpy.data.meshes.remove(me)
+            res = (None, 0.0, 0.0, adv)
+            self._cache[key] = res
+            return res
+        co = np.empty(nv * 3, dtype=np.float32)
+        me.vertices.foreach_get("co", co)
+        co = co.reshape(-1, 3)
+        tris = np.empty(nt * 3, dtype=np.int32)
+        me.loop_triangles.foreach_get("vertices", tris)
+        tris = tris.reshape(-1, 3)
+        bpy.data.meshes.remove(me)
+        scale = self.cap_px * self.ss
+        xy = co[:, :2] * scale
+        minx = (int(math.floor(xy[:, 0].min())) - self.ss) // self.ss * self.ss
+        miny = (int(math.floor(xy[:, 1].min())) - self.ss) // self.ss * self.ss
+        maxx = ((int(math.ceil(xy[:, 0].max())) + 2 * self.ss - 1) // self.ss) * self.ss
+        maxy = ((int(math.ceil(xy[:, 1].max())) + 2 * self.ss - 1) // self.ss) * self.ss
+        W, H = max(self.ss, maxx - minx), max(self.ss, maxy - miny)
+        buf = np.zeros((H, W), dtype=np.uint8)
+        for t in tris:
+            x0, y0 = xy[t[0]]
+            x1, y1 = xy[t[1]]
+            x2, y2 = xy[t[2]]
+            bx0 = max(0, int(math.floor(min(x0, x1, x2))) - minx)
+            bx1 = min(W - 1, int(math.ceil(max(x0, x1, x2))) - minx)
+            by0 = max(0, int(math.floor(min(y0, y1, y2))) - miny)
+            by1 = min(H - 1, int(math.ceil(max(y0, y1, y2))) - miny)
+            if bx1 < bx0 or by1 < by0:
+                continue
+            gx = np.arange(bx0, bx1 + 1, dtype=np.float32)[None, :] + (minx + 0.5)
+            gy = np.arange(by0, by1 + 1, dtype=np.float32)[:, None] + (miny + 0.5)
+            e0 = (gx - x0) * (y1 - y0) - (gy - y0) * (x1 - x0)
+            e1 = (gx - x1) * (y2 - y1) - (gy - y1) * (x2 - x1)
+            e2 = (gx - x2) * (y0 - y2) - (gy - y2) * (x0 - x2)
+            inside = ((e0 >= 0) & (e1 >= 0) & (e2 >= 0)) | ((e0 <= 0) & (e1 <= 0) & (e2 <= 0))
+            buf[by0:by1 + 1, bx0:bx1 + 1] |= inside
+        aa = buf.reshape(H // self.ss, self.ss, W // self.ss, self.ss).mean(axis=(1, 3)).astype(np.float32)
+        aa = aa[::-1].copy()
+        res = (aa, minx / scale, maxy / scale, adv)
+        self._cache[key] = res
+        return res
+
+    def measure(self, text, px_h, bold=True, condensed=False):
+        return sum(self.get(ch, bold, condensed)[3] for ch in text) * px_h
+
+    def draw(self, img, text, x, y_base, px_h, color, bold=True, condensed=False, align="center", max_w=None):
+        tot_w = self.measure(text, px_h, bold, condensed)
+        sx = 1.0
+        if max_w is not None and tot_w > max_w and tot_w > 1e-4:
+            sx = max_w / tot_w
+            tot_w = max_w
+        cx = x - tot_w * 0.5 if align == "center" else (x - tot_w if align == "right" else x)
+        H, W = img.shape[:2]
+        col = np.asarray(color, dtype=np.float32)
+        for ch in text:
+            aa, x_off, y_top, adv = self.get(ch, bold, condensed)
+            if aa is not None:
+                gh, gw_ = aa.shape
+                tw = max(1, int(round(gw_ * (px_h / self.cap_px) * sx)))
+                th = max(1, int(round(gh * (px_h / self.cap_px))))
+                dx0 = int(round(cx + x_off * px_h * sx))
+                dy0 = int(round(y_base - y_top * px_h))
+                ys = np.linspace(0, gh - 1, th, dtype=np.float32)
+                xs = np.linspace(0, gw_ - 1, tw, dtype=np.float32)
+                y0, x0 = np.floor(ys).astype(np.int32), np.floor(xs).astype(np.int32)
+                y1, x1 = np.minimum(y0 + 1, gh - 1), np.minimum(x0 + 1, gw_ - 1)
+                fy, fx = (ys - y0)[:, None], (xs - x0)[None, :]
+                sub = (aa[y0][:, x0] * (1.0 - fx) + aa[y0][:, x1] * fx) * (1.0 - fy) + (
+                    aa[y1][:, x0] * (1.0 - fx) + aa[y1][:, x1] * fx
+                ) * fy
+                ix0, iy0, ix1, iy1 = max(0, dx0), max(0, dy0), min(W, dx0 + tw), min(H, dy0 + th)
+                if ix1 > ix0 and iy1 > iy0:
+                    a = sub[iy0 - dy0:iy1 - dy0, ix0 - dx0:ix1 - dx0, None]
+                    img[iy0:iy1, ix0:ix1] = img[iy0:iy1, ix0:ix1] * (1.0 - a) + col * a
+            cx += adv * px_h * sx
+
+
+_LOT_GLYPHS = None
+
+
+def lot_glyphs():
+    global _LOT_GLYPHS
+    if _LOT_GLYPHS is None:
+        _LOT_GLYPHS = _GlyphCache(cap_px=48, ss=2)
+    return _LOT_GLYPHS
+
+
+def brushed_metal_images(size=256, seed=33):
+    """Fine horizontal brushed aluminum/stainless texture: (color, orm, normal)."""
+    fine = np.repeat(gw.fbm((size, 16), 32, seed, 3, periodic=True), size // 16, axis=1)[:, :size]
+    micro = gw.fbm((size, size), 96, seed + 5, 2, periodic=True)
+    smudge = gw.fbm((size, size), 5, seed + 9, 3, periodic=True)
+    lum = np.clip(0.74 + 0.09 * (fine - 0.5) + 0.05 * (micro - 0.5) - 0.07 * np.clip(smudge - 0.55, 0, 1), 0.45, 0.92)
+    col = np.stack([lum * 0.98, lum * 0.99, lum], -1).astype(np.float32)
+    orm = np.ones((size, size, 3), dtype=np.float32)
+    orm[:, :, 1] = np.clip(0.28 + 0.14 * (fine - 0.5) + 0.14 * np.clip(smudge - 0.5, 0, 1), 0.18, 0.55)
+    orm[:, :, 2] = 0.90
+    nrm = gw.height_to_normal(fine * 0.00045 + micro * 0.0002, 1.0)
+    return col, orm, nrm
+
+
+def weathered_brick_images(size=512, seed=47):
+    """Running-bond Michigan red-brown industrial brick with weathered mortar joints."""
+    cols_n, rows_n = 8, 16
+    yy, xx = np.mgrid[0:size, 0:size].astype(np.float32) / size
+    row = np.floor(yy * rows_n)
+    ux = (xx * cols_n + (row % 2) * 0.5) % cols_n
+    col_id = np.floor(ux)
+    fx = ux - col_id
+    fy = (yy * rows_n) - row
+    jx = 0.045
+    jy = 0.10
+    joint = np.clip(np.maximum(1.0 - np.minimum(fx, 1.0 - fx) / jx, 1.0 - np.minimum(fy, 1.0 - fy) / jy), 0.0, 1.0)
+    hval = ((col_id * 17.3 + row * 31.7) % 1.0)
+    n_lo = gw.fbm((size, size), 6, seed, 4, periodic=True)
+    n_hi = gw.fbm((size, size), 80, seed + 3, 3, periodic=True)
+    # Mix of weathered Michigan clay-red, brown-russet, and muted clinker brick tones.
+    r = 0.34 + 0.08 * np.sin(hval * 19.0) + 0.05 * (n_lo - 0.5)
+    g = 0.19 + 0.04 * np.sin(hval * 23.0 + 1.2) + 0.03 * (n_lo - 0.5)
+    b = 0.15 + 0.03 * np.sin(hval * 29.0 + 2.4) + 0.02 * (n_lo - 0.5)
+    brick_rgb = np.stack([r, g, b], -1) * (0.86 + 0.20 * n_hi[:, :, None])
+    mortar_rgb = np.array([0.44, 0.42, 0.39], dtype=np.float32) * (0.88 + 0.16 * n_hi[:, :, None])
+    col = brick_rgb * (1.0 - joint[:, :, None]) + mortar_rgb * joint[:, :, None]
+    col = np.clip(col, 0.05, 0.92).astype(np.float32)
+    orm = np.ones((size, size, 3), dtype=np.float32)
+    orm[:, :, 0] = 1.0 - 0.35 * joint
+    orm[:, :, 1] = np.clip(0.86 + 0.08 * (n_hi - 0.5) + 0.06 * joint, 0.78, 0.98)
+    orm[:, :, 2] = 0.0
+    height = -0.004 * joint + (n_hi - 0.5) * 0.0012
+    nrm = gw.height_to_normal(height, 1.0)
+    return col, orm, nrm
+
+
+def monument_sign_image(wpx=1024, hpx=384, seed=71):
+    """Backlit acrylic face for HALVORSEN STAMPING CO. - PLANT 2 monument sign."""
+    yy, xx = np.mgrid[0:hpx, 0:wpx].astype(np.float32)
+    u, v = xx / wpx, yy / hpx
+    # Warm cream backlit acrylic with subtle dual-tube glow falloff and edge dirt.
+    lum = 0.80 + 0.14 * np.exp(-((v - 0.34) / 0.26) ** 2) + 0.12 * np.exp(-((v - 0.72) / 0.24) ** 2)
+    lum *= 0.82 + 0.18 * np.clip(np.minimum(u, 1.0 - u) / 0.08, 0.0, 1.0)
+    lum *= 0.86 + 0.14 * np.clip(np.minimum(v, 1.0 - v) / 0.10, 0.0, 1.0)
+    grime = gw.fbm((hpx, wpx), 24, seed, 3)
+    bottom = np.clip((v - 0.86) / 0.14, 0.0, 1.0)
+    lum *= (0.95 + 0.05 * grime) * (1.0 - 0.22 * bottom)
+    img = np.stack([lum * 0.97, lum * 0.94, lum * 0.87], -1).astype(np.float32)
+
+    navy = np.array([0.09, 0.18, 0.38], dtype=np.float32)
+    red = np.array([0.62, 0.13, 0.11], dtype=np.float32)
+    charcoal = np.array([0.16, 0.17, 0.18], dtype=np.float32)
+    white = np.array([0.94, 0.93, 0.89], dtype=np.float32)
+
+    # Outer inset border frame
+    img[16:24, 24:wpx - 24] = navy
+    img[hpx - 24:hpx - 16, 24:wpx - 24] = navy
+    img[16:hpx - 16, 24:32] = navy
+    img[16:hpx - 16, wpx - 32:wpx - 24] = navy
+
+    # Left stamped-H company badge matching main building sign
+    img[58:234, 58:226] = navy
+    # White H
+    img[84:204, 88:114] = white
+    img[84:204, 170:196] = white
+    img[132:156, 114:170] = white
+    # Red stamped flange stripe across bottom of badge
+    img[186:206, 72:162] = red
+    for dx in range(52):
+        y0 = int(186 + dx * 0.45)
+        img[y0:y0 + 18, 162 + dx:163 + dx] = red
+
+    # Horizontal red divider rule
+    img[244:258, 250:wpx - 52] = red
+
+    gc = lot_glyphs()
+    gc.draw(img, "HALVORSEN", 618, 146, 98, navy, bold=True, align="center", max_w=700)
+    gc.draw(img, "STAMPING CO.", 618, 224, 62, navy, bold=True, align="center", max_w=680)
+    gc.draw(img, "PLANT 2  -  AUTOMOTIVE STAMPING", 512, 316, 40, charcoal, bold=True, align="center", max_w=900)
+    gc.draw(img, "RECEIVING & EMPLOYEE ENTRANCE", 512, 352, 22, red, bold=True, align="center", max_w=780)
+    return np.clip(img[::-1].copy(), 0.0, 1.0)
+
+
+def road_signs_atlas(size=512):
+    """2-panel MUTCD roadside sign atlas: left = SPEED LIMIT 35, right = SIGNAL AHEAD diamond."""
+    img = np.ones((size, size, 3), dtype=np.float32) * 0.90
+    half = size // 2
+    ink = np.array([0.07, 0.07, 0.07], dtype=np.float32)
+    yel = np.array([0.88, 0.68, 0.10], dtype=np.float32)
+    red = np.array([0.78, 0.14, 0.10], dtype=np.float32)
+    grn = np.array([0.12, 0.56, 0.24], dtype=np.float32)
+    amb = np.array([0.88, 0.62, 0.08], dtype=np.float32)
+    grime = gw.fbm((size, size), 18, 93, 3)
+
+    # Left half: SPEED LIMIT 35 (white reflective plate, black border)
+    left = img[:, :half]
+    left[:, :] = np.array([0.89, 0.89, 0.86], dtype=np.float32) * (0.94 + 0.06 * grime[:, :half, None])
+    b = 14
+    left[b:b + 10, b:half - b] = ink
+    left[size - b - 10:size - b, b:half - b] = ink
+    left[b:size - b, b:b + 10] = ink
+    left[b:size - b, half - b - 10:half - b] = ink
+    gc = lot_glyphs()
+    gc.draw(left, "SPEED", half // 2, 118, 56, ink, bold=True, align="center", max_w=half - 52)
+    gc.draw(left, "LIMIT", half // 2, 184, 56, ink, bold=True, align="center", max_w=half - 52)
+    gc.draw(left, "35", half // 2, 396, 182, ink, bold=True, align="center", max_w=half - 44)
+    gc.draw(left, "M.P.H.", half // 2, 466, 30, ink, bold=True, align="center", max_w=half - 64)
+
+    # Right half: SIGNAL AHEAD diamond (yellow warning face with true inset diamond border, signal icon & text).
+    right = img[:, half:]
+    right[:, :] = yel[None, None, :] * (0.93 + 0.07 * grime[:, half:, None])
+    yy, xx = np.mgrid[0:size, 0:half].astype(np.float32)
+    cx = half * 0.5
+    cy = size * 0.5
+    # Manhattan distance normalized to the diamond boundary (0 at center, 1 at diamond edge).
+    d_diam = np.abs(xx - cx) / cx + np.abs(yy - cy) / cy
+    border_mask = (d_diam >= 0.88) & (d_diam <= 0.94)
+    right[border_mask] = ink
+    # Signal housing icon in upper center (fits well inside the diamond)
+    icx = half // 2
+    right[106:262, icx - 28:icx + 28] = ink
+    for (ly, lcol) in ((136, red), (184, amb), (232, grn)):
+        mask = (xx - icx) ** 2 + (yy - ly) ** 2 <= 18 ** 2
+        right[mask] = lcol
+    gc.draw(right, "SIGNAL", icx, 326, 36, ink, bold=True, align="center", max_w=half - 96)
+    gc.draw(right, "AHEAD", icx, 370, 36, ink, bold=True, align="center", max_w=half - 116)
+    return np.clip(img[::-1].copy(), 0.0, 1.0)
+
+
 def build_materials():
     m = {}
     m["asphalt"] = gw.ph_material("pl_asphalt", "asphalt_02", 1024, vertex_color=True)
@@ -126,8 +419,18 @@ def build_materials():
     m["puddle"] = gw.pbr_material("pl_puddle", base=(0.012, 0.012, 0.013), roughness=0.04)
     m["chainlink"] = gw.pbr_material("pl_chainlink_cutout", color=gw.np_image("pl_chainlink_color", chainlink_image(256)),
                                      roughness=0.45, metallic=1.0, alpha=True, double_sided=True)
-    m["grass"] = gw.ph_material("pl_grass", "aerial_grass_rock", 512, vertex_color=True,
-                                tint=(0.62, 0.66, 0.52))
+    # Matte Michigan grass: clamp ORM roughness to 0.94..0.98 and cut specular IOR level so lamps never create plastic glare.
+    g_col = gw.load_np(gw.ph_tex("aerial_grass_rock", "diff"), 512, "sRGB") * np.array([0.62, 0.66, 0.52], dtype=np.float32)
+    g_nrm = gw.load_np(gw.ph_tex("aerial_grass_rock", "nor_gl"), 512, "Non-Color")
+    g_arm = gw.load_np(gw.ph_tex("aerial_grass_rock", "arm"), 512, "Non-Color")
+    g_arm[:, :, 1] = np.clip(0.94 + 0.04 * g_arm[:, :, 1], 0.94, 0.98)
+    g_arm[:, :, 2] = 0.0
+    m["grass"] = set_matte_foliage(
+        gw.pbr_material("pl_grass", color=gw.np_image("pl_grass_color", g_col, "sRGB"),
+                        normal=gw.np_image("pl_grass_normal", g_nrm, "Non-Color"),
+                        orm=gw.np_image("pl_grass_orm", g_arm, "Non-Color"), vertex_color=True),
+        roughness=0.96, specular_ior_level=0.10,
+    )
     m["wireglass"] = gw.pbr_material("pl_wireglass", color=gw.np_image("pl_wireglass_color", wireglass_image(256)),
                                      roughness=0.08, alpha=True)
     m["sodium"] = gw.pbr_material("pl_lens_sodium", base=(0.9, 0.7, 0.45), roughness=0.3,
@@ -136,6 +439,41 @@ def build_materials():
                                    (1.0, 0.78, 0.5), 0.32)
     m["warm_lens"] = gw.pbr_material("pl_lens_warm", base=(0.95, 0.9, 0.8), roughness=0.2,
                                      emission=(1.0, 0.8, 0.55), emission_strength=4.0)
+    # Brushed aluminum/stainless steel for door kick plate, hardware, ash urns, and trim.
+    bm_col, bm_orm, bm_nrm = brushed_metal_images(256)
+    m["brushed_metal"] = gw.pbr_material("pl_brushed_metal", color=gw.np_image("pl_brushed_color", bm_col),
+                                         normal=gw.np_image("pl_brushed_normal", bm_nrm, "Non-Color"),
+                                         orm=gw.np_image("pl_brushed_orm", bm_orm, "Non-Color"))
+    # Spangled galvanized steel for smokers' bench and exhaust stacks.
+    m["galv"] = gw.galvanized_material("pl_galv_steel", size=512, seed=19, cells=40, base=0.58, rust=0.06)
+    # Oxidized matte-zinc galvanized steel for highway W-beam guardrails (reads crisp silvery-gray even in shade).
+    gr_n = gw.fbm((256, 256), 24, 53, 3, periodic=True)
+    gr_col = np.stack([0.56 + 0.10 * (gr_n - 0.5)] * 3, -1).astype(np.float32) * np.array([0.98, 0.99, 1.0], dtype=np.float32)
+    gr_orm = np.ones((256, 256, 3), dtype=np.float32)
+    gr_orm[:, :, 1] = np.clip(0.56 + 0.12 * (gr_n - 0.5), 0.46, 0.72)
+    gr_orm[:, :, 2] = 0.52
+    m["guardrail"] = gw.pbr_material("pl_guardrail_zinc", color=gw.np_image("pl_guardrail_color", gr_col),
+                                     orm=gw.np_image("pl_guardrail_orm", gr_orm, "Non-Color"), double_sided=True)
+    # Weathered cast iron for recessed storm-drain grates and catch-basin frames.
+    m["cast_iron"] = gw.pbr_material("pl_cast_iron", base=(0.085, 0.078, 0.072), roughness=0.68, metallic=0.72, vertex_color=True)
+    # Weathered running-bond Michigan brick for the illuminated monument sign base.
+    br_col, br_orm, br_nrm = weathered_brick_images(512)
+    m["brick"] = gw.pbr_material("pl_brick", color=gw.np_image("pl_brick_color", br_col),
+                                 normal=gw.np_image("pl_brick_normal", br_nrm, "Non-Color"),
+                                 orm=gw.np_image("pl_brick_orm", br_orm, "Non-Color"), vertex_color=True)
+    set_matte_foliage(m["brick"], roughness=0.90, specular_ior_level=0.16)
+    # Warm interior vestibule & security guard booth window glow.
+    m["vestibule_glow"] = gw.pbr_material("pl_vestibule_glow", base=(0.24, 0.21, 0.16), roughness=0.85,
+                                          emission=(1.0, 0.86, 0.64), emission_strength=1.45)
+    # Tinted booth window glass (semi-transparent dark glazing showing warm interior room depth).
+    bg_rgba = np.zeros((64, 64, 4), dtype=np.float32)
+    bg_rgba[:, :, :3] = np.array([0.05, 0.07, 0.09], dtype=np.float32)
+    bg_rgba[:, :, 3] = 0.26
+    m["booth_glass"] = gw.pbr_material("pl_booth_glass", color=gw.np_image("pl_booth_glass_color", bg_rgba),
+                                       roughness=0.08, metallic=0.14, alpha=True, double_sided=True)
+    # Red aviation warning beacon for distant water tower and industrial stacks.
+    m["red_beacon"] = gw.pbr_material("pl_red_beacon", base=(0.6, 0.06, 0.04), roughness=0.25,
+                                      emission=(1.0, 0.10, 0.05), emission_strength=5.5)
     return m
 
 
@@ -173,8 +511,8 @@ def wireglass_image(size):
     g = np.minimum(np.abs(((xx * 8) % 1.0) - 0.5), np.abs(((yy * 8) % 1.0) - 0.5))
     wire = np.clip((0.06 - (0.5 - g)) * 30.0, 0, 1)
     rgba = np.zeros((size, size, 4), dtype=np.float32)
-    rgba[:, :, :3] = 0.05 + 0.45 * wire[:, :, None]
-    rgba[:, :, 3] = 0.42 + 0.5 * wire
+    rgba[:, :, :3] = 0.04 + 0.48 * wire[:, :, None]
+    rgba[:, :, 3] = 0.30 + 0.58 * wire
     return rgba
 
 
@@ -191,7 +529,12 @@ def fiberglass_image(size):
 # ---------------------------------------------------------------------------
 # Ground
 # ---------------------------------------------------------------------------
-BASINS = [(-20.0, (ROW_A[1] + ROW_B[0]) / 2), (12.0, (ROW_C[1] + ROW_D[0]) / 2)]
+BASINS = [
+    (-20.0, (ROW_A[1] + ROW_B[0]) / 2),
+    (-4.5, (ROW_A[1] + ROW_B[0]) / 2),
+    (12.0, (ROW_C[1] + ROW_D[0]) / 2),
+    (26.0, (ROW_C[1] + ROW_D[0]) / 2),
+]
 LOW_SPOTS = [(-31.0, 30.5, 2.2), (4.0, 12.6, 1.6), (-9.0, 37.5, 2.6), (25.0, 10.8, 1.9)]
 
 
@@ -221,8 +564,12 @@ def build_asphalt(m, root):
     tone = 0.86 + 0.22 * (n1 - 0.5)
     for z0, z1 in ((ROW_A[1], ROW_B[0]), (ROW_C[1], ROW_D[0])):
         zc = (z0 + z1) / 2
-        for off in (-1.6, 1.6):
-            tone *= 1.0 - 0.10 * np.exp(-((Z - zc - off) ** 2) / 0.6)
+        for off in (-1.65, -0.45, 0.45, 1.65):
+            tone *= 1.0 - 0.11 * np.exp(-((Z - zc - off) ** 2) / 0.45)
+    # Subtle dual tire-wear tracks turning out toward the exit drive lane.
+    drive_xc = (DRIVE_X[0] + DRIVE_X[1]) / 2
+    for xoff in (-0.82, 0.82):
+        tone *= 1.0 - 0.13 * np.exp(-((X - drive_xc - xoff) ** 2) / 0.35) * np.clip((Z - 28.0) / 4.0, 0.0, 1.0)
     tone *= 1.0 - 0.12 * np.exp(-((Z - SIDEWALK_Z) ** 2) / 0.8)
     wet = np.zeros_like(X)
     for bx, bz in BASINS:
@@ -330,26 +677,43 @@ def build_stall_lines(m, root):
 
 
 def build_wheel_stops(m, root):
-    def one(bm):
-        gw.bm_box(bm, (0, 0.065, 0), (1.83, 0.13, 0.15), bevel=0.02, segs=1, uv_scale=1.0)
-        gw.bm_box(bm, (0, 0.03, 0.08), (1.83, 0.06, 0.03), bevel=0.008, segs=1, uv_scale=1.0)
+    """Trapezoidal precast concrete wheel stops with recessed anchor pin holes across all parking rows."""
 
-    src = pc.bm_obj("_wheel_stop_src", one, [m["concrete"]], smooth_angle=30)
+    def one(bm):
+        # Swept trapezoidal precast concrete curb: 1.83 m long, 0.18 m base, 0.11 m top, 0.135 m high.
+        L = 1.83
+        prof = [(-0.09, -0.015), (0.09, -0.015), (0.068, 0.115), (0.048, 0.135), (-0.048, 0.135), (-0.068, 0.115)]
+        gw.bm_sweep(bm, [(-L / 2, 0.0, 0.0), (L / 2, 0.0, 0.0)], prof, (0, 1, 0), closed_profile=True, uv_scale=1.0)
+        # Dual recessed anchor pin holes with dark rebar cap washers on the top face.
+        for px in (-0.56, 0.56):
+            gw.bm_cyl(bm, (px, 0.132, 0.0), (px, 0.141, 0.0), 0.022, segs=10, uv_scale=1.0)
+
+    src = pc.bm_obj("_wheel_stop_src", one, [m["concrete"]], smooth_angle=32)
     stops = []
-    for row, face in (("B", ROW_B[1] - 0.58), ("C", ROW_C[0] + 0.58), ("D", ROW_D[1] - 0.58)):
+    row_specs = (
+        ("A", ROW_A[0] + 0.62, 0.0),
+        ("B", ROW_B[1] - 0.58, 180.0),
+        ("C", ROW_C[0] + 0.58, 0.0),
+        ("D", ROW_D[1] - 0.58, 180.0),
+    )
+    for row, face, base_yaw in row_specs:
         for i in range(36):
+            x_raw = stall_x(i)
+            if row == "A" and (HATCH[0] - 1.0 < x_raw < SMOKE_PAD[1] + 1.2 or OHD_X0 - 1.5 < x_raw < OHD_X1 + 1.5):
+                continue
             if row == "D" and not (4 <= i < 34):
                 continue
-            if RNG.random() < 0.14:
+            # Keep stops reliably present near the player car and central walk; only occasional gaps far out.
+            if abs(x_raw) > 28.0 and RNG.random() < 0.08:
                 continue
-            x = stall_x(i) + RNG.normal(0, 0.08)
-            yaw = RNG.normal(0, 2.0) + (180.0 if row != "C" else 0.0)
+            x = x_raw + RNG.normal(0, 0.05)
+            yaw = RNG.normal(0, 1.4) + base_yaw
             zf = face + RNG.normal(0, 0.02)
             gy = float(ground_height(np.array([x]), np.array([zf]))[0])
             o = pc.place_copy(src, f"plant_lot_wheel_stop_{row}{i}", (x, gy, zf), yaw, parent=root, linked=False)
-            painted = RNG.random() < 0.4
-            col = np.array(C["yellow"] if painted else C["concrete"]) * (0.8 + 0.2 * RNG.random())
-            pc.tint(o, col, grime=lambda q: 0.75 + 0.25 * np.clip(q[:, 1] / 0.13, 0, 1))
+            painted = RNG.random() < 0.32
+            col = np.array(C["yellow"] if painted else C["concrete"]) * (0.78 + 0.22 * RNG.random())
+            pc.tint(o, col, grime=lambda q: (0.72 + 0.28 * np.clip(q[:, 1] / 0.135, 0, 1)) * (1.0 - 0.22 * (q[:, 1] > 0.136)))
             stops.append(o)
     bpy.data.objects.remove(src)
     join(stops, "plant_lot_wheel_stops", root)
@@ -397,20 +761,48 @@ def build_sidewalk(m, root):
 
 
 def build_basins_puddles_stains(m, root):
+    # Concrete catch-basin collar aprons framing each recessed storm drain.
+    def collars(bm):
+        for bx, bz in BASINS:
+            y = float(ground_height(np.array([bx]), np.array([bz]))[0])
+            for (cx, cz, sx, sz) in (
+                (bx, bz - 0.44, 1.02, 0.14),
+                (bx, bz + 0.44, 1.02, 0.14),
+                (bx - 0.44, bz, 0.14, 0.76),
+                (bx + 0.44, bz, 0.14, 0.76),
+            ):
+                gw.bm_box(bm, (cx, y - 0.008, cz), (sx, 0.03, sz), bevel=0.006, segs=1, uv_scale=1.0)
+
+    col_obj = pc.bm_obj("plant_lot_basin_collars", collars, [m["concrete"]], parent=root, smooth_angle=30)
+    pc.tint(col_obj, C["concrete"], grime=lambda q: 0.62)
+
+    # Heavy recessed cast-iron storm-drain frames, slotted grate bars, cross ribs, and dark sump floor.
     def grates(bm):
         for bx, bz in BASINS:
             y = float(ground_height(np.array([bx]), np.array([bz]))[0])
-            gw.bm_box(bm, (bx, y - 0.02, bz), (0.78, 0.05, 0.78), uv_scale=1.0)
-            for k in range(7):
-                gw.bm_box(bm, (bx - 0.27 + k * 0.09, y + 0.008, bz), (0.035, 0.02, 0.6), uv_scale=1.0)
-            gw.bm_box(bm, (bx, y - 0.05, bz), (0.62, 0.02, 0.62), uv_scale=1.0)
+            # Outer cast-iron curb frame (recessed slightly below collar lip)
+            for (cx, cz, sx, sz) in (
+                (bx, bz - 0.34, 0.76, 0.08),
+                (bx, bz + 0.34, 0.76, 0.08),
+                (bx - 0.34, bz, 0.08, 0.60),
+                (bx + 0.34, bz, 0.08, 0.60),
+            ):
+                gw.bm_box(bm, (cx, y - 0.006, cz), (sx, 0.026, sz), bevel=0.004, segs=1, uv_scale=1.0)
+            # 9 heavy slotted cast-iron grate bars + 2 cross-tie stiffener ribs
+            for k in range(9):
+                gx = bx - 0.26 + k * 0.065
+                gw.bm_box(bm, (gx, y - 0.008, bz), (0.024, 0.022, 0.60), uv_scale=1.0)
+            for rz in (-0.15, 0.15):
+                gw.bm_box(bm, (bx, y - 0.011, bz + rz), (0.60, 0.016, 0.026), uv_scale=1.0)
+            # Dark recessed catch-basin sump floor beneath the slots
+            gw.bm_box(bm, (bx, y - 0.12, bz), (0.66, 0.02, 0.66), uv_scale=1.0)
 
-    g = pc.bm_obj("plant_lot_catch_basins", grates, [m["paint"]], parent=root, smooth_angle=None)
-    pc.tint(g, (0.035, 0.03, 0.026))
+    g = pc.bm_obj("plant_lot_catch_basins", grates, [m["cast_iron"]], parent=root, smooth_angle=30)
+    pc.tint(g, (0.85, 0.76, 0.68), grime=lambda q: np.where(q[:, 1] < -0.09, 0.12, 0.85 + 0.15 * np.sin(q[:, 0] * 17.0 + q[:, 2] * 13.0)))
 
     def puddles(bm):
         rng = np.random.default_rng(3)
-        spots = [(bx, bz, 1.3) for bx, bz in BASINS] + [(x, z, r * 0.8) for x, z, r in LOW_SPOTS]
+        spots = [(bx, bz, 1.35) for bx, bz in BASINS] + [(x, z, r * 0.8) for x, z, r in LOW_SPOTS]
         for (px, pz, r) in spots:
             n = 28
             ph = rng.uniform(0, 6.28, 3)
@@ -447,6 +839,15 @@ def build_basins_puddles_stains(m, root):
                 f = pc.bm_quad(bm, (x - s, y, zc + s), (x + s, y, zc + s), (x + s, y, zc - s), (x - s, y, zc - s))
                 for lp, (uu, vv) in zip(f.loops, ((u0, v0), (u0 + 0.5, v0), (u0 + 0.5, v0 + 0.5), (u0, v0 + 0.5))):
                     lp[uv].uv = (uu, vv)
+        # Weathered runoff & oil-sheen rings around each storm drain grate.
+        for idx, (bx, bz) in enumerate(BASINS):
+            s = 1.65
+            k = idx % 4
+            u0, v0 = (k % 2) * 0.5, (k // 2) * 0.5
+            y = float(ground_height(np.array([bx]), np.array([bz]))[0]) + 0.007
+            f = pc.bm_quad(bm, (bx - s, y, bz + s), (bx + s, y, bz + s), (bx + s, y, bz - s), (bx - s, y, bz - s))
+            for lp, (uu, vv) in zip(f.loops, ((u0, v0), (u0 + 0.5, v0), (u0 + 0.5, v0 + 0.5), (u0, v0 + 0.5))):
+                lp[uv].uv = (uu, vv)
 
     pc.bm_obj("plant_lot_oil_stains", stains, [m["oil"]], parent=root, smooth_angle=None)
 
@@ -659,8 +1060,11 @@ def build_employee_door(m, root):
                                             * (1.0 - 0.25 * np.exp(-((q[:, 0] - 0.33) ** 2 + (q[:, 1] - 1.0) ** 2) / 0.02))))
 
     def hardware(bm):
-        # Kick plate, lever handle with rose and key cylinder (latch side), all in hinge space.
-        gw.bm_box(bm, (DOOR_W / 2, 0.13, 0.047), (DOOR_W - 0.05, 0.25, 0.002), uv_scale=1.0)
+        # Brushed-aluminum kick plate with mounting screws, stainless threshold sill, lever handle, and overhead closer.
+        gw.bm_box(bm, (DOOR_W / 2, 0.145, 0.0475), (DOOR_W - 0.045, 0.28, 0.003), bevel=0.001, segs=1, uv_scale=2.0)
+        for sx in (0.045, DOOR_W / 2, DOOR_W - 0.045):
+            for sy in (0.025, 0.265):
+                gw.bm_cyl(bm, (sx, sy, 0.048), (sx, sy, 0.052), 0.005, segs=8)
         hx = DOOR_W - 0.07
         gw.bm_cyl(bm, (hx, 1.0, 0.045), (hx, 1.0, 0.062), 0.034, segs=20)
         gw.bm_cyl(bm, (hx, 1.0, 0.062), (hx, 1.0, 0.10), 0.011, segs=12)
@@ -668,14 +1072,32 @@ def build_employee_door(m, root):
                    + [(hx - 0.13, 1.0, 0.13)], 0.009, segs=10)
         gw.bm_cyl(bm, (hx, 1.0, 0.098), (hx, 1.0, 0.104), 0.008, segs=10)
         gw.bm_cyl(bm, (hx, 0.93, 0.045), (hx, 0.93, 0.058), 0.017, segs=16)
+        # Hydraulic aluminum door closer body on top rail + articulated arm to header.
+        gw.bm_box(bm, (0.28, DOOR_H - 0.07, 0.075), (0.24, 0.055, 0.055), bevel=0.005, segs=1, uv_scale=2.0)
+        gw.bm_cyl(bm, (0.36, DOOR_H - 0.05, 0.095), (0.50, DOOR_H + 0.02, 0.13), 0.007, segs=8)
+        gw.bm_cyl(bm, (0.50, DOOR_H + 0.02, 0.13), (0.40, DOOR_H + 0.04, 0.03), 0.007, segs=8)
 
-    hw_obj = pc.bm_obj("plant_lot_door_hardware", hardware, [m["paint"]], parent=hinge, smooth_angle=40)
-    pc.tint(hw_obj, (0.55, 0.55, 0.53))
+    pc.bm_obj("plant_lot_door_hardware", hardware, [m["brushed_metal"]], parent=hinge, smooth_angle=40)
+
+    # Brushed-aluminum threshold sill plate at the base of the door frame.
+    def sill(bm):
+        gw.bm_box(bm, (0.0, 0.018, 0.025), (0.98, 0.022, 0.16), bevel=0.004, segs=1, uv_scale=2.0)
+
+    pc.bm_obj("plant_lot_door_sill", sill, [m["brushed_metal"]], parent=root, smooth_angle=30)
 
     def glass(bm):
         pc.bm_quad(bm, (lite_x0, lite_y0, 0.03), (lite_x1, lite_y0, 0.03), (lite_x1, lite_y1, 0.03), (lite_x0, lite_y1, 0.03), uv_scale=1 / 0.1)
 
     pc.bm_obj("plant_lot_door_glass", glass, [m["wireglass"]], parent=hinge, smooth_angle=None)
+
+    # Warm-lit interior vestibule enclosure directly behind the door vision panel so glass shows soft interior glow.
+    def vestibule(bm):
+        pc.bm_quad(bm, (-0.52, 0.0, -0.78), (0.52, 0.0, -0.78), (0.52, 2.22, -0.78), (-0.52, 2.22, -0.78))
+        pc.bm_quad(bm, (-0.52, 0.0, -0.09), (-0.52, 0.0, -0.78), (-0.52, 2.22, -0.78), (-0.52, 2.22, -0.09))
+        pc.bm_quad(bm, (0.52, 0.0, -0.78), (0.52, 0.0, -0.09), (0.52, 2.22, -0.09), (0.52, 2.22, -0.78))
+        pc.bm_quad(bm, (-0.52, 2.22, -0.09), (0.52, 2.22, -0.09), (0.52, 2.22, -0.78), (-0.52, 2.22, -0.78))
+
+    pc.bm_obj("plant_lot_vestibule_box", vestibule, [m["vestibule_glow"]], parent=root, smooth_angle=None)
 
     # Prox badge reader beside the latch, at 1.1 m, with its conduit up into the wall.
     def reader(bm):
@@ -947,6 +1369,95 @@ def build_smoke_area(m, root):
     cp = pc.bm_obj("plant_lot_coffee_cup", cup, [m["paint"]], parent=root, smooth_angle=40)
     pc.tint(cp, C["white"])
 
+    # Galvanized steel industrial smokers' bench bolted to the pad along the block wall (clear of picnic table & smoker).
+    def metal_bench(bm):
+        bx, bz, blen = 10.1, 0.52, 1.85
+        # Three contoured galvanized steel seat slats + two backrest slats.
+        for dz in (-0.15, 0.0, 0.15):
+            gw.bm_box(bm, (bx, WALK_Y + 0.44, bz + dz), (blen, 0.028, 0.11), bevel=0.005, segs=1, uv_scale=2.0)
+        for dy in (0.64, 0.80):
+            gw.bm_box(bm, (bx, WALK_Y + dy, bz - 0.24), (blen, 0.11, 0.026), bevel=0.005, segs=1, uv_scale=2.0)
+        # Tubular galvanized leg frames, armrests, and bolted concrete base plates.
+        for sx in (-blen / 2 + 0.18, 0.0, blen / 2 - 0.18):
+            lx = bx + sx
+            gw.bm_box(bm, (lx, WALK_Y + 0.01, bz), (0.08, 0.02, 0.52), uv_scale=2.0)
+            gw.bm_cyl(bm, (lx, WALK_Y + 0.02, bz + 0.20), (lx, WALK_Y + 0.43, bz + 0.20), 0.022, segs=10)
+            gw.bm_cyl(bm, (lx, WALK_Y + 0.02, bz - 0.22), (lx, WALK_Y + 0.84, bz - 0.24), 0.022, segs=10)
+            gw.bm_cyl(bm, (lx, WALK_Y + 0.43, bz + 0.20), (lx, WALK_Y + 0.43, bz - 0.23), 0.020, segs=10)
+            if sx != 0.0:
+                gw.bm_cyl(bm, (lx, WALK_Y + 0.43, bz + 0.20), (lx, WALK_Y + 0.61, bz + 0.20), 0.018, segs=10)
+                gw.bm_cyl(bm, (lx, WALK_Y + 0.61, bz + 0.20), (lx, WALK_Y + 0.61, bz - 0.23), 0.018, segs=10)
+
+    pc.bm_obj("plant_lot_smoker_bench_metal", metal_bench, [m["galv"]], parent=root, smooth_angle=35)
+
+    # Wall-mounted brushed-stainless ash urns / cigarette butt receptacles (by the door sign and smokers' pad).
+    def ash_urns(bm):
+        for ux, uy in ((2.15, 0.96), (7.75, 0.90)):
+            # Wall mounting backplate & brackets
+            gw.bm_box(bm, (ux, uy + 0.18, 0.012), (0.14, 0.38, 0.018), bevel=0.003, segs=1, uv_scale=2.0)
+            gw.bm_box(bm, (ux, uy + 0.06, 0.055), (0.08, 0.022, 0.09), uv_scale=2.0)
+            gw.bm_box(bm, (ux, uy + 0.30, 0.055), (0.08, 0.022, 0.09), uv_scale=2.0)
+            # Cylindrical brushed stainless canister + domed snuff-out hood
+            gw.bm_cyl(bm, (ux, uy, 0.105), (ux, uy + 0.34, 0.105), 0.055, segs=18, uv_scale=2.0)
+            gw.bm_lathe(bm, (ux, uy + 0.34, 0.105), (0, 1, 0),
+                        [(0.058, 0.0), (0.058, 0.025), (0.042, 0.055), (0.0, 0.065)], segs=18)
+            gw.bm_cyl(bm, (ux, uy - 0.015, 0.105), (ux, uy, 0.105), 0.048, segs=16)
+
+    pc.bm_obj("plant_lot_ash_urns", ash_urns, [m["brushed_metal"]], parent=root, smooth_angle=40)
+
+
+def build_transformer_and_bollards(m, root):
+    """Pad-mounted electrical transformer east of the smokers' pad + yellow steel pipe safety bollards."""
+    tx, tz = 14.3, 0.65
+
+    def pad(bm):
+        gw.bm_box(bm, (tx, WALK_Y + 0.06, tz), (1.85, 0.12, 1.25), bevel=0.012, segs=1, uv_scale=1.0)
+
+    pd = pc.bm_obj("plant_lot_transformer_pad", pad, [m["concrete"]], parent=root, smooth_angle=30)
+    pc.tint(pd, C["concrete"], grime=lambda q: 0.72)
+
+    def cabinet(bm):
+        by = WALK_Y + 0.12
+        # Main pad-mounted steel enclosure
+        gw.bm_box(bm, (tx, by + 0.62, tz), (1.36, 1.24, 0.90), bevel=0.015, segs=1, uv_scale=1.0)
+        # Overhanging drip-edge lid
+        gw.bm_box(bm, (tx, by + 1.26, tz), (1.44, 0.05, 0.98), bevel=0.008, segs=1, uv_scale=1.0)
+        # Front cabinet door split & padlock latch
+        gw.bm_box(bm, (tx, by + 0.62, tz + 0.455), (0.015, 1.12, 0.01), uv_scale=1.0)
+        gw.bm_box(bm, (tx + 0.06, by + 0.62, tz + 0.465), (0.06, 0.12, 0.03), uv_scale=1.0)
+        # Cooling radiator fins on both sides
+        for sgn in (-1, 1):
+            for k in range(6):
+                fz = tz - 0.30 + k * 0.12
+                gw.bm_box(bm, (tx + sgn * 0.74, by + 0.64, fz), (0.12, 0.96, 0.022), uv_scale=1.0)
+        # Twin galvanized rigid conduit risers up the block wall
+        for cx in (tx - 0.22, tx + 0.22):
+            gw.bm_cyl(bm, (cx, by + 1.24, tz - 0.25), (cx, BLOCK_H + 0.6, tz - 0.25), 0.038, segs=10)
+            gw.bm_cyl(bm, (cx, BLOCK_H + 0.6, tz - 0.25), (cx, BLOCK_H + 0.6, -0.02), 0.038, segs=10)
+
+    tr = pc.bm_obj("plant_lot_transformer", cabinet, [m["paint"]], parent=root, smooth_angle=30)
+    pc.tint(tr, pc.hexc("#284331"), grime=lambda q: pc.ground_dirt(q, 0.55, 0.35))
+
+    # Yellow HIGH VOLTAGE warning plate on the transformer front face.
+    def hv_plate(bm):
+        gw.bm_box(bm, (tx - 0.28, WALK_Y + 0.96, tz + 0.458), (0.28, 0.18, 0.004), uv_scale=1.0)
+
+    hp = pc.bm_obj("plant_lot_transformer_sign", hv_plate, [m["paint"]], parent=root, smooth_angle=None)
+    pc.tint(hp, C["yellow"])
+    ht = pc.text_object("plant_lot_transformer_sign_text", "HIGH VOLTAGE", 0.032, m["paint"],
+                        (tx - 0.28, WALK_Y + 0.95, tz + 0.462), (1, 0, 0), (0, 1, 0), depth=0.001, parent=root, max_width=0.25)
+    pc.tint(ht, C["black"])
+
+    # Yellow steel pipe safety bollards guarding the transformer pad, building corners, and entrance sidewalk flanks.
+    bollards(m, root, "plant_lot_transformer_bollards", [
+        (tx - 0.95, 1.48), (tx, 1.48), (tx + 0.95, 1.48), (tx - 0.95, 0.58),
+    ])
+    bollards(m, root, "plant_lot_corner_bollards", [
+        (FX0 + 0.65, 0.65), (FX0 + 0.65, 1.75),
+        (FX1 - 0.65, 0.65), (FX1 - 0.65, 1.75),
+        (-2.25, 2.05), (2.25, 2.05),
+    ])
+
 
 def build_poles(m, root):
     """30 ft square steel poles on round concrete bases with shoebox HPS heads (twin heads mid-lot)."""
@@ -1038,6 +1549,15 @@ def build_fence_and_beyond(m, root):
     r = pc.bm_obj("plant_lot_road", road, [m["asphalt"]], parent=root, smooth_angle=None)
     pc.tint(r, (0.7, 0.7, 0.7))
 
+    # Gravel road shoulders meeting plant_road.glb seamlessly at x = 180.
+    def shoulders(bm):
+        for (xa, xb) in ((-160.0, DRIVE_X[0] - 0.5), (DRIVE_X[1] + 0.5, 180.0)):
+            pc.bm_quad(bm, (xa, -0.015, 50.0), (xb, -0.015, 50.0), (xb, -0.015, 48.6), (xa, -0.015, 48.6), uv_scale=1 / 2.0)
+        pc.bm_quad(bm, (-160.0, -0.015, 58.9), (180.0, -0.015, 58.9), (180.0, -0.015, 57.5), (-160.0, -0.015, 57.5), uv_scale=1 / 2.0)
+
+    sh = pc.bm_obj("plant_lot_road_shoulders", shoulders, [m["concrete"]], parent=root, smooth_angle=None)
+    pc.tint(sh, (0.34, 0.32, 0.28), grime=lambda q: 0.82 + 0.18 * np.sin(q[:, 0] * 0.7 + q[:, 2] * 2.1))
+
     def road_lines(bm):
         x = -160.0
         while x < 180.0:
@@ -1047,27 +1567,499 @@ def build_fence_and_beyond(m, root):
     rl = pc.bm_obj("plant_lot_road_lines", road_lines, [m["line"]], parent=root, smooth_angle=None)
     pc.tint(rl, C["line"])
 
-    # Wood utility poles along the far side of the road with three sagging conductors.
+    # White fog/edge lines along both sides of the county road (gapped cleanly at the plant drive apron).
+    def road_edges(bm):
+        for (xa, xb) in ((-160.0, DRIVE_X[0] - 0.5), (DRIVE_X[1] + 0.5, 180.0)):
+            pc.bm_strip_on_ground(bm, (xa, 50.25), (xb, 50.25), 0.1, 0.0, uv_len=0.9)
+        pc.bm_strip_on_ground(bm, (-160.0, 57.25), (180.0, 57.25), 0.1, 0.0, uv_len=0.9)
+
+    re_ = pc.bm_obj("plant_lot_road_edge_lines", road_edges, [m["line"]], parent=root, smooth_angle=None)
+    pc.tint(re_, C["white"])
+
+    # Tapered creosote timber utility poles along the south roadside with double crossarms, steel V-braces,
+    # ceramic pin insulators, distribution transformers, streetlights, and sagging conductors.
+    pole_xs = np.arange(-150.0, 175.0, 42.0)
+
     def poles(bm):
-        xs = np.arange(-150.0, 175.0, 42.0)
-        for x in xs:
-            gw.bm_cyl(bm, (x, -0.5, 59.5), (x, 11.0, 59.5), 0.14, segs=10, radius2=0.11)
-            gw.bm_box(bm, (x, 10.4, 59.5), (0.1, 0.1, 2.4), uv_scale=1.0)
-        for off in (-1.05, 0.0, 1.05):
-            for xa, xb in zip(xs[:-1], xs[1:]):
-                gw.bm_tube(bm, gw.sag_curve((xa, 10.5, 59.5 + off), (xb, 10.5, 59.5 + off), 0.7, n=10), 0.008, segs=4)
+        for x in pole_xs:
+            gw.bm_cyl(bm, (x, -0.5, 59.5), (x, 11.2, 59.5), 0.16, segs=10, radius2=0.115)
+            # Double timber crossarms bolted to pole top
+            for dx in (-0.11, 0.11):
+                gw.bm_box(bm, (x + dx, 10.45, 59.5), (0.09, 0.11, 2.55), uv_scale=1.0)
+            # Diagonal steel V-braces under crossarms
+            for sz in (-0.75, 0.75):
+                gw.bm_cyl(bm, (x, 9.75, 59.5), (x, 10.42, 59.5 + sz), 0.016, segs=6)
+            # Secondary lower crossarm / telecom bracket
+            gw.bm_box(bm, (x, 7.8, 59.35), (0.08, 0.08, 0.35), uv_scale=1.0)
+        # Primary conductors + lower neutral/telecom bundle cable
+        for off in (-1.08, 0.0, 1.08):
+            for xa, xb in zip(pole_xs[:-1], pole_xs[1:]):
+                gw.bm_tube(bm, gw.sag_curve((xa, 10.65, 59.5 + off), (xb, 10.65, 59.5 + off), 0.72, n=10), 0.010, segs=4)
+        for xa, xb in zip(pole_xs[:-1], pole_xs[1:]):
+            gw.bm_tube(bm, gw.sag_curve((xa, 7.8, 59.22), (xb, 7.8, 59.22), 0.52, n=10), 0.014, segs=4)
 
     up = pc.bm_obj("plant_lot_utility_poles", poles, [m["paint"]], parent=root, smooth_angle=30)
-    pc.tint(up, pc.hexc("#3d3226"))
+    pc.tint(up, pc.hexc("#3d3226"), grime=lambda q: pc.ground_dirt(q, 1.4, 0.35))
 
+    def pole_hardware(bm):
+        for x in pole_xs:
+            # Glazed ceramic pin insulators on crossarms
+            for off in (-1.08, 0.0, 1.08):
+                gw.bm_cyl(bm, (x, 10.50, 59.5 + off), (x, 10.66, 59.5 + off), 0.042, segs=8, radius2=0.028)
+        # Cylindrical pole-mounted distribution transformer cans with porcelain bushings on select poles
+        for tx in (18.0, 102.0):
+            gw.bm_cyl(bm, (tx, 8.2, 59.05), (tx, 9.25, 59.05), 0.24, segs=14)
+            for dz in (-0.09, 0.09):
+                gw.bm_cyl(bm, (tx, 9.25, 59.05 + dz), (tx, 9.52, 59.05 + dz), 0.032, segs=8, radius2=0.022)
+        # Cobra-head galvanized streetlight arms overhanging the road near the plant entrance
+        for sx in (18.0, 60.0):
+            gw.bm_tube(bm, [(sx, 8.8, 59.4), (sx, 9.3, 58.6), (sx, 9.55, 57.6)], 0.032, segs=8)
+            gw.bm_box(bm, (sx, 9.52, 57.35), (0.32, 0.14, 0.56), bevel=0.02, segs=1, uv_scale=1.0)
+
+    ph = pc.bm_obj("plant_lot_utility_hardware", pole_hardware, [m["galv"]], parent=root, smooth_angle=35)
+
+    def road_lamp_lenses(bm):
+        for sx in (18.0, 60.0):
+            pc.bm_quad(bm, (sx - 0.12, 9.44, 57.15), (sx + 0.12, 9.44, 57.15), (sx + 0.12, 9.44, 57.55), (sx - 0.12, 9.44, 57.55))
+
+    pc.bm_obj("plant_lot_road_lamp_lenses", road_lamp_lenses, [m["sodium"]], parent=root, smooth_angle=None)
+
+    build_road_guardrails_and_signs(m, root)
+    build_gatehouse_and_monument(m, root)
+    build_shipping_dock_and_trailer(m, root)
     build_tree_lines(m, root)
+    build_industrial_skyline(m, root)
 
+
+def build_road_guardrails_and_signs(m, root):
+    """Weathered galvanized W-beam steel road guardrails and crisp MUTCD roadside signs along the county road."""
+    # W-beam guardrail sections on south shoulder (z = 58.65) and north shoulder (z = 48.85), clear of drive apron.
+    runs = [
+        ((-48.0, 58.65), (14.0, 58.65), -1.0),
+        ((56.0, 58.65), (114.0, 58.65), -1.0),
+        ((128.0, 58.65), (176.0, 58.65), -1.0),
+        ((62.0, 48.85), (126.0, 48.85), 1.0),
+    ]
+
+    def rails(bm):
+        for (x0, z0), (x1, z1), face_sgn in runs:
+            L = x1 - x0
+            # Closed-solid corrugated W-beam horizontal steel profile facing the road (visible from both sides).
+            w_prof = [
+                (0.0, 0.42), (0.045 * face_sgn, 0.45), (0.045 * face_sgn, 0.52),
+                (0.008 * face_sgn, 0.56), (0.008 * face_sgn, 0.60),
+                (0.045 * face_sgn, 0.64), (0.045 * face_sgn, 0.71), (0.0, 0.74),
+                (-0.025 * face_sgn, 0.74), (-0.025 * face_sgn, 0.42),
+            ]
+            pts = [(x0, 0.0, z0), (x1, 0.0, z1)]
+            prof_adj = [(-a, b) for (a, b) in w_prof]
+            gw.bm_sweep(bm, pts, prof_adj, (0, 1, 0), closed_profile=True, uv_scale=1.0)
+            # Flared bullnose terminal caps at both ends
+            for xe in (x0, x1):
+                gw.bm_box(bm, (xe, 0.58, z0 - 0.02 * face_sgn), (0.24, 0.31, 0.11), bevel=0.02, segs=1, uv_scale=1.0)
+            # Grounded steel I-posts + block-outs every 2.0 m
+            n_posts = max(2, int(round(L / 2.0)))
+            for k in range(n_posts + 1):
+                px = x0 + L * k / n_posts
+                gw.bm_box(bm, (px, 0.30, z0 - 0.09 * face_sgn), (0.10, 0.96, 0.10), uv_scale=1.0)
+                gw.bm_box(bm, (px, 0.58, z0 - 0.04 * face_sgn), (0.11, 0.32, 0.09), uv_scale=1.0)
+
+    pc.bm_obj("plant_lot_road_guardrails", rails, [m["guardrail"]], parent=root, smooth_angle=35)
+
+    # Crisp MUTCD roadside signs facing -x (eastbound drivers leaving Halvorsen Stamping):
+    # SPEED LIMIT 35 at x = 74.0 and SIGNAL AHEAD diamond at x = 142.0 along south shoulder (z = 59.15).
+    sign_mat = gw.pbr_material("pl_road_signs", color=gw.np_image("pl_road_signs_color", road_signs_atlas(512)),
+                               roughness=0.42, metallic=0.14)
+
+    def sign_posts(bm):
+        for sx in (74.0, 142.0):
+            gw.bm_box(bm, (sx, 1.12, 59.15), (0.06, 2.55, 0.06), uv_scale=1.0)
+            # Aluminum backing plates behind each sign face
+        gw.bm_box(bm, (74.02, 2.00, 59.15), (0.012, 0.92, 0.72), uv_scale=1.0)
+        # Diamond backing plate for SIGNAL AHEAD (rotated 45 deg about x)
+        sx, cy, cz, h = 142.02, 2.05, 59.15, 0.54
+        pc.bm_quad(bm, (sx, cy - h, cz), (sx, cy, cz - h), (sx, cy + h, cz), (sx, cy, cz + h))
+
+    pc.bm_obj("plant_lot_road_sign_posts", sign_posts, [m["galv"]], parent=root, smooth_angle=None)
+
+    def sign_faces(bm):
+        uv = bm.loops.layers.uv.verify()
+        # SPEED LIMIT 35 plate facing -x (viewer looking east sees +z to their right, +y up).
+        x = 73.988
+        f1 = pc.bm_quad(bm, (x, 1.54, 58.79), (x, 1.54, 59.51), (x, 2.46, 59.51), (x, 2.46, 58.79))
+        for lp, (uu, vv) in zip(f1.loops, ((0.0, 0.0), (0.5, 0.0), (0.5, 1.0), (0.0, 1.0))):
+            lp[uv].uv = (uu, vv)
+        # SIGNAL AHEAD diamond facing -x (corners: bottom, right (+z), top, left (-z)).
+        x2, cy, cz, h = 141.988, 2.05, 59.15, 0.54
+        f2 = pc.bm_quad(bm, (x2, cy - h, cz), (x2, cy, cz + h), (x2, cy + h, cz), (x2, cy, cz - h))
+        for lp, (uu, vv) in zip(f2.loops, ((0.75, 0.0), (1.0, 0.5), (0.75, 1.0), (0.5, 0.5))):
+            lp[uv].uv = (uu, vv)
+
+    pc.bm_obj("plant_lot_road_signs", sign_faces, [sign_mat], parent=root, smooth_angle=None)
+
+
+def build_gatehouse_and_monument(m, root):
+    """Security gatehouse guard booth with warm interior window light + raised striped barrier gate arm
+    on the west edge of the exit drive, and a weathered brick-base illuminated HALVORSEN STAMPING CO. - PLANT 2
+    monument sign on the east road edge (completely clear of DRIVE_X = (36, 44) and road)."""
+    # 1. Security Gatehouse / Guard Booth at (33.4, 44.0) - clear of ROW_D (z <= 39) and DRIVE_X (x >= 36).
+    gx, gz = 33.4, 44.0
+    by = 0.14
+
+    def booth_island(bm):
+        gw.bm_box(bm, (gx, by / 2, gz), (3.1, by + 0.04, 2.7), bevel=0.025, segs=1, uv_scale=1.0)
+
+    isl = pc.bm_obj("plant_lot_gatehouse_island", booth_island, [m["concrete"]], parent=root, smooth_angle=30)
+    pc.tint(isl, C["concrete"], grime=lambda q: 0.72)
+
+    def booth_shell(bm):
+        w, d, h_low, h_top = 2.30, 1.85, 1.06, 2.62
+        # Lower painted steel walls & corner mullions
+        gw.bm_box(bm, (gx, by + (h_low - by) / 2, gz), (w, h_low - by, d), bevel=0.01, segs=1, uv_scale=1.0)
+        for sx in (-1, 1):
+            for sz in (-1, 1):
+                gw.bm_box(bm, (gx + sx * (w / 2 - 0.05), by + (h_top - by) / 2, gz + sz * (d / 2 - 0.05)),
+                          (0.10, h_top - by, 0.10), uv_scale=1.0)
+        # Window header transom band & overhanging flat steel canopy roof
+        gw.bm_box(bm, (gx, h_top - 0.14, gz), (w + 0.04, 0.28, d + 0.04), uv_scale=1.0)
+        gw.bm_box(bm, (gx, h_top + 0.09, gz), (w + 0.68, 0.18, d + 0.62), bevel=0.015, segs=1, uv_scale=1.0)
+        # Small galvanized rooftop exhaust vent & window sill ledges
+        gw.bm_cyl(bm, (gx - 0.45, h_top + 0.18, gz - 0.25), (gx - 0.45, h_top + 0.44, gz - 0.25), 0.11, segs=12)
+        gw.bm_box(bm, (gx + w / 2 + 0.06, h_low + 0.02, gz), (0.14, 0.04, 1.25), uv_scale=1.0)  # attendant pass-through counter
+        # Mid-window vertical mullions
+        gw.bm_box(bm, (gx + w / 2 - 0.03, (h_low + h_top - 0.28) / 2, gz), (0.04, h_top - 0.28 - h_low, 0.04), uv_scale=1.0)
+        gw.bm_box(bm, (gx, (h_low + h_top - 0.28) / 2, gz - d / 2 + 0.03), (0.04, h_top - 0.28 - h_low, 0.04), uv_scale=1.0)
+        gw.bm_box(bm, (gx, (h_low + h_top - 0.28) / 2, gz + d / 2 - 0.03), (0.04, h_top - 0.28 - h_low, 0.04), uv_scale=1.0)
+
+    bs = pc.bm_obj("plant_lot_gatehouse", booth_shell, [m["paint"]], parent=root, smooth_angle=30)
+    pc.tint(bs, C["bronze"], grime=lambda q: pc.ground_dirt(q, 0.5, 0.3))
+
+    # Hollow interior room inside the guard booth: dark industrial walls, desk & CRT monitor silhouette,
+    # and a warm glowing ceiling fluorescent light panel visible cleanly through the wraparound glass.
+    def booth_interior_walls(bm):
+        w, d, y0, y1 = 2.08, 1.62, 0.18, 2.38
+        # Inner floor, west back wall (with small window opening left open), attendant desk counter, and CRT monitor.
+        gw.bm_box(bm, (gx, y0 + 0.02, gz), (w, 0.04, d), uv_scale=1.0)
+        gw.bm_box(bm, (gx + 0.52, 0.94, gz), (0.68, 0.06, d - 0.12), uv_scale=1.0)   # attendant desk
+        gw.bm_box(bm, (gx + 0.58, 1.18, gz - 0.36), (0.34, 0.36, 0.36), uv_scale=1.0) # security monitor
+        gw.bm_box(bm, (gx - 0.55, 0.65, gz + 0.35), (0.48, 0.88, 0.48), uv_scale=1.0) # chair/cabinet silhouette
+        # Subtle muted inner ceiling backing
+        gw.bm_box(bm, (gx, y1 + 0.02, gz), (w, 0.04, d), uv_scale=1.0)
+
+    biw = pc.bm_obj("plant_lot_gatehouse_interior_room", booth_interior_walls, [m["paint"]], parent=root, smooth_angle=30)
+    pc.tint(biw, pc.hexc("#5a564c"), grime=lambda q: np.where(q[:, 1] > 1.0, 0.45, 0.72))
+
+    def booth_ceiling_light(bm):
+        # Overhead warm fluorescent ceiling light fixture + glowing CRT screen inside the booth.
+        gw.bm_box(bm, (gx, 2.34, gz), (1.15, 0.06, 0.42), uv_scale=1.0)
+        gw.bm_box(bm, (gx + 0.40, 1.19, gz - 0.36), (0.02, 0.24, 0.26), uv_scale=1.0)
+        # Soft warm-lit back wall accent panel visible from the lot at night
+        gw.bm_box(bm, (gx - 0.96, 1.66, gz), (0.04, 1.10, 1.26), uv_scale=1.0)
+
+    pc.bm_obj("plant_lot_gatehouse_interior", booth_ceiling_light, [m["vestibule_glow"]], parent=root, smooth_angle=None)
+
+    def booth_glass(bm):
+        w, d, y0, y1 = 2.24, 1.79, 1.06, 2.34
+        pc.bm_quad(bm, (gx - w / 2, y0, gz + d / 2), (gx + w / 2, y0, gz + d / 2), (gx + w / 2, y1, gz + d / 2), (gx - w / 2, y1, gz + d / 2))
+        pc.bm_quad(bm, (gx + w / 2, y0, gz - d / 2), (gx - w / 2, y0, gz - d / 2), (gx - w / 2, y1, gz - d / 2), (gx + w / 2, y1, gz - d / 2))
+        pc.bm_quad(bm, (gx + w / 2, y0, gz + d / 2), (gx + w / 2, y0, gz - d / 2), (gx + w / 2, y1, gz - d / 2), (gx + w / 2, y1, gz + d / 2))
+        pc.bm_quad(bm, (gx - w / 2, y0, gz - d / 2), (gx - w / 2, y0, gz + d / 2), (gx - w / 2, y1, gz + d / 2), (gx - w / 2, y1, gz - d / 2))
+
+    pc.bm_obj("plant_lot_gatehouse_glass", booth_glass, [m["booth_glass"]], parent=root, smooth_angle=None)
+
+    # Small exterior porch lamp under gatehouse overhang facing the exit drive.
+    def booth_lamp(bm):
+        gw.bm_box(bm, (gx + 1.22, 2.54, gz), (0.18, 0.08, 0.24), uv_scale=1.0)
+
+    pc.bm_obj("plant_lot_gatehouse_lamp", booth_lamp, [m["warm_lens"]], parent=root, smooth_angle=None)
+
+    # Security barrier gate operator cabinet (x = 35.50, completely west of DRIVE_X[0] = 36.0)
+    # and raised yellow/black striped barrier arm angled 78 deg upward so the entire drive lane is 100% clear!
+    px, pz = 35.48, 44.3
+
+    def gate_pedestal(bm):
+        gw.bm_box(bm, (px, 0.05, pz), (0.44, 0.10, 0.44), uv_scale=1.0)
+        gw.bm_box(bm, (px, 0.62, pz), (0.34, 1.04, 0.32), bevel=0.015, segs=1, uv_scale=1.0)
+        gw.bm_cyl(bm, (px, 0.96, pz + 0.16), (px, 0.96, pz + 0.26), 0.055, segs=12)
+
+    gp = pc.bm_obj("plant_lot_gate_pedestal", gate_pedestal, [m["paint"]], parent=root, smooth_angle=30)
+    pc.tint(gp, C["yellow"], grime=lambda q: pc.ground_dirt(q, 0.4, 0.4))
+
+    def gate_arm(bm):
+        # 10 alternating yellow/black segments along a 3.6 m boom angled 78 deg upward toward +x.
+        ang = math.radians(78.0)
+        ca, sa = math.cos(ang), math.sin(ang)
+        ax0, ay0, az0 = px + 0.02, 0.96, pz + 0.24
+        seg_l = 0.36
+        for k in range(10):
+            t0, t1 = k * seg_l, (k + 1) * seg_l
+            tm = 0.5 * (t0 + t1)
+            rot = pc.yaw_matrix(0.0)  # placeholder; build via tube/cyl along arm direction
+            p0 = (ax0 + ca * t0, ay0 + sa * t0, az0)
+            p1 = (ax0 + ca * t1, ay0 + sa * t1, az0)
+            gw.bm_cyl(bm, p0, p1, 0.036, segs=8)
+
+    ga = pc.bm_obj("plant_lot_gate_arm", gate_arm, [m["paint"]], parent=root, smooth_angle=None)
+    v = pc.world_verts(ga)
+    # Distance along arm from pivot determines yellow vs black hazard stripes.
+    ang = math.radians(78.0)
+    s_dist = (v[:, 0] - (px + 0.02)) * math.cos(ang) + (v[:, 1] - 0.96) * math.sin(ang)
+    stripe = (np.floor(np.clip(s_dist, 0.0, 3.59) / 0.36).astype(int) % 2) == 0
+    pc.tint(ga, np.where(stripe[:, None], np.array(C["yellow"])[None, :], np.array(C["black"])[None, :]))
+
+    # 2. Weathered Brick-Base Illuminated Monument Sign: HALVORSEN STAMPING CO. - PLANT 2
+    # Placed east of the exit drive (x = 48.2, z = 47.7, angled -10 deg yaw) clear of fence (46.0), road (50.0), and drive (36..44).
+    mx, mz, myaw = 48.2, 47.7, -10.0
+    mon_root = pc.marker("plant_lot_monument_root", (mx, 0.0, mz), myaw, parent=root)
+
+    def mon_brick(bm):
+        # Main brick masonry base plinth + flanking brick end piers.
+        gw.bm_box(bm, (0.0, 0.44, 0.0), (3.76, 0.88, 0.66), bevel=0.01, segs=1, uv_scale=1.1)
+        for sx in (-1.68, 1.68):
+            gw.bm_box(bm, (sx, 1.08, 0.0), (0.44, 2.16, 0.70), bevel=0.01, segs=1, uv_scale=1.1)
+
+    mb = pc.bm_obj("plant_lot_monument_brick", mon_brick, [m["brick"]], parent=mon_root, smooth_angle=30)
+    pc.tint(mb, (0.94, 0.92, 0.90), grime=lambda q: pc.ground_dirt(q, 0.45, 0.35))
+
+    def mon_caps(bm):
+        # Concrete footing + precast limestone coping caps on plinth & piers.
+        gw.bm_box(bm, (0.0, 0.03, 0.0), (4.05, 0.08, 0.98), bevel=0.012, segs=1, uv_scale=1.0)
+        gw.bm_box(bm, (0.0, 0.91, 0.0), (3.12, 0.08, 0.74), bevel=0.012, segs=1, uv_scale=1.0)
+        for sx in (-1.68, 1.68):
+            gw.bm_box(bm, (sx, 2.20, 0.0), (0.52, 0.09, 0.78), bevel=0.012, segs=1, uv_scale=1.0)
+        # Concrete planter pads for front/back ground floodlights
+        for sz in (-0.85, 0.85):
+            gw.bm_box(bm, (0.0, 0.03, sz), (2.4, 0.06, 0.36), bevel=0.008, segs=1, uv_scale=1.0)
+
+    mc = pc.bm_obj("plant_lot_monument_caps", mon_caps, [m["concrete"]], parent=mon_root, smooth_angle=30)
+    pc.tint(mc, C["concrete"], grime=lambda q: 0.78)
+
+    def mon_cabinet(bm):
+        # Dark bronze aluminum backlit sign cabinet nestled cleanly between the brick piers.
+        gw.bm_box(bm, (0.0, 1.54, 0.0), (2.94, 1.18, 0.36), bevel=0.012, segs=1, uv_scale=1.0)
+        # Ground-mounted floodlight housings aimed up at both faces.
+        for sz in (-0.82, 0.82):
+            for sx in (-0.82, 0.82):
+                gw.bm_cyl(bm, (sx, 0.06, sz), (sx, 0.16, sz), 0.025, segs=8)
+                gw.bm_box(bm, (sx, 0.21, sz), (0.24, 0.14, 0.16), bevel=0.01, segs=1, uv_scale=1.0)
+
+    mk = pc.bm_obj("plant_lot_monument_cabinet", mon_cabinet, [m["paint"]], parent=mon_root, smooth_angle=30)
+    pc.tint(mk, C["bronze"])
+
+    mon_face_mat = glow_material("pl_monument_face", gw.np_image("pl_monument_face_color", monument_sign_image()),
+                                 (1.0, 0.94, 0.82), 1.05)
+
+    def mon_faces(bm):
+        uv = bm.loops.layers.uv.verify()
+        hw, y0, y1, zf = 1.41, 1.00, 2.08, 0.186
+        # South face (+z, facing the road)
+        f1 = pc.bm_quad(bm, (-hw, y0, zf), (hw, y0, zf), (hw, y1, zf), (-hw, y1, zf))
+        for lp, (uu, vv) in zip(f1.loops, ((0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0))):
+            lp[uv].uv = (uu, vv)
+        # North face (-z, facing the parking lot and exit drive)
+        f2 = pc.bm_quad(bm, (hw, y0, -zf), (-hw, y0, -zf), (-hw, y1, -zf), (hw, y1, -zf))
+        for lp, (uu, vv) in zip(f2.loops, ((0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0))):
+            lp[uv].uv = (uu, vv)
+
+    pc.bm_obj("plant_lot_monument_face", mon_faces, [mon_face_mat], parent=mon_root, smooth_angle=None)
+
+    def mon_uplights(bm):
+        for sz in (-0.82, 0.82):
+            for sx in (-0.82, 0.82):
+                pc.bm_quad(bm, (sx - 0.10, 0.285, sz + 0.06), (sx + 0.10, 0.285, sz + 0.06),
+                           (sx + 0.10, 0.285, sz - 0.06), (sx - 0.10, 0.285, sz - 0.06))
+
+    pc.bm_obj("plant_lot_monument_lights", mon_uplights, [m["warm_lens"]], parent=mon_root, smooth_angle=None)
+
+
+def build_shipping_dock_and_trailer(m, root):
+    """Corrugated shipping warehouse wing on the west flank of Halvorsen Stamping (outside west fence x < -58),
+    with two recessed loading docks, rubber dock bumpers, and a parked 53-ft dry-van semi-trailer backed into Dock 1."""
+    wx0, wx1 = -74.0, FX0
+    wz0, wz1 = -26.0, -4.0
+    wh = 8.8
+    dock_xs = (-62.5, -68.5)
+
+    # Concrete truck apron outside the west fence (x = -76..-58.5, z = -4..24).
+    def apron(bm):
+        pc.bm_quad(bm, (-76.0, -0.008, 24.0), (-58.4, -0.008, 24.0), (-58.4, -0.008, -4.0), (-76.0, -0.008, -4.0), uv_scale=1 / 3.0)
+
+    ap = pc.bm_obj("plant_lot_shipping_apron", apron, [m["concrete"]], parent=root, smooth_angle=None)
+    pc.tint(ap, C["concrete"], grime=lambda q: 0.72 + 0.12 * np.sin(q[:, 0] * 0.4 + q[:, 2] * 0.3))
+
+    # Corrugated warehouse wing shell, concrete dock wall, ribs, eave fascia, and cantilevered dock canopy.
+    def wing(bm):
+        gw.bm_box(bm, ((wx0 + wx1) / 2, wh / 2, (wz0 + wz1) / 2), (wx1 - wx0, wh, wz1 - wz0), uv_scale=1.0)
+        # Vertical R-panel ribs along south & west faces of the shipping wing
+        x = wx0 + 0.3
+        while x < wx1 - 0.2:
+            if not any(abs(x - dx) < 1.5 for dx in dock_xs):
+                gw.bm_box(bm, (x, 5.05, wz1 + 0.025), (0.05, 7.4, 0.04), uv_scale=1.0)
+            x += 0.61
+        # Cantilevered loading dock steel canopy over both bays
+        gw.bm_box(bm, (-65.5, 4.55, wz1 + 0.95), (14.5, 0.16, 1.9), uv_scale=1.0)
+        for sx in (-72.0, -65.5, -59.0):
+            gw.bm_cyl(bm, (sx, 4.62, wz1 + 1.75), (sx, 5.65, wz1 + 0.02), 0.025, segs=8)
+        # Roof parapet trim
+        gw.bm_box(bm, ((wx0 + wx1) / 2, wh + 0.08, wz1 + 0.06), (wx1 - wx0 + 0.2, 0.18, 0.16), uv_scale=1.0)
+
+    wg = pc.bm_obj("plant_lot_shipping_wing", wing, [m["paint"]], parent=root, smooth_angle=None)
+    v = pc.world_verts(wg)
+    pc.tint(wg, np.where((v[:, 1] < 1.32)[:, None], np.array(C["cmu"])[None, :],
+                         np.where((v[:, 1] > wh - 0.1)[:, None], np.array(C["trim"])[None, :], np.array(C["siding"])[None, :])),
+            grime=lambda q: pc.ground_dirt(q, 0.9, 0.35))
+
+    # Recessed loading dock doors, black foam dock seals/shelters, heavy rubber dock bumpers, and dock plates.
+    def docks(bm):
+        for dx in dock_xs:
+            # Dock roll-up door
+            gw.bm_box(bm, (dx, 2.70, wz1 + 0.02), (2.72, 2.86, 0.06), uv_scale=1.0)
+            # Black foam dock shelter pads framing left, right, and header
+            gw.bm_box(bm, (dx - 1.48, 2.72, wz1 + 0.18), (0.28, 3.05, 0.32), bevel=0.03, segs=1, uv_scale=1.0)
+            gw.bm_box(bm, (dx + 1.48, 2.72, wz1 + 0.18), (0.28, 3.05, 0.32), bevel=0.03, segs=1, uv_scale=1.0)
+            gw.bm_box(bm, (dx, 4.26, wz1 + 0.18), (3.24, 0.34, 0.32), bevel=0.03, segs=1, uv_scale=1.0)
+            # Heavy bolted black rubber dock bumpers at sill height (y = 1.05..1.35)
+            for sgn in (-1, 1):
+                gw.bm_box(bm, (dx + sgn * 1.15, 1.16, wz1 + 0.12), (0.34, 0.28, 0.22), bevel=0.015, segs=1, uv_scale=1.0)
+
+    dk = pc.bm_obj("plant_lot_loading_docks", docks, [m["paint"]], parent=root, smooth_angle=30)
+    v = pc.world_verts(dk)
+    pc.tint(dk, np.where((v[:, 2] > wz1 + 0.06)[:, None], np.array(C["black"])[None, :], np.array(C["white"])[None, :]))
+
+    # 53-ft dry-van semi-trailer backed squarely into Dock 1 (x = -62.5, z = -3.85..12.30, L = 16.15 m, W = 2.59 m, H = 4.10 m).
+    tx, tz0, tz1 = dock_xs[0], wz1 + 0.18, wz1 + 0.18 + 16.15
+    tzc = 0.5 * (tz0 + tz1)
+
+    def trailer_box(bm):
+        # Main aluminum dry-van body (floor at y = 1.30, roof at y = 4.10)
+        gw.bm_box(bm, (tx, 2.70, tzc), (2.58, 2.80, 16.15), bevel=0.04, segs=1, uv_scale=0.5)
+        # Vertical aluminum side-post ribs along both flanks
+        z = tz0 + 0.45
+        while z < tz1 - 0.3:
+            for sgn in (-1, 1):
+                gw.bm_box(bm, (tx + sgn * 1.30, 2.70, z), (0.025, 2.62, 0.045), uv_scale=1.0)
+            z += 0.62
+        # Top & bottom heavy extruded rub rails
+        for ry in (1.34, 4.06):
+            for sgn in (-1, 1):
+                gw.bm_box(bm, (tx + sgn * 1.305, ry, tzc), (0.04, 0.10, 16.18), uv_scale=1.0)
+        # Lower steel frame rails, landing gear legs + sand shoes resting on y = 0.0, and ICC bumper
+        for sgn in (-0.86, 0.86):
+            gw.bm_box(bm, (tx + sgn, 1.18, tzc), (0.12, 0.24, 15.6), uv_scale=1.0)
+            # Landing gear legs at z = tz0 + 12.6
+            lz = tz0 + 12.6
+            gw.bm_box(bm, (tx + sgn, 0.58, lz), (0.12, 1.16, 0.12), uv_scale=1.0)
+            gw.bm_box(bm, (tx + sgn, 0.03, lz), (0.28, 0.06, 0.34), uv_scale=1.0)
+            gw.bm_cyl(bm, (tx + sgn, 0.38, lz), (tx + sgn, 1.12, lz - 0.85), 0.024, segs=6)
+        gw.bm_box(bm, (tx, 0.45, tz0 + 12.6), (1.72, 0.06, 0.06), uv_scale=1.0)
+        # Rear tandem bogie axles & 8 dual rubber tires resting cleanly on y = 0.0 (r = 0.52 m)
+        for az in (tz0 + 2.1, tz0 + 3.4):
+            gw.bm_cyl(bm, (tx - 1.18, 0.52, az), (tx + 1.18, 0.52, az), 0.08, segs=10)
+            for sgn in (-1, 1):
+                for dual in (0.82, 1.12):
+                    gw.bm_cyl(bm, (tx + sgn * (dual - 0.12), 0.52, az), (tx + sgn * (dual + 0.12), 0.52, az), 0.52, segs=18)
+        # Mudflaps behind rear tandem
+        for sgn in (-0.95, 0.95):
+            gw.bm_box(bm, (tx + sgn, 0.50, tz0 + 1.15), (0.60, 0.72, 0.02), uv_scale=1.0)
+        # Front glad-hand service box & kingpin plate
+        gw.bm_box(bm, (tx, 1.68, tz1 + 0.04), (0.36, 0.26, 0.08), uv_scale=1.0)
+        # Blue industrial roll-off scrap dumpster & stacked wood pallets beside Dock 2
+        gw.bm_box(bm, (-72.2, 0.85, 2.2), (2.3, 1.7, 5.2), bevel=0.03, segs=1, uv_scale=1.0)
+        for k in range(5):
+            gw.bm_box(bm, (-71.2, 0.07 + k * 0.15, -1.6), (1.22, 0.13, 1.02), uv_scale=1.0)
+
+    tr = pc.bm_obj("plant_lot_semi_trailer", trailer_box, [m["paint"]], parent=root, smooth_angle=30)
+    v = pc.world_verts(tr)
+    col = np.tile(np.array(pc.hexc("#dedcd4")), (len(v), 1))
+    # Dark rubber tires, undercarriage, mudflaps, and landing gear
+    col[v[:, 1] < 1.24] = pc.hexc("#1a1b1c")
+    # Blue roll-off dumpster & wood pallets beside Dock 2
+    col[v[:, 0] < -70.0] = pc.hexc("#234264")
+    col[(v[:, 0] < -70.0) & (v[:, 2] < -0.5)] = C["wood"]
+    pc.tint(tr, col, grime=lambda q: np.where(q[:, 1] > 1.24, 0.78 + 0.22 * np.clip((q[:, 1] - 1.3) / 1.4, 0, 1), 0.9))
+
+    # Alternating red/white DOT reflective conspicuity stripe along both lower trailer sides.
+    def dot_tape(bm):
+        for sgn in (-1, 1):
+            z = tz0 + 0.35
+            while z < tz1 - 0.35:
+                gw.bm_box(bm, (tx + sgn * 1.33, 1.34, z + 0.22), (0.008, 0.06, 0.44), uv_scale=1.0)
+                z += 0.46
+
+    dt = pc.bm_obj("plant_lot_trailer_tape", dot_tape, [m["paint"]], parent=root, smooth_angle=None)
+    v = pc.world_verts(dt)
+    red_seg = (np.floor((v[:, 2] - tz0) / 0.46).astype(int) % 2) == 0
+    pc.tint(dt, np.where(red_seg[:, None], np.array(C["red"])[None, :], np.array(C["white"])[None, :]))
+
+
+def build_industrial_skyline(m, root):
+    """Distant Michigan industrial skyline: elevated braced steel water tower rising cleanly above the south treeline,
+    plus articulated far industrial factory silhouettes with monitor roofs and smokestacks."""
+    # 1. Elevated Steel Water Tower at (-58.0, 112.0), total height ~33.5 m (visible cleanly above 12-17 m treeline).
+    wx, wz = -58.0, 112.0
+
+    def tower(bm):
+        r_bot, r_top, h_leg = 4.6, 3.3, 22.8
+        angles = [math.radians(45 + 90 * k) for k in range(4)]
+        # 4 battered tubular steel legs on concrete piers
+        for a in angles:
+            ca, sa = math.cos(a), math.sin(a)
+            gw.bm_cyl(bm, (wx + ca * r_bot, -0.3, wz + sa * r_bot), (wx + ca * r_top, h_leg, wz + sa * r_top), 0.26, segs=10, radius2=0.22)
+        # 2 tiers of horizontal struts + diagonal X-bracing rods
+        for tier_y in (8.0, 15.6):
+            f = tier_y / h_leg
+            r = r_bot + (r_top - r_bot) * f
+            for k in range(4):
+                a0, a1 = angles[k], angles[(k + 1) % 4]
+                p0 = (wx + math.cos(a0) * r, tier_y, wz + math.sin(a0) * r)
+                p1 = (wx + math.cos(a1) * r, tier_y, wz + math.sin(a1) * r)
+                gw.bm_cyl(bm, p0, p1, 0.11, segs=8)
+                # Diagonal X-bracing down to lower tier
+                y_lo = tier_y - 7.6
+                f_lo = max(0.0, y_lo / h_leg)
+                r_lo = r_bot + (r_top - r_bot) * f_lo
+                q0 = (wx + math.cos(a0) * r_lo, y_lo, wz + math.sin(a0) * r_lo)
+                q1 = (wx + math.cos(a1) * r_lo, y_lo, wz + math.sin(a1) * r_lo)
+                gw.bm_cyl(bm, p0, q1, 0.055, segs=6)
+                gw.bm_cyl(bm, p1, q0, 0.055, segs=6)
+        # Central vertical riser pipe
+        gw.bm_cyl(bm, (wx, -0.3, wz), (wx, h_leg + 1.0, wz), 0.62, segs=14)
+        # Ellipsoidal/cylindrical welded steel water tank + conical roof + catwalk balcony ring
+        prof = [
+            (0.0, 0.0), (2.2, 0.4), (3.8, 1.3), (4.65, 2.5), (4.80, 3.6),
+            (4.80, 7.6), (4.95, 7.7), (4.80, 7.8), (2.4, 9.6), (0.25, 11.2), (0.0, 11.4),
+        ]
+        gw.bm_lathe(bm, (wx, h_leg - 1.2, wz), (0, 1, 0), prof, segs=24, uv_scale=0.3)
+        # Catwalk balcony deck ring around tank base
+        gw.bm_cyl(bm, (wx, h_leg + 1.4, wz), (wx, h_leg + 1.56, wz), 5.35, segs=24)
+        # Finial spire
+        gw.bm_cyl(bm, (wx, h_leg + 10.1, wz), (wx, h_leg + 11.6, wz), 0.08, segs=8, radius2=0.04)
+
+    wt = pc.bm_obj("plant_lot_water_tower", tower, [m["paint"]], parent=root, smooth_angle=40)
+    pc.tint(wt, pc.hexc("#79858d"), grime=lambda q: 0.72 + 0.28 * np.clip((q[:, 1] - 12.0) / 20.0, 0.0, 1.0))
+
+    # 2. Articulated far Michigan industrial plant silhouettes (replacing flat boxes) with monitor roofs & smokestacks.
     def far_buildings(bm):
-        for (bx, bz, w, d, h) in ((120.0, 150.0, 60.0, 30.0, 9.0), (-110.0, 135.0, 45.0, 25.0, 7.0)):
-            gw.bm_box(bm, (bx, h / 2, bz), (w, h, d), uv_scale=1.0)
+        # East manufacturing plant complex (x = 122, z = 148)
+        gw.bm_box(bm, (122.0, 4.8, 148.0), (62.0, 9.6, 30.0), uv_scale=1.0)
+        gw.bm_box(bm, (118.0, 11.2, 148.0), (46.0, 3.4, 14.0), uv_scale=1.0)  # clerestory monitor bay
+        gw.bm_box(bm, (162.0, 3.4, 152.0), (24.0, 6.8, 22.0), uv_scale=1.0)  # shipping annex
+        gw.bm_cyl(bm, (98.0, 9.0, 142.0), (98.0, 26.5, 142.0), 0.95, segs=12, radius2=0.62)   # tall boiler stack
+        gw.bm_cyl(bm, (105.0, 9.0, 144.0), (105.0, 22.0, 144.0), 0.75, segs=12, radius2=0.50)
+        # West industrial stamping warehouse (x = -112, z = 136)
+        gw.bm_box(bm, (-112.0, 4.0, 136.0), (48.0, 8.0, 26.0), uv_scale=1.0)
+        gw.bm_box(bm, (-112.0, 9.4, 136.0), (32.0, 2.8, 12.0), uv_scale=1.0)
+        gw.bm_cyl(bm, (-94.0, 7.5, 132.0), (-94.0, 20.5, 132.0), 0.72, segs=12, radius2=0.48)
 
-    fb = pc.bm_obj("plant_lot_far_buildings", far_buildings, [m["paint"]], parent=root, smooth_angle=None)
-    pc.tint(fb, pc.hexc("#8a8a84"))
+    fb = pc.bm_obj("plant_lot_far_buildings", far_buildings, [m["paint"]], parent=root, smooth_angle=30)
+    pc.tint(fb, pc.hexc("#787a76"), grime=lambda q: 0.75 + 0.2 * np.clip(q[:, 1] / 24.0, 0, 1))
+
+    # Subtle red aviation obstruction beacons atop the water tower and far boiler stack.
+    def beacons(bm):
+        for (bx, by, bz) in ((wx, 34.45, wz), (98.0, 26.7, 142.0)):
+            gw.bm_cyl(bm, (bx, by, bz), (bx, by + 0.42, bz), 0.22, segs=10)
+
+    pc.bm_obj("plant_lot_skyline_beacons", beacons, [m["red_beacon"]], parent=root, smooth_angle=35)
 
 
 # October in Michigan: maples turning red and orange, ash and poplar yellow, oaks still green-brown.
@@ -1246,7 +2238,10 @@ def build_grime(m, root):
     rng = np.random.default_rng(1017)
     img = gw.np_image("pl_grime_color", grime_atlas_image())
     decal = gw.pbr_material("pl_grime_decal", color=img, roughness=0.85, alpha=True)
-    weeds_mat = gw.pbr_material("pl_weeds_cutout", color=img, roughness=0.9, alpha=True, double_sided=True)
+    weeds_mat = set_matte_foliage(
+        gw.pbr_material("pl_weeds_cutout", color=img, roughness=0.95, metallic=0.0, alpha=True, double_sided=True),
+        roughness=0.95, specular_ior_level=0.10,
+    )
     V, T, UV = [], [], []
 
     def quad(corners, tile, flip_u=False):
@@ -1549,14 +2544,44 @@ def tree_atlas_image():
 
 
 def build_tree_lines(m, root):
-    """Tree lines across the road and behind the plant: each tree is two crossed alpha cards cut from a generated
-    atlas of October trees (maples, oaks, yellows, mixed, thinning, bare), spruces and saplings."""
+    """Tree lines across the road, behind the plant, and lining the eastbound county road drive:
+    crossed alpha cards cut from a generated October Michigan atlas with dead-matte foliage material
+    (roughness = 0.97, specular_ior_level = 0.09, metallic = 0.0) so headlights and streetlights never create plastic glare."""
     rng = np.random.default_rng(31)
-    mat = gw.pbr_material("pl_trees_cutout", color=gw.np_image("pl_trees_color", tree_atlas_image()), roughness=0.9, alpha=True,
-                          vertex_color=True, double_sided=True)
+    mat = set_matte_foliage(
+        gw.pbr_material("pl_trees_cutout", color=gw.np_image("pl_trees_color", tree_atlas_image()),
+                        roughness=0.97, metallic=0.0, alpha=True, vertex_color=True, double_sided=True),
+        roughness=0.97, specular_ior_level=0.09,
+    )
     weights = np.array([3, 3, 3, 3, 2, 1.2, 1.4, 1.0])
     weights = weights / weights.sum()
     verts, tris, uvs, cols = [], [], [], []
+
+    def add_tree(x, z, k, h, w, tint):
+        u0, v0 = (k % 4) / 4.0, 1.0 - (k // 4 + 1) / 2.0
+        yaw = rng.uniform(0, math.pi)
+        for a in (yaw, yaw + math.pi / 2):
+            dx, dz = math.cos(a) * w / 2, math.sin(a) * w / 2
+            b = len(verts)
+            for (px, py, pz, uu, vv) in ((x - dx, -0.2, z - dz, 0, 0), (x + dx, -0.2, z + dz, 1, 0), (x + dx, h, z + dz, 1, 1), (x - dx, h, z - dz, 0, 1)):
+                verts.append((px, py, pz))
+                uvs.append((u0 + uu * 0.25, v0 + vv * 0.5))
+                cols.append((tint, tint, tint))
+            tris.extend([(b, b + 1, b + 2), (b, b + 2, b + 3)])
+
+    def add_brush(x, z, h, w, tint):
+        k = TREE_KINDS.index("brush")
+        u0, v0 = (k % 4) / 4.0, 1.0 - (k // 4 + 1) / 2.0
+        a = rng.uniform(0, math.pi)
+        dx, dz = math.cos(a) * w / 2, math.sin(a) * w / 2
+        b = len(verts)
+        for (px, py, pz, uu, vv) in ((x - dx, -0.2, z - dz, 0, 0), (x + dx, -0.2, z + dz, 1, 0), (x + dx, h, z + dz, 1, 1), (x - dx, h, z - dz, 0, 1)):
+            verts.append((px, py, pz))
+            uvs.append((u0 + uu * 0.25, v0 + vv * 0.5))
+            cols.append((tint, tint, tint))
+        tris.extend([(b, b + 1, b + 2), (b, b + 2, b + 3)])
+
+    # Far horizon treelines south of the county road and north behind the press bay.
     for (z0, depth, x0, x1) in ((86.0, 22.0, -175.0, 195.0), (-126.0, 24.0, -175.0, 195.0)):
         sgn = 1 if z0 > 0 else -1
         for row in range(3):
@@ -1570,56 +2595,102 @@ def build_tree_lines(m, root):
                 w = h * (0.55 if kind == "spruce" else rng.uniform(0.85, 1.05))
                 z = z0 + sgn * (row * depth / 3.0 + rng.uniform(0, depth / 3.0))
                 tint = rng.uniform(0.78, 1.05) * (1.0 - 0.06 * row)
-                u0, v0 = (k % 4) / 4.0, 1.0 - (k // 4 + 1) / 2.0
-                yaw = rng.uniform(0, math.pi)
-                for a in (yaw, yaw + math.pi / 2):
-                    dx, dz = math.cos(a) * w / 2, math.sin(a) * w / 2
-                    b = len(verts)
-                    for (px, py, pz, uu, vv) in ((x - dx, -0.2, z - dz, 0, 0), (x + dx, -0.2, z + dz, 1, 0), (x + dx, h, z + dz, 1, 1), (x - dx, h, z - dz, 0, 1)):
-                        verts.append((px, py, pz))
-                        uvs.append((u0 + uu * 0.25, v0 + vv * 0.5))
-                        cols.append((tint, tint, tint))
-                    tris += [(b, b + 1, b + 2), (b, b + 2, b + 3)]
+                add_tree(x, z, k, h, w, tint)
                 x += rng.uniform(3.0, 5.5) * (1.0 + 0.3 * row)
         for (zoff, hmin, hmax, step, tmin, tmax) in ((rng.uniform(0, 2), 2.6, 4.8, 3.2, 0.7, 0.95), (depth + 3.0, 7.0, 11.0, 5.0, 0.45, 0.65)):
-          x = x0
-          while x < x1:
-            k = TREE_KINDS.index("brush")
-            h = rng.uniform(hmin, hmax)
-            w = h * rng.uniform(1.4, 2.0)
-            z = z0 + sgn * (zoff + rng.uniform(0.0, 2.0))
-            tint = rng.uniform(tmin, tmax)
-            u0, v0 = (k % 4) / 4.0, 1.0 - (k // 4 + 1) / 2.0
-            a = rng.uniform(0, math.pi)
-            dx, dz = math.cos(a) * w / 2, math.sin(a) * w / 2
-            b = len(verts)
-            for (px, py, pz, uu, vv) in ((x - dx, -0.2, z - dz, 0, 0), (x + dx, -0.2, z + dz, 1, 0), (x + dx, h, z + dz, 1, 1), (x - dx, h, z - dz, 0, 1)):
-                verts.append((px, py, pz))
-                uvs.append((u0 + uu * 0.25, v0 + vv * 0.5))
-                cols.append((tint, tint, tint))
-            tris += [(b, b + 1, b + 2), (b, b + 2, b + 3)]
-            x += rng.uniform(0.6, 1.0) * step
+            x = x0
+            while x < x1:
+                h = rng.uniform(hmin, hmax)
+                add_brush(x, z0 + sgn * (zoff + rng.uniform(0.0, 2.0)), h, h * rng.uniform(1.4, 2.0), rng.uniform(tmin, tmax))
+                x += rng.uniform(0.6, 1.0) * step
+
+    # Varied autumn Michigan roadside trees & hedgerows framing the county road drive and west campus edge.
+    roadside_bands = (
+        (65.0, 18.0, 54.0, 178.0, 1.0, 5.8, 9.5),     # South roadside woods east of plant drive
+        (42.5, 22.0, 65.0, 178.0, -1.0, 6.2, 10.5),   # North roadside woods east of plant fence
+        (67.0, 16.0, -145.0, 26.0, 1.0, 8.5, 14.0),   # Scattered mid-ground trees across road from lot
+    )
+    for (z0, depth, x0, x1, sgn, smin, smax) in roadside_bands:
+        x = x0 + rng.uniform(0, 3.0)
+        while x < x1:
+            k = int(rng.choice(len(TREE_KINDS), p=weights))
+            kind = TREE_KINDS[k]
+            if kind == "brush":
+                kind, k = "maple", TREE_KINDS.index("maple")
+            h = rng.uniform(7.5, 14.5)
+            w = h * (0.52 if kind == "spruce" else rng.uniform(0.82, 1.02))
+            z = z0 + sgn * rng.uniform(0.0, depth)
+            add_tree(x, z, k, h, w, rng.uniform(0.76, 1.02))
+            if rng.random() < 0.55:
+                bh = rng.uniform(2.0, 3.8)
+                add_brush(x + rng.normal(0, 1.4), z0 + sgn * rng.uniform(-1.0, 2.5), bh, bh * rng.uniform(1.3, 1.8), rng.uniform(0.68, 0.92))
+            x += rng.uniform(smin, smax)
+
+    # West woods wrapping cleanly behind the shipping apron (x = -128..-86, z = -30..64) so horizon stays natural.
+    z = -28.0
+    while z < 62.0:
+        for row in range(2):
+            k = int(rng.choice(len(TREE_KINDS), p=weights))
+            kind = TREE_KINDS[k]
+            if kind == "brush":
+                kind, k = "oak", TREE_KINDS.index("oak")
+            h = rng.uniform(9.5, 15.5)
+            w = h * (0.52 if kind == "spruce" else rng.uniform(0.84, 1.02))
+            x = -88.0 - row * 12.0 - rng.uniform(0.0, 10.0)
+            add_tree(x, z + rng.uniform(-2.0, 2.0), k, h, w, rng.uniform(0.72, 0.96))
+        z += rng.uniform(5.5, 8.5)
+
     V = np.array(verts, dtype=np.float32)
     me = gw.mesh_from_arrays("plant_lot_trees", np.stack([V[:, 0], -V[:, 2], V[:, 1]], 1), np.array(tris, dtype=np.int32),
-                             uvs=np.array(uvs, dtype=np.float32), colors=np.array(cols, dtype=np.float32), smooth=False)
+                             uvs=np.array(uvs, dtype=np.float32), colors=np.array(cols, dtype=np.float32), smooth=True)
+    # Upward-biased spherical crown normals eliminate harsh vertical lighting seams where crossed cards meet.
+    me.normals_split_custom_set([(0.0, 0.0, 1.0)] * len(me.loops))
     me.materials.append(mat)
     gw.link(bpy.data.objects.new("plant_lot_trees", me), root)
 
 
-
 def build_building_mass(m, root):
-    """Roof edge, the taller press bay and rooftop units behind the facade (seen against the sky only)."""
+    """Roof edge, taller press bay, detailed rooftop HVAC air handlers, ductwork, and galvanized exhaust stacks."""
 
     def mass(bm):
         gw.bm_box(bm, ((FX0 + FX1) / 2, EAVE / 2, HIGH_Z / 2), (FX1 - FX0, EAVE, -HIGH_Z - 0.4), uv_scale=1.0)
         gw.bm_box(bm, ((FX0 + FX1) / 2 - 4.0, HIGH_H / 2, HIGH_Z - 30.0), (FX1 - FX0 - 8.0, HIGH_H, 60.0), uv_scale=1.0)
-        for (x, z, w, d, h) in ((-34.0, -9.0, 3.2, 2.0, 1.3), (-12.0, -14.0, 2.4, 1.8, 1.1), (18.0, -8.0, 3.6, 2.2, 1.4), (30.0, -16.0, 2.4, 2.0, 1.2)):
-            gw.bm_box(bm, (x, EAVE + h / 2 + 0.15, z), (w, h, d), uv_scale=1.0)
-        for (x, z) in ((-20.0, -40.0), (6.0, -48.0)):
-            gw.bm_cyl(bm, (x, HIGH_H, z), (x, HIGH_H + 4.5, z), 0.35, segs=12)
+        # Parapet coping on press bay
+        gw.bm_box(bm, ((FX0 + FX1) / 2 - 4.0, HIGH_H + 0.14, HIGH_Z + 0.05), (FX1 - FX0 - 7.6, 0.28, 0.24), uv_scale=1.0)
+        # Detailed rooftop HVAC RTUs with base curbs, condenser shrouds, intake hoods, and supply ducts
+        for (x, z, w, d, h) in (
+            (-36.0, -8.5, 3.4, 2.2, 1.55),
+            (-13.0, -12.5, 2.8, 2.0, 1.35),
+            (6.0, -10.0, 3.0, 2.1, 1.45),
+            (20.0, -8.0, 3.8, 2.3, 1.60),
+            (34.0, -15.0, 2.6, 2.0, 1.30),
+        ):
+            gw.bm_box(bm, (x, EAVE + 0.18, z), (w + 0.22, 0.36, d + 0.22), uv_scale=1.0)
+            gw.bm_box(bm, (x, EAVE + 0.36 + h / 2, z), (w, h, d), bevel=0.02, segs=1, uv_scale=1.0)
+            # Intake louver hood on south face + twin rooftop fan shrouds
+            gw.bm_box(bm, (x - w * 0.22, EAVE + 0.36 + h * 0.45, z + d / 2 + 0.22), (w * 0.36, h * 0.55, 0.44), uv_scale=1.0)
+            for fx in (-w * 0.24, w * 0.24):
+                gw.bm_cyl(bm, (x + fx, EAVE + 0.36 + h, z - d * 0.12), (x + fx, EAVE + 0.36 + h + 0.28, z - d * 0.12), 0.42, segs=12)
+            # Sheet-metal supply duct elbow stepping down into the roof
+            gw.bm_box(bm, (x + w / 2 + 0.55, EAVE + 0.72, z), (1.1, 0.58, 0.74), uv_scale=1.0)
+            gw.bm_box(bm, (x + w / 2 + 0.85, EAVE + 0.36, z), (0.62, 0.72, 0.74), uv_scale=1.0)
 
-    o = pc.bm_obj("plant_lot_building_mass", mass, [m["paint"]], parent=root, smooth_angle=None)
-    pc.tint(o, C["siding"], grime=lambda q: 0.75)
+    o = pc.bm_obj("plant_lot_building_mass", mass, [m["paint"]], parent=root, smooth_angle=30)
+    pc.tint(o, C["siding"], grime=lambda q: np.where(q[:, 1] > EAVE + 0.05, 0.66, 0.75))
+
+    # Galvanized steel press-bay exhaust stacks with conical weather rain caps & cyclone dust collector silhouette.
+    def stacks(bm):
+        for (x, z, r, h) in ((-32.0, -34.0, 0.38, 5.2), (-18.0, -38.0, 0.44, 6.0), (6.0, -42.0, 0.40, 5.4), (24.0, -35.0, 0.34, 4.6)):
+            gw.bm_cyl(bm, (x, HIGH_H - 0.2, z), (x, HIGH_H + h, z), r, segs=14)
+            # Bracing flange collar + conical rain cap on standoffs
+            gw.bm_cyl(bm, (x, HIGH_H + h * 0.55, z), (x, HIGH_H + h * 0.55 + 0.14, z), r + 0.08, segs=14)
+            gw.bm_lathe(bm, (x, HIGH_H + h + 0.28, z), (0, 1, 0), [(r * 1.48, 0.0), (0.0, 0.42)], segs=14)
+        # Cyclone dust-collector hopper silhouette on the west side of the high bay
+        cx, cz = -42.0, -30.0
+        gw.bm_lathe(bm, (cx, HIGH_H, cz), (0, 1, 0),
+                    [(0.45, 0.0), (0.45, 0.8), (1.35, 2.8), (1.35, 5.4), (0.55, 5.8), (0.55, 7.2), (0.0, 7.2)], segs=16)
+
+    pc.bm_obj("plant_lot_roof_stacks", stacks, [m["galv"]], parent=root, smooth_angle=35)
 
     # The press bay's own band of translucent panels shows above the front roof.
     def band(bm):
@@ -1819,11 +2890,17 @@ def write_contract(player, cars, poles, arrival):
             "bounds": {"x": [FENCE_X - 0.5, LOT_X1 + 2.0], "z": [-1.0, FENCE_Z + 0.5]},
             "cell": 0.16,
             "skipNodes": ["plant_lot_asphalt", "plant_lot_patches", "plant_lot_crack_seal", "plant_lot_lines", "plant_lot_puddles",
-                          "plant_lot_oil_stains", "plant_lot_grass", "plant_lot_road", "plant_lot_road_lines", "plant_lot_stencil",
-                          "plant_lot_trees", "plant_lot_far_buildings", "plant_lot_utility_poles", "plant_lot_building_mass", "plant_lot_press_bay_lights",
-                          "plant_lot_sidewalk_joints", "plant_lot_curb_paint", "plant_lot_catch_basins", "plant_lot_wheel_stops",
-                          "plant_lot_entrance_door", "plant_lot_grime", "plant_lot_weeds", "plant_lot_wall_stencil",
-                          "plant_lot_car_shadows_night", "plant_lot_car_shadows_morning"],
+                          "plant_lot_oil_stains", "plant_lot_grass", "plant_lot_road", "plant_lot_road_shoulders", "plant_lot_road_lines",
+                          "plant_lot_road_edge_lines", "plant_lot_stencil", "plant_lot_trees", "plant_lot_far_buildings",
+                          "plant_lot_utility_poles", "plant_lot_utility_hardware", "plant_lot_road_lamp_lenses", "plant_lot_road_guardrails",
+                          "plant_lot_road_sign_posts", "plant_lot_road_signs", "plant_lot_building_mass", "plant_lot_roof_stacks",
+                          "plant_lot_press_bay_lights", "plant_lot_sidewalk_joints", "plant_lot_curb_paint", "plant_lot_basin_collars",
+                          "plant_lot_catch_basins", "plant_lot_wheel_stops", "plant_lot_entrance_door", "plant_lot_door_sill",
+                          "plant_lot_vestibule_box", "plant_lot_ash_urns", "plant_lot_gate_arm", "plant_lot_gatehouse_interior_room",
+                          "plant_lot_monument_root",
+                          "plant_lot_shipping_apron", "plant_lot_shipping_wing", "plant_lot_loading_docks", "plant_lot_semi_trailer",
+                          "plant_lot_trailer_tape", "plant_lot_water_tower", "plant_lot_skyline_beacons", "plant_lot_grime",
+                          "plant_lot_weeds", "plant_lot_wall_stencil", "plant_lot_car_shadows_night", "plant_lot_car_shadows_morning"],
             # The employee door stays shut in the lot (E at the door moves the story inside); open, it let the walker
             # through the doorway into the strip behind the facade (PR19).
             # The building itself is solid behind the facade: plant_lot_building_mass is skipped (its roof and units
@@ -1860,6 +2937,7 @@ def main():
     build_wall_lights(m, root)
     build_gas_and_fdc(m, root)
     build_smoke_area(m, root)
+    build_transformer_and_bollards(m, root)
     poles = build_poles(m, root)
     build_fence_and_beyond(m, root)
     build_building_mass(m, root)
