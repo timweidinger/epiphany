@@ -43,14 +43,31 @@
     return { x: w / 2 + px, y: h / 2 + py, angle: Math.atan2(py, px) };
   }
 
+  // Pure. Selects cue shading mode for a target: vehicles use a FrontSide Fresnel silhouette rim only (no BackSide
+  // extrusion that pushes thin sheet-metal undersides through the hood, and zero flat cyan tint over the car paint).
+  function rimProfile(target) {
+    const rimSrc = target && target.rim ? (target.rim.source || String(target.rim)) : "";
+    const isVehicle = !!(target && (
+      /car_paint/i.test(rimSrc) ||
+      /^to_car(:|$)/i.test(target.key || "") ||
+      /\bcar\b/i.test(target.place || "")
+    ));
+    if (isVehicle) {
+      return { mode: "fresnel", fillOpacity: 0, rimPower: 3.4, edgeMin: 0.22, edgeMax: 0.86, rimBase: 0.38, rimPulse: 0.24 };
+    }
+    return { mode: "shell", fillOpacity: 0.14, fillPulse: 0.14, rimBase: 0.6, rimPulse: 0.35 };
+  }
+
   // ctx: { THREE, scene, camera, arrow (element), place (element), notice(text) -> false when it cannot show yet }
   function create(ctx) {
     const THREE = ctx.THREE;
     // The rim: each mesh drawn again from the back, pushed out along its normals by a width that grows with distance,
-    // so the outline keeps about the same screen size. The ghost: a box around the target, drawn only where something
-    // is in front of the box; the target itself is inside the box, so it never ghosts over itself.
+    // so the outline keeps about the same screen size. Vehicles use a FrontSide Fresnel rim instead so thin sheet-metal
+    // panels (hood, fenders, roof) keep their real paint across flat areas and glow only on silhouette edges.
     const VERT = "uniform float width; void main() { vec4 mv = modelViewMatrix * vec4(position, 1.0); vec3 n = normalize(normalMatrix * normal); mv.xyz += n * width * max(0.6, -mv.z); gl_Position = projectionMatrix * mv; }";
     const FRAG = "uniform vec3 color; uniform float opacity; void main() { gl_FragColor = vec4(color, opacity); }";
+    const FRESNEL_VERT = "varying vec3 vViewNormal; varying vec3 vViewPos; void main() { vec4 mv = modelViewMatrix * vec4(position, 1.0); vViewPos = mv.xyz; vViewNormal = normalize(normalMatrix * normal); gl_Position = projectionMatrix * mv; }";
+    const FRESNEL_FRAG = "uniform vec3 color; uniform float opacity; uniform float rimPower; uniform float edgeMin; uniform float edgeMax; varying vec3 vViewNormal; varying vec3 vViewPos; void main() { vec3 n = normalize(vViewNormal); vec3 v = normalize(-vViewPos); float ndv = clamp(abs(dot(n, v)), 0.0, 1.0); float rim = pow(1.0 - ndv, rimPower); float edge = smoothstep(edgeMin, edgeMax, rim); float a = opacity * edge; if (a < 0.004) discard; gl_FragColor = vec4(color, a); }";
     const shellMat = function (side, width, through) {
       const m = new THREE.ShaderMaterial({
         uniforms: { color: { value: new THREE.Color(COLOR) }, opacity: { value: 0 }, width: { value: width } },
@@ -59,6 +76,20 @@
       if (through) { m.depthFunc = THREE.GreaterDepth; m.polygonOffset = true; m.polygonOffsetFactor = -1; m.polygonOffsetUnits = -4; }
       return m;
     };
+    const fresnelRimMat = new THREE.ShaderMaterial({
+      uniforms: {
+        color: { value: new THREE.Color(COLOR) },
+        opacity: { value: 0 },
+        rimPower: { value: 3.4 },
+        edgeMin: { value: 0.22 },
+        edgeMax: { value: 0.86 }
+      },
+      vertexShader: FRESNEL_VERT, fragmentShader: FRESNEL_FRAG,
+      side: THREE.FrontSide, transparent: true, depthWrite: false, toneMapped: false
+    });
+    fresnelRimMat.polygonOffset = true;
+    fresnelRimMat.polygonOffsetFactor = -1;
+    fresnelRimMat.polygonOffsetUnits = -2;
     // 0.009 of the distance: about 6 px at 720p, whatever the distance.
     const rimMat = shellMat(THREE.BackSide, 0.009, false);
     const tintMat = shellMat(THREE.FrontSide, 0, false);
@@ -74,16 +105,18 @@
     ghost.name = "act1_wayfind_ghost"; ghost.renderOrder = 4; ghost.children[0].renderOrder = 4;
     ghost.visible = false;
     ctx.scene.add(ghost);
-    let srcKey = "", key = null, fade = 0, xray = 0, st = null, hintText = null, hintDue = false, boxAt = -1;
+    let srcKey = "", key = null, fade = 0, xray = 0, st = null, hintText = null, hintDue = false, boxAt = -1, activeMode = "shell";
     const box = new THREE.Box3(), center = new THREE.Vector3(), size = new THREE.Vector3(), camDir = new THREE.Vector3(), tmp = new THREE.Vector3();
     const ray = new THREE.Ray(), sphere = new THREE.Sphere();
     const list = function (obj) { return obj ? (Array.isArray(obj) ? obj : [obj]) : []; };
 
     // Rims on the target's visible meshes, the largest first, leaving out parts too small to read as its outline.
-    function setShells(objs, rim) {
-      const k = objs.map(function (o) { return o.uuid; }).join(",") + (rim ? "|" + rim.source : "");
+    function setShells(objs, rim, profile) {
+      const mode = profile ? profile.mode : "shell";
+      const k = objs.map(function (o) { return o.uuid; }).join(",") + (rim ? "|" + rim.source : "") + "|" + mode;
       if (k === srcKey) return;
       srcKey = k;
+      activeMode = mode;
       for (let i = shells.children.length - 1; i >= 0; i--) shells.remove(shells.children[i]); // geometry is the target's own
       const meshes = [], all = new THREE.Box3();
       objs.forEach(function (obj) {
@@ -100,8 +133,9 @@
       });
       const big = all.isEmpty() ? 0 : all.getSize(size).length() / 2;
       meshes.sort(function (a, b) { return b.r - a.r; });
+      const mats = mode === "fresnel" ? [fresnelRimMat] : [rimMat, tintMat];
       meshes.filter(function (m) { return m.r >= big * 0.03; }).slice(0, 120).forEach(function (m) {
-        [rimMat, tintMat].forEach(function (mat) {
+        mats.forEach(function (mat) {
           const s = new THREE.Mesh(m.o.geometry, mat);
           s.matrixAutoUpdate = false; s.frustumCulled = false; s.renderOrder = 3; s.userData.src = m.o;
           shells.add(s);
@@ -116,7 +150,8 @@
       const k = target ? target.key : null;
       if (k !== key) { key = k; fade = 0; xray = 0; boxAt = -1; hintDue = false; }
       const objs = target ? list(target.obj) : [];
-      setShells(objs, target && target.rim);
+      const profile = rimProfile(target);
+      setShells(objs, target && target.rim, profile);
       ctx.place.textContent = target && target.place ? target.place : "";
       if (!target) { shells.visible = false; ghost.visible = false; ctx.arrow.style.display = "none"; st = stall(st, null, 0, dt).st; return; }
 
@@ -137,8 +172,18 @@
       fade = ease(fade, d.show ? 1 : 0, d.show ? 3 : 5);
       xray = ease(xray, d.xray ? 1 : 0, 3);
       const pulse = 0.5 + 0.5 * Math.sin(elapsed * Math.PI * 2 / 1.8); // the bench cue's slow breath
-      rimMat.uniforms.opacity.value = fade * (0.6 + 0.35 * pulse);
-      tintMat.uniforms.opacity.value = fade * (0.14 + 0.14 * pulse);
+      if (profile.mode === "fresnel") {
+        fresnelRimMat.uniforms.rimPower.value = profile.rimPower;
+        fresnelRimMat.uniforms.edgeMin.value = profile.edgeMin;
+        fresnelRimMat.uniforms.edgeMax.value = profile.edgeMax;
+        fresnelRimMat.uniforms.opacity.value = fade * (profile.rimBase + profile.rimPulse * pulse);
+        rimMat.uniforms.opacity.value = 0;
+        tintMat.uniforms.opacity.value = 0;
+      } else {
+        fresnelRimMat.uniforms.opacity.value = 0;
+        rimMat.uniforms.opacity.value = fade * (profile.rimBase + profile.rimPulse * pulse);
+        tintMat.uniforms.opacity.value = fade * (profile.fillOpacity + profile.fillPulse * pulse);
+      }
       ghostMat.uniforms.opacity.value = fade * xray * (0.1 + 0.05 * pulse);
       ghostLineMat.opacity = fade * xray * (0.45 + 0.2 * pulse);
       shells.visible = fade > 0.004;
@@ -173,11 +218,11 @@
       if (hintDue && hintText && ctx.notice(hintText) !== false) { hintDue = false; st.shown = true; }
       else if (hintDue && !hintText) { hintDue = false; st.shown = true; }
     }
-    function view() { return { key: key, fade: Math.round(fade * 100) / 100, xray: Math.round(xray * 100) / 100, shells: shells.children.length, stallT: st ? Math.round(st.t * 10) / 10 : 0, hintShown: !!(st && st.shown), arrow: ctx.arrow.style.display === "block", place: ctx.place.textContent }; }
+    function view() { return { key: key, mode: activeMode, fade: Math.round(fade * 100) / 100, xray: Math.round(xray * 100) / 100, shells: shells.children.length, stallT: st ? Math.round(st.t * 10) / 10 : 0, hintShown: !!(st && st.shown), arrow: ctx.arrow.style.display === "block", place: ctx.place.textContent }; }
     return { update: update, view: view };
   }
 
-  const api = { create: create, decide: decide, stall: stall, edge: edge, HINT_SEC: HINT_SEC, NEAR_M: NEAR_M, XRAY_M: XRAY_M };
+  const api = { create: create, decide: decide, stall: stall, edge: edge, rimProfile: rimProfile, HINT_SEC: HINT_SEC, NEAR_M: NEAR_M, XRAY_M: XRAY_M };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   if (typeof window !== "undefined") window.EPIPHANY_WAYFIND = api;
 })();

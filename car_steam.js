@@ -1,6 +1,6 @@
-// Coolant steam pouring out of a hot engine: from the grille and the hood's front and side seams, rolling along the
-// hood before it lifts off. Soft, alpha-blended puffs that leave the openings fast, slow down, widen and drift up, lit only by the light around them (an overcast sky by default): white-gray, thick
-// near the seam and thinning to nothing within a couple of meters. Raster only; the path tracer skips it.
+// Coolant steam pouring out of a hot engine: progresses from faint curling hood-gap wisps (low intensity) to dense,
+// billowing layered radiator plumes rising across the windshield (high intensity). Soft, alpha-blended puffs with
+// varied scales, curling rotation, wind shear and overcast daylight scattering. Raster only; the path tracer skips it.
 (function (root, factory) {
   if (typeof module === "object" && module.exports) module.exports = factory();
   else root.EPIPHANY_CAR_STEAM = factory();
@@ -8,7 +8,7 @@
   "use strict";
 
   const DEFAULTS = Object.freeze({
-    count: 220,
+    count: 300,
     // The hood and grille around car_steam_emitter, in the emitter's frame (x across the car, y up, +z toward the
     // windshield), measured from garage_car.glb: the emitter sits 0.10 m right of the car's center line.
     seamCenterX: -0.10,
@@ -16,16 +16,34 @@
     hoodLength: 1.06,
     hoodRise: 0.21,            // the hood's back edge is this much higher than its front seam
     grille: { halfWidth: 0.39, y: -0.11, z: -0.09 },
-    sources: [0.4, 0.3, 0.3],  // shares of puffs from the front seam, the grille and the two side seams
-    speed: 0.5,                // m/s at the openings
-    life: [1.4, 2.6],          // seconds
-    size: [0.08, 0.62],        // puff diameter at birth and at death, meters
-    rise: 0.35,                // buoyant acceleration, m/s^2
-    drag: 0.9,                 // 1/s: low enough that steam rolls along the hood for a few tenths of a meter
-    wind: [0.15, 0, 0.05],     // world m/s
-    albedo: 0.82,              // steam is bright but not paper white
-    density: 0.22              // peak opacity of one puff; overlapping puffs make the dense core
+    sources: [0.44, 0.32, 0.24], // shares of puffs from the front seam, the grille and the two side seams
+    speed: 0.62,               // m/s at the openings
+    life: [1.5, 3.0],          // seconds
+    size: [0.07, 0.86],        // base puff diameter at birth and at death, meters (scaled per layer and intensity)
+    rise: 0.78,                // buoyant acceleration, m/s^2 (scaled by layer and intensity)
+    drag: 0.82,                // 1/s: lets plumes roll off the hood and surge up across the windshield
+    wind: [0.22, 0, 0.14],     // world m/s gentle crosswind and cowl airflow shear
+    albedo: 0.90,              // overcast daylight scattering albedo
+    density: 0.25              // peak opacity of one puff; overlapping layers build the dense boiling core
   });
+
+  // Layer specs: 0 = curling hood-gap wisps (active early), 1 = mid radiator plumes, 2 = tall upper billowing clouds.
+  const LAYERS = Object.freeze([
+    Object.freeze({ share: 0.42, minI: 0.02, fullI: 0.32, size: 0.58, rise: 0.62, life: 0.85, density: 0.78 }),
+    Object.freeze({ share: 0.36, minI: 0.22, fullI: 0.72, size: 1.02, rise: 1.24, life: 1.05, density: 1.08 }),
+    Object.freeze({ share: 0.22, minI: 0.44, fullI: 0.96, size: 1.48, rise: 1.72, life: 1.22, density: 0.86 })
+  ]);
+
+  function smoothstep(edge0, edge1, x) {
+    const t = Math.max(0, Math.min(1, (x - edge0) / Math.max(1e-6, edge1 - edge0)));
+    return t * t * (3 - 2 * t);
+  }
+
+  function layerGate(layerIdx, intensity) {
+    if (intensity <= 0) return 0;
+    const spec = LAYERS[layerIdx] || LAYERS[0];
+    return smoothstep(spec.minI, spec.fullI, intensity);
+  }
 
   // Deterministic random numbers, so a capture after prewarm(seconds) always shows the same plume.
   function rng(seed) {
@@ -39,6 +57,16 @@
     };
   }
 
+  // Biased vent placement along the hood seam so plumes form organic billowing columns instead of a flat bar.
+  function ventU(rand, layerIdx) {
+    if (layerIdx === 0 && rand() < 0.45) return rand() * 2 - 1;
+    const pick = rand();
+    const center = pick < 0.42 ? -0.28 : pick < 0.78 ? 0.22 : -0.02;
+    const spread = layerIdx === 2 ? 0.34 : 0.46;
+    const g = (rand() + rand() - 1) * spread;
+    return Math.max(-0.98, Math.min(0.98, center + g));
+  }
+
   // The particle state, independent of three.js so it can be tested in node. frame holds the emitter's origin and
   // local axes in world space.
   function createSim(opts) {
@@ -47,31 +75,44 @@
     const n = o.count;
     const pos = new Float32Array(n * 3), vel = new Float32Array(n * 3);
     const age = new Float32Array(n), life = new Float32Array(n), seed = new Float32Array(n);
+    const layer = new Uint8Array(n);
+    const scaleJitter = new Float32Array(n);
     let intensity = 1;
     const frame = { origin: [0, 0, 0], axisX: [1, 0, 0], axisY: [0, 1, 0], axisZ: [0, 0, 1] };
 
+    for (let i = 0; i < n; i++) {
+      const f = i / n;
+      layer[i] = f < LAYERS[0].share ? 0 : (f < LAYERS[0].share + LAYERS[1].share ? 1 : 2);
+      scaleJitter[i] = 0.74 + 0.52 * rand();
+    }
+
     // Each puff starts at one opening, in emitter-local meters, with a local velocity: the front seam pushes steam
-    // back along the hood, the grille pushes it forward and up, the side seams push it out over the fenders.
+    // up and back along the hood, the grille pushes it forward and up, the side seams curl out over the fenders.
     function spawn(i) {
-      const r = rand(), u = rand() * 2 - 1, sp = o.speed * (0.7 + 0.6 * rand());
+      const spec = LAYERS[layer[i]];
+      const r = rand();
+      const sp = o.speed * (0.65 + 0.7 * rand()) * (0.65 + 0.55 * intensity) * (layer[i] === 2 ? 1.25 : 1.0);
       let lp, lv;
       if (r < o.sources[0]) {
+        const u = ventU(rand, layer[i]);
         lp = [o.seamCenterX + u * o.hoodHalfWidth, 0, 0];
-        lv = [0, 0.35, 1];
+        lv = [u * 0.16, 0.52 + 0.35 * layer[i], 0.85];
       } else if (r < o.sources[0] + o.sources[1]) {
+        const u = ventU(rand, layer[i]);
         lp = [o.seamCenterX + u * o.grille.halfWidth, o.grille.y, o.grille.z];
-        lv = [0, 0.8, -0.6];
+        lv = [u * 0.14, 0.95 + 0.3 * layer[i], -0.45];
       } else {
+        const u = rand() * 2 - 1;
         const side = u < 0 ? -1 : 1, s = Math.abs(u);
         lp = [o.seamCenterX + side * o.hoodHalfWidth, o.hoodRise * s, o.hoodLength * s];
-        lv = [side, 0.5, 0.1];
+        lv = [side * 0.85, 0.62 + 0.2 * layer[i], 0.18];
       }
       for (let k = 0; k < 3; k++) {
         pos[i * 3 + k] = frame.origin[k] + frame.axisX[k] * lp[0] + frame.axisY[k] * lp[1] + frame.axisZ[k] * lp[2];
-        vel[i * 3 + k] = sp * (frame.axisX[k] * lv[0] + frame.axisY[k] * lv[1] + frame.axisZ[k] * lv[2]) + (rand() - 0.5) * 0.12;
+        vel[i * 3 + k] = sp * (frame.axisX[k] * lv[0] + frame.axisY[k] * lv[1] + frame.axisZ[k] * lv[2]) + (rand() - 0.5) * 0.16;
       }
       age[i] = 0;
-      life[i] = o.life[0] + (o.life[1] - o.life[0]) * rand();
+      life[i] = (o.life[0] + (o.life[1] - o.life[0]) * rand()) * spec.life;
       seed[i] = rand();
     }
 
@@ -85,36 +126,52 @@
 
     function step(dt) {
       const damp = Math.exp(-o.drag * dt);
+      const heatLift = 0.48 + 0.82 * intensity;
       for (let i = 0; i < n; i++) {
         age[i] += dt;
         if (age[i] < 0) continue;
         if (age[i] >= life[i]) { spawn(i); continue; }
         const t = age[i];
-        // A slow, seeded swirl so neighboring puffs do not move in lockstep.
-        const sw = 0.25 * Math.sin(t * 1.7 + seed[i] * 40.0);
-        vel[i * 3] = vel[i * 3] * damp + (o.wind[0] + sw) * (1 - damp);
-        // Buoyancy takes hold once the steam has left the hot surface, so it rolls first and rises after.
-        const lift = Math.min(1, Math.max(0, (t - 0.15) / 0.5));
-        vel[i * 3 + 1] = vel[i * 3 + 1] * damp + o.rise * lift * dt;
-        vel[i * 3 + 2] = vel[i * 3 + 2] * damp + (o.wind[2] + 0.6 * sw) * (1 - damp);
+        const spec = LAYERS[layer[i]];
+        const x = Math.min(1, t / Math.max(1e-4, life[i]));
+        // Dual-frequency seeded curl + gentle height-dependent wind shear so columns weave organically.
+        const sw1 = 0.28 * Math.sin(t * 1.85 + seed[i] * 42.0);
+        const sw2 = 0.16 * Math.cos(t * 3.7 + seed[i] * 91.0);
+        const shear = 0.45 + 1.15 * x;
+        vel[i * 3] = vel[i * 3] * damp + (o.wind[0] * shear + sw1 + sw2) * (1 - damp);
+        // Buoyancy accelerates shortly after leaving the hood gap so steam rolls briefly then billows upward.
+        const lift = smoothstep(0.06, 0.42, t);
+        vel[i * 3 + 1] = vel[i * 3 + 1] * damp + o.rise * spec.rise * heatLift * lift * dt;
+        vel[i * 3 + 2] = vel[i * 3 + 2] * damp + (o.wind[2] * shear + 0.55 * sw1 - 0.35 * sw2) * (1 - damp);
         for (let k = 0; k < 3; k++) pos[i * 3 + k] += vel[i * 3 + k] * dt;
       }
     }
 
-    // Per-puff opacity: a quick fade-in at the seam, then a long thinning as it spreads.
+    // Per-puff opacity: progressive by layer gate, quick fade-in at the opening, soft wispy tail as it expands.
     function opacity(i) {
       if (age[i] < 0 || intensity <= 0) return 0;
-      const x = age[i] / life[i];
-      return o.density * intensity * Math.min(1, x / 0.06) * Math.pow(1 - x, 2.4);
+      const spec = LAYERS[layer[i]];
+      const gate = layerGate(layer[i], intensity);
+      if (gate <= 0) return 0;
+      const x = Math.min(1, age[i] / Math.max(1e-4, life[i]));
+      const fadeIn = smoothstep(0, 0.08, x);
+      const fadeOut = Math.pow(1 - x, 2.25);
+      // Low intensity keeps wisps delicate; higher intensity layers build thick radiator plumes.
+      const iCurve = 0.28 + 0.72 * Math.pow(intensity, 0.75);
+      return o.density * spec.density * gate * iCurve * fadeIn * fadeOut;
     }
+
     function size(i) {
-      const x = Math.max(0, age[i]) / life[i];
-      return o.size[0] + (o.size[1] - o.size[0]) * Math.sqrt(x);
+      const spec = LAYERS[layer[i]];
+      const x = Math.min(1, Math.max(0, age[i]) / Math.max(1e-4, life[i]));
+      const iScale = 0.62 + 0.46 * intensity;
+      const base = o.size[0] + (o.size[1] - o.size[0]) * Math.pow(x, 0.58);
+      return base * spec.size * iScale * scaleJitter[i];
     }
 
     reset();
     return {
-      options: o, frame: frame, pos: pos, age: age, life: life, seed: seed, count: n,
+      options: o, frame: frame, pos: pos, age: age, life: life, seed: seed, layer: layer, count: n,
       step: step, reset: reset, opacity: opacity, size: size,
       setIntensity: function (v) { intensity = Math.max(0, Math.min(1, v)); },
       intensity: function () { return intensity; }
@@ -123,14 +180,12 @@
 
   const VERT = [
     "attribute vec3 aCenter;",
-    "attribute vec3 aPuff;", // x size, y opacity, z seed
+    "attribute vec4 aPuff;", // x size, y opacity, z seed, w ageFrac
     "varying vec2 vUv;",
-    "varying vec2 vPuff;",
-    "varying float vSeed;",
+    "varying vec4 vPuff;",
     "void main() {",
     "  vUv = uv;",
-    "  vPuff = aPuff.xy;",
-    "  vSeed = aPuff.z;",
+    "  vPuff = aPuff;",
     "  vec4 mv = viewMatrix * vec4(aCenter, 1.0);",
     "  mv.xy += position.xy * aPuff.x;",
     "  gl_Position = projectionMatrix * mv;",
@@ -141,25 +196,40 @@
     "uniform vec3 uLight;",
     "uniform float uTime;",
     "varying vec2 vUv;",
-    "varying vec2 vPuff;",
-    "varying float vSeed;",
+    "varying vec4 vPuff;",
     "float h(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }",
     "float n2(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);",
     "  return mix(mix(h(i), h(i + vec2(1.0, 0.0)), f.x), mix(h(i + vec2(0.0, 1.0)), h(i + vec2(1.0, 1.0)), f.x), f.y); }",
+    "float fbm(vec2 p) {",
+    "  return 0.52 * n2(p) + 0.30 * n2(p * 2.15 + 5.1) + 0.18 * n2(p * 4.6 + 11.3);",
+    "}",
     "void main() {",
     "  vec2 p = vUv * 2.0 - 1.0;",
     "  float r = length(p);",
     "  if (r > 1.0) discard;",
-    "  vec2 q = p * 1.6 + vec2(vSeed * 17.0, vSeed * 31.0 - uTime * 0.15);",
-    "  float billow = 0.55 * n2(q) + 0.3 * n2(q * 2.3 + 5.1) + 0.15 * n2(q * 5.2 + 9.7);",
-    // Wispy, eroded edges: the noise cuts into the puff instead of only bending its outline.
-    "  float puff = smoothstep(0.95, 0.05, r + 0.8 * (billow - 0.5)) * smoothstep(0.25, 0.65, billow);",
+    "  float seed = vPuff.z;",
+    "  float age = vPuff.w;",
+    // Slow seeded rotation so adjacent puffs roll and curl instead of sliding in lockstep.
+    "  float dir = seed > 0.5 ? 1.0 : -1.0;",
+    "  float ang = seed * 6.28318 + dir * (age * 1.55 + uTime * 0.18);",
+    "  float ca = cos(ang), sa = sin(ang);",
+    "  vec2 rp = vec2(p.x * ca - p.y * sa, p.x * sa + p.y * ca);",
+    "  vec2 baseQ = rp * mix(1.85, 1.35, age) + vec2(seed * 19.3, seed * 37.7 - uTime * 0.22);",
+    "  vec2 warp = vec2(n2(baseQ * 0.9 + 3.1) - 0.5, n2(baseQ * 0.9 + 14.7) - 0.5) * 0.55;",
+    "  float billow = fbm(baseQ + warp);",
+    // Soft radial falloff carved by multi-octave billow noise: tighter curls when young, softer vapor as it disperses.
+    "  float edgeSoft = mix(0.20, 0.42, age);",
+    "  float radial = smoothstep(0.98, edgeSoft, r + 0.58 * (billow - 0.48));",
+    "  float wisp = smoothstep(0.18, 0.72, billow);",
+    "  float puff = radial * mix(0.45, 1.0, wisp);",
     "  float a = vPuff.y * puff;",
     "  if (a < 0.002) discard;",
-    // Lit from above (the sky or the ceiling lights): the upper side of each puff is bright, its underside is in
-    // the plume's own shadow, and thick cores scatter less toward the viewer than thin edges.
-    "  float up = 0.5 + 0.5 * p.y;",
-    "  vec3 col = uLight * mix(0.45, 1.0, up) * mix(1.0, 0.75, puff);",
+    // Overcast daylight scattering: luminous cool-white upper crests, softly shadowed undersides, silver-lined thin edges.
+    "  float up = clamp(0.5 + 0.52 * p.y + 0.16 * p.x, 0.0, 1.0);",
+    "  float crest = clamp(up * 0.72 + billow * 0.28, 0.0, 1.0);",
+    "  vec3 shadeTint = mix(vec3(0.72, 0.75, 0.79), vec3(1.06, 1.07, 1.05), crest);",
+    "  float rimScatter = smoothstep(0.65, 0.08, puff) * (0.12 + 0.10 * up);",
+    "  vec3 col = uLight * shadeTint * mix(1.0, 0.86, puff) + uLight * rimScatter;",
     "  gl_FragColor = vec4(col * a, a);",
     "  #include <colorspace_fragment>",
     "}"
@@ -178,7 +248,7 @@
     geo.setAttribute("position", quad.attributes.position);
     geo.setAttribute("uv", quad.attributes.uv);
     const center = new THREE.InstancedBufferAttribute(new Float32Array(n * 3), 3);
-    const puff = new THREE.InstancedBufferAttribute(new Float32Array(n * 3), 3);
+    const puff = new THREE.InstancedBufferAttribute(new Float32Array(n * 4), 4);
     center.setUsage(THREE.DynamicDrawUsage);
     puff.setUsage(THREE.DynamicDrawUsage);
     geo.setAttribute("aCenter", center);
@@ -236,9 +306,10 @@
         center.array[k * 3] = sim.pos[i * 3];
         center.array[k * 3 + 1] = sim.pos[i * 3 + 1];
         center.array[k * 3 + 2] = sim.pos[i * 3 + 2];
-        puff.array[k * 3] = sim.size(i);
-        puff.array[k * 3 + 1] = sim.opacity(i);
-        puff.array[k * 3 + 2] = sim.seed[i];
+        puff.array[k * 4] = sim.size(i);
+        puff.array[k * 4 + 1] = sim.opacity(i);
+        puff.array[k * 4 + 2] = sim.seed[i];
+        puff.array[k * 4 + 3] = Math.min(1, Math.max(0, sim.age[i]) / Math.max(1e-4, sim.life[i]));
       }
       center.needsUpdate = true;
       puff.needsUpdate = true;
@@ -274,5 +345,5 @@
     };
   }
 
-  return { createCarSteam: createCarSteam, createSim: createSim, DEFAULTS: DEFAULTS };
+  return { createCarSteam: createCarSteam, createSim: createSim, DEFAULTS: DEFAULTS, LAYERS: LAYERS, layerGate: layerGate };
 });

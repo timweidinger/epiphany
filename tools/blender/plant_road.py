@@ -353,23 +353,20 @@ def build_buildings(m, root):
     lt = pc.bm_obj("plant_road_side_lots", lots, [m["asphalt"]], parent=root, smooth_angle=None)
     pc.tint(lt, (0.62, 0.62, 0.6))
 
-    # Mailboxes on posts at the road, culvert ends under the driveways.
+    # Mailboxes on grounded posts at the roadside.
     def mail(bm):
         for (x, z, *_r) in HOUSES:
             dx_ = x + 9.0 if _r[2] else x + 3.0
             mx = dx_ - 2.4
-            box(bm, mx - 0.05, mx + 0.05, -0.3, 1.0, RZ1 + 1.75, RZ1 + 1.85)
+            box(bm, mx - 0.05, mx + 0.05, -0.35, 1.0, RZ1 + 1.75, RZ1 + 1.85)
             box(bm, mx - 0.25, mx + 0.25, 0.98, 1.0, RZ1 + 1.65, RZ1 + 1.95)
             gw.bm_lathe(bm, (mx - 0.24, 1.1, RZ1 + 1.8), (1, 0, 0), [(0.0, 0.0), (0.1, 0.0), (0.1, 0.48), (0.0, 0.48)], segs=12)
             box(bm, mx - 0.24, mx + 0.24, 1.0, 1.1, RZ1 + 1.7, RZ1 + 1.9)
             box(bm, mx + 0.1, mx + 0.13, 1.1, 1.3, RZ1 + 1.71, RZ1 + 1.72)
-            for xe in (dx_ - 1.7, dx_ + 1.7):
-                gw.bm_lathe(bm, (xe, -0.28, RZ1 + 3.8), (1, 0, 0), [(0.2, -0.05), (0.23, -0.05), (0.23, 0.05), (0.2, 0.05), (0.2, -0.05)], segs=14)
 
     ml = pc.bm_obj("plant_road_mailboxes", mail, [m["paint"]], parent=root, smooth_angle=30)
     v = pc.world_verts(ml)
-    pc.tint(ml, np.where((v[:, 1] < 0.0)[:, None], np.array(pc.hexc("#7d7f7c"))[None, :],
-                         np.where((v[:, 1] > 0.99)[:, None], np.array(pc.hexc("#202224"))[None, :], np.array(pc.hexc("#6e5a44"))[None, :])))
+    pc.tint(ml, np.where((v[:, 1] > 0.99)[:, None], np.array(pc.hexc("#202224"))[None, :], np.array(pc.hexc("#6e5a44"))[None, :]))
 
     def signs(bm):
         box(bm, 318.0 - 3.0, 318.0 + 3.0, 4.6, 5.6, 40.01, 40.05)          # shop fascia sign
@@ -404,8 +401,15 @@ ROAD_CARS = [
 
 def build_trees(m, root):
     """Tree lines on both sides, cut for the buildings and the crossroad: crossed cards from the lot's atlas."""
-    mat = gw.pbr_material("pl_trees_cutout", color=gw.np_image("pl_trees_color", pl.tree_atlas_image()), roughness=0.9, alpha=True,
-                          vertex_color=True, double_sided=True)
+    # Full matte foliage with zero dielectric specular so edge-on tree cards never flash gray under grazing sky light.
+    mat = gw.pbr_material("pl_trees_cutout", color=gw.np_image("pl_trees_color", pl.tree_atlas_image()), roughness=1.0, alpha=True,
+                          vertex_color=True, double_sided=True, ior=1.0)
+    for node in mat.node_tree.nodes:
+        if node.type == "BSDF_PRINCIPLED":
+            if "Specular IOR Level" in node.inputs:
+                node.inputs["Specular IOR Level"].default_value = 0.0
+            if "Specular Tint" in node.inputs:
+                node.inputs["Specular Tint"].default_value = (0.0, 0.0, 0.0, 1.0)
     weights = np.array([3, 3, 3, 3, 2, 1.2, 1.4, 0.0])
     weights = weights / weights.sum()
     holes = [(294.0, 358.0, 18.0, 42.0), (410.0, 462.0, 66.0, 84.0), (CROSS_X - 12.0, 616.0, 14.0, 48.0), (CROSS_X - 8.0, CROSS_X + 8.0, -160.0, 260.0)]
