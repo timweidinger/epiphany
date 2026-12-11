@@ -29,7 +29,19 @@
   "plant_floor_office_chair_supervisor",
   "plant_floor_linda",
   "plant_floor_envelope",
-  "plant_floor_badge_drop"
+  "plant_floor_badge_drop",
+  "plant_floor_allhands_stage",
+  "plant_floor_allhands_pallets",
+  "plant_floor_allhands_player",
+  "plant_floor_allhands_zone",
+  "plant_floor_allhands_crowd_0",
+  "plant_floor_allhands_crowd_1",
+  "plant_floor_allhands_crowd_2",
+  "plant_floor_allhands_crowd_3",
+  "plant_floor_allhands_crowd_4",
+  "plant_floor_allhands_crowd_5",
+  "plant_floor_allhands_crowd_6",
+  "plant_floor_allhands_crowd_7"
  ],
  "bay": {
   "x": [
@@ -148,6 +160,7 @@
   ],
   "footprints": [
    "plant_floor_walls",
+   "plant_floor_allhands_pallets",
    "plant_floor_columns",
    "plant_floor_coil",
    "plant_floor_coil_cradle",

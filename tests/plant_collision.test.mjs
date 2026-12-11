@@ -17,11 +17,13 @@ const SPACES = [
     spots: { "in front of the employee door": [0.3, 1.2], "beside the player's car": "plant_lot_player_stand", "the smokers' bench": "plant_lot_coworker_smoker" } },
   { contract: "assets/plant_entrance.json", spawn: "plant_entrance_spawn",
     spots: { "the time clock": [0.45, -13.15], "the player's locker": "plant_entrance_locker_stand", "the changing spot": "plant_entrance_locker_change",
-      "the locker room door": "plant_entrance_locker_room_entry", "a standing coworker": "plant_entrance_coworker_1", "the break room": [-4.3, -7.6],
+      "the locker room door": "plant_entrance_locker_room_zone", "a standing coworker": "plant_locker_talk_1", "the listening spot": "plant_locker_player_listen", "the break room": [-4.3, -7.6],
       "the floor doors": [0.0, -15.7] } },
   { contract: "assets/plant_floor.json", spawn: "plant_floor_spawn",
     spots: { "the station": "plant_floor_station", "the supervisor's stop": "plant_floor_supervisor_stop", "Dale's start": "plant_floor_dale_start",
-      "the player's office chair": [22.85, -18.45] } },
+      "the player's office chair": [22.85, -18.45], "the all-hands player spot": "plant_floor_allhands_player",
+      "the all-hands gather point": "plant_floor_allhands_zone", "the all-hands front row": "plant_floor_allhands_crowd_1",
+      "the all-hands back row": "plant_floor_allhands_crowd_6" } },
 ];
 const REGEN = (c) => `Rebuild it: blender --background --python tools/blender/${c.replace("assets/", "").replace(".json", ".py")} && node tools/build_collision.mjs ${c}`;
 

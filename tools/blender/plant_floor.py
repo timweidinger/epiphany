@@ -1343,6 +1343,54 @@ def build_bay(m, root):
 
 
 # ---------------------------------------------------------------------------
+# The all-hands, in the open aisle south of the office (6 m from its door, where Dale walks Roger next): the plant
+# manager on two stacked 48 x 40 in pallets facing west, the crew in a loose half-circle 3.5 to 5 m in front of
+# him, the player at its back edge. Names agreed with epi-story.
+STAGE = (19.5, -24.0)
+PALLET_H = 0.138                    # 3/4 in deck boards on 4 in stringers
+
+
+def allhands_marks():
+    """Crowd marks: (name, x, z) on arcs around the stage, opening west (the stage faces -x)."""
+    sx, sz = STAGE
+    marks = []
+    for r, angles in ((3.5, (-45, -15, 15, 45)), (5.0, (-35, -10, 12, 35))):
+        for a in angles:
+            marks.append((sx - r * math.cos(math.radians(a)), sz + r * math.sin(math.radians(a))))
+    player = (sx - 6.0 * math.cos(math.radians(25)), sz + 6.0 * math.sin(math.radians(25)))
+    return marks, player
+
+
+def build_allhands(m, root):
+    sx, sz = STAGE
+
+    def pallets(bm):
+        for k in range(2):
+            yb = k * PALLET_H
+            for dz in (-0.55, 0.0, 0.55):                                    # bottom boards
+                box(bm, sx - 0.508, sx + 0.508, yb, yb + 0.019, sz + dz - 0.07, sz + dz + 0.07)
+            for dx in (-0.489, 0.0, 0.489):                                  # stringers along z
+                box(bm, sx + dx - 0.019, sx + dx + 0.019, yb + 0.019, yb + 0.119, sz - 0.6095, sz + 0.6095)
+            for j in range(7):                                               # top deck
+                dz = -0.5395 + j * 0.1798
+                box(bm, sx - 0.508, sx + 0.508, yb + 0.119, yb + PALLET_H, sz + dz - 0.07, sz + dz + 0.07)
+
+    pl = pc.bm_obj("plant_floor_allhands_pallets", pallets, [m["paint"]], parent=root, smooth_angle=None)
+    v = pc.world_verts(pl)
+    pc.tint(pl, np.where((v[:, 1] < PALLET_H)[:, None], np.array(pc.hexc("#8a6a44"))[None, :], np.array(pc.hexc("#9a7b52"))[None, :]),
+            grime=lambda q: 0.85 + 0.15 * np.abs(np.sin(q[:, 2] * 23.0)))
+    pc.marker("plant_floor_allhands_stage", (sx, 0.0, sz), 90.0, parent=root, extras={"standY": round(2 * PALLET_H, 3)})
+    marks, player = allhands_marks()
+
+    def face(x, z):
+        return math.degrees(math.atan2(-(sx - x), -(sz - z)))
+
+    for k, (x, z) in enumerate(marks):
+        pc.marker(f"plant_floor_allhands_crowd_{k}", (x, 0.0, z), face(x, z), parent=root)
+    pc.marker("plant_floor_allhands_player", (player[0], 0.0, player[1]), face(*player), parent=root)
+    pc.marker("plant_floor_allhands_zone", (sx - 3.5, 0.0, sz), 90.0, parent=root, extras={"radius": 2.5})
+
+
 REQUIRED_NODES = [
     "plant_floor_spawn", "plant_floor_door_entrance", "plant_floor_station", "plant_floor_out_conveyor", "plant_floor_part_spawn",
     "plant_floor_tub", "plant_floor_press_1_ram", "plant_floor_press_2_ram", "plant_floor_press_3_ram", "plant_floor_press_4_ram",
@@ -1350,7 +1398,8 @@ REQUIRED_NODES = [
     "plant_floor_coworker_1", "plant_floor_coworker_2", "plant_floor_coworker_3", "plant_floor_dale_start", "plant_floor_supervisor_stop",
     "plant_floor_office_door", "plant_floor_office_desk", "plant_floor_office_chair_player", "plant_floor_office_chair_hr",
     "plant_floor_office_chair_supervisor", "plant_floor_linda", "plant_floor_envelope", "plant_floor_badge_drop",
-]
+    "plant_floor_allhands_stage", "plant_floor_allhands_pallets", "plant_floor_allhands_player", "plant_floor_allhands_zone",
+] + [f"plant_floor_allhands_crowd_{k}" for k in range(8)]
 
 
 def write_contract():
@@ -1382,7 +1431,7 @@ def write_contract():
                 {"name": "col_office_door_closed", "center": [OFFICE[0] - 0.075, 1.07, OFFICE_DOOR_Z - 0.46], "half": [0.03, 1.07, 0.46],
                  "dynamic": "plant_floor_office_door"},
             ],
-            "footprints": ["plant_floor_walls", "plant_floor_columns", "plant_floor_coil", "plant_floor_coil_cradle", "plant_floor_press_1",
+            "footprints": ["plant_floor_walls", "plant_floor_allhands_pallets", "plant_floor_columns", "plant_floor_coil", "plant_floor_coil_cradle", "plant_floor_press_1",
                            "plant_floor_press_2", "plant_floor_press_3", "plant_floor_press_4", "plant_floor_out_conveyor", "plant_floor_guard_posts",
                            "plant_floor_tub", "plant_floor_andon_post", "plant_floor_dies", "plant_floor_bins", "plant_floor_scrap_tubs",
                            "plant_floor_press_cabinets", "plant_floor_spare_coils", "plant_floor_blanks",
@@ -1408,6 +1457,7 @@ def main():
     build_office(m, root)
     build_details(m, root)
     build_bay(m, root)
+    build_allhands(m, root)
     pc.center_origins(["plant_floor_tub"])  # the story drops finished brackets into it
     missing = [n for n in REQUIRED_NODES if n not in bpy.data.objects]
     assert not missing, f"missing nodes: {missing}"

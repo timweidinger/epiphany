@@ -340,6 +340,7 @@ CORK_Z = -14.6
 CLUSTER_CENTER = (25.6, AISLE_Z[1])
 COWORKERS = [(25.0, AISLE_Z[1], "sit_bench"), (26.85, AISLE_Z[1] - 0.05, "stand"), (25.7, AISLE_Z[1] + 0.63, "stand_lean"),
              (25.95, AISLE_Z[1] - 0.57, "stand")]
+LISTEN_SPOT = (23.5, 0.0, -11.6)            # in Roger's aisle between the bench and island 1, 1.6 m from the bench end
 
 
 def build_walls(m, root):
@@ -1550,16 +1551,21 @@ def build_locker_room(m, root):
                    parent=root, smooth_angle=None)
     pc.tint(ck, C["cork"])
 
-    # Story anchors: the room entry and exit, Roger's spot at his locker, the changing spot, and the coworkers'
-    # cluster at the east end of his aisle (one on the bench, three standing, all facing its center).
-    pc.marker("plant_entrance_locker_room_entry", (x0 + 0.8, 0.0, SIDE_Z), -90.0, parent=root)
+    # Story anchors (names agreed with epi-story): the room's zone just inside the door and its exit, Roger's spot at
+    # his locker, the changing spot, the coworkers' talk at the east end of his aisle (one on the bench, three
+    # standing, all facing its center) and where the player stands to listen.
+    pc.marker("plant_entrance_locker_room_zone", (x0 + 0.8, 0.0, SIDE_Z), -90.0, parent=root, extras={"radius": 1.2})
     pc.marker("plant_entrance_locker_room_exit", (x0 - 0.8, 0.0, SIDE_Z), 90.0, parent=root, extras={"radius": 1.2})
     pc.marker("plant_entrance_locker_stand", (rx + 0.1, 0.0, rzf + 0.6), 0.0, parent=root)
     pc.marker("plant_entrance_locker_change", CHANGE_SPOT, -90.0, parent=root)
     cc = CLUSTER_CENTER
-    pc.marker("plant_entrance_coworker_cluster", (cc[0], 0.0, cc[1]), 0.0, parent=root)
+    pc.marker("plant_locker_talk_center", (cc[0], 0.0, cc[1]), 0.0, parent=root)
     for k, (x, z, pose) in enumerate(COWORKERS):
-        pc.marker(f"plant_entrance_coworker_{k}", (x, 0.0, z), yaw_to((x, z), cc), parent=root, extras={"pose": pose})
+        extras = {"pose": pose}
+        if pose == "sit_bench":
+            extras.update({"seat": True, "seatY": 0.464})
+        pc.marker(f"plant_locker_talk_{k}", (x, 0.0, z), yaw_to((x, z), cc), parent=root, extras=extras)
+    pc.marker("plant_locker_player_listen", LISTEN_SPOT, yaw_to((LISTEN_SPOT[0], LISTEN_SPOT[2]), cc), parent=root)
 
 
 # ---------------------------------------------------------------------------
@@ -1569,8 +1575,9 @@ REQUIRED_NODES = [
     "plant_entrance_time_clock", "plant_entrance_time_clock_display", "plant_entrance_time_clock_slot", "plant_entrance_bulletin_board",
     "plant_entrance_flyer", "plant_entrance_safety_board", "plant_entrance_locker", "plant_entrance_locker_door", "plant_entrance_locker_thermos",
     "plant_entrance_locker_photo", "plant_entrance_break_room_door", "plant_entrance_locker_room_door",
-    "plant_entrance_locker_room_entry", "plant_entrance_locker_room_exit", "plant_entrance_locker_stand", "plant_entrance_locker_change",
-    "plant_entrance_coworker_cluster", "plant_entrance_coworker_0", "plant_entrance_coworker_1", "plant_entrance_coworker_2", "plant_entrance_coworker_3",
+    "plant_entrance_locker_room_zone", "plant_entrance_locker_room_exit", "plant_entrance_locker_stand", "plant_entrance_locker_change",
+    "plant_locker_talk_center", "plant_locker_talk_0", "plant_locker_talk_1", "plant_locker_talk_2", "plant_locker_talk_3", "plant_locker_player_listen",
+    "plant_lkr_bench",
     "plant_entrance_men_locker_door", "plant_entrance_locker_name", "plant_entrance_locker_clothes",
 ]
 
