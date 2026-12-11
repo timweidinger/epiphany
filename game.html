@@ -2325,9 +2325,31 @@ window.EPI_BOOT = (function () {
       }
     }
 
+    function syncOpeningDuck() {
+      if (SPATIAL_AUDIO && SPATIAL_AUDIO.setOpeningMusicDucked) {
+        SPATIAL_AUDIO.setOpeningMusicDucked(!!(voiceKind || pendingPhone || waitingLines.length > 0));
+      }
+    }
+
+    function startOpeningMusic(opts) {
+      if (SPATIAL_AUDIO && SPATIAL_AUDIO.startOpeningMusic) return SPATIAL_AUDIO.startOpeningMusic(opts);
+      return null;
+    }
+
+    function stopOpeningMusic(opts) {
+      if (SPATIAL_AUDIO && SPATIAL_AUDIO.stopOpeningMusic) return SPATIAL_AUDIO.stopOpeningMusic(opts);
+      return null;
+    }
+
+    function setOpeningMusicDucked(flag) {
+      if (SPATIAL_AUDIO && SPATIAL_AUDIO.setOpeningMusicDucked) return SPATIAL_AUDIO.setOpeningMusicDucked(flag);
+      return false;
+    }
+
     function playMusic(key) {
       const p = audioPath(key);
       if (!p || muted) return;
+      stopOpeningMusic({ fadeOutSec: 1.5 });
       stopNode(musicSource);
       musicSource = null;
       loadBuffer(p).then(function (buf) {
@@ -2357,6 +2379,7 @@ window.EPI_BOOT = (function () {
       const wasLine = voiceKind === "line";
       voiceSource = null;
       voiceKind = null;
+      syncOpeningDuck();
       if (wasLine && kind === "line") window.dispatchEvent(new CustomEvent("epiphany:voice-ended"));
       if (kind === "thought" && thoughtKey) {
         const key = thoughtKey;
@@ -2411,6 +2434,7 @@ window.EPI_BOOT = (function () {
       voiceSource = null;
       voiceKind = kind;
       if (kind === "thought") thoughtKey = key;
+      syncOpeningDuck();
       const token = ++activeVoiceToken;
       if (!p) { onMissing(); return; }
       loadBuffer(p).then(function (buf) {
@@ -2455,6 +2479,7 @@ window.EPI_BOOT = (function () {
       voiceSource = null;
       voiceKind = kind;
       if (kind === "thought") thoughtKey = key;
+      syncOpeningDuck();
       const token = ++activeVoiceToken;
       if (kind === "line") lineBusyUntil = GameTime.now() + seconds;
       holdSubtitle(seconds * 1000 + 600);
@@ -2476,7 +2501,7 @@ window.EPI_BOOT = (function () {
         const now = GameTime.now();
         if (pendingHint && (now > pendingHint.until || !stillCurrent(pendingHint))) pendingHint = null;
         waitingLines = waitingLines.filter(function (w) { return now - w.queuedAt <= w.maxWaitS && stillCurrent(w); });
-        if (!waitingLines.length && !pendingHint && !pendingPhone) { GameTime.cancel(voiceTicker); voiceTicker = null; return; }
+        if (!waitingLines.length && !pendingHint && !pendingPhone) { GameTime.cancel(voiceTicker); voiceTicker = null; syncOpeningDuck(); return; }
         if (lineBusy()) { quietSince = null; return; }
         if (quietSince === null) quietSince = now;
         const quiet = now - quietSince;
@@ -2631,7 +2656,7 @@ window.EPI_BOOT = (function () {
       pendingHint = null;
       pendingPhone = null;
       cancelPendingThought();
-      if (!fade) return;
+      if (!fade) { syncOpeningDuck(); return; }
       ++activeVoiceToken;
       lineBusyUntil = 0;
       const h = voiceSource;
@@ -2645,6 +2670,7 @@ window.EPI_BOOT = (function () {
       voiceSource = null;
       voiceBuf = null;
       if (voiceKind) endVoice(voiceKind);
+      else syncOpeningDuck();
     }
 
     function setStoryProbe(fn) { storyProbe = fn; }
@@ -2682,20 +2708,33 @@ window.EPI_BOOT = (function () {
         musicSource = null;
         stopNode(ambSource);
         ambSource = null;
+        stopNode(fadingSource);
+        fadingSource = null;
         stopVoice();
       }
       const navBtn = document.getElementById("navMute");
       if (navBtn) navBtn.textContent = muted ? "Sound: Off" : "Sound: On";
       if (SPATIAL_AUDIO) SPATIAL_AUDIO.setMuted(muted);
+      syncOpeningDuck();
       return muted;
     }
 
     function getStats() {
+      const sa = SPATIAL_AUDIO && SPATIAL_AUDIO.getStatus ? SPATIAL_AUDIO.getStatus() : null;
+      const spatialNodes = sa ? sa.activeNodes : 0;
       return {
         muted: muted,
-        contextState: ctx ? ctx.state : "idle",
+        paused: paused,
+        contextState: ctx ? ctx.state : (sa ? sa.contextState : "idle"),
+        activeNodes: activeSfxNodes + activeLoopNodes + spatialNodes,
+        spatialActiveNodes: spatialNodes,
         activeSfxNodes: activeSfxNodes,
         activeLoopNodes: activeLoopNodes,
+        openingMusicActive: !!(sa && sa.openingMusicActive),
+        openingMusicPending: !!(sa && sa.openingMusicPending),
+        openingMusicFadingOut: !!(sa && sa.openingMusicFadingOut),
+        openingMusicDucked: !!(sa && sa.openingMusicDucked),
+        openingMusicGain: sa ? sa.openingMusicGain : 0,
         totalCreatedNodes: totalCreatedNodes,
         totalDisconnectedNodes: totalDisconnectedNodes,
         sfxLog: sfxLog.slice(),
@@ -2709,7 +2748,11 @@ window.EPI_BOOT = (function () {
       };
     }
 
-    return { playSfx, playMusic, playAmbience, playVoice, playThought, playHint, isVoicePlaying, clearVoiceQueue, setStoryProbe, stopVoice, setPhoneRinging, toggleMute, setPaused, isMuted: function () { return muted; }, getStats: getStats };
+    return {
+      playSfx, playMusic, playAmbience, startOpeningMusic, stopOpeningMusic, setOpeningMusicDucked,
+      playVoice, playThought, playHint, isVoicePlaying, clearVoiceQueue, setStoryProbe, stopVoice,
+      setPhoneRinging, toggleMute, setPaused, isMuted: function () { return muted; }, getStats: getStats
+    };
   })();
 
   // ===================== State, Cross-Act Persistence & Career Milestones =====================
@@ -9281,6 +9324,9 @@ window.EPI_BOOT = (function () {
     if (lookdevPipeline) lookdevPipeline.setGradeParams({ exposure: state.timeOfDay === "night" ? GARAGE_EXPOSURE.night : GARAGE_EXPOSURE.morning });
   }
   setTimeout(startTitleLot, 0); // after the rest of this script has run (loadPlantModule uses later bindings)
+  setTimeout(function () {
+    if (state.phase === "title") AudioMgr.startOpeningMusic({ fadeInSec: 1.5 });
+  }, 0);
 
   // Act 1 task word: the old word fades out, the new one fades in (0.3 s each).
   let taskWordTimer = null;
@@ -9579,6 +9625,7 @@ window.EPI_BOOT = (function () {
     // Plant spaces are lit against exposure 1.06 (epi-plant's calibration), not the garage's camera exposure.
     if (lookdevPipeline) lookdevPipeline.setGradeParams({ exposure: 1.06 });
     const id = space || "plant_lot";
+    if (id !== "plant_lot") AudioMgr.stopOpeningMusic(4.0);
     // The space stays behind a loading screen until its files are in, it is built, textures are on the GPU,
     // shaders are compiled and a warm-up turn renders steadily.
     let built = false;
@@ -9872,7 +9919,11 @@ window.EPI_BOOT = (function () {
     setTimeout(function () { titleEl.classList.add("hidden"); }, 660);
     document.getElementById("hud").classList.remove("hidden");
 
-    AudioMgr.playMusic("m_opening");
+    if (state.phase === "prologue" && state.prologue && state.prologue.phase === "lot") {
+      AudioMgr.startOpeningMusic({ fadeInSec: 1.5 });
+    } else {
+      AudioMgr.stopOpeningMusic(4.0);
+    }
     AudioMgr.playAmbience(state.timeOfDay === "night" ? "a_garage_night" : "a_garage_morning");
     AudioMgr.setPhoneRinging(state.phase === "morning_ringing");
     if (state.phase === "morning_ringing") {
@@ -9984,8 +10035,10 @@ window.EPI_BOOT = (function () {
     setTimeout(function () { titleEl.classList.add("hidden"); }, 660);
     document.getElementById("hud").classList.remove("hidden");
 
-    if (state.phase !== "prologue") {
-      AudioMgr.playMusic("m_opening");
+    if (state.phase === "prologue") {
+      AudioMgr.startOpeningMusic({ fadeInSec: 1.5 });
+    } else {
+      AudioMgr.stopOpeningMusic(4.0);
       AudioMgr.playAmbience(state.timeOfDay === "night" ? "a_garage_night" : "a_garage_morning");
     }
     if (SPATIAL_AUDIO) SPATIAL_AUDIO.setScene("garage");
@@ -10253,6 +10306,7 @@ window.EPI_BOOT = (function () {
         setState: function (next) { state = next; saveState(); updateHud(); },
         // The drive home is over: the garage loads next, and the discovery begins once its runtime exists.
         onHandOff: function () {
+          AudioMgr.stopOpeningMusic(4.0);
           if (act1Enabled) { act1WantsBegin = true; if (act1rt) act1rt.begin(); return; }
           // Without the discovery switch, Saturday morning is the usual garage start: the parts on the mat.
           const s = JSON.parse(JSON.stringify(state));

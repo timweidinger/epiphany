@@ -38,6 +38,55 @@ const BOARDROOM = {
 // Boot sole on a concrete slab: a dull heel thud, then a short gritty scuff as the sole rolls forward.
 const FOOTSTEP = { t: [["s", 150, 68, 0.075, 0.1, 0, 0.004]], n: [[0.06, 0.09, "bp", 430, 260, 0.8, 1, 0, 0.003], [0.09, 0.042, "bp", 2100, 1300, 0.9, 1, 0.02, 0.012]] };
 
+// Friday 5:41 AM Michigan stamping-plant opening score (66 BPM, D minor):
+// Warm Rhodes/Wurlitzer chords, detuned analog dawn pad, deep cello/sub-bass root, and sparse plucked guitar.
+const SCORE_BEAT_SEC = 60 / 66;
+const SCORE_BEAT_MS = Math.round(SCORE_BEAT_SEC * 1000);
+const SCORE_TARGET_GAIN = 0.78;
+const SCORE_DUCK_GAIN = 0.4467; // -7.0 dB under voice narration
+const SCORE_BARS = [
+  { // 0: Dm9
+    b: 73.42, p: [146.83, 220.0], c: [174.61, 220.0, 261.63, 329.63],
+    a: [[1.5, 440.0, 0.92], [3.0, 349.23, 0.82], [3.5, 329.63, 0.72]],
+    b2: [[1.0, 523.25, 0.8], [2.5, 440.0, 0.86], [3.5, 349.23, 0.74]]
+  },
+  { // 1: Bbmaj7
+    b: 58.27, p: [116.54, 174.61], c: [174.61, 220.0, 261.63, 293.66],
+    a: [[1.0, 293.66, 0.84], [2.5, 440.0, 0.76]],
+    b2: [[1.5, 329.63, 0.78], [2.0, 293.66, 0.85], [3.5, 440.0, 0.7]]
+  },
+  { // 2: Gm7(9)
+    b: 98.0, p: [146.83, 196.0], c: [174.61, 220.0, 233.08, 293.66],
+    a: [[1.5, 392.0, 0.86], [3.0, 349.23, 0.8], [3.5, 293.66, 0.76]],
+    b2: [[1.0, 466.16, 0.78], [2.5, 440.0, 0.82], [3.5, 392.0, 0.74]]
+  },
+  { // 3: Asus4 -> A7
+    b: 110.0, p: [164.81, 220.0], c: [164.81, 196.0, 220.0, 293.66],
+    a: [[2.0, 277.18, 0.84], [3.0, 329.63, 0.72]],
+    b2: [[1.5, 329.63, 0.8], [2.5, 277.18, 0.84], [3.5, 220.0, 0.68]]
+  },
+  { // 4: Fmaj7
+    b: 87.31, p: [130.81, 174.61], c: [174.61, 220.0, 261.63, 329.63],
+    a: [[1.5, 329.63, 0.82], [2.5, 349.23, 0.86], [3.5, 440.0, 0.78]],
+    b2: [[1.0, 523.25, 0.76], [2.0, 440.0, 0.84], [3.0, 329.63, 0.74]]
+  },
+  { // 5: C/E
+    b: 82.41, p: [130.81, 196.0], c: [164.81, 196.0, 261.63, 329.63],
+    a: [[1.0, 392.0, 0.82], [2.5, 329.63, 0.76]],
+    b2: [[1.5, 392.0, 0.84], [3.0, 329.63, 0.78], [3.5, 293.66, 0.72]]
+  },
+  { // 6: Gm9
+    b: 98.0, p: [146.83, 196.0], c: [174.61, 220.0, 233.08, 293.66],
+    a: [[1.5, 293.66, 0.82], [3.0, 349.23, 0.8], [3.5, 329.63, 0.7]],
+    b2: [[1.0, 349.23, 0.8], [2.0, 293.66, 0.82], [3.5, 261.63, 0.72]]
+  },
+  { // 7: Dm9 (open breath)
+    b: 73.42, p: [146.83, 220.0], c: [146.83, 220.0, 261.63, 329.63],
+    a: [[2.0, 293.66, 0.78]],
+    b2: [[1.5, 293.66, 0.78], [3.0, 440.0, 0.62]]
+  }
+];
+
 const clamp = (v, lo, hi) => { const n = +v; return !Number.isFinite(n) ? lo : n < lo ? lo : n > hi ? hi : n; };
 const sFreq = (f, fb) => clamp(Number.isFinite(f) ? f : (fb || 440), 20, 20000);
 const sGain = (g, fb) => clamp(Number.isFinite(g) ? g : (fb || 1e-4), 1e-4, 1);
@@ -65,18 +114,25 @@ function classifyPartMaterial(x) {
 }
 
 function createSpatialAudioEngine(options) {
-  const o = options || {}, customAC = o.AudioContext || null, allowEarly = !!(o.allowBeforeGesture || customAC);
+  const o = options || {}, customAC = o.AudioContext || null;
+  const allowEarly = o.allowBeforeGesture !== undefined ? !!o.allowBeforeGesture : !!customAC;
+  const docTarget = o.documentTarget || (typeof document !== "undefined" ? document : null);
   const setT = o.setTimeoutFn || setTimeout, clrT = o.clearTimeoutFn || clearTimeout;
   const setI = o.setIntervalFn || setInterval, clrI = o.clearIntervalFn || clearInterval;
   let ctx = null, wBuf = null, pBuf = null, muted = false, paused = false, scene = "muted", disposed = false, hooked = false;
-  let activeBed = null, dynoBed = null, lastDynoT = 22, dynoRelief = false, created = 0, disconn = 0;
-  const fading = [], events = [], nodes = new Set(), shots = new Set(), timers = new Set(), ints = new Set();
-  const counts = { handFoley: 0, torqueClick: 0, partSeat: 0, caliperSlide: 0, dynoValve: 0, boardroomCue: 0, sceneChanges: 0 };
+  let activeBed = null, dynoBed = null, openingMusic = null, lastDynoT = 22, dynoRelief = false, created = 0, disconn = 0;
+  let openingWanted = false, openingFadeInSec = 1.5, openingBaseGain = 1.0, openingDucked = false, openingResuming = false;
+  const fading = [], events = [], nodes = new Set(), shots = new Set(), musicShots = new Set(), timers = new Set(), ints = new Set();
+  const counts = { handFoley: 0, torqueClick: 0, partSeat: 0, caliperSlide: 0, dynoValve: 0, boardroomCue: 0, sceneChanges: 0, openingStarts: 0 };
   const dyno = { running: false, tempC: 22, strokeMm: 0, completed: false };
   const fac = { stage: 2, runningCncCount: 1, activeWashCount: 0, activeAssemblyCount: 1, conveyorCount: 4, cameraDistance: 16 };
 
   const logEvt = (k, d) => { events.push({ kind: k, detail: d || null }); if (events.length > 48) events.shift(); };
-  const hasGesture = () => allowEarly || typeof navigator === "undefined" || !navigator.userActivation || !!navigator.userActivation.hasBeenActive;
+  const hasGesture = () => {
+    if (allowEarly) return true;
+    if (o.hasUserGesture) return !!o.hasUserGesture();
+    return typeof navigator === "undefined" || !navigator.userActivation || !!navigator.userActivation.hasBeenActive;
+  };
   const addT = (fn, ms) => { const h = setT(() => { timers.delete(h); fn(); }, ms); timers.add(h); return h; };
   const dropT = (h) => { if (h != null && timers.has(h)) { timers.delete(h); clrT(h); } };
   const addI = (fn, ms) => { const h = setI(fn, ms); ints.add(h); return h; };
@@ -84,27 +140,45 @@ function createSpatialAudioEngine(options) {
   const track = (n) => { if (n && !nodes.has(n)) { nodes.add(n); created += 1; } return n; };
   const release = (n) => { if (!n) return; try { n.disconnect?.(); } catch (_) {} if (nodes.has(n)) { nodes.delete(n); disconn += 1; } };
   const stopSrc = (s) => { if (!s) return; try { s.onended = null; } catch (_) {} try { s.stop?.(); } catch (_) {} };
+  let unhookGesture = null;
 
   function hookGesture() {
-    if (hooked || allowEarly || typeof document === "undefined" || !document.addEventListener) return;
+    if (hooked || !docTarget || !docTarget.addEventListener) return;
     hooked = true;
     const evts = ["pointerdown", "keydown", "click"];
     const unlock = () => {
-      evts.forEach((e) => document.removeEventListener(e, unlock, true));
+      evts.forEach((e) => docTarget.removeEventListener(e, unlock, true));
       hooked = false;
-      if (!disposed && !muted && scene !== "muted" && !activeBed) startBed(scene);
-      if (!disposed && !muted && dyno.running && scene === "garage" && !dynoBed) ensureDynoBed();
+      unhookGesture = null;
+      if (disposed) return;
+      if (ctx && ctx.state === "suspended" && ctx.resume && !paused && !muted) {
+        try { ctx.resume()?.catch?.(() => {}); } catch (_) {}
+      }
+      if (!muted && !paused && scene !== "muted" && !activeBed) startBed(scene);
+      if (!muted && !paused && dyno.running && scene === "garage" && !dynoBed) ensureDynoBed();
+      if (!muted && !paused && openingWanted && !openingMusic) launchOpeningMusic(true);
     };
-    evts.forEach((e) => document.addEventListener(e, unlock, true));
+    unhookGesture = () => {
+      evts.forEach((e) => docTarget.removeEventListener(e, unlock, true));
+      hooked = false;
+      unhookGesture = null;
+    };
+    evts.forEach((e) => docTarget.addEventListener(e, unlock, true));
+  }
+
+  function createCtxIfNeeded() {
+    if (ctx) return ctx;
+    const AC = customAC || (typeof window !== "undefined" && (window.AudioContext || window.webkitAudioContext)) || null;
+    if (!AC) return null;
+    try { ctx = new AC(); } catch (_) { return null; }
+    return ctx;
   }
 
   function ensureCtx() {
     if (disposed || muted) return null;
     if (!ctx) {
       if (!hasGesture()) { hookGesture(); return null; }
-      const AC = customAC || (typeof window !== "undefined" && (window.AudioContext || window.webkitAudioContext)) || null;
-      if (!AC) return null;
-      try { ctx = new AC(); } catch (_) { return null; }
+      if (!createCtxIfNeeded()) return null;
     }
     if (ctx?.state === "suspended" && ctx.resume && hasGesture() && !paused) { try { ctx.resume()?.catch?.(() => {}); } catch (_) {} }
     return ctx;
@@ -313,6 +387,301 @@ function createSpatialAudioEngine(options) {
     lastDynoT = tempC;
   }
 
+  // ===================== Procedural Opening Score (5:41 AM Michigan Dawn) =====================
+  function regMusicShot(srcs, list, ms) {
+    const shot = { srcs, nodes: list, cleaned: false, timer: null, cleanup: null };
+    shot.cleanup = () => {
+      if (shot.cleaned) return;
+      shot.cleaned = true; dropT(shot.timer); shot.timer = null;
+      shot.srcs.forEach(stopSrc); shot.nodes.forEach(release); musicShots.delete(shot);
+    };
+    musicShots.add(shot);
+    shot.timer = addT(shot.cleanup, Math.max(80, Math.ceil(ms)));
+    if (srcs[0]) srcs[0].onended = shot.cleanup;
+  }
+
+  function clearMusicShots() { Array.from(musicShots).forEach((s) => s.cleanup()); }
+
+  function playRhodesNote(ac, dest, freq, t0, dur, vel, pan) {
+    const f = sFreq(freq, 220), d = clamp(dur, 0.4, 4.5), peak = sGain(0.088 * vel, 0.05);
+    const list = [], srcs = [];
+    let out = dest;
+    if (Number.isFinite(pan) && Math.abs(pan) > 0.001 && ac.createStereoPanner) {
+      const p = track(ac.createStereoPanner());
+      p.pan?.setValueAtTime?.(clamp(pan, -1, 1), t0);
+      p.connect(out); out = p; list.push(p);
+    }
+    if (ac.createBiquadFilter) {
+      const flt = track(ac.createBiquadFilter());
+      flt.type = "lowpass"; flt.frequency.setValueAtTime(sFreq(Math.min(1750, f * 4.5), 1400), t0);
+      flt.Q?.setValueAtTime?.(0.7, t0);
+      flt.connect(out); out = flt; list.push(flt);
+    }
+    // Warm Rhodes body (sine fundamental) + soft 2nd harmonic tine + subtle wooden transient
+    const parts = [
+      ["sine", f, peak, 0.018, d],
+      ["sine", f * 2, sGain(peak * 0.22, 0.01), 0.008, Math.min(0.42, d * 0.25)],
+      ["triangle", f * 3, sGain(peak * 0.065, 0.004), 0.004, 0.095]
+    ];
+    for (let i = 0; i < parts.length; i++) {
+      const p = parts[i], osc = track(ac.createOscillator()), g = track(ac.createGain());
+      osc.type = p[0]; osc.frequency.setValueAtTime(sFreq(p[1], f), t0);
+      g.gain.setValueAtTime(1e-4, t0);
+      g.gain.linearRampToValueAtTime(p[2], t0 + p[3]);
+      g.gain.exponentialRampToValueAtTime(1e-4, t0 + p[4]);
+      osc.connect(g); g.connect(out);
+      osc.start(t0); osc.stop(t0 + p[4] + 0.02);
+      srcs.push(osc); list.push(osc, g);
+    }
+    regMusicShot(srcs, list, ((t0 - sTime(ac.currentTime)) + d + 0.09) * 1000);
+  }
+
+  function playGuitarPluck(ac, dest, freq, t0, dur, vel, pan) {
+    const f = sFreq(freq, 330), d = clamp(dur, 0.4, 3.2), peak = sGain(0.072 * vel, 0.04);
+    const list = [], srcs = [];
+    let out = dest;
+    if (Number.isFinite(pan) && Math.abs(pan) > 0.001 && ac.createStereoPanner) {
+      const p = track(ac.createStereoPanner());
+      p.pan?.setValueAtTime?.(clamp(pan, -1, 1), t0);
+      p.connect(out); out = p; list.push(p);
+    }
+    if (ac.createBiquadFilter) {
+      const flt = track(ac.createBiquadFilter()), hi = sFreq(Math.min(2100, f * 4.2), 1600), lo = sFreq(Math.max(260, f * 1.35), 420);
+      flt.type = "lowpass"; flt.frequency.setValueAtTime(hi, t0);
+      flt.frequency.exponentialRampToValueAtTime(lo, t0 + Math.min(0.55, d * 0.45));
+      flt.Q?.setValueAtTime?.(0.85, t0);
+      flt.connect(out); out = flt; list.push(flt);
+    }
+    const osc1 = track(ac.createOscillator()), g1 = track(ac.createGain());
+    osc1.type = "triangle"; osc1.frequency.setValueAtTime(f, t0);
+    g1.gain.setValueAtTime(1e-4, t0);
+    g1.gain.linearRampToValueAtTime(peak, t0 + 0.007);
+    g1.gain.exponentialRampToValueAtTime(1e-4, t0 + d);
+    osc1.connect(g1); g1.connect(out); osc1.start(t0); osc1.stop(t0 + d + 0.02);
+    const osc2 = track(ac.createOscillator()), g2 = track(ac.createGain());
+    osc2.type = "sine"; osc2.frequency.setValueAtTime(sFreq(f * 2, f), t0);
+    g2.gain.setValueAtTime(1e-4, t0);
+    g2.gain.linearRampToValueAtTime(sGain(peak * 0.24, 0.008), t0 + 0.005);
+    g2.gain.exponentialRampToValueAtTime(1e-4, t0 + 0.26);
+    osc2.connect(g2); g2.connect(out); osc2.start(t0); osc2.stop(t0 + 0.28);
+    srcs.push(osc1, osc2); list.push(osc1, g1, osc2, g2);
+    regMusicShot(srcs, list, ((t0 - sTime(ac.currentTime)) + d + 0.09) * 1000);
+  }
+
+  function stopOpeningMusicImmediate() {
+    if (!openingMusic) { clearMusicShots(); return; }
+    const m = openingMusic;
+    openingMusic = null;
+    m.stopImmediate();
+    clearMusicShots();
+  }
+
+  function buildOpeningMusic(ac, fadeInSec, baseGain) {
+    const t0 = sTime(ac.currentTime), target = clamp(SCORE_TARGET_GAIN * baseGain, 0.05, 1.0);
+    const fadeGain = track(ac.createGain()), duckGain = track(ac.createGain());
+    fadeGain.gain.setValueAtTime(1e-4, t0);
+    fadeGain.gain.linearRampToValueAtTime(target, t0 + clamp(fadeInSec, 0.05, 8));
+    fadeGain.connect(ac.destination);
+    duckGain.gain.setValueAtTime(openingDucked ? SCORE_DUCK_GAIN : 1.0, t0);
+    duckGain.connect(fadeGain);
+    const m = {
+      fadeGain, duckGain, targetGain: target, baseGain,
+      nodes: [fadeGain, duckGain], sources: [], intervals: [], fadeTimer: null,
+      stopped: false, fadingOut: false, beat: 0, bar: 0, cycle: 0,
+      stopImmediate() {
+        if (m.stopped) return;
+        m.stopped = true; dropT(m.fadeTimer); m.fadeTimer = null;
+        m.intervals.forEach(dropI); m.sources.forEach(stopSrc); m.nodes.forEach(release);
+        m.intervals.length = m.sources.length = m.nodes.length = 0;
+      }
+    };
+    const warmLP = mkFlt(ac, m, "lowpass", 2250, 0.65, duckGain);
+    const bus = mkGain(ac, m, 1.0, warmLP);
+
+    // Subtle stereo warm tape echo tail when AudioContext supports DelayNode
+    if (ac.createDelay) {
+      [[0.285, 1320, 0.24, 0.19, -0.46], [0.415, 1140, 0.22, 0.16, 0.46]].forEach((d) => {
+        const dl = track(ac.createDelay(1.0));
+        dl.delayTime?.setValueAtTime?.(d[0], t0);
+        let tailOut = warmLP;
+        if (ac.createStereoPanner) {
+          const pan = track(ac.createStereoPanner());
+          pan.pan?.setValueAtTime?.(d[4], t0);
+          pan.connect(warmLP);
+          tailOut = pan;
+          m.nodes.push(pan);
+        }
+        const wet = mkGain(ac, m, d[3], tailOut);
+        const lp = mkFlt(ac, m, "lowpass", d[1], 0.7, wet);
+        const fb = mkGain(ac, m, d[2], dl);
+        bus.connect(dl);
+        dl.connect(lp);
+        lp.connect(fb);
+        m.nodes.push(dl);
+      });
+    }
+
+    // Layer A: Deep cello / sub-bass root + warm detuned analog pad
+    const b0 = SCORE_BARS[0];
+    const bassLP = mkFlt(ac, m, "lowpass", 230, 0.75, bus);
+    mkLfo(ac, m, 0.16, 28, bassLP.frequency);
+    const bassTri = mkOsc(ac, m, "triangle", b0.b, 0.155, bassLP).osc;
+    const bassSub = mkOsc(ac, m, "sine", b0.b, 0.13, bassLP).osc;
+
+    const padLP = mkFlt(ac, m, "lowpass", 520, 0.7, bus);
+    mkLfo(ac, m, 0.11, 120, padLP.frequency);
+    const padVoices = [
+      [mkOsc(ac, m, "triangle", b0.p[0] * 0.9975, 0.052, padLP).osc, 0.9975],
+      [mkOsc(ac, m, "sine", b0.p[0] * 1.0025, 0.048, padLP).osc, 1.0025],
+      [mkOsc(ac, m, "triangle", b0.p[1] * 0.9978, 0.04, padLP).osc, 0.9978],
+      [mkOsc(ac, m, "sine", b0.p[1] * 1.0022, 0.036, padLP).osc, 1.0022]
+    ];
+
+    const chordPans = [-0.26, -0.09, 0.11, 0.28];
+    const scheduleBeat = () => {
+      if (m.stopped || m.fadingOut || muted || paused || !ctx || ctx.state === "suspended") return;
+      const now = sTime(ctx.currentTime);
+      const bar = SCORE_BARS[m.bar % SCORE_BARS.length];
+      const beatInBar = m.beat % 4;
+      if (beatInBar === 0) {
+        // Glide bass + analog pad smoothly into new harmony
+        bassTri.frequency.setTargetAtTime(sFreq(bar.b, 73.42), now, 0.18);
+        bassSub.frequency.setTargetAtTime(sFreq(bar.b, 73.42), now, 0.18);
+        padVoices[0][0].frequency.setTargetAtTime(sFreq(bar.p[0] * padVoices[0][1], 146.83), now, 0.26);
+        padVoices[1][0].frequency.setTargetAtTime(sFreq(bar.p[0] * padVoices[1][1], 146.83), now, 0.26);
+        padVoices[2][0].frequency.setTargetAtTime(sFreq(bar.p[1] * padVoices[2][1], 220), now, 0.26);
+        padVoices[3][0].frequency.setTargetAtTime(sFreq(bar.p[1] * padVoices[3][1], 220), now, 0.26);
+        // Layer B: Soft rolled Rhodes/Wurlitzer chord voicing
+        bar.c.forEach((f, idx) => {
+          playRhodesNote(ctx, bus, f, now + 0.012 + idx * 0.054, SCORE_BEAT_SEC * 3.7, 0.92 - idx * 0.04, chordPans[idx % 4]);
+        });
+      }
+      // Layer C: Sparse Santaolalla-style plucked guitar harmonic notes for this beat window [beatInBar, beatInBar + 1)
+      const phrase = (m.cycle % 2 === 0) ? bar.a : bar.b2;
+      for (let i = 0; i < phrase.length; i++) {
+        const ev = phrase[i];
+        if (ev[0] >= beatInBar && ev[0] < beatInBar + 1) {
+          const dt = (ev[0] - beatInBar) * SCORE_BEAT_SEC;
+          const pan = ((m.bar + i) % 2 === 0) ? -0.22 : 0.24;
+          playGuitarPluck(ctx, bus, ev[1], now + dt + 0.015, SCORE_BEAT_SEC * 2.35, ev[2], pan);
+        }
+      }
+      m.beat += 1;
+      if (m.beat % 4 === 0) {
+        m.bar += 1;
+        if (m.bar % SCORE_BARS.length === 0) m.cycle += 1;
+      }
+    };
+
+    scheduleBeat();
+    m.intervals.push(addI(scheduleBeat, SCORE_BEAT_MS));
+    return m;
+  }
+
+  function finishOpeningLaunch(ac) {
+    if (disposed || muted || paused || !openingWanted) return false;
+    if (openingMusic && !openingMusic.stopped && !openingMusic.fadingOut) return true;
+    if (openingMusic) stopOpeningMusicImmediate();
+    openingMusic = buildOpeningMusic(ac, openingFadeInSec, openingBaseGain);
+    counts.openingStarts += 1;
+    logEvt("opening_music_start", { fadeInSec: openingFadeInSec, ducked: openingDucked });
+    return true;
+  }
+
+  function launchOpeningMusic(fromGesture) {
+    if (disposed || muted || paused || !openingWanted) return false;
+    if (openingMusic && !openingMusic.stopped && !openingMusic.fadingOut) return true;
+    const ac = createCtxIfNeeded();
+    if (!ac) return false;
+    if (ac.state === "suspended") {
+      if (!fromGesture && !hasGesture()) {
+        hookGesture();
+        return false;
+      }
+      if (openingResuming) return false;
+      let res = null;
+      try { res = ac.resume?.(); } catch (_) { res = null; }
+      if (ac.state === "running") return finishOpeningLaunch(ac);
+      if (res && typeof res.then === "function") {
+        openingResuming = true;
+        res.then(() => {
+          openingResuming = false;
+          if (ac.state === "running") finishOpeningLaunch(ac);
+          else if (!disposed && openingWanted) hookGesture();
+        }, () => {
+          openingResuming = false;
+          if (!disposed && openingWanted) hookGesture();
+        });
+        return false;
+      }
+      if (!allowEarly && !fromGesture) {
+        hookGesture();
+        return false;
+      }
+    }
+    return finishOpeningLaunch(ac);
+  }
+
+  function startOpeningMusic(opts) {
+    if (disposed) return getStatus();
+    const c = (typeof opts === "object" && opts) ? opts : {};
+    openingFadeInSec = clamp(c.fadeInSec !== undefined ? c.fadeInSec : 1.5, 0.05, 8);
+    openingBaseGain = clamp(c.gain !== undefined ? c.gain : 1.0, 0.05, 1.5);
+    if (openingMusic && !openingMusic.stopped && !openingMusic.fadingOut) {
+      openingWanted = true;
+      return getStatus();
+    }
+    openingWanted = true;
+    if (!muted && !paused) launchOpeningMusic(false);
+    return getStatus();
+  }
+
+  function stopOpeningMusic(opts) {
+    const c = (typeof opts === "number") ? { fadeOutSec: opts } : ((opts && typeof opts === "object") ? opts : {});
+    const imm = !!c.immediate;
+    const fadeSec = clamp(c.fadeOutSec !== undefined ? c.fadeOutSec : 4.0, 0, 12);
+    openingWanted = false;
+    if (!openingMusic || openingMusic.stopped) {
+      stopOpeningMusicImmediate();
+      return getStatus();
+    }
+    if (imm || !ctx || fadeSec <= 0.02) {
+      stopOpeningMusicImmediate();
+      logEvt("opening_music_stop", { immediate: true });
+      return getStatus();
+    }
+    const m = openingMusic;
+    m.fadingOut = true;
+    dropT(m.fadeTimer);
+    const now = sTime(ctx.currentTime);
+    try {
+      m.fadeGain.gain.cancelScheduledValues(now);
+      const cur = Number.isFinite(m.fadeGain.gain.value) ? Math.max(1e-4, m.fadeGain.gain.value) : m.targetGain;
+      m.fadeGain.gain.setValueAtTime(cur, now);
+      m.fadeGain.gain.linearRampToValueAtTime(Math.max(1e-4, cur * 0.25), now + fadeSec * 0.55);
+      m.fadeGain.gain.exponentialRampToValueAtTime(1e-4, now + fadeSec);
+    } catch (_) {}
+    m.fadeTimer = addT(() => {
+      if (openingMusic === m) stopOpeningMusicImmediate();
+      else m.stopImmediate();
+    }, Math.ceil(fadeSec * 1000) + 80);
+    logEvt("opening_music_fadeout", { fadeOutSec: fadeSec });
+    return getStatus();
+  }
+
+  function setOpeningMusicDucked(flag) {
+    const next = !!flag;
+    if (next === openingDucked) return openingDucked;
+    openingDucked = next;
+    if (openingMusic && !openingMusic.stopped && ctx) {
+      const now = sTime(ctx.currentTime);
+      const target = openingDucked ? SCORE_DUCK_GAIN : 1.0;
+      const tc = openingDucked ? 0.14 : 0.34;
+      try { openingMusic.duckGain.gain.setTargetAtTime(target, now, tc); } catch (_) {}
+    }
+    return openingDucked;
+  }
+
   // ===================== Scene-Aware Ambient Beds (600ms Crossfade) =====================
   function buildBed(ac, name) {
     const t0 = sTime(ac.currentTime), master = track(ac.createGain());
@@ -410,16 +779,27 @@ function createSpatialAudioEngine(options) {
   // Pauses all sound where it is (the game's pause): the context's clock stops, and resumes from the same sample.
   function setPaused(flag) {
     paused = !!flag;
-    if (!ctx) return paused;
-    try { (paused ? ctx.suspend() : ctx.resume())?.catch?.(() => {}); } catch (_) {}
+    if (!ctx) {
+      if (!paused && !muted && !disposed && openingWanted && !openingMusic) launchOpeningMusic(false);
+      return paused;
+    }
+    try { (paused ? ctx.suspend?.() : ctx.resume?.())?.catch?.(() => {}); } catch (_) {}
+    if (!paused && !muted && !disposed && openingWanted && !openingMusic) launchOpeningMusic(false);
     return paused;
   }
 
   function setMuted(flag) {
     const next = !!flag; if (next === muted) return muted;
     muted = next;
-    if (muted) { stopAllBeds(); Array.from(shots).forEach((s) => s.cleanup()); }
-    else if (!disposed && scene !== "muted") { startBed(scene); if (scene === "garage" && dyno.running) ensureDynoBed(); }
+    if (muted) {
+      if (openingMusic && openingMusic.fadingOut) openingWanted = false;
+      stopAllBeds();
+      stopOpeningMusicImmediate();
+      Array.from(shots).forEach((s) => s.cleanup());
+    } else if (!disposed) {
+      if (scene !== "muted") { startBed(scene); if (scene === "garage" && dyno.running) ensureDynoBed(); }
+      if (openingWanted && !paused && !openingMusic) launchOpeningMusic(false);
+    }
     return muted;
   }
 
@@ -432,7 +812,10 @@ function createSpatialAudioEngine(options) {
   }
 
   function dispose() {
-    disposed = true; stopAllBeds();
+    disposed = true; openingWanted = false;
+    if (unhookGesture) unhookGesture();
+    stopAllBeds();
+    stopOpeningMusicImmediate();
     Array.from(shots).forEach((s) => s.cleanup());
     Array.from(timers).forEach(dropT); Array.from(ints).forEach(dropI); Array.from(nodes).forEach(release);
     scene = "muted"; wBuf = pBuf = null;
@@ -441,9 +824,21 @@ function createSpatialAudioEngine(options) {
   function getStatus() {
     let bedCount = activeBed ? activeBed.nodes.length : 0; fading.forEach((b) => { bedCount += b.nodes.length; });
     let shotCount = 0; shots.forEach((s) => { shotCount += s.nodes.length; });
+    let musicCount = openingMusic ? openingMusic.nodes.length : 0;
+    musicShots.forEach((s) => { musicCount += s.nodes.length; });
+    const openingActive = !!(openingMusic && !openingMusic.stopped);
+    const openingGain = openingActive
+      ? (openingMusic.fadingOut ? 0 : +(openingMusic.targetGain * (openingDucked ? SCORE_DUCK_GAIN : 1.0)).toFixed(4))
+      : 0;
     return {
-      scene, muted, disposed, contextState: ctx ? (ctx.state || "running") : "idle",
-      activeNodes: nodes.size, activeBedNodes: bedCount, activeOneShotNodes: shotCount, activeDynoNodes: dynoBed ? dynoBed.nodes.length : 0,
+      scene, muted, paused, disposed, contextState: ctx ? (ctx.state || "running") : "idle",
+      activeNodes: nodes.size, activeBedNodes: bedCount, activeOneShotNodes: shotCount,
+      activeDynoNodes: dynoBed ? dynoBed.nodes.length : 0, activeOpeningMusicNodes: musicCount,
+      openingMusicActive: openingActive,
+      openingMusicPending: !!(openingWanted && !openingActive && !muted && !disposed),
+      openingMusicFadingOut: !!(openingActive && openingMusic.fadingOut),
+      openingMusicDucked: !!openingDucked,
+      openingMusicGain: openingGain,
       totalCreatedNodes: created, totalDisconnectedNodes: disconn, crossfadeMs: CROSSFADE_MS,
       dynoRunning: !!(dyno.running && dynoBed), factoryTelemetry: { ...fac },
       eventCounts: { ...counts }, recentEvents: events.slice()
@@ -452,7 +847,8 @@ function createSpatialAudioEngine(options) {
 
   return {
     setScene, setMuted, setPaused, isMuted: () => muted, playTorqueClick, playPartSeat, playFoley, playCaliperSlide,
-    playFootstep, playDynoValve, playBoardroomCue, updateDynoState, updateFactoryState, dispose, getStatus
+    playFootstep, playDynoValve, playBoardroomCue, updateDynoState, updateFactoryState,
+    startOpeningMusic, stopOpeningMusic, setOpeningMusicDucked, dispose, getStatus
   };
 }
 
