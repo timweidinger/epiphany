@@ -4517,6 +4517,7 @@ window.EPI_BOOT = (function () {
     if (w[5]) piece.rotation.z = Math.PI / 2;
     piece.position.set(w[2], w[3], 0);
     piece.castShadow = true;
+    piece.receiveShadow = true; // without it the dawn sun lights the wrench straight through the west wall
     torqueWrench.add(piece);
   });
   torqueWrench.visible = false;
@@ -4562,6 +4563,7 @@ window.EPI_BOOT = (function () {
     screw.rotation.x = Math.PI / 2;
     screw.position.set(VISE_X, VISE_SCREW_Y, 0.085);
     screw.castShadow = true;
+    screw.receiveShadow = true;
     assemblyVise.add(screw);
     viseJaws.push(screw);
     const handle = new THREE.Group();
@@ -4569,13 +4571,16 @@ window.EPI_BOOT = (function () {
     const bar = new THREE.Mesh(new THREE.CylinderGeometry(0.0032, 0.0032, 0.074, 12), viseSteel);
     bar.rotation.z = Math.PI / 2;
     bar.castShadow = true;
+    bar.receiveShadow = true;
     const hub = new THREE.Mesh(new THREE.CylinderGeometry(0.007, 0.007, 0.012, 16), viseSteel);
     hub.rotation.x = Math.PI / 2;
+    hub.receiveShadow = true;
     handle.add(bar, hub);
     [-1, 1].forEach(function (sx) {
       const ball = new THREE.Mesh(new THREE.SphereGeometry(0.0055, 14, 10), MAT.epdm);
       ball.position.x = sx * 0.037;
       ball.castShadow = true;
+      ball.receiveShadow = true;
       handle.add(ball);
     });
     handle.position.set(VISE_X, VISE_SCREW_Y, 0.135);
