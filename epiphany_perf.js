@@ -1858,6 +1858,7 @@
       if (!h.gpuPrep && h.THREE && h.renderer && h.getScene && h.getCamera) {
         prep = createGpuPrep({ THREE: h.THREE, renderer: h.renderer, boot: cfg.boot, getScene: h.getScene, getCamera: h.getCamera });
       }
+      const hookProgressKey = h.progressKey;
       const gate = createSceneGate(Object.assign({
         name: spaceId,
         boot: cfg.boot,
@@ -1865,9 +1866,12 @@
         screen: screen,
         fallbackBytes: cfg.fallbackBytes || {},
         gpuPrep: prep ? prep.gpuPrep : undefined,
-        resetGpu: prep ? prep.reset : undefined,
-        progressKey: prep ? prep.progressKey : undefined
-      }, h));
+        resetGpu: prep ? prep.reset : undefined
+      }, h, {
+        progressKey: function () {
+          return (prep ? prep.progressKey() : "") + "|" + (typeof hookProgressKey === "function" ? hookProgressKey() : "");
+        }
+      }));
       if (prep) {
         const leave = gate.leave;
         gate.leave = function () { leave(); prep.dispose(); };

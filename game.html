@@ -5952,7 +5952,7 @@ window.EPI_BOOT = (function () {
     getLook: function () { const pose = FP.getPose(); return { yaw: pose.yaw, pitch: pose.pitch }; },
     setLook: function (yaw, pitch) { FP.setLook(yaw, pitch); },
     canSweep: function () { return cameraMode === "fp"; },
-    progressKey: function () { return [garagePrep.pbrState, garagePrep.reflState, garagePrep.texIdx, garagePrep.compileState].join("|"); },
+    progressKey: function () { return [garagePrep.pbrState, garagePrep.reflState, garagePrep.texIdx, garagePrep.compileState, FP && FP.aimStats ? FP.aimStats.treesPending : 0].join("|"); },
     onFrames: function () { garageGate.timings.programsAtFrames = renderer.info.programs ? renderer.info.programs.length : 0; },
     onOpen: function () {
       garageGate.timings.programsAtReady = renderer.info.programs ? renderer.info.programs.length : 0;
@@ -6399,6 +6399,9 @@ window.EPI_BOOT = (function () {
           });
           scheduleCarReflections();
         }
+        // Build ray-test acceleration trees for the shell and car behind the loading screen, just as garage.glb does.
+        expectGarageAsset("occluders_" + part);
+        Promise.resolve(FP.prepareOccluders(gltf.scene)).then(function () { garageAssetDone("occluders_" + part); }, function () { garageAssetDone("occluders_" + part); });
         garageAssetDone(part);
       }, trackGarageModelBytes(file), function (err) {
         console.error("[garage] " + file + " failed to load", err);
@@ -9454,6 +9457,7 @@ window.EPI_BOOT = (function () {
   let plantActive = false;
   let plantGate = null;
   let plantModulePromise = null;
+  const plantOccluderMs = {};
 
   function loadPlantModule() {
     if (window.EPIPHANY_PLANT_3D) return Promise.resolve(window.EPIPHANY_PLANT_3D);
@@ -9491,6 +9495,7 @@ window.EPI_BOOT = (function () {
       getScene: function () { return scene; },
       getCamera: function () { return camera; },
       pending: function () { return built ? null : "Building the scene"; },
+      progressKey: function () { return FP && FP.aimStats ? String(FP.aimStats.treesPending) : ""; },
       getLook: function () { const pose = FP.getPose(); return { yaw: pose.yaw, pitch: pose.pitch }; },
       setLook: function (yaw, pitch) { FP.setLook(yaw, pitch); },
       canSweep: function () { return cameraMode === "fp"; }
@@ -9508,8 +9513,15 @@ window.EPI_BOOT = (function () {
       if (!plantActive) { handle.dispose(); return null; }
       plantSpace = handle;
       FP.setSpace({ collision: handle.collision, spawn: handle.spawn });
-      built = true;
-      return handle;
+      // The crosshair's ray test runs every frame against the whole space. Without acceleration trees it tested
+      // the merged plant meshes triangle by triangle, about half of each frame's main thread; they build here,
+      // behind the loading screen, as the garage's do at boot.
+      const occluderStart = performance.now();
+      return Promise.resolve(FP.prepareOccluders(handle.root)).then(function () {
+        plantOccluderMs[id] = Math.round(performance.now() - occluderStart);
+        built = true;
+        return plantActive && plantSpace === handle ? handle : null;
+      }, function () { built = true; return handle; });
     }, function (e) {
       plantActive = false;
       built = true;
@@ -11130,7 +11142,7 @@ window.EPI_BOOT = (function () {
       }
     },
     getGarageGate: function () { return garageGate.getState(); },
-    getPrologueLoading: function () { return prologueSpaces ? Object.assign(prologueSpaces.getStats(), { bootSpace: PROLOGUE_BOOT ? "prologue" : "garage", garageStarted: garageGlbsStarted, plantGate: plantGate ? plantGate.getState() : null }) : null; },
+    getPrologueLoading: function () { return prologueSpaces ? Object.assign(prologueSpaces.getStats(), { bootSpace: PROLOGUE_BOOT ? "prologue" : "garage", garageStarted: garageGlbsStarted, plantGate: plantGate ? plantGate.getState() : null, plantOccluderMs: Object.assign({}, plantOccluderMs) }) : null; },
     ensureCrewGlb: ensureCrewGlb,
     ensureFactoryMachinesGlb: ensureFactoryMachinesGlb,
     getWebGLMemory: function () {
