@@ -14,13 +14,20 @@
 
   const REGRIP_S = 0.25;
 
-  // Bench-mode arm anchor: seated low and behind the workbench camera's bottom-right edge so the
-  // forearm clears bench parts and enters smoothly past the bottom edge of the viewport.
+  const BENCH_SURFACE_Y = 0.904;
+  const BENCH_WRIST_CLEARANCE = 0.048;
+  const BENCH_ELBOW_CLEARANCE = 0.064;
+  const BENCH_SHOULDER_CLEARANCE = 0.072;
+  // Right forearm rest direction in fp_hands.glb (from lowerarm01_r to wrist_r).
+  const DEFAULT_REST_AXIS_R = [-0.507144, -0.480291, 0.715629];
+
+  // Bench-mode arm anchor: seated camera-side and above the oak workbench plane so the right
+  // forearm enters cleanly above the front edge of the bench without dipping through the mat.
   const BENCH_ARM = {
-    shoulder_r: [0.18, -0.46, 0.24],
+    shoulder_r: [0.24, -0.34, 0.22],
     upper: 0.34,
     forearm: 0.32,
-    pole_r: [0.30, -1.0, 0.25]
+    pole_r: [0.75, -0.38, 0.28]
   };
 
   // Relaxed down-at-the-sides idle pose for empty-handed walking in FP (out of the chest viewport).
@@ -29,10 +36,10 @@
     pitchRad: -1.30
   };
 
-  // Workbench idle rest pose tucked below the bottom viewport edge; active hands reach in from here.
+  // Workbench idle rest pose tucked camera-side behind the viewport edge and above the benchtop.
   const BENCH_REST_R = {
-    pos: [0.24, -0.82, -0.14],
-    pitchRad: -0.55
+    pos: [0.32, -0.34, 0.24],
+    pitchRad: -0.40
   };
 
   // Seated car steering-wheel hand pose (kept framed on the rim when driving or sitting in the lot).
@@ -182,6 +189,12 @@
   function mirrorPos(p) { return [-p[0], p[1], p[2]]; }
   function mirrorQuat(q) { return [q[0], -q[1], -q[2], q[3]]; }
 
+  function eyeToWorld(eye, p) {
+    const c = Math.cos(eye.yaw), sn = Math.sin(eye.yaw);
+    return [eye.pos[0] + p[0] * c + p[2] * sn, eye.pos[1] + p[1], eye.pos[2] - p[0] * sn + p[2] * c];
+  }
+  function eyeYawQuat(eye) { return [0, Math.sin(eye.yaw / 2), 0, Math.cos(eye.yaw / 2)]; }
+
   // ---------- solvers ----------
 
   // World wrist from a held part: wrist = part * grip * inverse(socket). All transforms are {pos, quat}.
@@ -192,6 +205,58 @@
     const quat = qnorm(qmul(gq, sInv));
     const pos = vsub(gp, qrot(quat, socket.pos));
     return { pos: pos, quat: quat };
+  }
+
+  // Bench-mode wrist target: rolls about the part's grip +X axis so the forearm axis aligns naturally
+  // back toward the camera-side shoulder with gentle upward bias (no wrist kink or upside-down mat clip),
+  // then enforces the world-space bench-plane wrist floor.
+  function benchWristFromPart(part, grip, socket, eye, benchSurfaceY, armSpec, restAxis) {
+    const A = armSpec || BENCH_ARM;
+    const axisR = restAxis || DEFAULT_REST_AXIS_R;
+    const gq = qmul(part.quat, grip.quat);
+    const gp = vadd(part.pos, qrot(part.quat, grip.pos));
+    const sInv = qconj(socket.quat);
+    const u = vscale(qrot(sInv, axisR), -1);
+    const shWorld = eye ? eyeToWorld(eye, A.shoulder_r) : [gp[0] + 0.24, gp[1] + 0.25, gp[2] + 0.45];
+    const toSh = vnorm(vsub(shWorld, gp));
+    const desiredDir = vnorm(vadd([0, 0.35, 0], toSh));
+    const dLocal = qrot(qconj(gq), desiredDir);
+    const cosTerm = u[1] * dLocal[1] + u[2] * dLocal[2];
+    const sinTerm = u[1] * dLocal[2] - u[2] * dLocal[1];
+    let useGrip = grip;
+    if (Math.hypot(cosTerm, sinTerm) > 1e-4) {
+      const theta = Math.atan2(sinTerm, cosTerm);
+      const rollX = [Math.sin(theta / 2), 0, 0, Math.cos(theta / 2)];
+      useGrip = { pos: grip.pos, quat: qmul(grip.quat, rollX) };
+    }
+    const hand = wristFromPart(part, useGrip, socket);
+    const surfaceY = typeof benchSurfaceY === "number" && isFinite(benchSurfaceY) ? benchSurfaceY : BENCH_SURFACE_Y;
+    const minWristY = surfaceY + BENCH_WRIST_CLEARANCE;
+    if (hand.pos[1] < minWristY) hand.pos = [hand.pos[0], minWristY, hand.pos[2]];
+    return hand;
+  }
+
+  // Bench-mode arm solver with world-space clearance guards so wrist, shoulder, and elbow never dip
+  // below the oak workbench plane across mat pickups, dome cap seating, vise turns, and torque pulls.
+  function solveBenchArm(s, hand, eye, benchSurfaceY, armSpec) {
+    const A = armSpec || BENCH_ARM;
+    const surfaceY = typeof benchSurfaceY === "number" && isFinite(benchSurfaceY) ? benchSurfaceY : BENCH_SURFACE_Y;
+    const minWristY = surfaceY + BENCH_WRIST_CLEARANCE;
+    const minElbowY = surfaceY + BENCH_ELBOW_CLEARANCE;
+    const minShoulderY = surfaceY + BENCH_SHOULDER_CLEARANCE;
+    const wristPos = hand.pos[1] < minWristY ? [hand.pos[0], minWristY, hand.pos[2]] : hand.pos.slice();
+    const shLocal = s === "r" ? A.shoulder_r : mirrorPos(A.shoulder_r);
+    const poleLocal = s === "r" ? A.pole_r : mirrorPos(A.pole_r);
+    const shWorld = eyeToWorld(eye, shLocal);
+    if (shWorld[1] < minShoulderY) shWorld[1] = minShoulderY;
+    const yq = eyeYawQuat(eye);
+    const elbow = solveElbow(shWorld, wristPos, A.upper, A.forearm, qrot(yq, poleLocal));
+    if (elbow[1] < minElbowY) elbow[1] = minElbowY;
+    return {
+      hand: { pos: wristPos, quat: hand.quat },
+      shoulder: shWorld,
+      elbow: elbow
+    };
   }
 
   // Elbow from two-bone IK. pole: the direction the elbow bends toward.
@@ -331,23 +396,52 @@
     const idleSideQuatR = qnorm(qmul(qPitchX(IDLE_SIDE_R.pitchRad), idle.quat));
     const benchRestQuatR = qnorm(qmul(qPitchX(BENCH_REST_R.pitchRad), idle.quat));
 
-    function toWorld(eye, p) {
-      const c = Math.cos(eye.yaw), sn = Math.sin(eye.yaw);
-      return [eye.pos[0] + p[0] * c + p[2] * sn, eye.pos[1] + p[1], eye.pos[2] - p[0] * sn + p[2] * c];
-    }
-    function yawQuat(eye) { return [0, Math.sin(eye.yaw / 2), 0, Math.cos(eye.yaw / 2)]; }
+    function toWorld(eye, p) { return eyeToWorld(eye, p); }
+    function yawQuat(eye) { return eyeYawQuat(eye); }
 
-    function poseSide(s, hand, grip, eye, armSpec) {
+    let cachedBenchSurfaceY = null;
+    let benchBox = null;
+    function getBenchSurfaceY() {
+      if (typeof cfg.benchTopY === "function") {
+        const v = cfg.benchTopY();
+        if (typeof v === "number" && isFinite(v)) return v;
+      } else if (typeof cfg.benchTopY === "number" && isFinite(cfg.benchTopY)) {
+        return cfg.benchTopY;
+      }
+      if (cachedBenchSurfaceY !== null) return cachedBenchSurfaceY;
+      if (cfg.scene && typeof cfg.scene.getObjectByName === "function" && THREE && typeof THREE.Box3 === "function") {
+        const mat = cfg.scene.getObjectByName("assembly_mat") || cfg.scene.getObjectByName("workbench");
+        if (mat) {
+          if (!benchBox) benchBox = new THREE.Box3();
+          benchBox.setFromObject(mat);
+          if (!benchBox.isEmpty() && isFinite(benchBox.max.y) && benchBox.max.y > 0.4 && benchBox.max.y < 1.5) {
+            cachedBenchSurfaceY = benchBox.max.y;
+            return cachedBenchSurfaceY;
+          }
+        }
+      }
+      return BENCH_SURFACE_Y;
+    }
+
+    function poseSide(s, hand, grip, eye, armSpec, benchSurfaceY) {
       const sd = sides[s];
       const A = armSpec || ARM;
-      const sh = s === "r" ? A.shoulder_r : mirrorPos(A.shoulder_r);
-      const pole = s === "r" ? A.pole_r : mirrorPos(A.pole_r);
-      const yq = yawQuat(eye);
-      const elbow = solveElbow(toWorld(eye, sh), hand.pos, A.upper, A.forearm, qrot(yq, pole));
-      const arm = placeArm(hand, elbow, sd.restAxis);
+      let poseHand = hand;
+      let elbow;
+      if (typeof benchSurfaceY === "number" && isFinite(benchSurfaceY)) {
+        const solved = solveBenchArm(s, hand, eye, benchSurfaceY, A);
+        poseHand = solved.hand;
+        elbow = solved.elbow;
+      } else {
+        const sh = s === "r" ? A.shoulder_r : mirrorPos(A.shoulder_r);
+        const pole = s === "r" ? A.pole_r : mirrorPos(A.pole_r);
+        const yq = yawQuat(eye);
+        elbow = solveElbow(toWorld(eye, sh), hand.pos, A.upper, A.forearm, qrot(yq, pole));
+      }
+      const arm = placeArm(poseHand, elbow, sd.restAxis);
       const fb = bones["forearm_" + s];
       fb.quaternion.fromArray(arm.fore);
-      fb.position.fromArray(vsub(vsub(hand.pos, qrot(arm.fore, sd.wristOffset)), sd.forearmParent));
+      fb.position.fromArray(vsub(vsub(poseHand.pos, qrot(arm.fore, sd.wristOffset)), sd.forearmParent));
       bones["wrist_" + s].quaternion.fromArray(arm.wrist);
       if (sd.grip !== grip) { sd.blend.set(P.poses[grip][s].bones); sd.grip = grip; }
       const cur = sd.blend.current();
@@ -385,7 +479,8 @@
     let lastBenchGrip = "relaxed";
 
     const _p = new THREE.Vector3(), _q = new THREE.Quaternion();
-    function heldTargetPose(h, eye) {
+    function heldTargetPose(h, eye, benchSurfaceY) {
+      const useBench = typeof benchSurfaceY === "number" && isFinite(benchSurfaceY);
       h.object.getWorldPosition(_p);
       if (h.kind === "vise") {
         // Grip the vise T-bar handle from the right side with a gentle crank oscillation rather than twisting 900 deg.
@@ -394,8 +489,13 @@
         const crankQ = qnorm(qmul(yq, qmul(qRollZ(crank), idle.quat)));
         const sock = (P.poses[h.hand] || P.poses.pinch).r.socket;
         const gripWorld = vadd(_p.toArray(), qrot(yq, [0.024, 0.008, 0.012]));
+        const pos = vsub(gripWorld, qrot(crankQ, sock.pos));
+        if (useBench) {
+          const minWristY = benchSurfaceY + BENCH_WRIST_CLEARANCE;
+          if (pos[1] < minWristY) pos[1] = minWristY;
+        }
         return {
-          pos: vsub(gripWorld, qrot(crankQ, sock.pos)),
+          pos: pos,
           quat: crankQ,
           grip: P.poses[h.hand] ? h.hand : "pinch"
         };
@@ -403,8 +503,12 @@
       h.object.getWorldQuaternion(_q);
       const gripName = P.poses[h.hand] ? h.hand : "pinch";
       const sock = P.poses[gripName].r.socket;
-      const hand = wristFromPart({ pos: _p.toArray(), quat: _q.toArray() },
-        { pos: h.grip.pos.toArray(), quat: h.grip.quat.toArray() }, { pos: sock.pos, quat: sock.quat });
+      const partTf = { pos: _p.toArray(), quat: _q.toArray() };
+      const gripTf = { pos: h.grip.pos.toArray(), quat: h.grip.quat.toArray() };
+      const sockTf = { pos: sock.pos, quat: sock.quat };
+      const hand = useBench
+        ? benchWristFromPart(partTf, gripTf, sockTf, eye, benchSurfaceY, BENCH_ARM, sides.r.restAxis)
+        : wristFromPart(partTf, gripTf, sockTf);
       return { pos: hand.pos, quat: hand.quat, grip: gripName };
     }
 
@@ -421,9 +525,10 @@
       sides.r.blend.step(stepDt);
       const h = cfg.held();
       if (mode === "workbench") {
+        const benchSurfaceY = getBenchSurfaceY();
         const restR = benchRestHand("r", eye);
         if (h && P.poses[h.hand]) {
-          const target = heldTargetPose(h, eye);
+          const target = heldTargetPose(h, eye, benchSurfaceY);
           benchReach = benchReach < 0.7 ? 0.78 : Math.min(1, benchReach + (1 - benchReach) * (1 - Math.exp(-stepDt * 22)));
           if (benchReach > 0.995) benchReach = 1;
           lastBenchHand = { pos: target.pos, quat: target.quat };
@@ -432,7 +537,7 @@
             pos: vlerp(restR.pos, target.pos, benchReach),
             quat: qslerp(restR.quat, target.quat, benchReach)
           };
-          poseSide("r", hand, target.grip, eye, BENCH_ARM);
+          poseSide("r", hand, target.grip, eye, BENCH_ARM, benchSurfaceY);
         } else {
           benchReach = Math.max(0, benchReach - benchReach * (1 - Math.exp(-stepDt * 12)));
           if (benchReach < 0.01) { benchReach = 0; lastBenchHand = null; }
@@ -440,9 +545,9 @@
             pos: vlerp(restR.pos, lastBenchHand.pos, benchReach),
             quat: qslerp(restR.quat, lastBenchHand.quat, benchReach)
           } : restR;
-          poseSide("r", hand, benchReach > 0.35 ? lastBenchGrip : "relaxed", eye, BENCH_ARM);
+          poseSide("r", hand, benchReach > 0.35 ? lastBenchGrip : "relaxed", eye, BENCH_ARM, benchReach > 0 ? benchSurfaceY : null);
         }
-        poseSide("l", benchRestHand("l", eye), "relaxed", eye, BENCH_ARM);
+        poseSide("l", benchRestHand("l", eye), "relaxed", eye, BENCH_ARM, null);
         return;
       }
       benchReach = 0;
@@ -483,6 +588,10 @@
 
   return {
     REGRIP_S: REGRIP_S,
+    BENCH_SURFACE_Y: BENCH_SURFACE_Y,
+    BENCH_WRIST_CLEARANCE: BENCH_WRIST_CLEARANCE,
+    BENCH_ELBOW_CLEARANCE: BENCH_ELBOW_CLEARANCE,
+    BENCH_SHOULDER_CLEARANCE: BENCH_SHOULDER_CLEARANCE,
     BENCH_ARM: BENCH_ARM,
     IDLE_SIDE_R: IDLE_SIDE_R,
     BENCH_REST_R: BENCH_REST_R,
@@ -491,7 +600,9 @@
     sleeveStyleForState: sleeveStyleForState,
     qmul: qmul, qrot: qrot, qslerp: qslerp, mirrorQuat: mirrorQuat,
     wristFromPart: wristFromPart,
+    benchWristFromPart: benchWristFromPart,
     solveElbow: solveElbow,
+    solveBenchArm: solveBenchArm,
     placeArm: placeArm,
     createPoseBlend: createPoseBlend,
     createHands: createHands

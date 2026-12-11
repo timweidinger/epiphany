@@ -183,8 +183,138 @@ test("idle walking hands hang low at the sides while seated car hands stay frame
   assert.ok(H.IDLE_SIDE_R.pos[1] < -0.75, "idle walking hands must stay low near hips, not chest-high");
   assert.ok(H.IDLE_SIDE_R.pos[2] >= 0, "idle walking hands must not float forward in front of the chest");
   assert.ok(H.CAR_WHEEL_R.pos[2] < -0.25, "seated car hands stay forward on the steering wheel");
-  assert.ok(H.BENCH_ARM.shoulder_r[1] < -0.40, "bench arm anchors low below the workbench camera eye");
+  assert.ok(H.BENCH_ARM.shoulder_r[1] > -0.40 && H.BENCH_ARM.shoulder_r[1] < -0.15, "bench arm anchors above the benchtop yet below the workbench camera eye");
   assert.ok(H.BENCH_ARM.shoulder_r[2] > 0.15, "bench arm anchors behind the workbench camera edge");
+  assert.ok(H.BENCH_ARM.pole_r[0] > Math.abs(H.BENCH_ARM.pole_r[1]), "bench arm pole flares outward-right rather than plunging straight down through the bench");
+});
+
+test("bench-mode wrist and elbow stay cleanly above the oak workbench plane across mat pickup, dome cap, vise, and torque wrench poses", () => {
+  const tl = JSON.parse(fs.readFileSync(path.join(ROOT, "assets/thermolock82.json"), "utf8"));
+  const V = require("../assembly_verbs.js");
+  const BENCH_Y = H.BENCH_SURFACE_Y;
+  const ac = [tl.assemblyCenterWorld[0], tl.assemblyCenterWorld[1] + 0.010, tl.assemblyCenterWorld[2]];
+
+  const eulerXYZToQuat = (e) => {
+    const [x, y, z] = e;
+    const cx = Math.cos(x / 2), sx = Math.sin(x / 2);
+    const cy = Math.cos(y / 2), sy = Math.sin(y / 2);
+    const cz = Math.cos(z / 2), sz = Math.sin(z / 2);
+    return [
+      sx * cy * cz + cx * sy * sz,
+      cx * sy * cz - sx * cy * sz,
+      cx * cy * sz + sx * sy * cz,
+      cx * cy * cz - sx * sy * sz
+    ];
+  };
+  const qFromUnit = (a, b) => {
+    const d = a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+    if (d < -0.999999) return [0, 1, 0, 0];
+    const c = [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+    const w = 1 + d, l = Math.hypot(c[0], c[1], c[2], w);
+    return [c[0] / l, c[1] / l, c[2] / l, w / l];
+  };
+
+  const eyes = [
+    { name: "default", pos: [0, 1.34, -1.82], yaw: 0 },
+    { name: "orbited", pos: [-0.22, 1.34, -1.86], yaw: -0.35 },
+    { name: "focused", pos: [0, 1.22, -2.10], yaw: 0 },
+    { name: "bore", pos: [0.08, 1.12, -2.18], yaw: 0.25 }
+  ];
+
+  // Mat pickup and installed seating for Part 1 housing, Part 16 dome cap, and flange bolts 17-19.
+  for (const eye of eyes) {
+    for (const idx of [1, 16, 17, 18, 19]) {
+      const p = tl.parts["part_" + String(idx).padStart(2, "0")];
+      const handName = V.THERMOLOCK_VERBS[idx].hand;
+      const sock = POSES.poses[handName].r.socket;
+      const axis = idx === 1 ? [0, 1, 0] : [1, 0, 0];
+      const grip = { pos: [0, 0, 0], quat: qFromUnit([1, 0, 0], axis) };
+
+      for (const [label, pos, rot] of [
+        [`part_${idx}_tray`, p.trayPos, p.trayRot || [0, 0, 0]],
+        [`part_${idx}_seat`, [ac[0] + p.installedPos[0], ac[1] + p.installedPos[1], ac[2] + p.installedPos[2]], p.installedRot || [0, 0, 0]]
+      ]) {
+        const wrist = H.benchWristFromPart({ pos, quat: eulerXYZToQuat(rot) }, grip, sock, eye, BENCH_Y, H.BENCH_ARM);
+        const solved = H.solveBenchArm("r", wrist, eye, BENCH_Y, H.BENCH_ARM);
+        assert.ok(solved.hand.pos[1] >= BENCH_Y + H.BENCH_WRIST_CLEARANCE - 1e-6, `${eye.name} ${label} wrist above bench (${solved.hand.pos[1]})`);
+        assert.ok(solved.elbow[1] >= BENCH_Y + H.BENCH_ELBOW_CLEARANCE - 1e-6, `${eye.name} ${label} elbow above bench (${solved.elbow[1]})`);
+        assert.ok(solved.shoulder[1] >= BENCH_Y + H.BENCH_SHOULDER_CLEARANCE - 1e-6, `${eye.name} ${label} shoulder above bench (${solved.shoulder[1]})`);
+      }
+    }
+
+    // Torque wrench pulls across the full pull arc around the flange bolt axis.
+    const wGrip = { pos: [0.032, 0.17, 0], quat: qFromUnit([1, 0, 0], [0, 1, 0]) };
+    const wSock = POSES.poses.handle.r.socket;
+    for (const deg of [-30, 0, 30, 60, 90, 120, 150]) {
+      const rad = (deg * Math.PI) / 180;
+      const part = { pos: [ac[0] + 0.08, ac[1] + 0.054, ac[2]], quat: [Math.sin(rad / 2), 0, 0, Math.cos(rad / 2)] };
+      const wrist = H.benchWristFromPart(part, wGrip, wSock, eye, BENCH_Y, H.BENCH_ARM);
+      const solved = H.solveBenchArm("r", wrist, eye, BENCH_Y, H.BENCH_ARM);
+      assert.ok(solved.hand.pos[1] >= BENCH_Y + H.BENCH_WRIST_CLEARANCE - 1e-6, `${eye.name} torque ${deg}deg wrist above bench`);
+      assert.ok(solved.elbow[1] >= BENCH_Y + H.BENCH_ELBOW_CLEARANCE - 1e-6, `${eye.name} torque ${deg}deg elbow above bench`);
+    }
+  }
+});
+
+test("createHands workbench update keeps posed forearm and wrist bones above benchtop across mat pickup, vise, and torque pull", () => {
+  const mkBone = (name, pos, parent = null) => ({
+    isBone: true, name, parent,
+    position: { _a: pos.slice(), toArray() { return this._a.slice(); }, fromArray(a) { this._a = a.slice(); } },
+    quaternion: { _q: [0, 0, 0, 1], fromArray(a) { this._q = a.slice(); } }
+  });
+  const foreL = mkBone("forearm_l", [0.363, 1.243, 0.021]);
+  const lowL = mkBone("lowerarm01_l", [0, 0, 0], foreL);
+  const wrL = mkBone("wrist_l", [0.133, -0.126, 0.188], lowL);
+  const foreR = mkBone("forearm_r", [-0.363, 1.243, 0.021]);
+  const lowR = mkBone("lowerarm01_r", [0, 0, 0], foreR);
+  const wrR = mkBone("wrist_r", [-0.133, -0.126, 0.188], lowR);
+  const nodes = [foreL, lowL, wrL, foreR, lowR, wrR];
+  const hands = { visible: true, traverse: (fn) => nodes.forEach(fn) };
+  const scene = { add: () => {}, remove: () => {}, getObjectByName: () => null };
+  const mkV3 = (a = [0, 0, 0]) => ({ _a: a.slice(), toArray() { return this._a.slice(); } });
+  const mkQ = (q = [0, 0, 0, 1]) => ({ _q: q.slice(), toArray() { return this._q.slice(); } });
+  const THREE = { Vector3: function () { return mkV3(); }, Quaternion: function () { return mkQ(); } };
+
+  const BENCH_Y = 0.904;
+  let activeHeld = null;
+  const ctrl = H.createHands({
+    THREE, scene, hands, poses: POSES,
+    benchTopY: BENCH_Y,
+    active: () => true,
+    mode: () => "workbench",
+    eye: () => ({ pos: [0, 1.22, -2.10], yaw: 0 }),
+    held: () => activeHeld
+  });
+
+  const makeTarget = (pos, quat, hand, kind, extra = {}) => ({
+    object: {
+      getWorldPosition(out) { out._a = pos.slice(); return out; },
+      getWorldQuaternion(out) { out._q = quat.slice(); return out; }
+    },
+    grip: { pos: mkV3([0, 0, 0]), quat: mkQ([0, 0, 0, 1]) },
+    hand,
+    kind,
+    ...extra
+  });
+
+  const scenarios = [
+    ["mat_bolt_pickup", makeTarget([0.27, 0.914, -2.36], [0, 0, 0, 1], "pinch", "part")],
+    ["dome_cap_seat", makeTarget([0.136, 0.954, -2.314], [0, 0, 0, 1], "can", "part")],
+    ["vise_turn", makeTarget([-0.06, 0.925, -2.42], [0, 0, 0, 1], "pinch", "vise", { spinValue: 0.4, spinTurns: 2.5 })],
+    ["torque_pull", makeTarget([0.08, 0.96, -2.48], [0.7071, 0, 0, 0.7071], "handle", "torque")]
+  ];
+
+  const wristOffsetR = [-0.133, -0.126, 0.188];
+  for (const [label, target] of scenarios) {
+    activeHeld = target;
+    ctrl.update(0.016);
+    ctrl.update(0.25);
+    const forePos = foreR.position.toArray();
+    const foreQuat = foreR.quaternion._q;
+    const wristWorld = H.qrot(foreQuat, wristOffsetR).map((v, i) => v + forePos[i]);
+    assert.ok(forePos[1] >= BENCH_Y + 0.045, `${label} forearm bone stays above bench (${forePos[1]})`);
+    assert.ok(wristWorld[1] >= BENCH_Y + H.BENCH_WRIST_CLEARANCE - 1e-5, `${label} wrist world Y stays above bench (${wristWorld[1]})`);
+  }
 });
 
 test("assembly_verbs getHandTarget exposes one-click part, vise, wrench, and torque actions", () => {
