@@ -610,3 +610,297 @@ test("station look-around keeps #fpLookHint hidden while still allowing click-to
   for (const fn of listeners.canvas.mousedown || []) fn({ button: 0 });
   assert.equal(lockRequests, 1, "clicking the canvas in station view still requests pointer lock");
 });
+
+function makeMockBrowserEnv(opts) {
+  const o = opts || {};
+  const listeners = { doc: {}, win: {}, canvas: {} };
+  const add = (bag) => (ev, fn) => { (bag[ev] = bag[ev] || []).push(fn); };
+  const bodyClasses = new Set();
+  const reducedState = { matches: !!o.reducedMotion, listeners: [] };
+  const canvas = {
+    ownerDocument: null,
+    addEventListener: add(listeners.canvas),
+    requestPointerLock: () => {}
+  };
+  const doc = {
+    pointerLockElement: null,
+    body: {
+      appendChild: (el) => el,
+      classList: {
+        contains: (c) => bodyClasses.has(c),
+        toggle: (c, on) => { const v = on === undefined ? !bodyClasses.has(c) : !!on; if (v) bodyClasses.add(c); else bodyClasses.delete(c); return v; }
+      }
+    },
+    createElement: (tag) => ({ tagName: tag, id: "", textContent: "", style: { cssText: "", display: "" } }),
+    addEventListener: add(listeners.doc),
+    exitPointerLock: () => { doc.pointerLockElement = null; },
+    defaultView: {
+      addEventListener: add(listeners.win),
+      matchMedia: (q) => q === "(prefers-reduced-motion: reduce)"
+        ? { get matches() { return reducedState.matches; }, addEventListener: (_, fn) => reducedState.listeners.push(fn) }
+        : { matches: false },
+      localStorage: { getItem: () => null, setItem: () => {} }
+    }
+  };
+  canvas.ownerDocument = doc;
+  class V3 {
+    constructor(x = 0, y = 0, z = 0) { this.x = x; this.y = y; this.z = z; }
+    set(x, y, z) { this.x = x; this.y = y; this.z = z; return this; }
+    copy(v) { return this.set(v.x, v.y, v.z); }
+    clone() { return new V3(this.x, this.y, this.z); }
+    add(v) { this.x += v.x; this.y += v.y; this.z += v.z; return this; }
+    sub(v) { this.x -= v.x; this.y -= v.y; this.z -= v.z; return this; }
+    lerpVectors(a, b, t) { return this.set(a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t, a.z + (b.z - a.z) * t); }
+    applyQuaternion() { return this; }
+    distanceTo(v) { return Math.hypot(this.x - v.x, this.y - v.y, this.z - v.z); }
+    length() { return Math.hypot(this.x, this.y, this.z); }
+    dot(v) { return this.x * v.x + this.y * v.y + this.z * v.z; }
+  }
+  class E {
+    constructor(x = 0, y = 0, z = 0, order = "YXZ") { this.x = x; this.y = y; this.z = z; this.order = order; }
+    set(x, y, z) { this.x = x; this.y = y; this.z = z; return this; }
+  }
+  class Q {
+    constructor() { this.euler = { x: 0, y: 0, z: 0 }; }
+    copy(q) { this.euler = Object.assign({}, q.euler); return this; }
+    multiply() { return this; }
+    invert() { return this; }
+    setFromAxisAngle() { return this; }
+    setFromEuler(e) { this.euler = { x: e.x, y: e.y, z: e.z }; return this; }
+    setFromRotationMatrix() { return this; }
+    slerpQuaternions(a, b, t) {
+      this.euler = {
+        x: a.euler.x + (b.euler.x - a.euler.x) * t,
+        y: a.euler.y + (b.euler.y - a.euler.y) * t,
+        z: a.euler.z + (b.euler.z - a.euler.z) * t
+      };
+      return this;
+    }
+  }
+  const THREE = {
+    Vector3: V3,
+    Quaternion: Q,
+    Euler: E,
+    Matrix4: class M4 { lookAt() { return this; } copy() { return this; } invert() { return this; } },
+    Ray: class Ray { constructor() { this.origin = new V3(); this.direction = new V3(0, 0, -1); } copy(r) { this.origin.copy(r.origin); this.direction.copy(r.direction); return this; } },
+    Box3: class Box3 {},
+    Sphere: class Sphere {},
+    Raycaster: class RC { constructor() { this.ray = new THREE.Ray(); } setFromCamera() {} intersectObjects() { return []; } },
+    Vector2: class V2 {}
+  };
+  const cam = {
+    position: new V3(),
+    quaternion: new Q(),
+    up: new V3(0, 1, 0),
+    updateMatrixWorld() {},
+    getWorldPosition(out) { return out.copy(this.position); },
+    getWorldDirection(out) { return out.set(0, 0, -1); }
+  };
+  const scene = { visible: true, children: [] };
+  const ctl = FP.createGarageControls({
+    THREE,
+    camera: cam,
+    canvas,
+    scene,
+    fallbackBox: [-6, -6, 6, 6],
+    getTargets: () => [],
+    keyDispatch: true
+  });
+  return { ctl, cam, doc, canvas, listeners, THREE, reducedState };
+}
+
+test("distance-locked stride phase advances by ds / strideLength, alternates feet, and freezes when blocked", () => {
+  const nav = FP.createNav(FP.roomCollision(-6, -6, 6, 6), { x: 0, z: 4 });
+  const events = [];
+  const ctl = FP.createController(nav, {
+    onFootstep: function (speed, crouched, leftFoot, meta) {
+      events.push({ speed, crouched, leftFoot, meta });
+    }
+  });
+  assert.ok(ctl.setPose({ x: 0, z: 4, yaw: 0, pitch: 0 }));
+  const phaseStart = ctl.getStridePhase();
+  assert.equal(phaseStart, 0.5);
+  assert.equal(ctl.getSpeed(), 0);
+
+  const zStart = ctl.getPose().z;
+  walk(ctl, 1, 0, 3.0, 60);
+  const dist = Math.abs(ctl.getPose().z - zStart);
+  const expectedAdvance = dist / T.strideLength;
+  assert.ok(Math.abs((ctl.getStridePhase() - phaseStart) - expectedAdvance) < 0.08,
+    "stride phase advance " + (ctl.getStridePhase() - phaseStart).toFixed(3) + " matches dist/strideLength " + expectedAdvance.toFixed(3));
+  assert.ok(events.length >= 4, "fires synchronized footsteps while walking");
+  for (let i = 1; i < events.length; i++) {
+    assert.notEqual(events[i].leftFoot, events[i - 1].leftFoot, "footsteps alternate left and right");
+    assert.notEqual(events[i].meta.pitchBias, events[i - 1].meta.pitchBias, "left/right cadence carries pitch variation");
+  }
+
+  // Push straight into the north wall (z = -6): stride phase, bob, sway, and roll stay zeroed with no fake bobbing.
+  assert.ok(ctl.setPose({ x: 0, z: -6 + R + 0.02, yaw: 0, pitch: 0 }));
+  walk(ctl, 1, 0, 0.5, 60); // settle flush against wall
+  events.length = 0;
+  const blockedPhase = ctl.getStridePhase();
+  walk(ctl, 1, 0, 2.0, 60, function (p) {
+    assert.equal(p.speed, 0, "blocked player has zero ground speed");
+    assert.equal(p.eyeY, T.eyeStand, "zero vertical bob when blocked against wall");
+    assert.equal(p.sway, 0, "zero lateral sway when blocked against wall");
+    assert.equal(p.roll, 0, "zero gait roll when blocked against wall");
+  });
+  assert.equal(ctl.getStridePhase(), blockedPhase, "stride phase never advances against a wall");
+  assert.equal(events.length, 0, "no footsteps fire against a wall");
+});
+
+test("figure-8 gait biomechanics: asymmetric heel-strike bob, half-frequency sway, subtle roll, and damped strafe lean", () => {
+  const nav = FP.createNav(FP.roomCollision(-8, -8, 8, 8), { x: 0, z: 6 });
+  const ctl = FP.createController(nav);
+  assert.ok(ctl.setPose({ x: 0, z: 6, yaw: 0, pitch: 0 }));
+  let minY = Infinity, maxY = -Infinity, minSway = Infinity, maxSway = -Infinity, maxAbsRoll = 0;
+  const samples = [];
+  walk(ctl, 1, 0, 3.0, 60, function (p) {
+    minY = Math.min(minY, p.eyeY);
+    maxY = Math.max(maxY, p.eyeY);
+    minSway = Math.min(minSway, p.sway);
+    maxSway = Math.max(maxSway, p.sway);
+    maxAbsRoll = Math.max(maxAbsRoll, Math.abs(p.roll));
+    if (p.speed > 1.35) samples.push({ phase: p.stridePhase, bob: T.eyeStand - p.eyeY, sway: p.sway, roll: p.roll });
+  });
+  assert.ok(maxY - minY > 0.010 && maxY - minY <= T.bobHeight + 1e-9, "vertical bob travel ~0.014 m: " + (maxY - minY).toFixed(4));
+  assert.ok(maxSway > 0.005 && minSway < -0.005, "lateral hip sway alternates both left and right: " + minSway.toFixed(4) + ".." + maxSway.toFixed(4));
+  assert.ok(Math.abs(maxSway) <= T.swayAmp + 1e-9 && Math.abs(minSway) <= T.swayAmp + 1e-9, "lateral sway stays within swayAmp");
+  assert.ok(maxAbsRoll > 0.002 && maxAbsRoll <= T.gaitRollAmp + 0.001, "gait roll stays whisper-subtle: " + maxAbsRoll.toFixed(4));
+
+  // Verify asymmetry: sharper trough near heel strike (frac ~ 0) than crest near mid-stance (frac ~ 0.5).
+  const nearStrike = samples.filter((s) => { const f = s.phase % 1; return f < 0.06 || f > 0.94; });
+  const nearMid = samples.filter((s) => Math.abs((s.phase % 1) - 0.5) < 0.06);
+  const strikeAvg = nearStrike.reduce((a, b) => a + b.bob, 0) / nearStrike.length;
+  const midAvg = nearMid.reduce((a, b) => a + b.bob, 0) / nearMid.length;
+  assert.ok(strikeAvg > 0.011 && midAvg < 0.0015, "heel-strike dip (" + strikeAvg.toFixed(4) + ") vs soft mid-stance crest (" + midAvg.toFixed(4) + ")");
+
+  // Strafe right and left: smooth damped strafe roll within <= 0.007 rad and opposite polarity.
+  assert.ok(ctl.setPose({ x: 0, z: 0, yaw: 0, pitch: 0 }));
+  ctl.settings.headBob = true;
+  let rightRoll = 0;
+  walk(ctl, 0, 1, 0.5, 60, function (p) { rightRoll = p.roll; });
+  assert.ok(rightRoll < -0.002 && Math.abs(rightRoll) <= 0.011, "strafing right leans right cleanly: " + rightRoll.toFixed(4));
+
+  assert.ok(ctl.setPose({ x: 0, z: 0, yaw: 0, pitch: 0 }));
+  let leftRoll = 0;
+  walk(ctl, 0, -1, 0.5, 60, function (p) { leftRoll = p.roll; });
+  assert.ok(leftRoll > 0.002 && Math.abs(leftRoll) <= 0.011, "strafing left leans left cleanly: " + leftRoll.toFixed(4));
+
+  // Strafing into a wall produces zero strafe roll (driven by actual ground lateral velocity).
+  assert.ok(ctl.setPose({ x: 8 - R - 0.01, z: 0, yaw: 0, pitch: 0 }));
+  walk(ctl, 0, 1, 0.6, 60);
+  const blockedStrafe = walk(ctl, 0, 1, 0.6, 60);
+  assert.equal(blockedStrafe.roll, 0, "no strafe lean when blocked against wall");
+});
+
+test("setPose, setLook, and non-seated enterFocus stay deterministically zeroed while standing and seated breathe gently", () => {
+  const { ctl, cam, THREE } = makeMockBrowserEnv();
+  assert.ok(ctl.setPose({ x: 0, z: 2, yaw: 0.4, pitch: -0.1 }));
+  assert.equal(cam.position.x, 0);
+  assert.equal(cam.position.y, T.eyeStand);
+  assert.equal(cam.position.z, 2);
+  assert.equal(cam.quaternion.euler.z, 0, "zero roll after setPose");
+
+  // Walk to build velocity, bob, sway, and roll, then setPose must zero every residual immediately.
+  ctl.update(1 / 60, true);
+  ctl.setMoveKey("f", true);
+  for (let i = 0; i < 60; i++) ctl.update(1 / 60, true);
+  ctl.setMoveKey("f", false);
+  assert.ok(ctl.setPose({ x: 1, z: 1, yaw: 0.2, pitch: 0 }));
+  const afterReset = ctl.getPose();
+  assert.equal(afterReset.speed, 0);
+  assert.equal(afterReset.roll, 0);
+  assert.equal(afterReset.sway, 0);
+  assert.equal(afterReset.breathY, 0);
+  assert.equal(afterReset.breathPitch, 0);
+  assert.equal(afterReset.eyeY, T.eyeStand);
+
+  // Standing calm breathing emerges gently after settle hold (~0.35 s) and stays within +/-0.0022 m and +/-0.0012 rad.
+  let maxBreathY = 0, minBreathY = 0, maxBreathPitch = 0;
+  for (let i = 0; i < 300; i++) {
+    ctl.update(1 / 60, true);
+    const p = ctl.getPose();
+    maxBreathY = Math.max(maxBreathY, p.breathY);
+    minBreathY = Math.min(minBreathY, p.breathY);
+    maxBreathPitch = Math.max(maxBreathPitch, Math.abs(p.breathPitch));
+  }
+  assert.ok(maxBreathY > 0.0015 && maxBreathY <= T.breathAmpY + 1e-9, "standing breathing rise: " + maxBreathY.toFixed(5));
+  assert.ok(minBreathY < -0.0015 && minBreathY >= -T.breathAmpY - 1e-9, "standing breathing fall: " + minBreathY.toFixed(5));
+  assert.ok(maxBreathPitch > 0.0008 && maxBreathPitch <= T.breathAmpPitch + 1e-9, "standing breathing pitch: " + maxBreathPitch.toFixed(5));
+
+  // Non-seated enterFocus (station close-up) zeroes breathing and keeps camera rock-solid.
+  const fPos = new THREE.Vector3(0.5, 1.35, -1.2);
+  const fLook = new THREE.Vector3(0.5, 1.0, -2.0);
+  ctl.enterFocus(fPos, fLook, { instant: true });
+  for (let i = 0; i < 180; i++) {
+    ctl.update(1 / 60, true);
+    assert.equal(cam.position.y, fPos.y, "focus station camera Y stays rock-solid with zero breathing");
+    assert.equal(ctl.getPose().breathY, 0, "focus station zeros breathY");
+    assert.equal(ctl.getPose().breathPitch, 0, "focus station zeros breathPitch");
+  }
+  ctl.exitFocus();
+
+  // Seated mode (sitIn) is exact on instant frame and gently breathes once settled.
+  const seatNode = {
+    updateWorldMatrix() {},
+    getWorldPosition(out) { return out.set(0, 1.15, 0); },
+    getWorldQuaternion(out) { return out; }
+  };
+  const standNode = {
+    updateWorldMatrix() {},
+    getWorldPosition(out) { return out.set(0.8, 0, 0); },
+    getWorldQuaternion(out) { return out; }
+  };
+  assert.equal(ctl.sitIn(seatNode, standNode, { instant: true }), true);
+  ctl.update(1 / 60, true);
+  assert.equal(cam.position.y, 1.15, "instant sitIn frame is deterministically exact");
+  let seatMaxDelta = 0;
+  for (let i = 0; i < 240; i++) {
+    ctl.update(1 / 60, true);
+    seatMaxDelta = Math.max(seatMaxDelta, Math.abs(cam.position.y - 1.15));
+  }
+  assert.ok(seatMaxDelta > 0.0012 && seatMaxDelta <= T.breathAmpY + 1e-9, "seated breathing stays subtle and alive: " + seatMaxDelta.toFixed(5));
+});
+
+test("prefers-reduced-motion disables bob, sway, roll, and breathing while preserving walking and footsteps", () => {
+  const { ctl, cam } = makeMockBrowserEnv({ reducedMotion: true });
+  assert.equal(ctl.isReducedMotion(), true);
+  assert.ok(ctl.setPose({ x: 0, z: 3, yaw: 0, pitch: 0 }));
+  for (let i = 0; i < 240; i++) {
+    ctl.update(1 / 60, true);
+    const p = ctl.getPose();
+    assert.equal(p.breathY, 0, "reduced motion disables standing breathing Y");
+    assert.equal(p.breathPitch, 0, "reduced motion disables standing breathing pitch");
+    assert.equal(cam.position.y, T.eyeStand, "camera Y stays flat under reduced motion");
+  }
+
+  // Controller-level reducedMotion check while walking and strafing.
+  const nav = FP.createNav(FP.roomCollision(-6, -6, 6, 6), { x: 0, z: 3 });
+  const steps = [];
+  const raw = FP.createController(nav, { reducedMotion: true, onFootstep: () => steps.push(1) });
+  assert.ok(raw.setPose({ x: 0, z: 3, yaw: 0, pitch: 0 }));
+  walk(raw, 1, 0.5, 2.0, 60, function (p) {
+    assert.equal(p.eyeY, T.eyeStand, "zero vertical bob under reduced motion");
+    assert.equal(p.sway, 0, "zero lateral sway under reduced motion");
+    assert.equal(p.roll, 0, "zero roll under reduced motion");
+    assert.equal(p.breathY, 0, "zero breathing under reduced motion");
+  });
+  assert.ok(steps.length >= 2, "footstep audio callbacks still fire under reduced motion");
+});
+
+test("pointer-lock mouse look is 1:1 with zero lag on the very next frame", () => {
+  const { ctl, cam, doc, canvas, listeners } = makeMockBrowserEnv();
+  ctl.update(1 / 60, true);
+  assert.ok(ctl.setPose({ x: 0, z: 0, yaw: 0, pitch: 0 }));
+  doc.pointerLockElement = canvas;
+  for (const fn of listeners.doc.pointerlockchange || []) fn();
+  // First mousemove after lock is skipped (browser jump guard), second applies immediately 1:1.
+  for (const fn of listeners.doc.mousemove || []) fn({ movementX: 50, movementY: 0 });
+  for (const fn of listeners.doc.mousemove || []) fn({ movementX: 100, movementY: 25 });
+  ctl.update(1 / 60, true);
+  const expectedYaw = -100 * T.radPerPixel;
+  const expectedPitch = -25 * T.radPerPixel;
+  assert.ok(Math.abs(cam.quaternion.euler.y - expectedYaw) < 1e-9, "mouse yaw applies 1:1 on the immediate frame");
+  assert.ok(Math.abs(cam.quaternion.euler.x - expectedPitch) < 1e-9, "mouse pitch applies 1:1 on the immediate frame");
+});

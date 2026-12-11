@@ -23,8 +23,8 @@
     carefulFar: 1.1,      // m from the bench footprint: full walk speed again
     crouchSpeed: 0.7,
     backpedal: 0.8,       // backward speed as a share of forward speed
-    accelTau: 0.12,       // s, time constant to reach walking speed
-    stopTau: 0.09,        // s, time constant to stop
+    accelTau: 0.11,       // s, crisp boot-push ramp to walking speed
+    stopTau: 0.10,        // s, grounded foot-plant deceleration (never floaty)
     crouchTau: 0.1,
     radPerPixel: 0.002,   // look angle per mouse count at sensitivity 1
     touchLookScale: 2.2,  // a finger drag turns this much more than a mouse count
@@ -34,7 +34,16 @@
     leanStartPitch: 0.35, // rad below the horizon where the lean begins
     leanFullPitch: 1.1,
     leanTau: 0.12,
-    bobHeight: 0.011,     // m, head dip at each footfall at full walking speed
+    strideLength: 0.78,   // m, one natural work-boot step length on concrete or asphalt
+    bobHeight: 0.014,     // m, peak-to-peak vertical head travel at full walking speed
+    bobMinSpeed: 0.15,    // m/s, motion below this stays calm with no fake walking bob
+    swayAmp: 0.008,       // m, half-frequency lateral hip weight-shift sway per step
+    gaitRollAmp: 0.004,   // rad, subtle head roll leaning softly over the planted foot
+    strafeRollMax: 0.0065,// rad, damped roll when strafing around machinery (<= 0.007 rad)
+    strafeRollTau: 0.14,  // s, smooth damping for strafe roll
+    breathAmpY: 0.0022,   // m, calm standing and seated vertical chest-rise breathing
+    breathAmpPitch: 0.0012,// rad, gentle breathing pitch sway
+    breathHz: 0.24,       // Hz, resting human breathing cadence
     reach: 1.2,           // m from the eye: arm's reach including the lean
     aimFar: 8,            // m, how far the crosshair ray looks for the focus distance
     spawn: { x: 0.95, z: 0.35, yaw: 0.32, pitch: -0.1 }
@@ -337,16 +346,25 @@
 
   // ===================== Controller =====================
 
-  // opts: { tuning, onFootstep(speed, crouched, leftFoot) }
+  // opts: { tuning, onFootstep(speed, crouched, leftFoot, meta), reducedMotion }
   function createController(navIn, opts) {
     const o = opts || {};
     const T = Object.assign({}, TUNING, o.tuning);
     let nav = navIn, bench = nav.data.footprints && nav.data.footprints.workbench;
+    let reducedMotion = !!o.reducedMotion;
     const settings = { sensitivity: 1, invertY: false, headBob: true, lookLean: true };
-    const s = { x: T.spawn.x, z: T.spawn.z, vx: 0, vz: 0, yaw: T.spawn.yaw, pitch: T.spawn.pitch, crouching: false, crouch: 0, lean: 0, stride: 0.5, bobGain: 0 };
+    const s = {
+      x: T.spawn.x, z: T.spawn.z, vx: 0, vz: 0, yaw: T.spawn.yaw, pitch: T.spawn.pitch,
+      crouching: false, crouch: 0, lean: 0,
+      stride: 0.5, bobGain: 0, strafeRoll: 0,
+      breathTime: 0, breathGain: 0, breathHold: 0
+    };
     const input = { f: 0, r: 0 };
     const eye = { x: s.x, y: T.eyeStand, z: s.z };
-    const pose = { x: 0, z: 0, eyeX: 0, eyeY: 0, eyeZ: 0, yaw: 0, pitch: 0, crouch: 0, speed: 0 };
+    const pose = {
+      x: 0, z: 0, eyeX: 0, eyeY: 0, eyeZ: 0, yaw: 0, pitch: 0, roll: 0,
+      crouch: 0, speed: 0, stridePhase: 0.5, sway: 0, breathY: 0, breathPitch: 0
+    };
 
     function look(dxPixels, dyPixels) {
       const k = T.radPerPixel * settings.sensitivity;
@@ -380,6 +398,25 @@
       return want;
     }
 
+    // Asymmetric gait vertical waveform in [0, 1]: sharper heel-strike trough at integer stride,
+    // softer mid-stance crest (0) at half-integer stride.
+    function gaitDip(stride) {
+      const theta = 2 * Math.PI * stride;
+      return clamp((Math.cos(theta) + 0.22 * Math.cos(2 * theta) + 0.78) * 0.5, 0, 1);
+    }
+
+    function resetMotion() {
+      s.bobGain = 0;
+      s.strafeRoll = 0;
+      s.breathTime = 0;
+      s.breathGain = 0;
+      s.breathHold = 0.35;
+      pose.roll = 0;
+      pose.sway = 0;
+      pose.breathY = 0;
+      pose.breathPitch = 0;
+    }
+
     function step(dt) {
       dt = clamp(dt, 0, 0.25); // a long frame moves the player in real time, but a stalled tab cannot teleport them
       s.crouch += ((s.crouching ? 1 : 0) - s.crouch) * (1 - Math.exp(-dt / T.crouchTau));
@@ -398,28 +435,87 @@
       if (len === 0 && Math.hypot(s.vx, s.vz) < 0.01) { s.vx = 0; s.vz = 0; }
       const beforeX = s.x, beforeZ = s.z;
       nav.move(s, dx, dz, T.bodyRadius);
-      const walked = Math.hypot(s.x - beforeX, s.z - beforeZ);
+      const movedX = s.x - beforeX, movedZ = s.z - beforeZ;
+      const walked = Math.hypot(movedX, movedZ);
       const speed = dt > 0 ? walked / dt : 0;
 
-      // Footfalls and head bob follow the distance actually walked, so a blocked player does not march in place.
-      if (speed < 0.05) {
-        s.stride = 0.5;
-      } else {
+      // Stride phase advances strictly from actual ground distance traveled, so walking into a wall never bobs in place.
+      const strideLen = T.strideLength * (1 - 0.22 * s.crouch);
+      if (walked > 1e-6 && speed > 0.05) {
         const strideBefore = Math.floor(s.stride);
-        s.stride += walked / (0.42 + 0.24 * speed);
-        if (Math.floor(s.stride) > strideBefore && o.onFootstep) o.onFootstep(speed, s.crouch > 0.5, Math.floor(s.stride) % 2 === 0);
+        s.stride += walked / strideLen;
+        const strideAfter = Math.floor(s.stride);
+        if (strideAfter > strideBefore && o.onFootstep) {
+          const leftFoot = strideAfter % 2 === 0;
+          o.onFootstep(speed, s.crouch > 0.5, leftFoot, {
+            stridePhase: s.stride,
+            strideLength: strideLen,
+            pitchBias: leftFoot ? 0.985 : 1.015,
+            gainBias: leftFoot ? 0.97 : 1.03
+          });
+        }
+      } else if (speed <= 0.05 && s.bobGain < 0.005) {
+        s.stride = 0.5;
       }
-      s.bobGain += (Math.min(1, speed / T.walkSpeed) - s.bobGain) * (1 - Math.exp(-dt / 0.15));
-      const bob = settings.headBob ? -T.bobHeight * s.bobGain * (0.5 + 0.5 * Math.cos(2 * Math.PI * s.stride)) : 0;
+
+      const motionOn = settings.headBob && !reducedMotion;
+      const bobTarget = motionOn && speed > T.bobMinSpeed
+        ? smooth01((speed - T.bobMinSpeed) / Math.max(0.2, T.walkSpeed - T.bobMinSpeed))
+        : 0;
+      const bobTau = bobTarget > s.bobGain ? 0.12 : 0.10;
+      if (dt > 0) s.bobGain += (bobTarget - s.bobGain) * (1 - Math.exp(-dt / bobTau));
+      if (!motionOn || (bobTarget === 0 && s.bobGain < 1e-3)) s.bobGain = 0;
+
+      const bob = motionOn && s.bobGain > 0 ? -T.bobHeight * s.bobGain * gaitDip(s.stride) : 0;
+      // Half-frequency hip weight-shift wave (slightly lagged past heel strike for a natural figure-8 frontal path).
+      const swayWave = Math.sin(Math.PI * (s.stride - 1.08));
 
       const down = settings.lookLean ? smooth01((-s.pitch - T.leanStartPitch) / (T.leanFullPitch - T.leanStartPitch)) * (1 - s.crouch) : 0;
       const allowed = allowedLean(T.leanForward * down, -sin, -cos);
       s.lean = Math.min(allowed, s.lean + (allowed - s.lean) * (1 - Math.exp(-dt / T.leanTau)));
 
-      eye.x = s.x - sin * s.lean;
-      eye.z = s.z - cos * s.lean;
+      const baseEyeX = s.x - sin * s.lean;
+      const baseEyeZ = s.z - cos * s.lean;
+      let sway = 0;
+      if (motionOn && s.bobGain > 0) {
+        const headClear = nav.headDistance(baseEyeX, baseEyeZ) - T.headRadius;
+        const swayLimit = clamp((headClear - 0.005) * 0.5, 0, T.swayAmp);
+        sway = clamp(T.swayAmp * s.bobGain * swayWave, -swayLimit, swayLimit);
+      }
+
+      // Damped strafe lean driven by actual lateral ground velocity so blocked strafe input never tilts in place.
+      const rightVel = dt > 0 ? (movedX * cos - movedZ * sin) / dt : 0;
+      const strafeTarget = motionOn ? -T.strafeRollMax * clamp(rightVel / T.walkSpeed, -1, 1) : 0;
+      if (dt > 0) s.strafeRoll += (strafeTarget - s.strafeRoll) * (1 - Math.exp(-dt / T.strafeRollTau));
+      if (!motionOn || (strafeTarget === 0 && Math.abs(s.strafeRoll) < 1e-5)) s.strafeRoll = 0;
+      const gaitRoll = motionOn && s.bobGain > 0 ? -T.gaitRollAmp * s.bobGain * swayWave : 0;
+
+      // Calm standing/seated breathing micro-life, held at zero right after deterministic setPose/setLook.
+      if (motionOn) {
+        if (s.breathHold > 0) {
+          s.breathHold = Math.max(0, s.breathHold - dt);
+          s.breathGain = 0;
+        } else {
+          const idleTarget = speed < T.bobMinSpeed ? 1 : 0;
+          if (dt > 0) s.breathGain += (idleTarget - s.breathGain) * (1 - Math.exp(-dt / 0.55));
+          if (idleTarget === 0 && s.breathGain < 1e-4) { s.breathGain = 0; s.breathTime = 0; }
+          if (s.breathGain > 0) s.breathTime += dt;
+        }
+      } else {
+        s.breathGain = 0;
+        s.breathTime = 0;
+      }
+      const breathPhase = 2 * Math.PI * T.breathHz * s.breathTime;
+      pose.breathY = s.breathGain > 0 ? T.breathAmpY * s.breathGain * Math.sin(breathPhase) : 0;
+      pose.breathPitch = s.breathGain > 0 ? T.breathAmpPitch * s.breathGain * Math.sin(breathPhase - 0.35) : 0;
+
+      eye.x = baseEyeX + cos * sway;
+      eye.z = baseEyeZ - sin * sway;
       eye.y = T.eyeStand + (T.eyeCrouch - T.eyeStand) * s.crouch - s.lean * (T.leanDown / T.leanForward) + bob;
       pose.speed = speed;
+      pose.stridePhase = s.stride;
+      pose.sway = sway;
+      pose.roll = motionOn ? clamp(gaitRoll + s.strafeRoll, -0.011, 0.011) : 0;
     }
 
     function getPose() {
@@ -437,7 +533,8 @@
       s.pitch = clamp(Number.isFinite(src.pitch) ? src.pitch : T.spawn.pitch, -T.pitchLimit, T.pitchLimit);
       s.crouching = !!(ok && p.crouch);
       s.crouch = s.crouching ? 1 : 0;
-      s.lean = 0; s.stride = 0.5; s.bobGain = 0;
+      s.lean = 0; s.stride = 0.5;
+      resetMotion();
       step(0);
       return ok;
     }
@@ -450,12 +547,24 @@
     step(0);
     return {
       tuning: T, settings: settings, look: look, setMove: setMove, step: step, getPose: getPose, setPose: setPose, getSavePose: getSavePose,
+      getStridePhase: function () { return s.stride; },
+      getSpeed: function () { return pose.speed; },
+      setReducedMotion: function (flag) { reducedMotion = !!flag; if (reducedMotion) resetMotion(); },
+      isReducedMotion: function () { return reducedMotion; },
+      resetMotion: resetMotion,
       // Points the view at (yaw, pitch), or clamps the current view to within rangeYaw and rangePitch radians of it.
       setLook: function (yaw, pitch, rangeYaw, rangePitch) {
         const ry = rangeYaw || 0, rp = rangePitch === undefined ? ry : rangePitch;
         const dy = Math.atan2(Math.sin(s.yaw - yaw), Math.cos(s.yaw - yaw));
         s.yaw = yaw + clamp(dy, -ry, ry);
         s.pitch = clamp(clamp(s.pitch, pitch - rp, pitch + rp), -T.pitchLimit, T.pitchLimit);
+        if (!ry && !rp) {
+          s.breathTime = 0;
+          s.breathGain = 0;
+          s.breathHold = 0.35;
+          pose.breathY = 0;
+          pose.breathPitch = 0;
+        }
       },
       // Moves the player into another space's map (the garage, the plant lot); place them with setPose next.
       setNav: function (next) { nav = next; bench = nav.data.footprints && nav.data.footprints.workbench; },
@@ -654,10 +763,20 @@
     const ctl = createController(nav, { onFootstep: cfg.onFootstep, tuning: cfg.collision ? null : { spawn: { x: (cfg.fallbackBox[0] + cfg.fallbackBox[2]) / 2, z: (cfg.fallbackBox[1] + cfg.fallbackBox[3]) / 2, yaw: 0.14, pitch: -0.13 } } });
     const targeting = createTargeting(THREE, { scene: cfg.scene, camera: camera, getTargets: cfg.getTargets, reach: ctl.tuning.reach, aimFar: ctl.tuning.aimFar });
     const held = { f: 0, b: 0, l: 0, r: 0 };
-    // Arrow keys look, as the mouse does: held directions, how long they have been held (for the ease-in), and the
-    // clock of the last frame that applied them.
+    // Arrow keys look with smooth angular ease-in and ease-out; pointer-lock mouse look stays 1:1 with zero lag.
     const lookHeld = { l: 0, r: 0, u: 0, d: 0 };
-    let lookHeldSec = 0, lookKeyMs = 0;
+    const keyLookVel = { x: 0, y: 0 };
+    let lookKeyMs = 0;
+    const reducedMotionQuery = doc.defaultView && typeof doc.defaultView.matchMedia === "function"
+      ? doc.defaultView.matchMedia("(prefers-reduced-motion: reduce)")
+      : null;
+    function syncReducedMotion() {
+      ctl.setReducedMotion(!!(reducedMotionQuery && reducedMotionQuery.matches));
+    }
+    syncReducedMotion();
+    if (reducedMotionQuery && typeof reducedMotionQuery.addEventListener === "function") {
+      reducedMotionQuery.addEventListener("change", syncReducedMotion);
+    }
     // Keyboard play without the mouse: a movement, look or use key starts or resumes first person without a pointer
     // lock, and Esc pauses again.
     let keyMode = false;
@@ -693,15 +812,10 @@
     const neck = new THREE.Vector3();
     function stationLive() { return !!station && performance.now() - station.lastApplyMs < 250; }
 
-    // Mouse look by time, not by report: each report's motion is spread over the time since the report before it,
-    // and each rendered frame turns by the motion inside its own time window, LOOK_DELAY_MS behind now. A frame then
-    // turns in proportion to its length however the reports happen to fall (a 125 Hz mouse lands two or three
-    // reports in a 60 Hz frame), and motion that arrives late (after a long frame) is applied at once, never lost.
-    // A single report beyond LOOK_MAX_COUNTS (a glitch) is clamped. Motion is ignored only when no frame has run for
-    // LOOK_IDLE_MS, which means another view has the camera.
-    const LOOK_DELAY_MS = 12, LOOK_MAX_COUNTS = 400, LOOK_IDLE_MS = 1000;
-    const lookQueue = [];
-    let lookLastReportMs = -1e9, lookHorizonMs = 0;
+    // Pointer-lock mouse look stays 1:1 with zero artificial buffering lag, while clamping and despiking hardware
+    // glitches (such as Chrome macOS pointer-lock spikes). Motion is dropped only after LOOK_IDLE_MS with no frames.
+    const LOOK_MAX_COUNTS = 400, LOOK_IDLE_MS = 1000;
+    const mousePending = { dx: 0, dy: 0 };
     // Recent report size per axis, for the spike filter: a report far beyond the recent motion (Chrome on macOS
     // sometimes sends one under pointer lock) is cut to LOOK_SPIKE_FACTOR times the recent size plus LOOK_SPIKE_FLOOR
     // counts, so a real flick from rest loses at most a little of its first report.
@@ -713,28 +827,18 @@
       lookRecent[axis] += (Math.abs(out) - lookRecent[axis]) * 0.5;
       return out;
     }
-    function addMouseLook(dx, dy, e) {
-      const now = performance.now(), ts = e && e.timeStamp;
-      // The report's own time when it is on the page clock; otherwise when it arrived.
-      const t1 = ts > now - 100 && ts <= now + 1 ? ts : now;
-      dx = despike(clamp(dx, -LOOK_MAX_COUNTS, LOOK_MAX_COUNTS), "x"); dy = despike(clamp(dy, -LOOK_MAX_COUNTS, LOOK_MAX_COUNTS), "y");
-      // Reports at the same instant (delivered together with each frame, or queued behind a long frame) are one
-      // batch, spread over the time since the batch before it (at most 34 ms, so a first move after a pause is quick).
-      const last = lookQueue[lookQueue.length - 1];
-      if (last && Math.abs(t1 - last.t1) < 0.5 && last.used === 0) { last.dx += dx; last.dy += dy; return; }
-      lookQueue.push({ t0: Math.min(Math.max(lookLastReportMs, t1 - 34), t1 - 0.5), t1: t1, dx: dx, dy: dy, used: 0 });
-      lookLastReportMs = t1;
+    function addMouseLook(dx, dy) {
+      dx = despike(clamp(dx, -LOOK_MAX_COUNTS, LOOK_MAX_COUNTS), "x");
+      dy = despike(clamp(dy, -LOOK_MAX_COUNTS, LOOK_MAX_COUNTS), "y");
+      mousePending.dx += dx;
+      mousePending.dy += dy;
     }
-    function takeMouseLook(nowMs) {
-      const h = Math.max(lookHorizonMs, nowMs - LOOK_DELAY_MS);
-      lookHorizonMs = h;
-      let dx = 0, dy = 0;
-      for (let i = 0; i < lookQueue.length; i++) {
-        const q = lookQueue[i], want = clamp((h - q.t0) / (q.t1 - q.t0), 0, 1);
-        dx += q.dx * (want - q.used); dy += q.dy * (want - q.used); q.used = want;
-      }
-      while (lookQueue.length && lookQueue[0].used >= 1) lookQueue.shift();
-      return dx || dy ? { dx: dx, dy: dy } : null;
+    function takeMouseLook() {
+      if (!mousePending.dx && !mousePending.dy) return null;
+      const out = { dx: mousePending.dx, dy: mousePending.dy };
+      mousePending.dx = 0;
+      mousePending.dy = 0;
+      return out;
     }
 
     // The camera's turn eases toward the look target (exponential, frame-rate independent, LOOK_SMOOTH_SEC), so an
@@ -828,18 +932,29 @@
       if (doc.pointerLockElement === canvas) doc.exitPointerLock();
     }
 
-    function clearHeld() { held.f = held.b = held.l = held.r = 0; lookHeld.l = lookHeld.r = lookHeld.u = lookHeld.d = 0; ctl.stop(); }
+    function clearHeld() {
+      held.f = held.b = held.l = held.r = 0;
+      lookHeld.l = lookHeld.r = lookHeld.u = lookHeld.d = 0;
+      keyLookVel.x = 0;
+      keyLookVel.y = 0;
+      ctl.stop();
+    }
 
     // Look motion from held arrow keys since the last call, in mouse counts (so sensitivity and invert apply as for
-    // the mouse): about 100 degrees a second at sensitivity 1 sideways, 70 up and down, easing in over 0.25 s.
+    // the mouse): about 100 degrees a second sideways, 70 up and down, with smooth ease-in (0.11 s) and ease-out (0.08 s).
     function keyLookCounts() {
       const nowMs = performance.now(), dt = Math.min(0.1, Math.max(0, (nowMs - lookKeyMs) / 1000));
       lookKeyMs = nowMs;
-      const x = lookHeld.r - lookHeld.l, y = lookHeld.d - lookHeld.u;
-      if (!x && !y) { lookHeldSec = 0; return null; }
-      lookHeldSec += dt;
-      const ease = 0.3 + 0.7 * smooth01(lookHeldSec / 0.25), rate = 870 * ease * dt;
-      return { dx: x * rate, dy: y * rate * 0.7 };
+      const tx = lookHeld.r - lookHeld.l, ty = lookHeld.d - lookHeld.u;
+      if (dt > 0) {
+        keyLookVel.x += (tx - keyLookVel.x) * (1 - Math.exp(-dt / (tx !== 0 ? 0.11 : 0.08)));
+        keyLookVel.y += (ty - keyLookVel.y) * (1 - Math.exp(-dt / (ty !== 0 ? 0.11 : 0.08)));
+      }
+      if (!tx && Math.abs(keyLookVel.x) < 0.01) keyLookVel.x = 0;
+      if (!ty && Math.abs(keyLookVel.y) < 0.01) keyLookVel.y = 0;
+      if (!keyLookVel.x && !keyLookVel.y) return null;
+      const rate = 870 * dt;
+      return { dx: keyLookVel.x * rate, dy: keyLookVel.y * rate * 0.7 };
     }
 
     function syncMove() { ctl.setMove(held.f - held.b, held.r - held.l); }
@@ -864,7 +979,8 @@
       if (!locked) { if (lockWanted) keyMode = false; lockWanted = false; }
       // The first motion event after a lock can carry the distance the cursor traveled while it was free.
       skipMove = locked;
-      lookQueue.length = 0;
+      mousePending.dx = 0;
+      mousePending.dy = 0;
       if (!locked) { clearHeld(); lockReleasedMs = performance.now(); }
       // Esc under the lock in a close-up leaves the close-up only: the player stays in play, not paused.
       if (!locked && focused && focusLookAround > 0 && focusExitKeys) { leaveFocus(false); resumeWithoutLock(); }
@@ -929,7 +1045,7 @@
       const lookDir = KEY_LOOKS[e.code];
       const lookable = live() || stationLive() || (focused && focusLookAround > 0 && active);
       if (lookDir && lookable) {
-        if (!lookHeld[lookDir]) lookKeyMs = performance.now();
+        if (!lookHeld.l && !lookHeld.r && !lookHeld.u && !lookHeld.d && !keyLookVel.x && !keyLookVel.y) lookKeyMs = performance.now();
         lookHeld[lookDir] = 1;
         if (!engaged() && live()) { keyMode = true; refreshHint(); }
         return true;
@@ -1006,9 +1122,10 @@
         ctl.setLook(focusYaw, focusPitch);
       }
       clearHeld();
+      ctl.resetMotion();
       if (!focusKeepsLook) releaseLook();
       startBlend();
-      if (opts && opts.instant) blend = 1;
+      if (opts && opts.instant) { blend = 1; snapView = true; }
       refreshHint();
     }
 
@@ -1121,26 +1238,43 @@
       }
       if (clickHintUntilMs && nowMs > clickHintUntilMs) { clickHintUntilMs = 0; refreshHint(); }
       if (active && !focused) lastEngaged = engaged();
-      if (nowMs - lastUpdateMs >= LOOK_IDLE_MS) lookQueue.length = 0; // motion from while another view had the camera
+      if (nowMs - lastUpdateMs >= LOOK_IDLE_MS) { mousePending.dx = 0; mousePending.dy = 0; } // motion from while another view had the camera
       lastUpdateMs = nowMs;
+      syncReducedMotion();
       const keyLook = keyLookCounts();
       if (keyLook && (live() || (focused && focusLookAround > 0 && active)) && !(lookConsumer && lookConsumer(keyLook.dx, keyLook.dy))) ctl.look(keyLook.dx, keyLook.dy);
-      const mouse = takeMouseLook(nowMs);
-      if (mouse) ctl.look(mouse.dx, mouse.dy);
+      const mouse = takeMouseLook();
+      if (mouse) { ctl.look(mouse.dx, mouse.dy); snapView = true; }
       ctl.step(dt);
       const p = ctl.getPose();
       if (focused) {
         if (focusFollow) focusFollow.getWorldPosition(focusPos);
         goalPos.copy(focusPos);
-        if (focusLookAround > 0) {
-          ctl.setLook(focusYaw, focusPitch, focusRangeYaw, focusRangePitch);
-          const v = easeView(shownView, p.yaw, p.pitch, dt, snapView || blend < 1);
-          goalQuat.setFromEuler(goalEuler.set(v.pitch, v.yaw, 0));
-        } else { goalQuat.copy(focusQuat); shownView.ready = false; }
+        if (!seat) {
+          // Focus station close-ups stay rock-solid with zero breathing or bob offset.
+          ctl.resetMotion();
+          if (focusLookAround > 0) {
+            ctl.setLook(focusYaw, focusPitch, focusRangeYaw, focusRangePitch);
+            const v = easeView(shownView, p.yaw, p.pitch, dt, snapView || blend < 1);
+            goalQuat.setFromEuler(goalEuler.set(v.pitch, v.yaw, 0));
+          } else { goalQuat.copy(focusQuat); shownView.ready = false; }
+        } else {
+          // Seated mode allows ultra-subtle calm breathing once settled (never during instant snap or blend).
+          const seatedBreath = blend >= 1 && !snapView;
+          if (seatedBreath) goalPos.y += p.breathY;
+          if (focusLookAround > 0) {
+            ctl.setLook(focusYaw, focusPitch, focusRangeYaw, focusRangePitch);
+            const v = easeView(shownView, p.yaw, p.pitch, dt, snapView || blend < 1);
+            const seatPitch = clamp(v.pitch + (seatedBreath ? p.breathPitch : 0), -ctl.tuning.pitchLimit, ctl.tuning.pitchLimit);
+            goalQuat.setFromEuler(goalEuler.set(seatPitch, v.yaw, 0));
+          } else { goalQuat.copy(focusQuat); shownView.ready = false; }
+        }
       } else {
-        goalPos.set(p.eyeX, p.eyeY, p.eyeZ);
+        const freeBreath = blend >= 1 && !snapView;
+        goalPos.set(p.eyeX, p.eyeY + (freeBreath ? p.breathY : 0), p.eyeZ);
         const v = easeView(shownView, p.yaw, p.pitch, dt, snapView || blend < 1);
-        goalQuat.setFromEuler(goalEuler.set(v.pitch, v.yaw, 0));
+        const freePitch = clamp(v.pitch + (freeBreath ? p.breathPitch : 0), -ctl.tuning.pitchLimit, ctl.tuning.pitchLimit);
+        goalQuat.setFromEuler(goalEuler.set(freePitch, v.yaw, p.roll));
       }
       snapView = false;
       if (blend < 1) {
@@ -1188,8 +1322,11 @@
       isFocused: function () { return focused; },
       isEngaged: engaged,
       isLocked: function () { return locked; },
-      // { x, z, eyeX, eyeY, eyeZ, yaw, pitch, crouch (0 to 1), speed }; a reused object, do not keep it.
+      // { x, z, eyeX, eyeY, eyeZ, yaw, pitch, roll, crouch (0 to 1), speed, stridePhase, sway, breathY, breathPitch }; reused object.
       getPose: ctl.getPose,
+      getStridePhase: ctl.getStridePhase,
+      getSpeed: ctl.getSpeed,
+      isReducedMotion: ctl.isReducedMotion,
       // World-space crosshair ray (THREE.Ray, reused) as of the last aim update.
       getAim: function () { return targeting.ray; },
       // The usable target under the crosshair, or null.
@@ -1199,6 +1336,10 @@
       getSavePose: ctl.getSavePose,
       // Turns the standing view to (yaw, pitch) and puts the camera there at once (loading-screen warm-up).
       setLook: function (yaw, pitch) {
+        keyLookVel.x = 0;
+        keyLookVel.y = 0;
+        mousePending.dx = 0;
+        mousePending.dy = 0;
         ctl.setLook(yaw, pitch);
         const p = ctl.getPose();
         camera.position.set(p.eyeX, p.eyeY, p.eyeZ);
@@ -1207,7 +1348,22 @@
         blend = 1;
         snapView = true;
       },
-      setPose: function (pose) { blend = 1; snapView = true; return ctl.setPose(pose); },
+      setPose: function (pose) {
+        keyLookVel.x = 0;
+        keyLookVel.y = 0;
+        mousePending.dx = 0;
+        mousePending.dy = 0;
+        blend = 1;
+        snapView = true;
+        const ok = ctl.setPose(pose);
+        if (!focused) {
+          const p = ctl.getPose();
+          camera.position.set(p.eyeX, p.eyeY, p.eyeZ);
+          camera.quaternion.setFromEuler(goalEuler.set(p.pitch, p.yaw, 0));
+          camera.updateMatrixWorld();
+        }
+        return ok;
+      },
       setMoveKey: function (dir, down) {
         if (down && focused && focusLookAround > 0 && focusExitKeys) { exitFocus(); return; }
         held[dir] = down && live() ? 1 : 0;
@@ -1237,12 +1393,12 @@
         if (!station) return;
         const keyLook = keyLookCounts();
         if (keyLook && stationLive() && !(lookConsumer && lookConsumer(keyLook.dx, keyLook.dy))) stationTurn(keyLook.dx, keyLook.dy);
-        if (performance.now() - station.lastApplyMs >= LOOK_IDLE_MS) lookQueue.length = 0;
-        const mouse = takeMouseLook(performance.now());
+        if (performance.now() - station.lastApplyMs >= LOOK_IDLE_MS) { mousePending.dx = 0; mousePending.dy = 0; }
+        const mouse = takeMouseLook();
         if (mouse) stationTurn(mouse.dx, mouse.dy);
         const nowMs = performance.now(), gapSec = (nowMs - station.lastApplyMs) / 1000;
         station.lastApplyMs = nowMs;
-        const v = easeView(station.shown, station.yaw, station.pitch, gapSec, gapSec >= 0.25);
+        const v = easeView(station.shown, station.yaw, station.pitch, gapSec, !!mouse || gapSec >= 0.25);
         baseQuat.copy(cam.quaternion);
         qYaw.setFromAxisAngle(UP, v.yaw);
         qPitch.setFromAxisAngle(RIGHT, v.pitch);
