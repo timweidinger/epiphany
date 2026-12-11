@@ -16,7 +16,7 @@
     "sfx_rms_dbfs": -14.0,
     "sfx_kbps": 128,
     "voice_lufs": -16.0,
-    "voice_kbps": 96,
+    "voice_kbps": 128,
     "ceiling_dbfs": -2.0
   },
   "voices": {

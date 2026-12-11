@@ -792,9 +792,11 @@ def cmd_verify(args):
     if no_raw:
         print(f"\nChunk-join check skipped for {len(no_raw)} voice clips without a raw take in {raw_dir}")
     total_mb = total_bytes / (1024.0 * 1024.0)
-    print(f"\nSUMMARY: {count}/{len(manifest['clips'])} files, {total_mb:.2f} MB total (limit 12.00 MB)")
-    if total_mb > 12.0:
-        problems.append(f"total_size_exceeds_12MB({total_mb:.2f}MB)")
+    # 14 MB since voices moved to 128 kbps mono (2026-12-11): transparent for speech, content to about
+    # 17 kHz. Voices load on demand when they first play, so this is not a first-load cost.
+    print(f"\nSUMMARY: {count}/{len(manifest['clips'])} files, {total_mb:.2f} MB total (limit 14.00 MB)")
+    if total_mb > 14.0:
+        problems.append(f"total_size_exceeds_14MB({total_mb:.2f}MB)")
     if not os.path.exists(INDEX_PATH):
         problems.append("missing_index_json")
     if problems:
