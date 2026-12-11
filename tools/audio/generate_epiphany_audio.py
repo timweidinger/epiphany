@@ -713,6 +713,12 @@ def chunk_join_clicks(raw_wav):
     return flagged(raw_wav)
 
 
+def stray_blips(mp3_path):
+    sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "takes"))
+    from trim_end_blips import blips, read
+    return sorted(blips(read(mp3_path)))
+
+
 def cmd_verify(args):
     manifest = load_manifest()
     raw_dir = args.raw_dir or manifest["raw_dir_default"]
@@ -767,6 +773,9 @@ def cmd_verify(args):
             extra += f"  vq(hf={vq['hf']},decay={vq['decay_ms']}ms,noise={vq['noise_db']}dB)"
             if vq["decay_ms"] is not None and vq["decay_ms"] > 180:
                 flags.append(f"room_decay({vq['decay_ms']}ms)")
+            ends = stray_blips(mp3_path)
+            if ends:
+                flags.append(f"stray_blip({'+'.join(ends)}; run tools/audio/takes/trim_end_blips.py, then remaster)")
             if os.path.exists(raw_wav):
                 joins = chunk_join_clicks(raw_wav)
                 if joins:
