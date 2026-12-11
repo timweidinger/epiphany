@@ -46,17 +46,26 @@ await until("lot seated", (v) => v.phase === "lot" && v.seated); await loaded("l
 await heard("p_pro_early"); await H("standUp"); await g.wait(1200);
 await look("plant_lot_entrance_door"); await shot("lot_standing");
 await zone("plant_lot_entrance_door"); await look("plant_lot_entrance_door"); await act("plant_lot_entrance_door");
-// 2. clock_in: the flyer, the locker, the time clock
-await until("entrance", (v) => v.phase === "clock_in" && v.space === "plant_entrance"); await loaded("entrance"); await g.wait(2500); await shot("entrance");
+// 2. locker_room: the flyer, the talk at the locker room door, the change at the locker; clock_in: the time clock
+await until("entrance", (v) => v.phase === "locker_room" && v.space === "plant_entrance"); await loaded("entrance"); await g.wait(2500); await shot("entrance");
 await zone("plant_entrance_flyer"); await look("plant_entrance_flyer"); await heard("p_pro_flyer"); await shot("flyer"); await heard("p_pro_nothing");
-await zone("plant_entrance_locker"); await look("plant_entrance_locker"); await act("plant_entrance_locker"); await g.wait(1200);
+await g.wait(3500); await zone("plant_entrance_locker_room_door"); await heard("v_lk_stan_doughnuts"); await shot("locker_talk");
+await until("locker talk", (v) => v.ready.talk, 180000); await shot("locker_talk_done");
+await zone("plant_entrance_locker"); await look("plant_entrance_locker"); await act("plant_entrance_locker");
+await until("changed", (v) => v.phase === "clock_in", 20000); await g.wait(1500);
 await zone("plant_entrance_time_clock"); await look("plant_entrance_time_clock"); await act("plant_entrance_time_clock"); await g.wait(300); await shot("clocked_in");
-// 3. press: six brackets into the tub
-await until("floor", (v) => v.phase === "press" && v.space === "plant_floor"); await g.wait(1800); await look("plant_floor_tub"); await shot("press");
-for (let i = 0; i < 6; i++) { await until("bracket " + i, (v) => !v.carrying && v.moved === i, 20000); await act("plant_floor_out_conveyor"); await g.wait(400); if (i === 3) await shot("press_tub"); }
-// 4. follow: the line stops, Dale comes over, the office door
-await until("follow", (v) => v.phase === "follow"); await g.wait(2500); await shot("line_stopped");
-await until("dale lines", (v) => v.ready.follow, 60000); await shot("dale_here");
+// 3. press: three short runs into the tub; the third ends with the line stopped and the PA
+for (const [ph, n] of [["press", 8], ["press_2", 8], ["press_3", 5]]) {
+  await until(ph, (v) => v.phase === ph && v.space === "plant_floor" && v.moved === 0); await g.wait(1800);
+  if (ph === "press") { await look("plant_floor_tub"); await shot("press"); }
+  for (let i = 0; i < n; i++) { await until(ph + " bracket " + i, (v) => !v.carrying && v.moved === i, 20000); await act("plant_floor_out_conveyor"); await g.wait(400); if (ph === "press" && i === 3) await shot("press_tub"); }
+}
+await heard("v_pa_allhands"); await shot("line_stopped");
+// 4. all_hands: to the break area, the speech, Dale asks Roger into the office
+await until("all_hands", (v) => v.phase === "all_hands"); await g.wait(3000);
+const stage = await g.page.evaluate(() => { let p = null; window.__EPIPHANY__.getView().scene.traverse((n) => { if (n.name === "prologue_glen") p = n.getWorldPosition(n.position.clone()); }); return p && [p.x, p.z]; });
+await g.fp(stage[0] + 0.5, stage[1] - 6.0, stage[0], 1.6, stage[1]); await heard("v_ah_mgr_staffing", 120000); await shot("all_hands");
+await until("dale lines", (v) => v.phase === "follow" && v.ready.follow, 120000); await shot("dale_here");
 await zone("plant_floor_office_door");
 // 5 and 6. the office: the envelope, the badge
 await until("take_envelope", (v) => v.phase === "take_envelope"); await g.wait(2500); await shot("office");
@@ -88,14 +97,15 @@ const st = await g.page.evaluate(() => { const s = window.__EPIPHANY__.getState(
 console.log("game", JSON.stringify(st), "pose", JSON.stringify((await H("view")).pose));
 console.log("voice:", proLog.join(","));
 console.log("clock", await g.page.evaluate(() => window.EPIPHANY_ACT1 && window.EPIPHANY_ACT1.rt ? window.EPIPHANY_ACT1.rt.debug.clock() : null), "seconds", Math.round((Date.now() - t0) / 1000));
-// Invariant: while the state is in the prologue, only prologue lines (p_pro_, v_pro_, n_pro_) play, and the HUD shows only prologue task words.
+// Invariant: while the state is in the prologue, only prologue lines (p_pro_, v_pro_, n_pro_, and the locker room,
+// PA and all-hands lines v_lk_, p_lk_, v_pa_, v_ah_, p_ah_) play, and the HUD shows only prologue task words.
 const rec = await g.page.evaluate(() => ({ calls: window.__calls, words: window.__words }));
 // The HUD's objective text must be a prologue phase's word or text (sim.js PROLOGUE_PHASES). The controls hint
 // (hint_keys) may play once the player is on foot, never seated in the car.
 const simSrc = readFileSync(new URL("../../../sim.js", import.meta.url), "utf8");
 const block = simSrc.slice(simSrc.indexOf("const PROLOGUE_PHASES = ["), simSrc.indexOf("];", simSrc.indexOf("const PROLOGUE_PHASES = [")));
 const PRO_TEXT = [...block.matchAll(/(?:word|text): "([^"]*)"/g)].map((m) => m[1]);
-const strayCalls = rec.calls.filter((c) => c.phase === "prologue" && !/^((p|v|n)_pro_|p_look_(lot|clock|locker)$)/.test(c.id) && !(c.id === "hint_keys" && !c.seated));
+const strayCalls = rec.calls.filter((c) => c.phase === "prologue" && !/^((p|v|n)_pro_|(p|v)_(lk|ah)_|v_pa_|p_look_(lot|clock|locker)$)/.test(c.id) && !(c.id === "hint_keys" && !c.seated));
 const strayWords = Object.keys(rec.words).filter((w) => PRO_TEXT.indexOf(w.trim()) === -1);
 console.log("prologue invariant:", strayCalls.length || strayWords.length ? "FAIL" : "PASS", JSON.stringify({ strayCalls: strayCalls.slice(0, 8), strayWords: strayWords, words: rec.words }));
 console.log("errs:", JSON.stringify(g.errs.slice(0, 8)));

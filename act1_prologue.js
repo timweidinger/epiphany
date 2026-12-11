@@ -15,7 +15,12 @@
   // plant_3d.js has one, epi-logic's stand-in otherwise.
   // The drive home: cruise, then brake to the stop line at the red light (meters, seconds).
   const CRUISE = 14, CRUISE_SEC = 14, BRAKE_SEC = 4;
-  const PRESS_N = 6;
+  // The short shift (Tim, 2026-12-11): brackets per run, with a clock jump between runs. The third run ends when the
+  // line is stopped for the all-hands.
+  const PRESS_RUNS = { press: 8, press_2: 8, press_3: 5 };
+  const isPress = function (id) { return PRESS_RUNS[id] !== undefined; };
+  // Phases after the all-hands has been called: the crowd stands in the break area.
+  const AFTER_CALL = ["all_hands", "follow", "take_envelope", "return_badge", "walk_out"];
 
   // Saturday in the garage: Friday's grocery bag (thermos and photo) on the floor by the bench, after a played prologue.
   if (window.EPIPHANY_ACT1) window.EPIPHANY_ACT1.addStage(function (K) {
@@ -98,6 +103,7 @@
       if (space.plant) PLANT().exit(); else space.mount.dispose();
       K.scene.remove(space.props);
       Object.keys(hits).forEach(function (k) { delete hits[k]; });
+      people.length = 0; local.people = {};
       space = null;
     }
     // Mounts a space (asynchronously for epi-plant's real ones), builds its props, then calls then().
@@ -173,6 +179,7 @@
         // player can stand); a stand-in's empty node gets a box raised off the floor.
         hits.plant_entrance_time_clock = hitOn(props, "plant_entrance_time_clock", 0.12) || hitAt(props, "plant_entrance_time_clock", 0.4, 0.5, 0.4, 1.4);
         hits.plant_entrance_locker = hitOn(props, "plant_entrance_locker", 0.25) || hitAt(props, "plant_entrance_locker", 0.7, 1.8, 0.7, 0.9);
+        if (phase === "locker_room") buildLockerCrew(props);
       },
       plant_floor: function (props) {
         const M = space.mount, real = space.real;
@@ -195,10 +202,23 @@
             m.position.set(an.x, an.y + i * 0.17, an.z); return m;
           });
         }
-        // Linda and Dale stand in as capsules until the floor has people at their marks.
-        local.linda = meshUnder(node("plant_floor_linda")) ? node("plant_floor_linda") : person(props, 0x5a2a3a, 1.68);
-        if (local.linda.parent === props) local.linda.position.copy(wp("plant_floor_linda"));
-        local.dale = person(props, 0x243a5a, 1.82); local.dale.position.copy(wp("plant_floor_dale_start"));
+        // Linda (the seated figure, in her chair facing the player's) and Dale are crew_workers.glb people.
+        local.people = {};
+        if (meshUnder(node("plant_floor_linda"))) local.linda = node("plant_floor_linda");
+        else {
+          const lp = wp("plant_floor_linda").setY(0), cp = node("plant_floor_office_chair_player") ? wp("plant_floor_office_chair_player") : wp("plant_floor_office_desk");
+          local.linda = figure(props, "linda", lp, Math.atan2(cp.x - lp.x, cp.z - lp.z));
+        }
+        local.dale = figure(props, "dale", wp("plant_floor_dale_start").setY(0), 0);
+        local.people.dale = local.dale;
+        // During the shift three of the crew work the other presses; after the all-hands is called, the crowd stands
+        // in the break area.
+        if (isPress(phase)) {
+          [["marek", "plant_floor_coworker_1"], ["devon", "plant_floor_coworker_2"], ["hector", "plant_floor_coworker_3"]].forEach(function (c) {
+            if (node(c[1])) local.people[c[0]] = figure(props, c[0], wp(c[1]).setY(0), Math.PI);
+          });
+        } else { local.running = false; local.winding = 1; }
+        if (AFTER_CALL.indexOf(phase) !== -1) buildCrowd(props, false);
         // The player's chair across the desk from Linda: epi-plant's marker (foot level, userData.seatY), or one of ours.
         const desk = wp("plant_floor_office_desk"), linda = wp("plant_floor_linda");
         const mark = node("plant_floor_office_chair_player");
@@ -238,6 +258,197 @@
       mesh(new THREE.SphereGeometry(0.115, 16, 12), mat({ color: 0xc89a7a, roughness: 0.7 }), g).position.y = h - 0.13;
       return g;
     }
+    // ---------- People: crew_workers.glb figures; a capsule stands in until the file has loaded ----------
+    // ctx.crew() starts the load and returns the file's root once it is ready. The worker bodies stand facing +z; the
+    // executive bodies are seated (Linda keeps the pose; Glen is stood up). Extras are the same bodies in other colors.
+    const CREW = {
+      stan: { node: "worker_mechanic", scale: 1.04 },
+      devon: { node: "worker_machinist_young", scale: 0.98 },
+      marek: { node: "worker_packer", scale: 0.97 },
+      hector: { node: "worker_carpenter", scale: 1.0 },
+      dale: { node: "worker_machinist", scale: 1.03 },
+      glen: { node: "investor_exec_m", scale: 1.0, stand: true },
+      linda: { node: "investor_exec_f", scale: 1.0 },
+      extra_a: { node: "worker_machinist", scale: 0.97, tint: 0x7f9ab8 },
+      extra_b: { node: "worker_mechanic", scale: 1.0, tint: 0xb8b090 },
+      extra_c: { node: "worker_packer", scale: 1.02, tint: 0xc09070 },
+      extra_d: { node: "worker_machinist_young", scale: 0.99, tint: 0x90a0c8 }
+    };
+    const FABRIC = /flannel|shirt|jacket|hoodie|canvas|cargo|pants|vest/;
+    const people = []; // every figure in the current space
+    const crewRoot = function () { return ctx.crew ? ctx.crew() : null; };
+    function figure(parent, who, at, yaw) {
+      const g = new THREE.Group(); g.name = "prologue_" + who; parent.add(g);
+      g.position.copy(at); g.rotation.y = yaw || 0;
+      g.userData.who = who; g.userData.headYaw = 0;
+      people.push(g);
+      if (!dress(g)) g.userData.stub = person(g, 0x3a4a5a, 1.76);
+      return g;
+    }
+    // A skinned clone with its own skeleton (Object3D.clone would keep the template's bones).
+    function cloneSkinned(src) {
+      const clone = src.clone(true), map = new Map(), pairs = [];
+      (function walk(a, b) {
+        if (a.isBone) map.set(a, b);
+        if (a.isSkinnedMesh) pairs.push([a, b]);
+        for (let i = 0; i < Math.min(a.children.length, b.children.length); i++) walk(a.children[i], b.children[i]);
+      })(src, clone);
+      pairs.forEach(function (pr) {
+        const sk = pr[0].skeleton; if (!sk) return;
+        pr[1].bind(own(new THREE.Skeleton(sk.bones.map(function (b) { return map.get(b) || b; }), sk.boneInverses.map(function (m) { return m.clone(); }))), pr[0].bindMatrix);
+      });
+      return clone;
+    }
+    // Puts the figure's body in once the file has loaded; false until then.
+    function dress(g) {
+      if (g.userData.body) return true;
+      const def = CREW[g.userData.who], root = crewRoot(), src = root && def ? root.getObjectByName(def.node) : null;
+      if (!src) return false;
+      if (g.userData.stub) { g.remove(g.userData.stub); g.userData.stub = null; }
+      const body = cloneSkinned(src), bones = {};
+      body.scale.setScalar(def.scale || 1);
+      body.traverse(function (o) {
+        // GLTFLoader suffixes repeated names (upperleg01_l_3): every body has the same bone names.
+        if (o.isBone) { const k = o.name.replace(/_\d+$/, ""); if (!bones[k]) bones[k] = o; }
+        if (!o.isMesh) return;
+        o.castShadow = true; o.receiveShadow = true; o.frustumCulled = false;
+        const tint = function (m) {
+          if (!m || !FABRIC.test(m.name || "") || !m.color) return m;
+          const c = own(m.clone()); c.color.multiply(new THREE.Color(def.tint)); return c;
+        };
+        if (def.tint) o.material = Array.isArray(o.material) ? o.material.map(tint) : tint(o.material);
+      });
+      g.add(body); g.userData.body = body; g.userData.bones = bones;
+      if (def.stand) standUp(g);
+      return true;
+    }
+    // The seated body stood up: the thighs swing down from the hips and the shins back under the knees (the bones'
+    // rest rotations are identity in the figure's frame), then the body drops until its feet are on the floor.
+    function standUp(g) {
+      const b = g.userData.bones;
+      ["l", "r"].forEach(function (sd) {
+        if (b["upperleg01_" + sd]) b["upperleg01_" + sd].rotation.x = 1.34;
+        if (b["lowerleg01_" + sd]) b["lowerleg01_" + sd].rotation.x = -1.34;
+      });
+      if (!b.foot_l) return;
+      g.updateMatrixWorld(true);
+      const f = b.foot_l.getWorldPosition(new THREE.Vector3()), o = g.getWorldPosition(new THREE.Vector3());
+      g.userData.body.position.y += o.y + 0.08 - f.y;
+    }
+    // Walking: thighs and arms swing with the step (ph in radians, one stride per 2 pi); 0 stands still.
+    function stride(g, ph, amt) {
+      const b = g.userData.bones; if (!b || CREW[g.userData.who].stand) return;
+      const s = Math.sin(ph) * amt;
+      if (b.upperleg01_l) b.upperleg01_l.rotation.x = s;
+      if (b.upperleg01_r) b.upperleg01_r.rotation.x = -s;
+      if (b.upperarm01_l) b.upperarm01_l.rotation.x = -s * 0.6;
+      if (b.upperarm01_r) b.upperarm01_r.rotation.x = s * 0.6;
+    }
+    // Who is talking: the others turn their heads to the speaker; a line to Roger turns everyone to the player.
+    const SPEAKER = { Stan: "stan", Devon: "devon", Marek: "marek", Hector: "hector", "Glen Whitlock": "glen", "Dale Pruitt": "dale" };
+    function focusOn(id) {
+      const line = STORY.LINES[id], ppl = local.people || {}, sp = line && ppl[SPEAKER[line.speaker]];
+      if (!sp) return;
+      const toRoger = /_rog$/.test(id);
+      Object.keys(ppl).forEach(function (k) {
+        const g = ppl[k];
+        if (k === "dale" && local.dalePinned) return; // walking over to Roger
+        g.userData.lookAt = toRoger ? "player" : g === sp ? (g.userData.center || null) : sp;
+      });
+      if (toRoger) sp.userData.faceYaw = yawFrom(sp, camPos());
+    }
+    const camPos = function () { return K.camera.position; };
+    function yawFrom(g, p) { const o = g.getWorldPosition(new THREE.Vector3()); return Math.atan2(p.x - o.x, p.z - o.z); }
+    const wrapA = function (a) { while (a > Math.PI) a -= 2 * Math.PI; while (a < -Math.PI) a += 2 * Math.PI; return a; };
+    const tmpLook = new THREE.Vector3();
+    function tickPeople(dt) {
+      for (let i = 0; i < people.length; i++) {
+        const g = people[i];
+        if (!g.userData.body && !dress(g)) continue;
+        if (g.userData.faceYaw !== undefined && !g.userData.walking) {
+          const d = wrapA(g.userData.faceYaw - g.rotation.y), st = 2.5 * dt;
+          g.rotation.y += Math.abs(d) < st ? d : Math.sign(d) * st;
+        }
+        const head = g.userData.bones && g.userData.bones.head; if (!head) continue;
+        const t = g.userData.lookAt === "player" ? camPos() : g.userData.lookAt && g.userData.lookAt.isObject3D ? g.userData.lookAt.getWorldPosition(tmpLook) : g.userData.lookAt;
+        let want = 0;
+        if (t) { const o = g.getWorldPosition(new THREE.Vector3()); want = Math.max(-0.75, Math.min(0.75, wrapA(Math.atan2(t.x - o.x, t.z - o.z) - g.rotation.y))); }
+        g.userData.headYaw += (want - g.userData.headYaw) * Math.min(1, dt * 4);
+        head.rotation.y = g.userData.headYaw;
+      }
+    }
+
+    // ---------- The locker room (ACT1_STORY.md section 14.1) ----------
+    // Four of the first shift stand between the lockers and the bench, in a loose ring about 3 m in from Roger's locker
+    // (epi-plant's plant_locker_talk_0..3 marks, when the room has them).
+    function buildLockerCrew(props) {
+      const lk = wp("plant_entrance_locker"), c = new THREE.Vector3(lk.x - 2.9, 0, lk.z - 1.6);
+      const spots = { stan: [0.75, -0.55], devon: [-0.7, -0.6], marek: [0.85, 0.6], hector: [-0.8, 0.45] };
+      local.people = {};
+      Object.keys(spots).forEach(function (who, i) {
+        const mk = "plant_locker_talk_" + i;
+        const at = node(mk) ? wp(mk).setY(0) : new THREE.Vector3(c.x + spots[who][0], 0, c.z + spots[who][1]);
+        const g = figure(props, who, at, Math.atan2(c.x - at.x, c.z - at.z));
+        g.userData.center = c.clone().setY(1.6); local.people[who] = g;
+      });
+      local.talkCenter = c;
+    }
+    // About 75 s of talk; it ends with Stan asking Roger, then Roger's thought, and the locker opens to him.
+    function startLockerTalk() {
+      chain(["v_lk_stan_doughnuts", 0.3, "v_lk_devon_contract", 0.4, "v_lk_marek_suits", 0.5, "v_lk_hector_house", 0.4,
+        "v_lk_stan_bathrooms", 0.5, "v_lk_devon_quarter", 0.4, "v_lk_marek_four", 0.6, "p_lk_suits", 0.4,
+        "v_lk_hector_friday", 0.3, "v_lk_marek_friday", 0.8, "v_lk_stan_rog", 0.5, "v_lk_marek_coffee", 0.6, "p_lk_doughnuts",
+        function () {
+          const ppl = local.people || {};
+          Object.keys(ppl).forEach(function (k) { const g = ppl[k]; g.userData.lookAt = g.userData.center || null; });
+          if (ppl.stan && local.talkCenter) ppl.stan.userData.faceYaw = yawFrom(ppl.stan, local.talkCenter);
+        }], function () { local.talkDone = true; });
+    }
+
+    // ---------- The all-hands, in the floor's break area by the water cooler ----------
+    // The plant manager on a pallet with his back to the south wall; the crowd in two loose rows facing him; the
+    // player's spot at the back. epi-plant's plant_floor_allhands_stage when the floor has it.
+    const CROWD = [
+      ["extra_a", 2.9, -0.75], ["extra_b", 2.9, -0.25], ["extra_c", 2.9, 0.25], ["extra_d", 2.9, 0.75],
+      ["marek", 4.4, -0.55], ["hector", 4.4, -0.18], ["devon", 4.4, 0.2], ["stan", 4.4, 0.58], ["dale", 3.4, 1.25]
+    ];
+    function stageAt() {
+      if (node("plant_floor_allhands_stage")) return wp("plant_floor_allhands_stage").setY(0);
+      return wp("plant_floor_office_door").add(new THREE.Vector3(-13.9, 0, 0.65)).setY(0);
+    }
+    const crowdSpot = function (S, r, a) { return new THREE.Vector3(S.x + Math.sin(a) * r, 0, S.z - Math.cos(a) * r); };
+    function playerSpot() { return crowdSpot(stageAt(), 6.0, 0.08); }
+    // walk: the crew already on the floor walk over from where they are (the PA has just called them).
+    function buildCrowd(props, walk) {
+      const S = stageAt();
+      local.stage = S;
+      local.pallet = box(1.2, 0.14, 1.0, 0x8a6a42, S.x, 0.07, S.z, props, { roughness: 0.95 });
+      const glen = figure(props, "glen", new THREE.Vector3(S.x, 0.14, S.z), Math.PI);
+      glen.userData.center = crowdSpot(S, 3.6, 0).setY(1.6);
+      local.people.glen = glen;
+      CROWD.forEach(function (c) {
+        const at = crowdSpot(S, c[1], c[2]), yaw = Math.atan2(S.x - at.x, S.z - at.z);
+        let g = local.people[c[0]];
+        if (g && walk) {
+          walkPerson(g, [at], c[0] === "dale" ? 1.4 : 1.25, function () { g.userData.faceYaw = yaw; g.userData.lookAt = glen; });
+          return;
+        }
+        if (g) { g.position.copy(at); g.rotation.y = yaw; } else g = local.people[c[0]] = figure(props, c[0], at, yaw);
+        g.userData.faceYaw = yaw; g.userData.lookAt = glen;
+      });
+    }
+    function startSpeech() {
+      chain(["v_ah_mgr_morning", 0.4, "v_ah_mgr_year", 0.4, "v_ah_mgr_leaner", 0.5, "v_ah_mgr_staffing", 0.6, "v_ah_mgr_thanks", 1.0,
+        "v_ah_marek", 0.5, "v_ah_hector", 0.3, "v_ah_stan", 0.8, "p_ah_who", 0.6], daleComesOver);
+    }
+    function lineStops() {
+      local.running = false; local.winding = 0;
+      tween(3, function (k) { local.winding = k; });
+      if (ctx.audio && ctx.audio.playAmbience) ctx.audio.playAmbience("a_plant_stopped");
+      later(2, function () { play("p_pro_stopped"); });
+      later(4.5, function () { play("v_pa_allhands", function () { later(0.6, function () { advance("press_3"); }); }); });
+    }
+
     let clockText = "05:41";
     const clockTex = K.canvasTex(256, 96, function () {});
     function drawClock() {
@@ -250,7 +461,7 @@
       const w = 256, h = 340; g.scale(2, 2);
       g.fillStyle = "#f4f1e6"; g.fillRect(0, 0, w, h); g.fillStyle = "#222"; g.textAlign = "center";
       g.font = "bold 28px sans-serif"; g.fillText("ALL-HANDS", w / 2, 60); g.fillText("MEETING", w / 2, 94);
-      g.font = "20px sans-serif"; g.fillText("Friday, 2:00 PM", w / 2, 150); g.fillText("Break room", w / 2, 180);
+      g.font = "20px sans-serif"; g.fillText("Friday, 9:00 AM", w / 2, 150); g.fillText("Floor break area", w / 2, 180);
       g.font = "16px sans-serif"; g.fillText("Attendance required", w / 2, 250); g.fillText("Management", w / 2, 300);
     });
     const bracketGeo = (function () { const s = new THREE.Shape(); s.moveTo(0, 0); s.lineTo(0.22, 0); s.lineTo(0.22, 0.03); s.lineTo(0.03, 0.03); s.lineTo(0.03, 0.14); s.lineTo(0, 0.14); s.closePath(); return new THREE.ExtrudeGeometry(s, { depth: 0.09, bevelEnabled: false }); })();
@@ -265,18 +476,24 @@
       if (!boot || !boot.isShown()) fn(); else later(0.2, function () { afterLoadingScreen(fn); });
     }
     // Plays one line and calls done when it ends: "epiphany:voice-ended" for lines, "epiphany:thought-ended" for thoughts.
+    // A line with no recording yet ends at once: it still holds its reading time (0.055 s a character, about a
+    // spoken pace) before the next one, so a conversation stays readable until its clips exist.
     function play(id, done) {
       const line = STORY.LINES[id], g = gen, thought = line.kind === "p";
       const ev = thought ? "epiphany:thought-ended" : "epiphany:voice-ended";
+      let startedAt = null;
       function fin(e) {
         if (thought && e && e.detail && e.detail.key !== id) return;
         window.removeEventListener(ev, fin);
-        if (done && g === gen) done();
+        const rest = startedAt === null ? 0 : Math.max(0, line.text.length * 0.055 - (runT - startedAt));
+        if (done && g === gen) { if (rest > 0.05) later(rest, done); else done(); }
       }
       window.addEventListener(ev, fin);
       // A thought waits its turn behind any line or thought until it plays; only a phase change drops it.
       (function tryPlay() {
         if (g !== gen) { window.removeEventListener(ev, fin); return; }
+        if (!thought) focusOn(id);
+        startedAt = runT;
         const ok = K.line(id);
         if (thought && ok === false) after(0.3, tryPlay);
       })();
@@ -316,25 +533,39 @@
           sitLot(true);
           afterLoadingScreen(function () { later(1.0, function () { chain(["n_pro_open", 0.5, "p_pro_early"]); }); });
         });
-      } else if (id === "clock_in") {
+      } else if (id === "locker_room") {
+        // The hallway (the flyer), then the locker room talk; the locker opens once the talk is over (tickZones).
         clockText = hhmm(ctx.getState().clockMin);
+        local.talkStarted = false; local.talkDone = false; local.changing = false;
         const go = function (done) { enterSpace("plant_entrance", done); };
         if (resume) go(); else cut(go);
-      } else if (id === "press") {
-        local.moved = 0; local.running = true;
+      } else if (id === "clock_in") {
+        // Changed, in the same hallway: only the clock's time moves on (a resumed save mounts the hallway).
+        clockText = hhmm(ctx.getState().clockMin);
+        if (!resume && space && space.id === "plant_entrance") drawClock();
+        else enterSpace("plant_entrance");
+      } else if (isPress(id)) {
+        // Three short runs; the cut between runs is the fade the last bracket starts (the clock jumps under it).
+        local.moved = 0; local.running = true; local.carrying = false;
+        if (local.tubbed === undefined) local.tubbed = 0;
         const go = function (done) { enterSpace("plant_floor", function () { atStation(); if (done) done(); }); if (ctx.audio && ctx.audio.playAmbience) ctx.audio.playAmbience("a_plant_floor"); };
-        if (resume) go(); else cut(go);
+        if (resume) go();
+        else if (id === "press") cut(go);
+        else { atStation(); if (space && space.mount.setDaylight) space.mount.setDaylight(1); }
+      } else if (id === "all_hands") {
+        // The PA has called the floor: the crew walks to the break area; the speech starts when the player gets there.
+        local.speech = false;
+        if (resume) enterSpace("plant_floor", function () { atStation(); });
+        else buildCrowd(space.props, true);
       } else if (id === "follow") {
-        // A resumed save mounts the floor first (asynchronously for the real one); the scene runs once it is there.
-        const stop = function () {
-          if (space && space.mount.setDaylight) space.mount.setDaylight(1);
-          local.running = false; local.winding = 0;
-          tween(3, function (k) { local.winding = k; });
-          if (ctx.audio && ctx.audio.playAmbience) ctx.audio.playAmbience("a_plant_stopped");
-          later(2, function () { play("p_pro_stopped"); });
-          later(3.5, daleComesOver);
-        };
-        if (resume) enterSpace("plant_floor", function () { atStation(); stop(); }); else stop();
+        if (resume) {
+          enterSpace("plant_floor", function () {
+            const at = playerSpot(), S = stageAt();
+            FP().setPose({ x: at.x, z: at.z, yaw: yawTo(at, S), pitch: 0 });
+            local.dale.position.copy(at.clone().add(new THREE.Vector3(1.3, 0, 0.4)));
+            local.followReady = true; daleToOffice();
+          });
+        } else { local.followReady = true; daleToOffice(); }
       } else if (id === "take_envelope") {
         const sit = function () {
           FP().sitIn(local.chairSeat, local.chairStand, { instant: !!resume, exitKeys: false });
@@ -373,11 +604,12 @@
     function walkPerson(p, path, speed, done) {
       const pts = path.map(function (q) { return q.clone(); });
       let i = 0;
+      p.userData.walking = true; p.userData.faceYaw = undefined;
       (function leg() {
-        if (i >= pts.length) { if (done) done(); return; }
+        if (i >= pts.length) { p.userData.walking = false; stride(p, 0, 0); if (done) done(); return; }
         const from = p.position.clone(), to = pts[i++], dist = from.distanceTo(to), sec = Math.max(0.2, dist / speed);
         p.rotation.y = Math.atan2(to.x - from.x, to.z - from.z);
-        tween(sec, function (k) { p.position.lerpVectors(from, to, k); p.position.y = Math.abs(Math.sin(k * sec * 6)) * 0.03; }, leg);
+        tween(sec, function (k) { p.position.lerpVectors(from, to, k); p.position.y = Math.abs(Math.sin(k * sec * 6)) * 0.03; stride(p, k * sec * 6, 0.35); }, leg);
       })();
     }
     // The player's place on the line: at the station, facing the out-conveyor's end, eyes on the belt.
@@ -385,20 +617,21 @@
       const st = wp("plant_floor_station"), end = wp("plant_floor_out_conveyor");
       FP().setPose({ x: st.x, z: st.z, yaw: yawTo(st, end), pitch: -0.3 });
     }
+    // After the speech Dale comes through the crowd to the player, asks him into the office, and leads the way.
     function daleComesOver() {
       const pose = FP().getPose(), me = new THREE.Vector3(pose.x, 0, pose.z);
-      const start = local.dale.position.clone(), dir = start.clone().sub(me).setY(0).normalize();
-      const stop = me.clone().addScaledVector(dir, 2.0);
-      // epi-plant's floor marks where the supervisor stops; on the stand-in he comes around the line's end.
-      const conv = wp("plant_floor_out_conveyor");
-      const path = node("plant_floor_supervisor_stop") ? [wp("plant_floor_supervisor_stop").setY(0)] : [new THREE.Vector3(conv.x - 3, 0, me.z), stop];
-      walkPerson(local.dale, path, 1.3, function () {
-        chain(["v_pro_dale_office", 0.3, "p_pro_minute"], function () {
-          local.followReady = true;
-          const door = wp("plant_floor_office_door");
-          walkPerson(local.dale, [new THREE.Vector3(door.x - 1.5, 0, door.z), new THREE.Vector3(door.x, 0, door.z), officeDaleSpot()], 1.2);
-        });
+      const dir = local.dale.position.clone().sub(me).setY(0).normalize();
+      local.dalePinned = true;
+      local.dale.userData.lookAt = "player";
+      walkPerson(local.dale, [me.clone().addScaledVector(dir, 1.3)], 1.2, function () {
+        local.dale.userData.faceYaw = yawFrom(local.dale, camPos());
+        chain(["v_pro_dale_office", 0.3, "p_pro_minute"], function () { advance("all_hands"); });
       });
+    }
+    function daleToOffice() {
+      const door = wp("plant_floor_office_door");
+      local.dale.userData.lookAt = null;
+      walkPerson(local.dale, [new THREE.Vector3(door.x - 1.5, 0, door.z), new THREE.Vector3(door.x, 0, door.z), officeDaleSpot()], 1.2);
     }
     function officeDaleSpot() { const l = wp("plant_floor_linda"), d = wp("plant_floor_office_desk"); return new THREE.Vector3(d.x + 0.9, 0, l.z + 0.3); }
     function placeDaleInOffice() { local.dale.position.copy(officeDaleSpot()); }
@@ -421,9 +654,22 @@
       clockText = "IN " + hhmm(ctx.getState().clockMin); drawClock(); K.blip(1800, 1800, 0.08, 0.05, "square");
       later(0.8, function () { advance("clock_in"); });
     });
-    item("plant_entrance_locker", "Locker", function () { return phase === "clock_in" || (phase === "clear_locker" && !local.bagged); }, function () {
+    item("plant_entrance_locker", "Locker", function () { return (phase === "locker_room" && local.talkDone && !local.changing) || (phase === "clear_locker" && !local.bagged); }, function () {
       const pv = local.lockerPivot;
       const h = local.lockerHome, o = local.lockerOpen;
+      if (phase === "locker_room") {
+        // Getting changed: the door opens, a fade, and he is in work clothes; the crew has gone out to the floor.
+        local.changing = true;
+        tween(0.5, function (k) { pv.rotation.y = h + o * ease(k); }, function () {
+          fadeOut(function () {
+            pv.rotation.y = h;
+            Object.keys(local.people || {}).forEach(function (k) { local.people[k].visible = false; });
+            advance("locker_room");
+            later(0.9, fadeIn);
+          });
+        });
+        return;
+      }
       tween(0.5, function (k) { pv.rotation.y = h + o * ease(k); }, function () {
         if (phase === "clear_locker" && !local.bagged) {
           local.bagged = true; play("p_pro_money");
@@ -432,16 +678,20 @@
         later(1.4, function () { tween(0.5, function (k) { pv.rotation.y = h + o * (1 - ease(k)); }); });
       });
     }, 2.0); // the locker bank stops the player about 1.5 m from the door
-    item("plant_floor_out_conveyor", "Bracket", function () { return phase === "press" && !local.carrying && local.moved < PRESS_N; }, function () {
+    item("plant_floor_out_conveyor", "Bracket", function () { return isPress(phase) && local.running && !local.carrying && local.moved < PRESS_RUNS[phase]; }, function () {
       local.carrying = true;
-      const b = local.conveyor[local.conveyor.length - 1], t = local.tubPos;
-      const from = b.position.clone(), to = new THREE.Vector3(t.x - 0.2 + (local.moved % 3) * 0.18, 0.12 + Math.floor(local.moved / 3) * 0.05, t.z - 0.1 + (local.moved % 2) * 0.2);
+      const b = local.conveyor[local.conveyor.length - 1], t = local.tubPos, n = local.tubbed % 12;
+      const from = b.position.clone(), to = new THREE.Vector3(t.x - 0.2 + (n % 3) * 0.18, 0.12 + Math.floor(n / 3) * 0.05, t.z - 0.1 + (n % 2) * 0.2);
       tween(0.7, function (k) { const e = ease(k); b.position.lerpVectors(from, to, e); b.position.y += Math.sin(k * Math.PI) * 0.35; b.rotation.z = e * 1.4; }, function () {
         local.conveyor.pop();
         const nb = mesh(bracketGeo.clone(), bracketMat, space.props); nb.position.copy(local.conveyor[0].position).addScaledVector(local.convDir, -0.4); local.conveyor.unshift(nb);
-        local.moved++; local.carrying = false; K.burst(0.05, 0.12, "bandpass", 2400, 4);
-        if (local.moved === 4) play("p_pro_rhythm");
-        if (local.moved === PRESS_N) { local.running = false; fadeOut(function () { advance("press"); later(1.0, fadeIn); }); }
+        local.moved++; local.tubbed++; local.carrying = false; K.burst(0.05, 0.12, "bandpass", 2400, 4);
+        if (phase === "press" && local.moved === 4) play("p_pro_rhythm");
+        if (local.moved === PRESS_RUNS[phase]) {
+          const id = phase;
+          if (id === "press_3") lineStops();
+          else { local.running = false; fadeOut(function () { advance(id); later(1.0, fadeIn); }); }
+        }
       });
     });
     item("plant_floor_envelope", "Envelope", function () { return phase === "take_envelope" && local.envelopeReady; }, function () {
@@ -469,11 +719,20 @@
       // The entrance's spawn faces the flyer: the close-up waits until the player has had 2 s in the scene with the
       // loading screen down (space.at restarts while it is up).
       if (window.EPI_BOOT && window.EPI_BOOT.isShown()) space.at = runT;
-      if (phase === "clock_in" && space.id === "plant_entrance" && !local.saidFlyer && runT - space.at > 2 && looksAt(local.flyer, 2.5, 0.45)) {
+      if (phase === "locker_room" && space.id === "plant_entrance" && !local.saidFlyer && runT - space.at > 2 && looksAt(local.flyer, 2.5, 0.45)) {
         local.saidFlyer = true;
         // The close-up (PR20) holds through both lines, then hands the view back.
         startShot(local.flyer);
         later(0.5, function () { play("p_pro_flyer", function () { later(0.6, function () { play("p_pro_nothing", function () { later(0.5, endShot); }); }); }); });
+      }
+      // The locker room talk starts as the player comes up to its door (after the flyer close-up, if that is running).
+      if (phase === "locker_room" && space.id === "plant_entrance" && !local.talkStarted && !shot && runT - space.at > 2 && local.people && local.people.stan) {
+        const d = wp("plant_entrance_locker_room_door"), p = FP().getPose();
+        if (Math.hypot(p.x - d.x, p.z - d.z) < 2.6) { local.talkStarted = true; startLockerTalk(); }
+      }
+      if (phase === "all_hands" && space.id === "plant_floor" && !local.speech && local.stage) {
+        const p = FP().getPose();
+        if (Math.hypot(p.x - local.stage.x, p.z - local.stage.z) < 7.5) { local.speech = true; startSpeech(); }
       }
       if (phase === "follow" && local.followReady && near("plant_floor_office_door")) { local.followReady = false; advance("follow"); }
       if (phase === "walk_out" && space && space.id === "plant_floor") {
@@ -636,18 +895,19 @@
       if (!K.isPrologue()) return;
       tickLook(dt);
       tickZones();
+      tickPeople(dt);
       if (space && space.id === "plant_floor" && local.conveyor) {
         const speed = local.running ? 1 : Math.max(0, 1 - (local.winding || 0));
-        const andon = phase === "press" ? "green" : speed < 0.05 ? "red" : "yellow";
+        const andon = local.running ? "green" : speed < 0.05 ? "red" : "yellow";
         if (local.andonCtl) {
           if (andon !== local.andonState) { local.andonState = andon; local.andonCtl.setAndon(andon); }
-          const running = phase === "press" && speed > 0.05;
+          const running = speed > 0.05;
           if (running !== local.lineState && local.andonCtl.setLineRunning) { local.lineState = running; local.andonCtl.setLineRunning(running); }
         } else if (local.andon) {
           local.andon[0].material.emissiveIntensity = andon === "green" ? 2.2 : 0.05;
           local.andon[1].material.emissiveIntensity = andon === "red" ? 1.6 + Math.sin(elapsed * 6) * 0.6 : 0.05;
         }
-        if (phase === "press" && local.running && !local.carrying) {
+        if (isPress(phase) && local.running && !local.carrying) {
           const lead = local.conveyor[local.conveyor.length - 1];
           if (lead.position.clone().sub(local.convEnd).dot(local.convDir) < -0.1) local.conveyor.forEach(function (b) { b.position.addScaledVector(local.convDir, dt * 0.18 * speed); });
         }
@@ -707,15 +967,18 @@
     const view = function () {
       const pose = FP() ? FP().getPose() : null;
       return { phase: phase, space: phase === "drive" ? "car" : space ? space.id : null, waitingFor: waitingFor(), voiceLog: voiceLog.slice(), t: Math.round(runT * 10) / 10, tweens: tweens.length, carrying: !!local.carrying, seated: !!(FP() && FP().isFocused()), moved: local.moved,
-        ready: { follow: !!local.followReady, envelope: !!local.envelopeReady, badge: !!local.badgeReady, bagged: !!local.bagged },
+        ready: { follow: !!local.followReady, envelope: !!local.envelopeReady, badge: !!local.badgeReady, bagged: !!local.bagged, talk: !!local.talkDone, speech: !!local.speech },
+        people: people.map(function (g) { return g.userData.who + (g.userData.body ? "" : ":stub"); }),
         pose: pose ? { x: Math.round(pose.x * 100) / 100, z: Math.round(pose.z * 100) / 100 } : null, drive: drive ? Math.round(drive.t * 10) / 10 : null, shot: shot ? { k: Math.round(shot.k * 100) / 100, dir: shot.dir, fov: Math.round(K.camera.fov * 10) / 10 } : null };
     };
     // The anchor or zone the current step waits on, so a scripted run can say where it got stuck.
     function waitingFor() {
       switch (phase) {
         case "lot": return FP() && FP().isFocused() ? "stand up" : "plant_lot_entrance_door";
+        case "locker_room": return !local.talkStarted ? "plant_entrance_locker_room_door" : !local.talkDone ? "the locker room talk" : "plant_entrance_locker";
         case "clock_in": return "plant_entrance_time_clock";
-        case "press": return "plant_floor_out_conveyor";
+        case "press": case "press_2": case "press_3": return local.running ? "plant_floor_out_conveyor" : "the PA";
+        case "all_hands": return local.speech ? "the all-hands" : "the break area";
         case "follow": return local.followReady ? "plant_floor_office_door" : "Dale's line";
         case "take_envelope": return local.envelopeReady ? "plant_floor_envelope" : "the office lines";
         case "return_badge": return local.badgeReady ? "plant_floor_badge_drop" : "Linda's line";
@@ -793,8 +1056,14 @@
       if (!alive || !space || !FP() || phase === "drive") return null;
       let obj = null, place = null;
       if (phase === "lot") { obj = marker("plant_lot_entrance_door", 1.0, 2.2, 0.2); place = "Plant door"; }
+      else if (phase === "locker_room") {
+        // The room's door until the talk starts; nothing while it runs (the player stands and listens); then the locker.
+        if (!local.talkStarted) { obj = marker("plant_entrance_locker_room_door", 1.0, 2.1, 0.2); place = "Locker room"; }
+        else if (local.talkDone && !local.changing) { obj = marker("plant_entrance_locker", 0.7, 1.8, 0.7); place = "Your locker"; }
+      }
       else if (phase === "clock_in") { obj = marker("plant_entrance_time_clock", 0.4, 0.5, 0.4); place = "Time clock"; }
-      else if (phase === "press" && local.moved < PRESS_N && local.conveyor) { obj = local.conveyor[local.conveyor.length - 1]; place = "Out-conveyor"; }
+      else if (isPress(phase) && local.running && local.moved < PRESS_RUNS[phase] && local.conveyor) { obj = local.conveyor[local.conveyor.length - 1]; place = "Out-conveyor"; }
+      else if (phase === "all_hands" && !local.speech && local.pallet) { obj = local.people.glen || local.pallet; place = "All-hands"; }
       else if (phase === "follow" && local.followReady) { obj = local.dale; place = "Dale"; }
       else if (phase === "take_envelope" && local.envelopeReady) { obj = local.envelope; place = "Linda's desk"; }
       else if (phase === "return_badge" && local.badgeReady) { obj = hits.plant_floor_badge_drop; place = "Linda's desk"; }

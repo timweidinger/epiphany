@@ -662,6 +662,53 @@ Friday, October 17 (day 0), early 2010s, Halvorsen Stamping. It plays before the
 | `p_pro_kidding` | Roger | Steam at the red light | You've got to be kidding me. |
 | `n_open_pro` | David | Garage, replaces `n_open` after the prologue | He made it home with the needle in the red. By Saturday morning, the car was dripping on the floor. |
 
+### 14.1 The longer plant opening (Tim, 2026-12-11)
+
+Tim: "Just going into a room and then clocking in is really bad. Have us walk to the locker room and have people in there talking about the all hands and what it could be, then have us get changed, then clock in, then move to the all hands from there." He chose a short shift before the all-hands, and approved up to 5,000 more voice credits (a hard cap: the total stays at or under 44,987).
+
+This replaces the scene table above from `clock_in` to `follow`. The office and everything after it are unchanged; their times move 10 minutes earlier.
+
+| Phase | Time | Word | What the player does |
+|---|---|---|---|
+| `lot` | 5:41 AM, dark | Enter | As before. |
+| `locker_room` | 5:46 | Change | Walks the hallway (the flyer close-up: the all-hands is Friday at 9:00 AM, in the floor break area) into the locker room, where four coworkers are guessing what the all-hands is about (about 75 s, overheard). Stan asks Roger to settle it. Then E on locker 1147: a short fade, and Roger is in work clothes. |
+| `clock_in` | 5:55 | Clock | Badges in at the time clock in the hallway. |
+| `press`, `press_2`, `press_3` | 6:00, 7:25, 8:40 | Work | Three short runs of brackets off the out-conveyor (8, 8 and 5), with a fade and a clock jump between runs. In the third run the line winds down, and Dale calls the all-hands over the PA. |
+| `all_hands` | 8:55 | Gather | Walks to the break area. The crew gathers, the plant manager speaks for about 45 s and talks around the cuts, and three coworkers react quietly. |
+| `follow` | 9:08 | Follow | Dale comes over from the crowd and asks Roger into the office. As before from here. |
+
+Everyone is a crew_workers.glb figure; no capsules are left in the prologue. Stan is the mechanic body, Devon the young machinist, Marek the packer, Hector the carpenter, and Dale the machinist (cap and safety vest). Glen Whitlock is the seated executive body in a suit, stood up (thighs and shins rotated at the hips and knees), on a pallet in the break area. Linda is the seated executive woman in her chair. Four extras are the worker bodies with recolored clothes. While someone talks, the others turn their heads to the speaker, and Stan's question turns everyone to Roger. Walkers swing their legs and arms.
+
+Every line, with a stage note for its voice:
+
+| Id | Speaker | Stage note | Line |
+|---|---|---|---|
+| `v_lk_stan_doughnuts` | Stan Dombrowski, packer, about 50 | Big, loud, the joker of the room; leaning on the lockers, grinning | I'm telling you, it's doughnuts. Nobody calls an all-hands at nine in the morning without doughnuts. |
+| `v_lk_devon_contract` | Devon Price, helper, 24 | Young, quick, eager; believes the good version | Or it's the Meridian contract. My cousin in shipping says they had suits walking press three all week. |
+| `v_lk_marek_suits` | Marek Nowak, machinist, 61 | Dry, slow, flat; tying his boots, doesn't look up | Suits walk the floor when they're buying. Or when they're selling. Never when they're handing out raises. |
+| `v_lk_hector_house` | Hector Ruiz, setup man, 42 | Quiet, worried, half to himself | Don't say selling. Rosa just put the deposit down on the bigger house. |
+| `v_lk_stan_bathrooms` | Stan | Trying to lift the room | Relax. Whoever buys us still needs somebody who knows where the bathrooms are. |
+| `v_lk_devon_quarter` | Devon | Hopeful, a little too fast | Could be bonuses. We beat the quarter. It said so right on the board. |
+| `v_lk_marek_four` | Marek | Tired, not unkind | Kid, I've sat through four of these. Good news, they put in your check. Bad news, they call a meeting. |
+| `p_lk_suits` | Roger (inner) | Uneasy, quiet | Never saw a suit on our floor. |
+| `v_lk_hector_friday` | Hector | Grasping for a reason | Then why nine o'clock? Bad news they do on a Friday afternoon. |
+| `v_lk_marek_friday` | Marek | Deadpan, one beat | It's Friday, Hector. |
+| `v_lk_stan_rog` | Stan | Turning to Roger, too loud, wanting a laugh | Rog. You settle it. Doughnuts or the axe? |
+| `v_lk_marek_coffee` | Marek | Covering for Roger, gruff | Leave him be. Man hasn't had his coffee. |
+| `p_lk_doughnuts` | Roger (inner) | Half a joke, half a prayer | Doughnuts. Let it be doughnuts. |
+| `v_pa_allhands` | Dale Pruitt, over the PA | Tinny plant PA, flat, reading it | Line four, shut it down. All hands to the break area. Five minutes. |
+| `v_ah_mgr_morning` | Glen Whitlock, plant manager, 50s | Pressed shirt, practiced warmth, uneasy underneath | Morning, everybody. I'll keep this short. I know the line doesn't run itself. |
+| `v_ah_mgr_year` | Glen | Reasonable, rehearsed | It's been a hard year for this whole industry. Orders are down, steel is up. You've all seen it. |
+| `v_ah_mgr_leaner` | Glen | Selling it, a little too bright | Corporate has asked every plant to find a leaner way forward. And Halvorsen is going to come out of this stronger. |
+| `v_ah_mgr_staffing` | Glen | Slows down, reading off a card, careful | Part of that means some adjustments to staffing. Your supervisors will be speaking with some of you today. Individually. |
+| `v_ah_mgr_thanks` | Glen | Quick, relieved to be done | I want to thank every one of you for what you give this place. That's all. Have a safe day. |
+| `v_ah_marek` | Marek | Low, to nobody | There it is. |
+| `v_ah_hector` | Hector | Under his breath, scared | Individually. What's individually mean? |
+| `v_ah_stan` | Stan | Quiet, no joke left in him | Means no doughnuts. |
+| `p_ah_who` | Roger (inner) | Flat | Leaner. They never say who. |
+
+Reused, not re-recorded: `p_pro_flyer`, `p_pro_nothing` (hallway), `p_look_locker` (locker room), `p_pro_rhythm` (first run), `p_pro_stopped` (the line winds down in the third run), `v_pro_dale_office`, `p_pro_minute` (after the all-hands). David says nothing new. The new text is 23 lines and 1,512 characters.
+
 **Runtime (agreed with epi-logic and epi-controls).** `act1_prologue.js` mounts each space through `mount(spaceId, { THREE, scene })`, which returns `{ collision, spawn, nodes, dispose }`: epi-logic's `prologue_standins.js` today, epi-plant's `plant_3d.js` later. The player walks with `FP.setSpace` and sits with `FP.sitIn`. The drive is the runtime's own rig. Triggers, in order:
 
 1. `lot`: seated (`plant_lot_player_seat`), `n_pro_open`, then `p_pro_early`. Any movement key or E gets out; E on the staff door (`plant_lot_entrance_door`) advances.

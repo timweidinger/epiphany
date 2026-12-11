@@ -55,17 +55,21 @@ test("Friday at the plant: each scene in order, in its space, with its word and 
     }
     assert.deepEqual(seen, [
       "lot plant_lot Enter 5:41 AM",
-      "clock_in plant_entrance Clock 5:46 AM",
+      "locker_room plant_entrance Change 5:46 AM",
+      "clock_in plant_entrance Clock 5:55 AM",
       "press plant_floor Work 6:00 AM",
-      "follow plant_floor Follow 9:18 AM",
-      "take_envelope plant_floor Take 9:22 AM",
-      "return_badge plant_floor Return 9:30 AM",
-      "walk_out plant_floor Leave 9:31 AM",
-      "clear_locker plant_entrance Leave 9:33 AM",
-      "to_car plant_lot Leave 9:37 AM"
+      "press_2 plant_floor Work 7:25 AM",
+      "press_3 plant_floor Work 8:40 AM",
+      "all_hands plant_floor Gather 8:55 AM",
+      "follow plant_floor Follow 9:08 AM",
+      "take_envelope plant_floor Take 9:12 AM",
+      "return_badge plant_floor Return 9:20 AM",
+      "walk_out plant_floor Leave 9:21 AM",
+      "clear_locker plant_entrance Leave 9:23 AM",
+      "to_car plant_lot Leave 9:27 AM"
     ]);
     assert.equal(world.getPrologueView(s).phase, "drive");
-    assert.equal(world.getClock(s).label, "Friday | 9:45 AM");
+    assert.equal(world.getClock(s).label, "Friday | 9:35 AM");
     assert.equal(world.getLighting(s).daylight, 1, "the drive home is in daylight");
     assert.equal(world.getHudModel(s).objective.word, "Drive");
   });
@@ -112,7 +116,7 @@ test("The drive home cuts straight to the discovery's Saturday opening, with the
 
 test("A prologue save resumes at the start of its scene's space, and damaged ones are repaired", () => {
   withPrologue(() => {
-    let s = advance(advance(start(), "lot"), "clock_in");
+    let s = advance(advance(advance(start(), "lot"), "locker_room"), "clock_in");
     const raw = JSON.parse(sim.serializeState(s));
     raw.player = { x: 3.2, z: -1.4, yaw: 1, pitch: 0 };
     const resumed = sim.loadState(JSON.stringify(raw));

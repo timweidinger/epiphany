@@ -59,16 +59,22 @@
   // seated: the player starts that scene in the car seat (FP.sitIn) instead of standing.
   const PROLOGUE_PHASES = [
     { id: "lot", space: "plant_lot", at: 341, min: 5, word: "Enter", startAt: "plant_lot_player_seat", seated: true, text: "Walk across the lot to the staff door." },
-    { id: "clock_in", space: "plant_entrance", at: 346, min: 1, word: "Clock", startAt: "plant_entrance_spawn", text: "Badge in at the time clock." },
-    { id: "press", space: "plant_floor", at: 360, min: 195, word: "Work", startAt: "plant_floor_station", text: "Unload brackets off the out-conveyor into the tub." },
-    { id: "follow", space: "plant_floor", at: 558, min: 4, word: "Follow", startAt: "plant_floor_station", text: "Follow the supervisor to the office." },
-    { id: "take_envelope", space: "plant_floor", at: 562, min: 8, word: "Take", startAt: "plant_floor_office_chair_player", seated: true, text: "Take the envelope." },
-    { id: "return_badge", space: "plant_floor", at: 570, min: 1, word: "Return", startAt: "plant_floor_office_chair_player", seated: true, text: "Hand back your badge." },
+    // Tim, 2026-12-11: the locker room talk and the change of clothes before the time clock, a short shift in three
+    // runs, and the all-hands before Dale takes Roger to the office (ACT1_STORY.md section 14.1).
+    { id: "locker_room", space: "plant_entrance", at: 346, min: 8, word: "Change", startAt: "plant_entrance_spawn", text: "Change at your locker." },
+    { id: "clock_in", space: "plant_entrance", at: 355, min: 1, word: "Clock", startAt: "plant_entrance_locker", text: "Badge in at the time clock." },
+    { id: "press", space: "plant_floor", at: 360, min: 80, word: "Work", startAt: "plant_floor_station", text: "Unload brackets off the out-conveyor into the tub." },
+    { id: "press_2", space: "plant_floor", at: 445, min: 70, word: "Work", startAt: "plant_floor_station", text: "Unload brackets off the out-conveyor into the tub." },
+    { id: "press_3", space: "plant_floor", at: 520, min: 12, word: "Work", startAt: "plant_floor_station", text: "Unload brackets off the out-conveyor into the tub." },
+    { id: "all_hands", space: "plant_floor", at: 535, min: 12, word: "Gather", startAt: "plant_floor_station", text: "Join the all-hands in the break area." },
+    { id: "follow", space: "plant_floor", at: 548, min: 4, word: "Follow", startAt: "plant_floor_station", text: "Follow the supervisor to the office." },
+    { id: "take_envelope", space: "plant_floor", at: 552, min: 8, word: "Take", startAt: "plant_floor_office_chair_player", seated: true, text: "Take the envelope." },
+    { id: "return_badge", space: "plant_floor", at: 560, min: 1, word: "Return", startAt: "plant_floor_office_chair_player", seated: true, text: "Hand back your badge." },
     // The walk out crosses three spaces, so it is three scenes and the state's space follows the player.
-    { id: "walk_out", space: "plant_floor", at: 571, min: 2, word: "Leave", startAt: "plant_floor_office_door", text: "Walk off the floor." },
-    { id: "clear_locker", space: "plant_entrance", at: 573, min: 4, word: "Leave", startAt: "plant_entrance_door_floor", text: "Bag your locker things and walk out." },
-    { id: "to_car", space: "plant_lot", at: 577, min: 3, word: "Leave", startAt: "plant_lot_entrance_door", text: "Walk to your car." },
-    { id: "drive", space: "car", at: 585, min: 20, word: "Drive", startAt: "plant_lot_player_seat", seated: true, text: "Drive home.", sets: { overheated: true } }
+    { id: "walk_out", space: "plant_floor", at: 561, min: 2, word: "Leave", startAt: "plant_floor_office_door", text: "Walk off the floor." },
+    { id: "clear_locker", space: "plant_entrance", at: 563, min: 4, word: "Leave", startAt: "plant_entrance_door_floor", text: "Bag your locker things and walk out." },
+    { id: "to_car", space: "plant_lot", at: 567, min: 3, word: "Leave", startAt: "plant_lot_entrance_door", text: "Walk to your car." },
+    { id: "drive", space: "car", at: 575, min: 20, word: "Drive", startAt: "plant_lot_player_seat", seated: true, text: "Drive home.", sets: { overheated: true } }
   ];
   const PROLOGUE_PHASE_MAP = {};
   PROLOGUE_PHASES.forEach(function (ph, i) { PROLOGUE_PHASE_MAP[ph.id] = Object.assign({ index: i }, ph); });

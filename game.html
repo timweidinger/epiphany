@@ -10105,6 +10105,8 @@ window.EPI_BOOT = (function () {
       prologueRt = window.EPIPHANY_PROLOGUE.create({
         THREE: THREE, scene: scene, camera: camera, audio: AudioMgr, interactables: interactables,
         getState: function () { return state; },
+        // crew_workers.glb's root once loaded (null until then); the first call starts the load.
+        crew: function () { ensureCrewGlb(); return glbCrewLoaded ? glbCrewTemplate : null; },
         setState: function (next) { state = next; saveState(); updateHud(); },
         // The drive home is over: the garage loads next, and the discovery begins once its runtime exists.
         onHandOff: function () {
