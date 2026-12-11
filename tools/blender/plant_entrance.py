@@ -1229,37 +1229,230 @@ def build_locker_corridor(m, root):
 
 
 def garments(bm, items, zw, y_top, sw=1.0):
-    """Work clothes hung on hooks on a wall facing +z at zw: jackets lofted through cross-sections, coveralls the
-    same body carried to the hips with two legs. items: [(x, kind, length)]; sw narrows them (a locker hook)."""
-    n = 16
-    for (x, kind, L) in items:
-        body_l = L if kind == "jacket" else 0.72
-        prof = [(0.0, 0.05, 0.02), (0.05, 0.16, 0.04), (0.13, 0.42, 0.07), (0.22, 0.44, 0.085), (0.22 + body_l * 0.45, 0.43, 0.09),
-                (0.14 + body_l, 0.46 if kind == "jacket" else 0.36, 0.08)]
-        if kind == "jacket":
-            prof.append((0.16 + body_l, 0.47, 0.07))
-        rings = []
-        for (d, w, dep) in prof:
-            ring = []
-            for k in range(n):
-                a = 2 * math.pi * k / n
-                xx = x + math.cos(a) * w * sw / 2
-                zz = zw + 0.012 + dep * (1.0 + math.sin(a)) / 2 * (1.0 - 0.25 * math.cos(a) ** 2)
-                ring.append(bm.verts.new(gw.g2b(xx, y_top - d, zz)))
-            rings.append(ring)
+    """Work clothes hung on wall pegs facing +z at zw: continuous one-piece draped coveralls (connected yoke,
+    collar, chest pockets, placket, cinched waist, bifurcated trouser legs, smoothly blended sleeves) and shop
+    jackets. items: [(x, kind, length)]; sw narrows them (e.g. inside a locker)."""
+    n_torso = 28
+    n_leg = n_torso // 2 + 1  # 15 verts per bifurcated leg ring (shares front/back crotch seams)
+    n_sleeve = 16
+
+    def _torso_pt(x, a, d, hw, zf, zb, pinch, fold_amp, ph, sway):
+        ca, sa = math.cos(a), math.sin(a)
+        # Front (+z) billows softly with natural gravity pleats; back (-z) rests flatter against the wall.
+        front_w = max(0.0, sa)
+        back_w = max(0.0, -sa)
+        pleat = fold_amp * (0.65 * math.sin(3.0 * a + ph) + 0.35 * math.cos(5.0 * a - ph * 0.7)) * (0.25 + 0.75 * front_w)
+        xx = x + sway * (d / 1.4) + ca * (hw + pleat * 0.45)
+        z_mid = zw + 0.5 * (zf + zb)
+        z_half = 0.5 * (zf - zb)
+        # Flatten the back slightly against the cinderblock wall while keeping the front rounded.
+        zz = z_mid + sa * z_half * (1.0 - 0.16 * ca * ca) + pleat * (0.9 * front_w - 0.25 * back_w)
+        # Pinch front/back center inward toward z_mid as we approach the coverall crotch saddle.
+        if pinch > 0.0:
+            mid_w = math.exp(-((ca / 0.24) ** 2))
+            zz = zz + (z_mid - zz) * (pinch * mid_w)
+        zz = max(zz, zw + 0.011)
+        return (xx, y_top - d, zz)
+
+    def _add_ring_loft(rings, cap_top=False, cap_bot=False):
+        n = len(rings[0])
         for r0, r1 in zip(rings[:-1], rings[1:]):
             for k in range(n):
-                bm.faces.new((r0[k], r0[(k + 1) % n], r1[(k + 1) % n], r1[k]))
-        bm.faces.new(rings[-1])
-        for sgn in (-1, 1):
-            gw.bm_tube(bm, [(x + sgn * 0.2 * sw, y_top - 0.15, zw + 0.06), (x + sgn * 0.225 * sw, y_top - 0.3, zw + 0.075),
-                            (x + sgn * 0.19 * sw, y_top - 0.15 - body_l * 0.55, zw + 0.09), (x + sgn * 0.15 * sw, y_top - 0.12 - body_l * 0.78, zw + 0.095)],
-                       0.045 * sw, segs=10)
-            if kind == "coverall":
-                hip = y_top - 0.14 - body_l
-                # One-piece: the legs start inside the hips and fill them, so the suit reads as a coverall.
-                gw.bm_tube(bm, [(x + sgn * 0.092, hip + 0.06, zw + 0.075), (x + sgn * 0.1, hip - L * 0.5, zw + 0.072), (x + sgn * 0.105, hip - L, zw + 0.068)],
-                           0.088, segs=12)
+                k1 = (k + 1) % n
+                try:
+                    bm.faces.new((r0[k], r0[k1], r1[k1], r1[k]))
+                except ValueError:
+                    pass
+        if cap_top:
+            try:
+                bm.faces.new(list(reversed(rings[0])))
+            except ValueError:
+                pass
+        if cap_bot:
+            try:
+                bm.faces.new(rings[-1])
+            except ValueError:
+                pass
+
+    for idx, (x, kind, L) in enumerate(items):
+        ph = 0.73 * idx + 0.4
+        sway = 0.008 * math.sin(1.9 * idx + 0.5) * sw
+        is_cov = kind == "coverall"
+        body_l = 0.68 if is_cov else L
+
+        # Continuous vertical cross-sections from hook hang-point through yoke, chest, waist, and hips.
+        if is_cov:
+            prof = [
+                (0.000, 0.048 * sw, 0.072, 0.032, 0.00, 0.001),
+                (0.035, 0.105 * sw, 0.088, 0.022, 0.00, 0.003),
+                (0.080, 0.185 * sw, 0.100, 0.018, 0.00, 0.006),
+                (0.145, 0.222 * sw, 0.108, 0.016, 0.00, 0.009),
+                (0.240, 0.214 * sw, 0.114, 0.015, 0.00, 0.012),
+                (0.360, 0.204 * sw, 0.110, 0.015, 0.00, 0.014),
+                (0.490, 0.194 * sw, 0.102, 0.015, 0.00, 0.013),
+                (0.600, 0.184 * sw, 0.095, 0.016, 0.04, 0.010),  # cinched coverall waistband
+                (0.650, 0.192 * sw, 0.100, 0.016, 0.08, 0.011),
+                (0.730, 0.208 * sw, 0.106, 0.016, 0.24, 0.013),  # hips
+                (0.805, 0.212 * sw, 0.105, 0.017, 0.56, 0.013),
+                (0.865, 0.208 * sw, 0.102, 0.018, 0.94, 0.010),  # crotch bifurcation saddle
+            ]
+        else:
+            prof = [
+                (0.000, 0.048 * sw, 0.072, 0.032, 0.00, 0.001),
+                (0.035, 0.105 * sw, 0.088, 0.022, 0.00, 0.003),
+                (0.085, 0.188 * sw, 0.100, 0.018, 0.00, 0.006),
+                (0.155, 0.224 * sw, 0.110, 0.016, 0.00, 0.009),
+                (0.155 + body_l * 0.25, 0.218 * sw, 0.114, 0.015, 0.00, 0.013),
+                (0.155 + body_l * 0.58, 0.215 * sw, 0.110, 0.015, 0.00, 0.015),
+                (0.155 + body_l * 0.92, 0.220 * sw, 0.106, 0.016, 0.00, 0.014),
+                (0.155 + body_l, 0.222 * sw, 0.102, 0.018, 0.00, 0.011),
+                (0.155 + body_l - 0.025, 0.206 * sw, 0.086, 0.028, 0.00, 0.005),  # tucked-in lower hem
+            ]
+
+        rings = []
+        for (d, hw, zf, zb, pinch, fold_amp) in prof:
+            ring = []
+            for k in range(n_torso):
+                a = 2.0 * math.pi * k / n_torso
+                ring.append(bm.verts.new(gw.g2b(*_torso_pt(x, a, d, hw, zf, zb, pinch, fold_amp, ph, sway))))
+            rings.append(ring)
+        _add_ring_loft(rings, cap_top=True, cap_bot=(not is_cov))
+
+        # Seamless topological leg bifurcation for one-piece coveralls: split the 28-vert crotch ring
+        # into two closed 15-vert trouser legs sharing the pinched front (k=7) and back (k=21) seams.
+        if is_cov:
+            crotch_r = rings[-1]
+            q = n_torso // 4  # 7 (front center)
+            q3 = 3 * q        # 21 (back center)
+            right_start = [crotch_r[k % n_torso] for k in range(q3, n_torso + q + 1)]
+            left_start = [crotch_r[k] for k in range(q, q3 + 1)]
+            leg_len = max(0.68, L)
+            d0 = prof[-1][0]
+            # Leg sections from crotch down to ankle cuff + tucked-in hem.
+            leg_steps = [
+                (0.045, 0.103, 0.095, 0.044, 0.009),
+                (0.160, 0.106, 0.092, 0.044, 0.011),
+                (0.320, 0.109, 0.089, 0.043, 0.013),
+                (0.500, 0.111, 0.087, 0.042, 0.014),
+                (0.660, 0.112, 0.085, 0.040, 0.012),
+                (leg_len, 0.114, 0.082, 0.038, 0.010),
+                (leg_len - 0.022, 0.114, 0.072, 0.028, 0.004),  # tucked-in ankle cuff
+            ]
+            for sgn, start_ring in ((1.0, right_start), (-1.0, left_start)):
+                leg_rings = [start_ring]
+                # Order angles so k=0 aligns with back-center (or front-center) matching start_ring's loop order.
+                a_start = -0.5 * math.pi if sgn > 0 else 0.5 * math.pi
+                for (dl, cx_off, rx, rz, fold_amp) in leg_steps:
+                    d = d0 + dl
+                    cx = x + sway * (d / 1.4) + sgn * cx_off * sw
+                    cz = zw + 0.058 + 0.006 * math.sin(dl * 3.0 + ph)
+                    lring = []
+                    for k in range(n_leg):
+                        a = a_start + 2.0 * math.pi * k / n_leg
+                        ca, sa = math.cos(a), math.sin(a)
+                        pleat = fold_amp * (0.65 * math.sin(3.0 * a + ph * sgn) + 0.35 * math.cos(4.0 * a + ph))
+                        lx = cx + ca * (rx * sw + pleat * 0.5)
+                        lz = max(cz + sa * rz + pleat * 0.7 * max(0.0, sa), zw + 0.012)
+                        lring.append(bm.verts.new(gw.g2b(lx, y_top - d, lz)))
+                    leg_rings.append(lring)
+                _add_ring_loft(leg_rings, cap_top=False, cap_bot=True)
+
+        # Smoothly blended draped sleeves: root tucks cleanly inside the rounded shoulder yoke (zero detached
+        # cylinder top), droops downward with realistic gravity curve, soft fabric folds, and tucked-in wrist cuff.
+        sl_len = 0.58 if is_cov else min(0.58, body_l * 0.84)
+        sl_prof = [
+            # (t, x_off, d_off, z_off, rx, rz, fold_amp)
+            (0.00, 0.135, 0.105, 0.056, 0.036, 0.030, 0.000),  # nestled inside shoulder yoke
+            (0.08, 0.188, 0.132, 0.060, 0.054, 0.044, 0.002),  # smooth shoulder cap tangent
+            (0.20, 0.222, 0.195, 0.064, 0.056, 0.046, 0.004),  # upper arm
+            (0.38, 0.232, 0.155 + sl_len * 0.36, 0.068, 0.052, 0.044, 0.006),  # mid arm
+            (0.58, 0.224, 0.155 + sl_len * 0.58, 0.074, 0.049, 0.042, 0.007),  # soft elbow drape
+            (0.78, 0.206, 0.155 + sl_len * 0.80, 0.076, 0.045, 0.038, 0.006),  # forearm
+            (0.95, 0.188, 0.155 + sl_len * 0.96, 0.075, 0.041, 0.034, 0.004),  # wrist cuff
+            (1.00, 0.184, 0.155 + sl_len, 0.074, 0.040, 0.033, 0.003),
+            (0.97, 0.184, 0.155 + sl_len - 0.020, 0.074, 0.031, 0.024, 0.001),  # tucked-in cuff opening
+        ]
+        for sgn in (-1.0, 1.0):
+            s_rings = []
+            for (t, xo, do, zo, rx, rz, fold_amp) in sl_prof:
+                cx = x + sway * (do / 1.4) + sgn * xo * sw
+                cy = y_top - do
+                cz = zw + zo
+                sring = []
+                for k in range(n_sleeve):
+                    a = 2.0 * math.pi * k / n_sleeve
+                    ca, sa = math.cos(a), math.sin(a)
+                    pleat = fold_amp * math.sin(3.0 * a + ph + sgn)
+                    sx = cx + ca * (rx * sw + pleat * 0.5)
+                    sz = max(cz + sa * (rz + pleat * 0.6), zw + 0.013)
+                    sring.append(bm.verts.new(gw.g2b(sx, cy, sz)))
+                s_rings.append(sring)
+            _add_ring_loft(s_rings, cap_top=True, cap_bot=True)
+
+        # Turned-down work-shirt collar hugging the neck around the hook, with folded collar points in front.
+        col_steps = 12
+        col_top, col_bot = [], []
+        for k in range(col_steps + 1):
+            # Sweep from front-left collar point around the back of the neck to front-right collar point.
+            u = k / col_steps
+            ang = 0.62 * math.pi + u * (1.76 * math.pi)
+            ca, sa = math.cos(ang), math.sin(ang)
+            front_dip = 0.042 * max(0.0, sa) ** 1.4
+            rx_t, rx_b = 0.088 * sw, 0.128 * sw
+            zf_t, zb_t = 0.086, 0.026
+            zf_b, zb_b = 0.106, 0.020
+            zmt, zht = zw + 0.5 * (zf_t + zb_t), 0.5 * (zf_t - zb_t)
+            zmb, zhb = zw + 0.5 * (zf_b + zb_b), 0.5 * (zf_b - zb_b)
+            col_top.append(bm.verts.new(gw.g2b(x + ca * rx_t, y_top - 0.012 - front_dip * 0.35, max(zmt + sa * zht, zw + 0.018))))
+            col_bot.append(bm.verts.new(gw.g2b(x + ca * rx_b, y_top - 0.068 - front_dip, max(zmb + sa * zhb + 0.008 * max(0.0, sa), zw + 0.015))))
+        for k in range(col_steps):
+            try:
+                bm.faces.new((col_top[k], col_top[k + 1], col_bot[k + 1], col_bot[k]))
+            except ValueError:
+                pass
+
+        # Front center zipper placket and chest flap pockets (real work-coverall silhouette in closeup).
+        placket_end = 0.80 if is_cov else (0.14 + body_l * 0.96)
+        pl_w = 0.015 * sw
+        pl_pts = [0.065, 0.15, 0.28, 0.42, 0.56, 0.68, placket_end]
+        pl_l, pl_r = [], []
+        for d in pl_pts:
+            if d > placket_end + 1e-4:
+                continue
+            cx = x + sway * (d / 1.4)
+            zf_approx = 0.114 if d < 0.40 else (0.104 if d < 0.62 else 0.108)
+            z_pl = zw + zf_approx + 0.006
+            pl_l.append(bm.verts.new(gw.g2b(cx - pl_w, y_top - d, z_pl)))
+            pl_r.append(bm.verts.new(gw.g2b(cx + pl_w, y_top - d, z_pl)))
+        for k in range(len(pl_l) - 1):
+            try:
+                bm.faces.new((pl_l[k], pl_r[k], pl_r[k + 1], pl_l[k + 1]))
+            except ValueError:
+                pass
+
+        # Two chest patch pockets with top flaps on the front of the torso.
+        for sgn in (-1.0, 1.0):
+            px = x + sway * 0.22 + sgn * 0.095 * sw
+            pz = zw + 0.114
+            pw, ph_p = 0.092 * sw, 0.105
+            gw.bm_box(bm, (px, y_top - 0.295, pz), (pw, ph_p, 0.009), bevel=0.002, segs=1, uv_scale=1.0)
+            gw.bm_box(bm, (px, y_top - 0.242, pz + 0.003), (pw + 0.004 * sw, 0.026, 0.008), bevel=0.002, segs=1, uv_scale=1.0)
+
+        # Cinched coverall waistband belt band around the front and sides.
+        if is_cov:
+            wb_t, wb_b = [], []
+            for k in range(15):
+                ang = -0.15 * math.pi + (k / 14.0) * 1.30 * math.pi
+                ca, sa = math.cos(ang), math.sin(ang)
+                cx = x + sway * (0.625 / 1.4) + ca * 0.194 * sw
+                cz = zw + 0.056 + sa * 0.049 + 0.005 * max(0.0, sa)
+                wb_t.append(bm.verts.new(gw.g2b(cx, y_top - 0.595, cz)))
+                wb_b.append(bm.verts.new(gw.g2b(cx, y_top - 0.645, cz)))
+            for k in range(14):
+                try:
+                    bm.faces.new((wb_t[k], wb_t[k + 1], wb_b[k + 1], wb_b[k]))
+                except ValueError:
+                    pass
 
 
 def build_locker_room(m, root):
@@ -1460,17 +1653,23 @@ def build_locker_room(m, root):
     hb = pc.bm_obj("plant_lkr_hook_board", hook_board, [m["paint"]], parent=root, smooth_angle=None)
     pc.tint(hb, pc.hexc("#6a5a44"))
     # plant_int_jackets: plant_3d.js gives this node its cloth material.
-    jk = pc.bm_obj("plant_int_jackets", lambda bm: garments(bm, items, zw, 1.7), [m["paint"]], parent=root, smooth_angle=40)
+    jk = pc.bm_obj("plant_int_jackets", lambda bm: garments(bm, items, zw, 1.7), [m["paint"]], parent=root, smooth_angle=55)
     jq = pc.world_verts(jk)
-    palette = {"coverall": [pc.hexc("#27344d"), pc.hexc("#3a3d40"), pc.hexc("#27344d"), pc.hexc("#7d6e52"), pc.hexc("#27344d"), pc.hexc("#3a3d40")],
-               "jacket": [pc.hexc("#6b4f2e"), pc.hexc("#2e3a4a")]}
+    # Dark-blue uniform shop coveralls with natural wash variation, plus dark navy work jackets.
+    palette = {"coverall": [pc.hexc("#1e2d48"), pc.hexc("#243552"), pc.hexc("#1b283f"), pc.hexc("#293b59"), pc.hexc("#20304a"), pc.hexc("#263448")],
+               "jacket": [pc.hexc("#222e42"), pc.hexc("#2b3749")]}
     seen = {"coverall": 0, "jacket": 0}
     item_cols = []
     for (_, kind, _) in items:
         item_cols.append(palette[kind][seen[kind] % len(palette[kind])])
         seen[kind] += 1
-    owner = np.argmin(np.abs(jq[:, 0][:, None] - np.array([x for x, _, _ in items])[None, :]), axis=1)
-    pc.tint(jk, np.array(item_cols, np.float32)[owner])
+    xs_arr = np.array([x for x, _, _ in items])
+    owner = np.argmin(np.abs(jq[:, 0][:, None] - xs_arr[None, :]), axis=1)
+    # Subtle depth/fold shading: darken creases near the wall, waist, and crotch so folds and pockets read richly.
+    depth_shade = 0.78 + 0.22 * np.clip((jq[:, 2] - zw) / 0.11, 0.0, 1.0)
+    waist_ao = 1.0 - 0.12 * np.exp(-((jq[:, 1] - 1.08) / 0.045) ** 2)
+    collar_ao = 1.0 - 0.10 * np.exp(-((jq[:, 1] - 1.65) / 0.04) ** 2)
+    pc.tint(jk, np.array(item_cols, np.float32)[owner] * (depth_shade * waist_ao * collar_ao)[:, None])
 
     hat_x = np.array([21.2, 21.75, 22.6, 24.1, 24.6])
 

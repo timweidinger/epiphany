@@ -92,8 +92,8 @@ MAT_OF = {PAINT: 0, GLASS: 1, HEAD: 1, TAIL: 1, AMBER: 1, REVERSE: 1}
 CELL = {LINER: 1, BLACK: 0, GRAY: 0, CHROME: 2, TIRE: 1, W_COVER: 4, W_STEEL: 5, W_ALLOY: 6, GRILLE: 7, PLATE: 8,
         BED: 1, MIRROR: 2}
 PATTERNED = (W_COVER, W_STEEL, W_ALLOY, GRILLE, PLATE)
-# Linear vertex colors for everything but paint.
-KIND_RGB = {GLASS: (0.030, 0.034, 0.040), HEAD: (0.36, 0.37, 0.38), TAIL: (0.20, 0.010, 0.008), AMBER: (0.55, 0.20, 0.015),
+# Linear vertex colors for everything but paint. Dark tinted automotive glass stays dark under night sodium poles.
+KIND_RGB = {GLASS: (0.003, 0.004, 0.006), HEAD: (0.36, 0.37, 0.38), TAIL: (0.20, 0.010, 0.008), AMBER: (0.55, 0.20, 0.015),
             REVERSE: (0.32, 0.32, 0.31), LINER: (0.016, 0.016, 0.016), BLACK: (0.021, 0.021, 0.022), GRAY: (0.075, 0.075, 0.078),
             CHROME: (0.80, 0.80, 0.80), TIRE: (0.028, 0.028, 0.028), W_COVER: (0.80, 0.80, 0.80), W_STEEL: (0.50, 0.50, 0.50),
             W_ALLOY: (0.75, 0.75, 0.76), GRILLE: (0.12, 0.12, 0.12), PLATE: (1.0, 1.0, 1.0), BED: (0.040, 0.040, 0.042),
@@ -188,15 +188,21 @@ class Car:
         for (hx, hy), (cx, cy) in zip(hood, cabin):
             pts.append([hx + (cx - hx) * k, hy + (cy - hy) * k, 0])
         ya = self.arch_y(self.z(t))
-        if ya is not None:
-            J = [j for j in range(1, J_BELT) if pts[j][1] < ya]
-            if J:
-                m = J[-1]
-                for j in J:
-                    if j == m:
-                        pts[j] = [hw * 0.995 + (0.012 if self.v.get("bed") or self.v.get("van") else 0.0), ya, 2]
-                    else:
-                        pts[j] = [hw * (0.5 + 0.4 * (j - 1) / max(m - 1, 1)), ya, 1]
+        if ya is not None and ya > b + 0.006:
+            # Keep constant topology across the wheel arch: j=1 is inner liner, j=2 is the continuous
+            # arch lip, and j=3..7 redistribute smoothly up to the belt so fender normals stay crease-free.
+            y_lip = min(ya, belt - 0.04)
+            u_lip = min(max((y_lip - b) / sh, SIDE_FR[2]), 0.96)
+            x_lip = hw * float(np.interp(u_lip, SIDE_FR[2:], SIDE_X[2:]))
+            flare = 0.012 if self.v.get("bed") or self.v.get("van") else 0.0
+            pts[1] = [hw * 0.58, y_lip, 1]
+            pts[2] = [x_lip + flare, y_lip, 2]
+            for j in range(3, J_BELT):
+                frac = (SIDE_FR[j] - SIDE_FR[2]) / (1.0 - SIDE_FR[2])
+                yj = y_lip + (belt - y_lip) * frac
+                uj = (yj - b) / sh
+                xj = hw * float(np.interp(uj, SIDE_FR[2:], SIDE_X[2:]))
+                pts[j] = [xj, yj, 0]
         return pts
 
     def stations(self):
@@ -205,9 +211,11 @@ class Car:
         must = [0.0, 1.0, g0, g1, g2, g3, *v["side"]]
         for p in (v["bpillar"], *v.get("pillars", ())):
             must += [p - 0.012, p + 0.012]
+        dy_cut = max(self.b - self.r, 0.0)
+        dz_cut = math.sqrt(max(self.R * self.R - dy_cut * dy_cut, 1e-4))
         for za in self.axz:
-            for f in (-1.015, -1.0, -0.97, -0.88, -0.72, -0.5, -0.25, 0.0, 0.25, 0.5, 0.72, 0.88, 0.97, 1.0, 1.015):
-                must.append(self.t_of(za + f * self.R))
+            for f in (-1.02, -0.992, -0.94, -0.84, -0.68, -0.48, -0.24, 0.0, 0.24, 0.48, 0.68, 0.84, 0.94, 0.992, 1.02):
+                must.append(self.t_of(za + f * dz_cut))
         rf, rr = v["corner"]
         for q in (0.03, 0.1, 0.22, 0.4, 0.65):
             must += [rf / self.L * q, 1 - rr / self.L * q]
@@ -813,7 +821,7 @@ def main():
     col, orm = atlas_images()
     mats = {
         "paint": gw.pbr_material("pc_paint", base=(1.0, 1.0, 1.0), roughness=0.45, metallic=0.0, vertex_color=True, coat=0.25),
-        "glass": gw.pbr_material("pc_glass", base=(1.0, 1.0, 1.0), roughness=0.05, vertex_color=True),
+        "glass": gw.pbr_material("pc_glass", base=(1.0, 1.0, 1.0), roughness=0.07, metallic=0.0, ior=1.52, coat=0.9, vertex_color=True),
         "parts": gw.pbr_material("pc_parts", color=col, orm=orm, vertex_color=True),
     }
     total = 0

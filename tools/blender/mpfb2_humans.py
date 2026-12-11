@@ -1311,6 +1311,166 @@ def finalize_rig(rig, spec, scale, ground, root):
     return rig
 
 
+_GROOMS_PATCHED = False
+
+
+def _closed_solid_scalp_cap(fit, mesh, hl, pal, *, offset=0.0022, d_theta=6.5, d_psi=9.0, shade=0.72, alpha=0.88, theta_max=168.0):
+    """Smooth solid scalp underlayer closed at the crown whorl pole (no crown bullseye hole or concentric ring tiles)."""
+    axis = human_hair._norm(fit.whorl - fit.C)
+    b1 = human_hair._norm(np.cross(axis, fit.F))
+    b2 = np.cross(axis, b1)
+    thetas = np.arange(d_theta, theta_max + 0.1, d_theta)
+    psis = np.arange(0.0, 360.0, d_psi)
+    R, Cn = len(thetas), len(psis)
+    P = np.zeros((R, Cn, 3))
+    N = np.zeros((R, Cn, 3))
+    ok = np.zeros((R, Cn), dtype=bool)
+    for i, th in enumerate(np.radians(thetas)):
+        for j, ps in enumerate(np.radians(psis)):
+            d = math.cos(th) * axis + math.sin(th) * (math.cos(ps) * b1 + math.sin(ps) * b2)
+            hit = fit.surface(d)
+            if hit is not None:
+                P[i, j], N[i, j], ok[i, j] = hit[0], hit[1], True
+    flat = P.reshape(-1, 3)
+    rho, _dd = fit.density(flat, hl)
+    al = rho * alpha
+    al[fit.ear_mask(flat, 1.12)] = 0.0
+    al = (al * ok.reshape(-1)).reshape(R, Cn)
+    if fit.cap_bvh is not None:
+        for i in range(R):
+            for j in range(Cn):
+                if al[i, j] > 0 and fit.under_cap(P[i, j], N[i, j]):
+                    al[i, j] = -1.0
+    Po = P + N * offset * fit.k
+    used = {}
+    quads = []
+    for i in range(R - 1):
+        for j in range(Cn):
+            j2 = (j + 1) % Cn
+            idx = ((i, j), (i, j2), (i + 1, j2), (i + 1, j))
+            av = np.array([al[k] for k in idx])
+            if av.max() < 0.03 or (av < 0).all() or not all(ok[k] for k in idx):
+                continue
+            q4 = np.array([Po[k] for k in idx])
+            if max(np.linalg.norm(q4[0] - q4[2]), np.linalg.norm(q4[1] - q4[3])) > 0.034 * fit.k * max(d_theta, d_psi) / 10.0:
+                continue
+            quads.append([used.setdefault(k, len(used)) for k in idx])
+    if not used:
+        return
+    verts = [Po[k] for k in used]
+    norms = [N[k] for k in used]
+    alphas = [max(0.0, al[k]) for k in used]
+    # Close the crown pole (theta=0) with degenerate quads meeting at the crown apex so no bare ring shows on top.
+    pole_hit = fit.surface(axis)
+    if pole_hit is not None and all((0, j) in used for j in range(Cn)):
+        p_al = float(fit.density(pole_hit[0][None, :], hl)[0][0]) * alpha
+        if p_al > 0.05:
+            pole_idx = len(verts)
+            verts.append(pole_hit[0] + pole_hit[1] * offset * fit.k)
+            norms.append(pole_hit[1])
+            alphas.append(p_al)
+            for j in range(0, Cn, 2):
+                j1 = (j + 1) % Cn
+                j2 = (j + 2) % Cn
+                quads.append([pole_idx, used[(0, j)], used[(0, j1)], used[(0, j2)]])
+    uv = np.array(human_hair.tile_uv("solid", 0.5, 0.5))
+    col = np.empty((len(verts), 4))
+    col[:, :3] = pal.base * shade
+    col[:, 3] = alphas
+    mesh.add_indexed(np.array(verts), np.array(norms), np.tile(uv, (len(verts), 1)), col, quads)
+
+
+def _groom_buzz_clean(fit, mesh, rng, pal, hl):
+    """worker_packer: seamless buzz cut without concentric onion-ring scalp tiles or crown hole."""
+    _closed_solid_scalp_cap(fit, mesh, hl, pal, offset=0.0022, d_theta=6.5, d_psi=9.0, shade=0.64, alpha=0.95)
+    roots = human_hair.scalp_roots(fit, rng, hl)
+    human_hair.card_layer(
+        fit, mesh, rng, roots, pal, human_hair.flow_whorl(fit, swirl=0.35, down=0.2),
+        radius=0.012, length=(0.006, 0.0095), width=(0.015, 0.019),
+        tiles=(("brow", 0.65), ("wispy", 0.35)), jitter=48.0, nseg=1, lift=0.52,
+        off=(0.0012, 0.0045), hug=0.0, stiff=1.0, len_rho=0.45, taper=0.0, normal_bend=0.80,
+    )
+
+
+def _groom_bob_clean(fit, mesh, rng, pal, hl):
+    """investor_exec_f: chin-length bob with generous forehead/scalp clearance so zero skin clips through."""
+    _closed_solid_scalp_cap(fit, mesh, hl, pal, offset=0.0044, d_theta=6.0, d_psi=8.0, shade=0.58, alpha=0.95)
+    roots = human_hair.scalp_roots(fit, rng, hl)
+    part_x = -0.026
+    trim = fit.chin_z + 0.012
+    base_part = human_hair.flow_part(fit, part_x, back=0.22, down=1.25)
+    sweep_back = human_hair.flow_vec(fit, fwd=-1.0, up=-0.5, lat=0.9)
+    part = human_hair.flow_mix(
+        base_part, sweep_back,
+        lambda p: 0.75 * human_hair._smoothstep(0.035, 0.075, (p[1] - fit.ear_y) * fit.fy)
+        * human_hair._smoothstep(0.2, 0.5, (p[2] - fit.eye_z) / fit.H),
+    )
+    for radius, where, off1, cols in ((0.019, lambda r: r["zn"] < 0.45, 0.014, 2), (0.0165, lambda r: r["zn"] >= 0.3, 0.023, 2)):
+        m = where(roots)
+        idx = np.where(m & (rng.random(len(m)) < roots["rho"]))[0]
+        for i in idx[human_hair.poisson_pick(roots["P"][idx], radius, rng)]:
+            ang = math.radians(rng.normal(0.0, 5.0))
+            fl = (lambda q, nq, _a=ang: human_hair._rot_about(part(q, nq), nq, _a))
+            human_hair.grow_card(
+                fit, mesh, rng, roots["P"][i], roots["N"][i], fl,
+                pal.card(rng, roots["a"][i], roots["zn"][i]), length=0.2,
+                width=rng.uniform(0.024, 0.031), nseg=6, lift=0.14, off=(0.0048, off1),
+                hug=0.72, gravity=0.55, stiff=0.45,
+                tile=("dense" if rng.random() < 0.6 else "clumpy"), cols=cols, camber=0.05,
+                ear_stop=False, trim_z=trim + rng.normal(0.0, 0.004), max_off=0.034, taper=0.1, step=0.016,
+            )
+    human_hair.card_layer(
+        fit, mesh, rng, roots, pal, part, radius=0.0105, where=lambda r: r["d"] < 0.14,
+        length=(0.03, 0.045), width=(0.014, 0.019), len_rho=0.5,
+        tiles=(("wispy", 0.5), ("clumpy", 0.5)), jitter=8.0, nseg=3, lift=0.16,
+        off=(0.0038, 0.0085), hug=0.88, ear_stop=False,
+    )
+    human_hair.card_layer(
+        fit, mesh, rng, roots, pal, part, radius=0.03, where=lambda r: r["zn"] > 0.3,
+        length=(0.05, 0.09), width=(0.016, 0.02),
+        tiles=(("fly", 1.0),), jitter=22.0, nseg=5, lift=0.32,
+        off=(0.005, 0.015), hug=0.6, gravity=0.5, wave=(0.003, 1.2), ear_stop=False,
+    )
+
+
+def _configure_groom_fixes():
+    global _GROOMS_PATCHED
+    if _GROOMS_PATCHED:
+        return
+    _GROOMS_PATCHED = True
+    human_hair.GROOMS["worker_packer"]["groom"] = _groom_buzz_clean
+    human_hair.GROOMS["investor_exec_f"]["groom"] = _groom_bob_clean
+    human_hair.GROOMS["investor_exec_f"]["hl"] = dict(f0=0.545, rec=0.0, tp=0.25, sb=-0.2, nape=-0.56, soft=0.06)
+
+
+def _enforce_hair_skull_clearance(hair_obj, head_obj, min_clearance=0.0036):
+    """Push any scalp/hairline vertex that dips inside the skull outward so forehead skin never pokes through."""
+    hme = head_obj.data
+    skin_mats = {i for i, m in enumerate(hme.materials) if m and "face" in m.name.lower()}
+    verts = [v.co.copy() for v in hme.vertices]
+    polys = [tuple(p.vertices) for p in hme.polygons if (not skin_mats or p.material_index in skin_mats)]
+    if not polys:
+        return
+    bvh = BVHTree.FromPolygons(verts, polys)
+    zs = [v.z for v in verts]
+    # Brows sit near the upper-middle of the head mesh; only lift hair vertices clearly above the brow ridge.
+    z_cut = min(zs) + 0.62 * (max(zs) - min(zs))
+    pushed = 0
+    for v in hair_obj.data.vertices:
+        if v.co.z < z_cut:
+            continue
+        loc, nrm, _idx, dist = bvh.find_nearest(v.co)
+        if loc is None or dist > 0.022:
+            continue
+        signed = (v.co - loc).dot(nrm)
+        if signed < min_clearance:
+            v.co = loc + nrm * (min_clearance + 0.0006)
+            pushed += 1
+    if pushed:
+        hair_obj.data.update()
+        print(f"[mpfb2_humans]   skull clearance pushed {pushed} vertices on {hair_obj.name}")
+
+
 def build_character(spec, cw, shared):
     api = mpfb()
     seated = bool(spec.get("seated"))
@@ -1427,6 +1587,16 @@ def build_character(spec, cw, shared):
     gparts = []
     for o, g in garments:
         gp = capture_part(o, dg, k, g.get("kind", "cloth"), rig_bones)
+        if g.get("inflate"):
+            # Slightly offset tight knitwear outward along smooth vertex normals so underlying skin never pokes through.
+            vn = np.zeros_like(gp["pos"])
+            tri = gp["tri"]
+            fn = np.cross(gp["pos"][tri[:, 1]] - gp["pos"][tri[:, 0]], gp["pos"][tri[:, 2]] - gp["pos"][tri[:, 0]])
+            for c_i in range(3):
+                np.add.at(vn, tri[:, c_i], fn)
+            ln = np.linalg.norm(vn, axis=1, keepdims=True)
+            vn = np.where(ln > 1e-8, vn / np.maximum(ln, 1e-8), 0.0)
+            gp["pos"] = gp["pos"] + vn * float(g["inflate"])
         gp["g"] = g
         gparts.append(gp)
         parts.append(gp)
@@ -1575,7 +1745,10 @@ def build_character(spec, cw, shared):
         parts = [p for p in parts if p["kind"] not in ("brow", "lash", "hair")]
     head_obj, n_head = assemble(cw, spec["name"] + "_head_mesh", [p for p in parts if p["kind"] in head_kinds], mats, arm_obj, bone_names)
     if USE_HUMAN_HAIR:
-        human_hair.build_hair(spec["name"], head_obj, arm_obj, "head")
+        _configure_groom_fixes()
+        hair_obj = human_hair.build_hair(spec["name"], head_obj, arm_obj, "head")
+        if spec["name"] == "investor_exec_f" and hair_obj is not None:
+            _enforce_hair_skull_clearance(hair_obj, head_obj, min_clearance=0.0036)
     body_obj, n_body = assemble(cw, spec["name"] + "_body", [p for p in parts if p["kind"] not in head_kinds], mats, arm_obj, bone_names)
 
     hand_y = {}
@@ -1672,7 +1845,7 @@ SPECS = [
         ],
         "pose": {"weight_shift": -0.04, "arm_l": {"bend": 0.36}, "arm_r": {"bend": 0.18}, "leg_l": {"toe_out": 0.26, "fwd": 0.05}},
     },
-    {   # White packer, early 40s, big and heavy, brown hair and beard, navy hoodie under a vest.
+    {   # White packer, early 40s, big and heavy, brown hair and beard, navy knit work sweater under a vest.
         "name": "worker_packer", "key": "packer", "skin_key": "rugged", "height": 1.93,
         "macro": {"gender": 1.0, "age": 0.63, "muscle": 0.70, "weight": 0.86, "proportions": 0.5, "race": _race(c=1.0)},
         "details": {"head-rectangular": 0.5, "chin-width-incr": 0.5, "nose-width2-incr": 0.3, "nose-hump-incr": 0.3,
@@ -1681,12 +1854,12 @@ SPECS = [
         "skin_relief": "weathered", "eyes": "hazel",
         "brows": "eyebrow012", "hair": {"asset": "short01", "color": "brown", "scalp": 0.9},
         "garments": [
-            {"asset": "elvs_crude_t-shirt_male", "mat": "tshirt_heather", "res": 256, "recolor": [{"sel": "all", "to": (0.36, 0.37, 0.38)}]},
-            {"asset": "elvs_hooded_sweat_jacket1", "mat": "hoodie_navy", "recolor": [{"sel": "all", "to": (0.075, 0.095, 0.15)}]},
+            {"asset": "toigo_fisherman_sweater", "mat": "hoodie_navy", "cull": False, "inflate": 0.007,
+             "recolor": [{"sel": "all", "to": (0.075, 0.095, 0.15)}]},
             {"asset": "mindfront_male_trousers_2", "mat": "cargo_dark", "recolor": [{"sel": "all", "to": (0.13, 0.13, 0.125)}]},
             {"asset": "shoes03", "mat": "boot_black", "kind": "shoes", "res": 256},
         ],
-        "vest": {"over": "elvs_hooded_sweat_jacket1", "top": 1.54, "hem": 1.00, "offset": 0.009},
+        "vest": {"over": "toigo_fisherman_sweater", "top": 1.54, "hem": 1.00, "offset": 0.013},
         "pose": {"weight_shift": 0.025, "arm_l": {"bend": 0.22, "out": 0.14}, "arm_r": {"bend": 0.30, "out": 0.14},
                  "leg_l": {"out": 0.06}, "leg_r": {"out": 0.06}},
     },
@@ -1728,7 +1901,7 @@ SPECS = [
                  "arm_r": {"wrist_game": (-0.13, 0.80, 0.30), "hand_in": 0.55, "roll": 0.45, "elbow_out": 0.55,
                            "curl": (0.50, 0.62, 0.70, 0.76), "spread": -0.07, "thumb": 0.3}},
     },
-    {   # Female managing director, mid 40s, chestnut bob, navy suit, ivory blouse.
+    {   # Female managing director, mid 40s, chestnut bob, navy blazer suit, clean ivory blouse (no necktie).
         "name": "investor_exec_f", "key": "exec_f", "skin_key": "exec_f", "height": 1.59, "seated": True,
         "macro": {"gender": 0.0, "age": 0.64, "muscle": 0.45, "weight": 0.45, "proportions": 0.6, "cupsize": 0.45,
                   "race": _race(c=0.85, a=0.15)},
@@ -1736,8 +1909,8 @@ SPECS = [
         "skin": "middleage_caucasian_female", "skin_relief": "smooth", "eyes": "brown",
         "brows": "eyebrow002", "brow_gain": 1.25, "hair": {"asset": "toigo_curled_under_bob", "color": "chestnut", "scalp": 0.8},
         "garments": [
-            {"asset": "toigo_female_suit_2", "mat": "suit_navy", "subdiv": 1, "cull": False, "res": 1024, "normal_res": 512,
-             "recolor": [{"sel": "saturated", "to": NAVY}]},
+            {"asset": "toigo_female_suit", "mat": "suit_navy", "subdiv": 1, "cull": False, "res": 1024, "normal_res": 512,
+             "recolor": [{"sel": "dark", "v": 0.55, "to": NAVY}, {"sel": "light", "v": 0.60, "s": 0.25, "to": (0.93, 0.91, 0.87)}]},
             {"asset": "mindfront_shoes_oxford_female", "mat": "dress_shoe_f", "kind": "shoes", "res": 256},
         ],
         # Managing director: leaning in on her forearms, right hand resting over the left.

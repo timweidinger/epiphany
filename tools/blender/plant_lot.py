@@ -336,7 +336,7 @@ def build_wheel_stops(m, root):
 
     src = pc.bm_obj("_wheel_stop_src", one, [m["concrete"]], smooth_angle=30)
     stops = []
-    for row, face in (("B", ROW_B[1] - 0.75), ("C", ROW_C[0] + 0.75), ("D", ROW_D[1] - 0.75)):
+    for row, face in (("B", ROW_B[1] - 0.58), ("C", ROW_C[0] + 0.58), ("D", ROW_D[1] - 0.58)):
         for i in range(36):
             if row == "D" and not (4 <= i < 34):
                 continue
@@ -344,7 +344,7 @@ def build_wheel_stops(m, root):
                 continue
             x = stall_x(i) + RNG.normal(0, 0.08)
             yaw = RNG.normal(0, 2.0) + (180.0 if row != "C" else 0.0)
-            zf = face + RNG.normal(0, 0.05)
+            zf = face + RNG.normal(0, 0.02)
             gy = float(ground_height(np.array([x]), np.array([zf]))[0])
             o = pc.place_copy(src, f"plant_lot_wheel_stop_{row}{i}", (x, gy, zf), yaw, parent=root, linked=False)
             painted = RNG.random() < 0.4
@@ -1639,7 +1639,7 @@ def build_building_mass(m, root):
 CAR_CLASSES = {k: (v["L"], v["W"], max(key[1] for key in v["keys"])) for k, v in PLANT_CAR_VARIANTS.items()}
 CAR_MIX = ["compact"] * 3 + ["midsize90"] * 2 + ["fullsize"] + ["pickup"] * 3 + ["minivan"] * 2 + ["suv_small"] * 2 + ["suv_boxy", "workvan"]
 NIGHT_CARS = 14                   # early arrivals parked at 5:41; the rest are there by 9:40
-ALDER_CARS = 2                    # repainted copies of the player's car, the lead's limit
+ALDER_CARS = 0                    # all parked cars use plant_cars.glb (dark tinted glass, smooth fenders)
 # Period paints, several faded (oxidized red and maroon, chalky navy and green).
 PAINTS = ["#2c3e2d", "#5a1e22", "#9ea2a5", "#d9d7cf", "#151617", "#1f4d52", "#8a7d64", "#243450", "#6d6f70", "#7a2c1d",
           "#a7a9a6", "#c9c6bb", "#8e4a3c", "#4b5a66", "#6b5a3e", "#b3b4b0"]
@@ -1689,9 +1689,12 @@ def place_cars(root):
             cls = str(rng.choice(CAR_MIX))
             paint = PAINTS[int(rng.integers(0, len(PAINTS)))]
             L = CAR_CLASSES[cls][0]
-            zc = (z0 + 0.35 + L / 2) if row in "AC" else (z1 - 0.35 - L / 2)
-            if row == "B":
-                zc = z1 - 0.45 - L / 2
+            if row == "A":
+                zc = z0 + 0.40 + L / 2
+            elif row == "C":
+                zc = z0 + 0.54 + L / 2
+            else:
+                zc = z1 - 0.54 - L / 2
             cx = x + rng.normal(0, 0.12)
             cyaw = yaw + rng.normal(0, 2.0)
             name = f"plant_lot_parked_{len(cars)}"
@@ -1707,10 +1710,9 @@ def place_cars(root):
         # Projection onto the segment from the player's car (sx, sz) to the door (0, 0).
         t = max(0.0, min(1.0, ((x - sx) * -sx + (z - sz) * -sz) / (sx * sx + sz * sz)))
         return math.hypot(x - (sx - t * sx), z - (sz - t * sz))
-    alders = sorted(cars, key=walk_dist)[:ALDER_CARS]
-    for c in alders:
-        c["class"] = "alder"
-    order = alders + sorted([c for c in cars if c not in alders], key=lambda c: math.hypot(c["pos"][0], c["pos"][2]) + rng.normal(0, 6.0))
+    # Keep the two cars closest to the walk from the player's car to the door in the early night arrival set.
+    near_walk = sorted(cars, key=walk_dist)[:2]
+    order = near_walk + sorted([c for c in cars if c not in near_walk], key=lambda c: math.hypot(c["pos"][0], c["pos"][2]) + rng.normal(0, 6.0))
     for k, c in enumerate(order):
         c["arrive"] = k
         c["sets"] = ["night", "morning"] if k < NIGHT_CARS else ["morning"]

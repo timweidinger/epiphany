@@ -268,19 +268,96 @@
     // ctx.crew() starts the load and returns the file's root once it is ready. The worker bodies stand facing +z; the
     // executive bodies are seated (Linda keeps the pose; Glen is stood up). Extras are the same bodies in other colors.
     const CREW = {
-      stan: { node: "worker_mechanic", scale: 1.04 },
-      devon: { node: "worker_machinist_young", scale: 0.98 },
-      marek: { node: "worker_packer", scale: 0.97 },
-      hector: { node: "worker_carpenter", scale: 1.0 },
-      dale: { node: "worker_machinist", scale: 1.03 },
+      stan: { node: "worker_mechanic", scale: 1.04, idle: "crossed" },
+      devon: { node: "worker_machinist_young", scale: 0.98, idle: "hip_rest" },
+      marek: { node: "worker_packer", scale: 0.97, idle: "relaxed" },
+      hector: { node: "worker_carpenter", scale: 1.0, idle: "clasped" },
+      dale: { node: "worker_machinist", scale: 1.03, idle: "relaxed" },
       glen: { node: "investor_exec_m", scale: 1.0, stand: true },
       linda: { node: "investor_exec_f", scale: 1.0 },
-      extra_a: { node: "worker_machinist", scale: 0.97, tint: 0x7f9ab8 },
-      extra_b: { node: "worker_mechanic", scale: 1.0, tint: 0xb8b090 },
-      extra_c: { node: "worker_packer", scale: 1.02, tint: 0xc09070 },
-      extra_d: { node: "worker_machinist_young", scale: 0.99, tint: 0x90a0c8 }
+      extra_a: { node: "worker_carpenter", scale: 1.04, tint: 0x4d6b7c, idle: "crossed" },
+      extra_b: { node: "worker_mechanic", scale: 0.95, tint: 0x988f72, idle: "hip_rest" },
+      extra_c: { node: "worker_packer", scale: 0.94, tint: 0xa47c62, idle: "relaxed" },
+      extra_d: { node: "worker_machinist_young", scale: 0.94, tint: 0x7e545e, idle: "clasped" }
     };
-    const FABRIC = /flannel|shirt|jacket|hoodie|canvas|cargo|pants|vest/;
+    const FABRIC = /flannel|shirt|jacket|hoodie|canvas|cargo|pants|vest|worksuit|sweater|trouser/;
+    // Relaxed standing idle pose presets (glTF +Z forward, +Y up, +X left; all bones rest at identity).
+    // Uses YXZ Euler order on arms so Rx swings a hanging limb forward (+Z) and Ry then folds it cleanly across the chest.
+    const IDLE_POSES = {
+      // Arms hanging naturally at sides with slight shoulder drop, soft elbow bend, clear of thighs, gentle finger curl.
+      relaxed: {
+        hips: [0, 0, 0.014], spine03: [0.02, 0.02, -0.014],
+        clavicle_l: [0, 0, -0.03], clavicle_r: [0, 0, 0.03],
+        upperarm01_l: [-0.04, 0, -0.02], lowerarm01_l: [-0.20, -0.08, 0.03], wrist_l: [0, 0, -0.06],
+        upperarm01_r: [0.03, 0, 0.02], lowerarm01_r: [-0.16, 0.08, -0.03], wrist_r: [0, 0, 0.06],
+        upperleg01_l: [-0.02, 0, 0.005], lowerleg01_l: [0.04, 0, 0],
+        fingerCurl: 0.22
+      },
+      // Arms folded across the chest (natural waiting/listening stance; YXZ bends elbows forward then sweeps inward).
+      crossed: {
+        hips: [0, 0, -0.015], spine03: [-0.03, -0.02, 0.015],
+        clavicle_l: [0, 0.06, -0.02], clavicle_r: [0, -0.06, 0.02],
+        upperarm01_l: [-0.34, -0.10, 0.08], lowerarm01_l: [-1.18, -1.28, 0.14], wrist_l: [0.05, 0, -0.14],
+        upperarm01_r: [-0.40, 0.10, -0.09], lowerarm01_r: [-1.26, 1.30, -0.14], wrist_r: [0.05, 0, 0.14],
+        upperleg01_r: [-0.03, 0, -0.005], lowerleg01_r: [0.05, 0, 0],
+        fingerCurl: 0.30
+      },
+      // One hand resting casually on the hip/belt, other arm hanging relaxed clear of the thigh.
+      hip_rest: {
+        hips: [0, -0.02, 0.016], spine03: [0.01, 0.03, -0.016],
+        clavicle_l: [0, -0.03, 0.03], clavicle_r: [0, 0, 0.03],
+        upperarm01_l: [0.12, -0.10, 0.34], lowerarm01_l: [-0.62, -0.92, -0.42], wrist_l: [0.06, 0, 0.22],
+        upperarm01_r: [-0.03, 0, 0.02], lowerarm01_r: [-0.18, 0.08, -0.03], wrist_r: [0, 0, 0.06],
+        upperleg01_l: [-0.03, 0.02, 0.01], lowerleg01_l: [0.05, 0, 0],
+        fingerCurl: 0.24
+      },
+      // Hands loosely clasped in front of the waist.
+      clasped: {
+        hips: [0, 0.015, -0.012], spine03: [0.025, -0.015, 0.012],
+        clavicle_l: [0, 0.04, -0.02], clavicle_r: [0, -0.04, 0.02],
+        upperarm01_l: [-0.14, -0.06, 0.04], lowerarm01_l: [-0.74, -0.62, 0.04], wrist_l: [-0.06, 0, -0.08],
+        upperarm01_r: [-0.16, 0.06, -0.04], lowerarm01_r: [-0.78, 0.62, -0.04], wrist_r: [-0.06, 0, 0.08],
+        upperleg01_r: [-0.02, -0.02, -0.005], lowerleg01_r: [0.04, 0, 0],
+        fingerCurl: 0.26
+      }
+    };
+    const ARM_YXZ = { upperarm01_l: true, lowerarm01_l: true, upperarm01_r: true, lowerarm01_r: true };
+    const IDLE_BONES = [
+      "hips", "spine03", "spine02", "spine01",
+      "clavicle_l", "clavicle_r",
+      "upperarm01_l", "lowerarm01_l", "wrist_l",
+      "upperarm01_r", "lowerarm01_r", "wrist_r",
+      "upperleg01_l", "lowerleg01_l", "foot_l",
+      "upperleg01_r", "lowerleg01_r", "foot_r"
+    ];
+    function curlFingers(b, amt) {
+      ["l", "r"].forEach(function (sd) {
+        const sgn = sd === "l" ? -1 : 1;
+        for (let f = 2; f <= 5; f++) {
+          const w = 0.8 + (f - 2) * 0.12;
+          const b1 = b["finger" + f + "_1_" + sd], b2 = b["finger" + f + "_2_" + sd];
+          if (b1) b1.rotation.z = sgn * amt * w;
+          if (b2) b2.rotation.z = sgn * amt * w * 0.85;
+        }
+      });
+    }
+    function applyIdlePose(g) {
+      const b = g.userData.bones;
+      if (!b) return;
+      const def = CREW[g.userData.who];
+      if (!def || def.stand || g.userData.who === "linda" || g.userData.seatY !== undefined) return;
+      const preset = IDLE_POSES[g.userData.idlePose || def.idle || "relaxed"] || IDLE_POSES.relaxed;
+      for (let i = 0; i < IDLE_BONES.length; i++) {
+        const k = IDLE_BONES[i], bn = b[k];
+        if (!bn) continue;
+        if (ARM_YXZ[k]) bn.rotation.order = "YXZ";
+        const r = preset[k];
+        if (r) bn.rotation.set(r[0], r[1], r[2]);
+        else bn.rotation.set(0, 0, 0);
+      }
+      curlFingers(b, preset.fingerCurl || 0.22);
+      g.userData.idleBase = preset;
+    }
     const NPC_RADIUS = 0.26;
     const people = []; // every figure in the current space
     const npcColliders = [];
@@ -352,19 +429,26 @@
         if (def.tint) o.material = Array.isArray(o.material) ? o.material.map(tint) : tint(o.material);
       });
       g.add(body); g.userData.body = body; g.userData.bones = bones;
+      if (g.userData.idleSeed === undefined) g.userData.idleSeed = (people.indexOf(g) + 1) * 1.37;
       if (def.stand) standUp(g);
-      if (g.userData.seatY !== undefined) sitDown(g);
+      else if (g.userData.seatY !== undefined) sitDown(g);
+      else applyIdlePose(g);
       return true;
     }
     // A standing body sat down on a bench (seat height seatY): thighs forward from the hips, shins down from the
-    // knees, the hips lowered onto the seat.
+    // knees, relaxed hands resting near the thighs, and the hips lowered onto the seat.
     function sitDown(g) {
       const b = g.userData.bones;
       if (!b.upperleg01_l) return;
       ["l", "r"].forEach(function (sd) {
-        if (b["upperleg01_" + sd]) b["upperleg01_" + sd].rotation.x = -1.45;
-        if (b["lowerleg01_" + sd]) b["lowerleg01_" + sd].rotation.x = 1.45;
+        const sgn = sd === "l" ? 1 : -1;
+        if (b["upperleg01_" + sd]) b["upperleg01_" + sd].rotation.set(-1.45, 0, sgn * 0.05);
+        if (b["lowerleg01_" + sd]) b["lowerleg01_" + sd].rotation.set(1.45, 0, 0);
+        if (b["upperarm01_" + sd]) b["upperarm01_" + sd].rotation.set(-0.28, -sgn * 0.14, -sgn * 0.10);
+        if (b["lowerarm01_" + sd]) b["lowerarm01_" + sd].rotation.set(-0.62, -sgn * 0.24, -sgn * 0.08);
       });
+      if (b.spine03) b.spine03.rotation.set(0.08, 0, 0);
+      curlFingers(b, 0.28);
       g.updateMatrixWorld(true);
       const hip = b.upperleg01_l.getWorldPosition(new THREE.Vector3()), o = g.getWorldPosition(new THREE.Vector3());
       g.userData.body.position.y += o.y + g.userData.seatY + 0.1 - hip.y;
@@ -374,22 +458,52 @@
     function standUp(g) {
       const b = g.userData.bones;
       ["l", "r"].forEach(function (sd) {
-        if (b["upperleg01_" + sd]) b["upperleg01_" + sd].rotation.x = 1.34;
-        if (b["lowerleg01_" + sd]) b["lowerleg01_" + sd].rotation.x = -1.34;
+        const sgn = sd === "l" ? 1 : -1;
+        if (b["upperleg01_" + sd]) b["upperleg01_" + sd].rotation.set(1.34, 0, sgn * 0.02);
+        if (b["lowerleg01_" + sd]) b["lowerleg01_" + sd].rotation.set(-1.34, 0, 0);
       });
       if (!b.foot_l) return;
       g.updateMatrixWorld(true);
       const f = b.foot_l.getWorldPosition(new THREE.Vector3()), o = g.getWorldPosition(new THREE.Vector3());
       g.userData.body.position.y += o.y + 0.08 - f.y;
     }
-    // Walking: thighs and arms swing with the step (ph in radians, one stride per 2 pi); 0 stands still.
+    // Multi-joint procedural walk cycle: hip swing, natural swing/stance knee flexion, ankle roll,
+    // counter-swinging arms with dynamic elbow bend, and torso/pelvis counter-twist. amt=0 restores idle pose.
     function stride(g, ph, amt) {
       const b = g.userData.bones; if (!b || CREW[g.userData.who].stand) return;
-      const s = Math.sin(ph) * amt;
-      if (b.upperleg01_l) b.upperleg01_l.rotation.x = s;
-      if (b.upperleg01_r) b.upperleg01_r.rotation.x = -s;
-      if (b.upperarm01_l) b.upperarm01_l.rotation.x = -s * 0.6;
-      if (b.upperarm01_r) b.upperarm01_r.rotation.x = s * 0.6;
+      if (amt <= 0.001) {
+        applyIdlePose(g);
+        return;
+      }
+      ["l", "r"].forEach(function (sd) {
+        const sgn = sd === "l" ? 1 : -1;
+        const p = sd === "l" ? ph : ph + Math.PI;
+        const sp = Math.sin(p);
+        // Thigh swings forward (-X) during swing and extends backward (+X) at push-off.
+        const hipX = (-sp * 0.50 - 0.04) * amt;
+        // Knee bends (+X) cleanly during swing clearance and cushions subtly on stance heel-strike.
+        const swingKnee = Math.pow(Math.max(0, Math.cos(p - 0.55)), 1.5) * 0.86;
+        const stanceKnee = Math.pow(Math.max(0, Math.sin(p - 1.1)), 2.0) * 0.16;
+        const kneeX = (0.06 + swingKnee + stanceKnee) * amt;
+        // Foot dorsiflexes (-X) at heel strike and plantarflexes (+X) pushing off the trailing toe.
+        const footX = (-sp * 0.24 + Math.max(0, -Math.sin(p + 0.35)) * 0.26) * amt;
+        // Arm counter-swings opposite the same-side leg with natural dynamic elbow flexion, clear of hips.
+        const armX = (sp * 0.44 - 0.03) * amt;
+        const elbowX = -(0.28 + 0.36 * Math.max(0, -sp)) * amt;
+        if (b["upperleg01_" + sd]) b["upperleg01_" + sd].rotation.set(hipX, 0, sgn * 0.015);
+        if (b["lowerleg01_" + sd]) b["lowerleg01_" + sd].rotation.set(kneeX, 0, 0);
+        if (b["foot_" + sd]) b["foot_" + sd].rotation.set(footX, 0, 0);
+        if (b["clavicle_" + sd]) b["clavicle_" + sd].rotation.set(0, -sgn * sp * 0.04 * amt, -sgn * 0.02);
+        if (b["upperarm01_" + sd]) { b["upperarm01_" + sd].rotation.order = "YXZ"; b["upperarm01_" + sd].rotation.set(armX, -sgn * 0.04 * amt, -sgn * 0.015); }
+        if (b["lowerarm01_" + sd]) { b["lowerarm01_" + sd].rotation.order = "YXZ"; b["lowerarm01_" + sd].rotation.set(elbowX, -sgn * 0.08 * amt, sgn * 0.02); }
+        if (b["wrist_" + sd]) b["wrist_" + sd].rotation.set(0, 0, -sgn * 0.05);
+      });
+      const tw = Math.sin(ph) * amt, sw = Math.cos(ph) * amt;
+      if (b.hips) b.hips.rotation.set(0, tw * 0.085, sw * 0.038);
+      if (b.spine03) b.spine03.rotation.set(0.05 * amt, -tw * 0.11, -sw * 0.038);
+      if (b.spine02) b.spine02.rotation.set(0.02 * amt, -tw * 0.04, 0);
+      if (b.spine01) b.spine01.rotation.set(0, -tw * 0.05, 0);
+      curlFingers(b, 0.22);
     }
     // Who is talking: the others turn their heads to the speaker; a line to Roger turns everyone to the player.
     const SPEAKER = { "Stan Dombrowski": "stan", "Devon Price": "devon", "Marek Nowak": "marek", "Hector Ruiz": "hector", "Glen Whitlock": "glen", "Dale Pruitt": "dale", "Linda Marsh": "linda" };
@@ -428,7 +542,26 @@
           const d = wrapA(g.userData.faceYaw - g.rotation.y), st = 2.5 * dt;
           g.rotation.y += Math.abs(d) < st ? d : Math.sign(d) * st;
         }
-        const head = g.userData.bones && g.userData.bones.head; if (!head) continue;
+        const b = g.userData.bones;
+        if (b && !g.userData.walking) {
+          const sd = g.userData.idleSeed || 0;
+          const breath = Math.sin(runT * (1.28 + (sd % 0.35)) + sd);
+          const sway = Math.sin(runT * (0.36 + (sd % 0.14)) + sd * 1.7);
+          const base = g.userData.idleBase;
+          if (b.spine02) b.spine02.rotation.x = breath * 0.016;
+          if (base) {
+            if (b.hips) b.hips.rotation.z = (base.hips ? base.hips[2] : 0) + sway * 0.014;
+            if (b.spine03) {
+              b.spine03.rotation.z = (base.spine03 ? base.spine03[2] : 0) - sway * 0.012;
+              b.spine03.rotation.y = (base.spine03 ? base.spine03[1] : 0) + sway * 0.018;
+            }
+            if (b.clavicle_l) b.clavicle_l.rotation.z = (base.clavicle_l ? base.clavicle_l[2] : 0) + breath * 0.008;
+            if (b.clavicle_r) b.clavicle_r.rotation.z = (base.clavicle_r ? base.clavicle_r[2] : 0) - breath * 0.008;
+          } else if (CREW[g.userData.who] && CREW[g.userData.who].stand && b.spine03) {
+            b.spine03.rotation.z = -sway * 0.012;
+          }
+        }
+        const head = b && b.head; if (!head) continue;
         const t = g.userData.lookAt === "player" ? camPos() : g.userData.lookAt && g.userData.lookAt.isObject3D ? g.userData.lookAt.getWorldPosition(tmpLook) : g.userData.lookAt;
         let want = 0;
         if (t) { const o = g.getWorldPosition(new THREE.Vector3()); want = Math.max(-0.75, Math.min(0.75, wrapA(Math.atan2(t.x - o.x, t.z - o.z) - g.rotation.y))); }
@@ -471,9 +604,10 @@
     // ---------- The all-hands, in the floor's break area by the water cooler ----------
     // The plant manager on a pallet with his back to the south wall; the crowd in two loose rows facing him; the
     // player's spot at the back. epi-plant's plant_floor_allhands_stage when the floor has it.
+    // Arranged so no two figures sharing a base archetype stand side-by-side or directly behind one another.
     const CROWD = [
-      ["extra_a", 2.9, -0.75], ["extra_b", 2.9, -0.25], ["extra_c", 2.9, 0.25], ["extra_d", 2.9, 0.75],
-      ["marek", 4.4, -0.55], ["hector", 4.4, -0.18], ["devon", 4.4, 0.2], ["stan", 4.4, 0.58], ["dale", 3.4, 1.25]
+      ["extra_d", 2.9, -0.75], ["extra_a", 2.9, -0.25], ["extra_b", 2.9, 0.25], ["extra_c", 2.9, 0.75],
+      ["marek", 4.4, -0.55], ["stan", 4.4, -0.18], ["hector", 4.4, 0.2], ["devon", 4.4, 0.58], ["dale", 3.4, 1.25]
     ];
     // epi-plant's marks when the floor has them: plant_floor_allhands_stage (on its pallets, userData.standY),
     // plant_floor_allhands_crowd_0..7 (two arcs; the extras take the front one), _player and _zone.
@@ -483,7 +617,7 @@
     }
     const crowdSpot = function (S, r, a) { return new THREE.Vector3(S.x + Math.sin(a) * r, 0, S.z - Math.cos(a) * r); };
     function playerSpot() { return node("plant_floor_allhands_player") ? wp("plant_floor_allhands_player").setY(0) : crowdSpot(stageAt(), 6.0, 0.08); }
-    const CROWD_MARK = { extra_a: 0, extra_b: 1, extra_c: 2, extra_d: 3, marek: 4, hector: 5, devon: 6, stan: 7 };
+    const CROWD_MARK = { extra_d: 0, extra_a: 1, extra_b: 2, extra_c: 3, marek: 4, stan: 5, hector: 6, devon: 7 };
     function crowdAt(S, c) {
       const i = CROWD_MARK[c[0]], mk = "plant_floor_allhands_crowd_" + i;
       if (i !== undefined && node(mk)) return wp(mk).setY(0);
@@ -785,7 +919,11 @@
         p.rotation.y = Math.atan2(to.x - from.x, to.z - from.z);
         tween(sec, function (k) {
           if (p.userData.walkToken !== token) return;
-          p.position.lerpVectors(from, to, k); p.position.y = Math.abs(Math.sin(k * sec * 6)) * 0.03; stride(p, k * sec * 6, 0.35);
+          const ph = k * sec * 5.6;
+          const ramp = Math.min(1, k * sec / 0.22, (1 - k) * sec / 0.22);
+          p.position.lerpVectors(from, to, k);
+          p.position.y = (0.5 - 0.5 * Math.cos(2 * ph)) * 0.032 * ramp;
+          stride(p, ph, ramp);
         }, leg);
       })();
     }
