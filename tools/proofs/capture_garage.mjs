@@ -235,6 +235,8 @@ async function main() {
     });
     const page = await context.newPage();
 
+    // startNew() below must open in the garage, not the prologue
+    await page.addInitScript(() => { try { localStorage.setItem("epiphany_dev_prologue", "0"); } catch (e) {} });
     await page.addInitScript(() => {
       let _ldApi = null;
       window.__focusOverride = null;
@@ -346,6 +348,8 @@ async function main() {
       ["p16_ship_box", [1.80, 1.62, -1.62], [1.86, 0.95, -2.50]],
       ["p17_ship_box_close", [1.45, 1.22, -2.02], [1.90, 0.99, -2.47]],
       ["p18_shelf_cartons_close", [2.55, 0.95, -2.0], [2.74, 0.45, -2.55]],
+      ["p24_car_paint_side", [0.6, 1.3, 1.2], [-1.6, 0.7, -0.8]],
+      ["p25_car_paint_front", [-0.2, 1.55, -1.75], [-2.0, 0.75, -0.6]],
       ["p20_bills", [1.95, 1.45, -2.05], [2.13, 0.90, -2.46]],
       ["p21_calendar_phone", [-0.45, 1.6, -2.25], [-0.50, 1.55, -3.12]],
       ["p22_family_photo", [2.45, 1.30, -1.75], [2.78, 0.98, -2.45]],
@@ -359,6 +363,8 @@ async function main() {
     const setCam = (pos, look) => page.evaluate(({ pos, look }) => { window.__EPIPHANY__.setCustomCamera(pos[0], pos[1], pos[2], look[0], look[1], look[2]); }, { pos, look });
     if (process.env.MORNING === "1") await page.evaluate(() => window.__EPIPHANY__.setMorning(true));
     console.log("[GARAGE WORLD]", JSON.stringify(await page.evaluate(() => (window.EPIPHANY_GARAGE_WORLD ? window.EPIPHANY_GARAGE_WORLD.getStatus() : null))));
+    // PRE_EVAL: a JS file evaluated in the page after the camera mode is set and before the shots (experiments, probes)
+    if (process.env.PRE_EVAL) console.log("[PRE_EVAL]", JSON.stringify(await page.evaluate(fs.readFileSync(process.env.PRE_EVAL, "utf8"))));
     if (MODES.includes("raster")) {
       for (const [name, pos, look] of shots) {
         await setCam(pos, look);

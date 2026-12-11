@@ -5919,6 +5919,10 @@ window.EPI_BOOT = (function () {
     onFrames: function () { garageGate.timings.programsAtFrames = renderer.info.programs ? renderer.info.programs.length : 0; },
     onOpen: function () {
       garageGate.timings.programsAtReady = renderer.info.programs ? renderer.info.programs.length : 0;
+      // The reflection probes first captured the room mid-load. After the prologue's hand-off that room was far
+      // brighter than the finished one, and the car's dark green paint read pale mint: capture both again now.
+      scheduleDynoReflections();
+      scheduleCarReflections();
       try { window.dispatchEvent(new CustomEvent("epiphany:garage-ready")); } catch (_) {}
       if (!ACTS_LOCKED) prefetchLaterActs();
     }
