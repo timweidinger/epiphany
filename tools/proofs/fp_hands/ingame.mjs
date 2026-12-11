@@ -25,7 +25,8 @@ async function open(prologue) {
   }, prologue);
   page.on("pageerror", (e) => console.log("[pageerror]", e.message));
   await page.goto(`http://127.0.0.1:${port}/index.html`, { waitUntil: "networkidle", timeout: 400000 });
-  await page.waitForFunction(() => { const a = window.__EPIPHANY__; return a && a.getGlbStatus && a.getGlbStatus().garage; }, undefined, { timeout: 400000 });
+  // With the prologue on, the garage never loads; the plant API is enough.
+  await page.waitForFunction((p) => { const a = window.__EPIPHANY__; return a && a.getGlbStatus && (p === "1" ? !!a.plant : a.getGlbStatus().garage); }, prologue, { timeout: 400000 });
   return page;
 }
 // Headless Chromium renders only when asked: keep frames coming until the loading screen is gone.
@@ -50,7 +51,7 @@ try {
     await page.evaluate(() => {
       const E = window.__EPIPHANY__; E.clearCustomCamera(); E.setCameraMode("fp");
       const G = E.getScene(), c = new G.THREE.Vector3(); new G.THREE.Box3().setFromObject(G.scene.getObjectByName("assembly_mat")).getCenter(c);
-      E.fp.setPose({ x: c.x, z: c.z + 0.72, yaw: 0, pitch: -0.45 });
+      E.fp.setPose({ x: c.x, z: c.z + 0.72, yaw: 0, pitch: -1.0 });
     });
     await settle(page);
     await page.screenshot({ path: `${out}/hands_bench_${tod}.png` });
@@ -64,7 +65,7 @@ try {
     await page.evaluate((t) => window.__EPIPHANY__.plant.enter("plant_lot", { timeOfDay: t }), tod === "dawn" ? "morning" : "night");
     await page.waitForFunction(() => !!window.__EPIPHANY__.plant.space, undefined, { timeout: 300000 });
     await settle(page, 30);
-    await page.evaluate(() => { const E = window.__EPIPHANY__; E.setCameraMode("fp"); E.plant.view(-7.9, 5.3, Math.atan2(-1, 1.6), -0.35); });
+    await page.evaluate(() => { const E = window.__EPIPHANY__; E.setCameraMode("fp"); E.plant.view(-7.9, 5.3, Math.atan2(-1, 1.6), -0.95); });
     await settle(page);
     await page.screenshot({ path: `${out}/hands_lot_${tod}.png` });
     console.log("lot", tod, "hands visible:", await handsShown(page));
