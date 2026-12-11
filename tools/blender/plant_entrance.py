@@ -96,19 +96,569 @@ def vct_images(size=1024, tile_m=0.3048, tiles=4, seed=21):
 
 
 def ceiling_images(size=512, seed=33):
-    """Two 2 x 4 ft mineral fiber tiles side by side (1.22 m square) with fissures, in a white T-bar grid."""
+    """Two 2 x 4 ft fine perforated mineral-fiber ceiling tiles (1.22 m square) in a satin-white T-bar grid."""
     yy, xx = np.mgrid[0:size, 0:size].astype(np.float32) / size
-    fiss = gw.fbm((size, size), 70, seed, 3, periodic=True)
-    pits = (gw.fbm((size, size), 180, seed + 1, 2, periodic=True) > 0.66).astype(np.float32)
-    base = 0.86 + 0.06 * (fiss - 0.5) - 0.12 * pits
-    grid = ((np.abs(xx - 0.5) < 0.012) | (xx < 0.012) | (xx > 0.988) | (yy < 0.006) | (yy > 0.994)).astype(np.float32)
-    col = np.stack([base] * 3, -1) * np.array([0.97, 0.96, 0.92])
-    col = col * (1 - grid[:, :, None]) + grid[:, :, None] * np.array([0.92, 0.92, 0.9])
+    rng = np.random.default_rng(seed)
+    grain = gw.fbm((size, size), 96, seed, 3, periodic=True)
+    # Fine acoustic pin-perforations + sparse delicate worm fissures (soft low-contrast mineral fiber).
+    pin_h = np.zeros((size, size), dtype=np.float32)
+    n_pins = 2400
+    py = rng.integers(0, size, n_pins)
+    px = rng.integers(0, size, n_pins)
+    pr = rng.uniform(0.65, 1.35, n_pins).astype(np.float32)
+    for dy in (-1, 0, 1):
+        for dx in (-1, 0, 1):
+            w = np.clip(1.0 - math.hypot(dx, dy) / 1.45, 0.0, 1.0)
+            np.maximum.at(pin_h, ((py + dy) % size, (px + dx) % size), w * (0.55 + 0.35 * (pr > 1.0)))
+    # Sparse short fine fissures so tiles read as mineral fiber rather than plain plaster.
+    fiss_raw = gw.fbm((size, size), 48, seed + 5, 3, periodic=True)
+    fiss = np.clip((fiss_raw - 0.67) * 5.0, 0.0, 1.0) * 0.45
+    perf = np.clip(pin_h * 0.72 + fiss, 0.0, 1.0)
+    # 2 x 4 ft T-bar metal grid with a thin recessed reveal shadow beside the bar.
+    gx = np.minimum(np.abs(xx - 0.5), np.minimum(xx, 1.0 - xx))
+    gy = np.minimum(yy, 1.0 - yy)
+    grid = ((gx < 0.011) | (gy < 0.0065)).astype(np.float32)
+    reveal = (((gx >= 0.011) & (gx < 0.016)) | ((gy >= 0.0065) & (gy < 0.010))).astype(np.float32)
+    base = 0.90 + 0.028 * (grain - 0.5) - 0.068 * perf - 0.055 * reveal
+    col = np.stack([base] * 3, -1) * np.array([0.97, 0.965, 0.935], dtype=np.float32)
+    col = col * (1.0 - grid[:, :, None]) + grid[:, :, None] * np.array([0.93, 0.93, 0.91], dtype=np.float32)
     orm = np.ones((size, size, 3), dtype=np.float32)
-    orm[:, :, 1] = np.where(grid > 0, 0.4, 0.95)
-    orm[:, :, 2] = np.where(grid > 0, 0.6, 0.0)
-    nrm = gw.height_to_normal(-0.0015 * pits - 0.002 * grid + 0.0004 * fiss, 1.0)
+    orm[:, :, 0] = np.clip(1.0 - 0.08 * perf - 0.12 * reveal, 0.78, 1.0)
+    orm[:, :, 1] = np.where(grid > 0, 0.48, np.clip(0.91 + 0.05 * grain, 0.88, 0.97))
+    orm[:, :, 2] = np.where(grid > 0, 0.08, 0.0)
+    h = -0.00022 * perf - 0.00045 * reveal + 0.00018 * grid + 0.00008 * grain
+    nrm = gw.height_to_normal(h, 1.0)
     return col.astype(np.float32), orm, nrm
+
+
+def cork_images(size=512, seed=41):
+    """Fine granular pressed corkboard texture: multi-scale cork chips, warm ochre variation, pinhole dimples."""
+    rng = np.random.default_rng(seed)
+
+    def voronoi_cells(cells, s):
+        r = np.random.default_rng(s)
+        pts = r.random((cells, cells, 2)).astype(np.float32)
+        val = r.random((cells, cells)).astype(np.float32)
+        ys, xs = np.meshgrid(np.arange(size, dtype=np.float32) * cells / size,
+                             np.arange(size, dtype=np.float32) * cells / size, indexing="ij")
+        cy, cx = ys.astype(int), xs.astype(int)
+        d1 = np.full((size, size), 1e9, dtype=np.float32)
+        d2 = np.full((size, size), 1e9, dtype=np.float32)
+        v1 = np.zeros((size, size), dtype=np.float32)
+        for oy in (-1, 0, 1):
+            for ox in (-1, 0, 1):
+                ny, nx = (cy + oy) % cells, (cx + ox) % cells
+                d = (cy + oy + pts[ny, nx, 1] - ys) ** 2 + (cx + ox + pts[ny, nx, 0] - xs) ** 2
+                better = d < d1
+                d2 = np.where(better, d1, np.minimum(d2, d))
+                v1 = np.where(better, val[ny, nx], v1)
+                d1 = np.where(better, d, d1)
+        edge = np.clip(1.0 - (np.sqrt(d2) - np.sqrt(d1)) * 5.0, 0.0, 1.0)
+        return v1, edge
+
+    c_med, e_med = voronoi_cells(56, seed + 1)
+    c_fine, e_fine = voronoi_cells(128, seed + 2)
+    n_lo = gw.fbm((size, size), 8, seed + 3, 3, periodic=True)
+    n_hi = gw.fbm((size, size), 160, seed + 4, 2, periodic=True)
+    # Subtle scattered pinholes from past postings.
+    holes = np.zeros((size, size), dtype=np.float32)
+    hy = rng.integers(0, size, 140)
+    hx = rng.integers(0, size, 140)
+    for dy in (-1, 0, 1):
+        for dx in (-1, 0, 1):
+            w = max(0.0, 1.0 - math.hypot(dx, dy) / 1.5)
+            np.maximum.at(holes, ((hy + dy) % size, (hx + dx) % size), w)
+    # Blend warm tan, honey brown, and dark roasted cork flecks.
+    mix_v = 0.58 * c_med + 0.42 * c_fine
+    c_light = np.array([0.74, 0.56, 0.36], dtype=np.float32)
+    c_mid = np.array([0.56, 0.39, 0.23], dtype=np.float32)
+    c_dark = np.array([0.34, 0.22, 0.12], dtype=np.float32)
+    col = np.where((mix_v > 0.45)[:, :, None],
+                   c_mid + (c_light - c_mid) * ((mix_v - 0.45) / 0.55)[:, :, None],
+                   c_dark + (c_mid - c_dark) * (mix_v / 0.45)[:, :, None])
+    crevice = np.clip(0.55 * e_med + 0.45 * e_fine, 0.0, 1.0)
+    col = col * (0.90 + 0.14 * n_lo[:, :, None]) * (1.0 - 0.26 * crevice[:, :, None]) * (1.0 - 0.42 * holes[:, :, None])
+    col = np.clip(col + 0.035 * (n_hi - 0.5)[:, :, None], 0.03, 0.92)
+    orm = np.ones((size, size, 3), dtype=np.float32)
+    orm[:, :, 0] = np.clip(1.0 - 0.20 * crevice - 0.30 * holes, 0.55, 1.0)
+    orm[:, :, 1] = np.clip(0.88 + 0.08 * crevice + 0.04 * (1.0 - n_hi), 0.84, 0.98)
+    orm[:, :, 2] = 0.0
+    h = 0.00055 * (c_med - 0.5) + 0.00035 * (c_fine - 0.5) - 0.00055 * crevice - 0.0009 * holes + 0.00018 * n_hi
+    nrm = gw.height_to_normal(h, 1.0)
+    return col.astype(np.float32), orm, nrm
+
+
+def liner_bag_images(size=256, seed=57):
+    """Dark charcoal crinkled polyethylene trash liner bag: subtle sheen folds and creases."""
+    n_lo = gw.fbm((size, size), 10, seed, 3, periodic=True)
+    n_cr = np.abs(gw.fbm((size, size), 22, seed + 1, 4, periodic=True) - 0.5) * 2.0
+    n_hi = gw.fbm((size, size), 56, seed + 2, 2, periodic=True)
+    base = 0.065 + 0.022 * n_lo + 0.015 * (1.0 - n_cr)
+    col = np.stack([base * 0.96, base * 0.98, base * 1.04], -1)
+    orm = np.ones((size, size, 3), dtype=np.float32)
+    orm[:, :, 0] = np.clip(0.86 + 0.14 * n_cr, 0.72, 1.0)
+    orm[:, :, 1] = np.clip(0.28 + 0.14 * n_lo + 0.06 * n_hi, 0.22, 0.46)
+    orm[:, :, 2] = 0.0
+    h = 0.0018 * n_lo - 0.0014 * n_cr + 0.00035 * n_hi
+    nrm = gw.height_to_normal(h, 1.0)
+    return col.astype(np.float32), orm, nrm
+
+
+def work_twill_images(size=512, seed=63):
+    """Matte 2/1 diagonal cotton work-shirt twill weave (washed slate-blue cloth, zero plastic sheen)."""
+    yy, xx = np.mgrid[0:size, 0:size].astype(np.float32)
+    # 2/1 diagonal twill ridges + subtle cross weft threads.
+    diag = np.sin((xx * 0.55 + yy * 0.55) * 2.0 * math.pi / 4.0) * 0.5 + 0.5
+    weft = np.sin(yy * 2.0 * math.pi / 3.0) * 0.5 + 0.5
+    weave = 0.72 * diag + 0.28 * weft
+    wash = gw.fbm((size, size), 12, seed, 4, periodic=True)
+    slub = gw.fbm((size, size), 90, seed + 2, 2, periodic=True)
+    # Neutral light gray-white so vertex colors control the washed navy-slate tint and fold AO.
+    tone = 0.86 + 0.08 * (wash - 0.5) + 0.055 * (weave - 0.5) + 0.03 * (slub - 0.5)
+    col = np.stack([tone, tone, tone * 1.01], -1)
+    orm = np.ones((size, size, 3), dtype=np.float32)
+    orm[:, :, 0] = np.clip(0.90 + 0.10 * weave, 0.85, 1.0)
+    orm[:, :, 1] = np.clip(0.92 + 0.05 * (1.0 - weave) + 0.02 * slub, 0.89, 0.98)
+    orm[:, :, 2] = 0.0
+    h = 0.00028 * weave + 0.00018 * slub + 0.00035 * wash
+    nrm = gw.height_to_normal(h, 1.0)
+    return col.astype(np.float32), orm, nrm
+
+
+def hammertone_green_images(size=512, seed=71):
+    """Classic Stanley-style green hammer-tone baked metallic enamel."""
+    cells = 64
+    r = np.random.default_rng(seed)
+    pts = r.random((cells, cells, 2)).astype(np.float32)
+    val = r.random((cells, cells)).astype(np.float32)
+    ys, xs = np.meshgrid(np.arange(size, dtype=np.float32) * cells / size,
+                         np.arange(size, dtype=np.float32) * cells / size, indexing="ij")
+    cy, cx = ys.astype(int), xs.astype(int)
+    d1 = np.full((size, size), 1e9, dtype=np.float32)
+    v1 = np.zeros((size, size), dtype=np.float32)
+    for oy in (-1, 0, 1):
+        for ox in (-1, 0, 1):
+            ny, nx = (cy + oy) % cells, (cx + ox) % cells
+            d = (cy + oy + pts[ny, nx, 1] - ys) ** 2 + (cx + ox + pts[ny, nx, 0] - xs) ** 2
+            better = d < d1
+            v1 = np.where(better, val[ny, nx], v1)
+            d1 = np.where(better, d, d1)
+    dimple = np.clip(np.sqrt(d1) * 1.45, 0.0, 1.0)
+    flake = gw.fbm((size, size), 120, seed + 3, 2, periodic=True)
+    # Deep forest green in dimple centers, brighter silver-green metallic flake on dimple rims.
+    c_deep = np.array([0.09, 0.24, 0.14], dtype=np.float32)
+    c_rim = np.array([0.21, 0.40, 0.26], dtype=np.float32)
+    w = np.clip(0.55 * dimple + 0.30 * v1 + 0.15 * flake, 0.0, 1.0)[:, :, None]
+    col = c_deep * (1.0 - w) + c_rim * w
+    orm = np.ones((size, size, 3), dtype=np.float32)
+    orm[:, :, 0] = np.clip(0.88 + 0.12 * dimple, 0.82, 1.0)
+    orm[:, :, 1] = np.clip(0.30 + 0.14 * (1.0 - dimple) + 0.05 * flake, 0.24, 0.48)
+    orm[:, :, 2] = np.clip(0.38 + 0.14 * dimple, 0.30, 0.55)
+    h = 0.00055 * (dimple ** 1.6) + 0.00012 * flake
+    nrm = gw.height_to_normal(h, 1.0)
+    return col.astype(np.float32), orm, nrm
+
+
+def brushed_stainless_images(size=256, seed=79):
+    """Fine circumferential brushed stainless steel for thermos cup cap and retaining bands."""
+    streak = np.repeat(gw.fbm((size, 16), 32, seed, 3, periodic=True), size // 16, axis=1)
+    fine = gw.fbm((size, size), 96, seed + 1, 2, periodic=True)
+    g = 0.78 + 0.06 * (streak - 0.5) + 0.03 * (fine - 0.5)
+    col = np.stack([g * 0.99, g, g * 1.01], -1)
+    orm = np.ones((size, size, 3), dtype=np.float32)
+    orm[:, :, 1] = np.clip(0.24 + 0.09 * streak + 0.04 * fine, 0.18, 0.38)
+    orm[:, :, 2] = 0.94
+    nrm = gw.height_to_normal(0.00018 * streak + 0.00006 * fine, 1.0)
+    return col.astype(np.float32), orm, nrm
+
+
+def load_label_art(stem, embed_as):
+    """Load a pre-rendered texture from tools/label_art/out/<stem>.webp and pack it into the blend."""
+    path = os.path.join(gw.REPO_ROOT, "tools", "label_art", "out", f"{stem}.webp")
+    img = bpy.data.images.load(path, check_existing=False)
+    img.name = embed_as
+    img.colorspace_settings.name = "sRGB"
+    img.pack()
+    return img
+
+
+def locker_photo_image():
+    """Warm 1990s 4x6 snapshot of Roger's family on the porch with a thin vintage white photo border."""
+    path = os.path.join(gw.REPO_ROOT, "tools", "label_art", "out", "family_photo.webp")
+    src = gw.load_np(path, colorspace="sRGB")  # (H, W, 3), rows bottom-up
+    h, w = src.shape[:2]
+    # Warm 1990s Kodak print tone and gentle contrast lift so faces read clearly inside the dim locker.
+    yy, xx = np.mgrid[0:h, 0:w].astype(np.float32)
+    r2 = ((xx / max(w - 1, 1) - 0.5) * 2.0) ** 2 + ((yy / max(h - 1, 1) - 0.5) * 2.0) ** 2
+    vig = np.clip(1.0 - 0.10 * r2, 0.85, 1.0)[:, :, None]
+    warm = np.clip(src * np.array([1.04, 1.01, 0.94], dtype=np.float32) * vig, 0.0, 1.0)
+    # Subtle 1990s glossy print white border (~4% all around).
+    bw, bh = max(8, int(w * 0.042)), max(8, int(h * 0.048))
+    out = np.empty((h + 2 * bh, w + 2 * bw, 3), dtype=np.float32)
+    out[:] = np.array([0.93, 0.91, 0.86], dtype=np.float32)
+    out[bh:bh + h, bw:bw + w] = warm
+    # Faint film grain across the photo.
+    grain = gw.fbm(out.shape[:2], 140, 1147, 2)
+    out = np.clip(out * (0.97 + 0.05 * grain[:, :, None]), 0.0, 1.0)
+    return gw.np_image("pi_locker_photo_color", out, "sRGB")
+
+
+# ---------------------------------------------------------------------------
+# Anti-aliased font glyph rasterizer for crisp printed bulletin notices
+# ---------------------------------------------------------------------------
+class _GlyphCache:
+    """Rasterizes Liberation Sans characters from Blender FONT curves into supersampled alpha bitmaps."""
+
+    def __init__(self, cap_px=40, ss=2):
+        self.cap_px = cap_px
+        self.ss = ss
+        self._cache = {}
+        self._ref_w = {}
+
+    def _font_width(self, text, bold, condensed):
+        cu = bpy.data.curves.new("_gw_c", "FONT")
+        cu.body = text
+        cu.font = pc.font(bold, condensed)
+        cu.size = 1.0
+        cu.resolution_u = 2
+        tmp = bpy.data.objects.new("_gw_o", cu)
+        bpy.context.scene.collection.objects.link(tmp)
+        dg = bpy.context.evaluated_depsgraph_get()
+        me = bpy.data.meshes.new_from_object(tmp.evaluated_get(dg))
+        bpy.data.objects.remove(tmp)
+        bpy.data.curves.remove(cu)
+        n = len(me.vertices)
+        if n == 0:
+            bpy.data.meshes.remove(me)
+            return 0.0
+        co = np.empty(n * 3, dtype=np.float32)
+        me.vertices.foreach_get("co", co)
+        bpy.data.meshes.remove(me)
+        xs = co.reshape(-1, 3)[:, 0]
+        return float(xs.max() - xs.min())
+
+    def get(self, ch, bold=False, condensed=False):
+        key = (ch, bold, condensed)
+        if key in self._cache:
+            return self._cache[key]
+        fk = (bold, condensed)
+        if fk not in self._ref_w:
+            self._ref_w[fk] = self._font_width("II", bold, condensed)
+        adv = max(0.22, self._font_width("I" + ch + "I", bold, condensed) - self._ref_w[fk])
+        if ch == " ":
+            res = (None, 0.0, 0.0, adv)
+            self._cache[key] = res
+            return res
+        cu = bpy.data.curves.new("_gl_c", "FONT")
+        cu.body = ch
+        cu.font = pc.font(bold, condensed)
+        cu.size = 1.0
+        cu.resolution_u = 4
+        tmp = bpy.data.objects.new("_gl_o", cu)
+        bpy.context.scene.collection.objects.link(tmp)
+        dg = bpy.context.evaluated_depsgraph_get()
+        me = bpy.data.meshes.new_from_object(tmp.evaluated_get(dg))
+        bpy.data.objects.remove(tmp)
+        bpy.data.curves.remove(cu)
+        me.calc_loop_triangles()
+        nv = len(me.vertices)
+        nt = len(me.loop_triangles)
+        if nv == 0 or nt == 0:
+            bpy.data.meshes.remove(me)
+            res = (None, 0.0, 0.0, adv)
+            self._cache[key] = res
+            return res
+        co = np.empty(nv * 3, dtype=np.float32)
+        me.vertices.foreach_get("co", co)
+        co = co.reshape(-1, 3)
+        tris = np.empty(nt * 3, dtype=np.int32)
+        me.loop_triangles.foreach_get("vertices", tris)
+        tris = tris.reshape(-1, 3)
+        bpy.data.meshes.remove(me)
+        scale = self.cap_px * self.ss
+        xy = co[:, :2] * scale
+        minx = int(math.floor(xy[:, 0].min())) - self.ss
+        maxx = int(math.ceil(xy[:, 0].max())) + self.ss
+        miny = int(math.floor(xy[:, 1].min())) - self.ss
+        maxy = int(math.ceil(xy[:, 1].max())) + self.ss
+        # Snap to ss multiples for clean box downsampling.
+        minx = (minx // self.ss) * self.ss
+        miny = (miny // self.ss) * self.ss
+        maxx = ((maxx + self.ss - 1) // self.ss) * self.ss
+        maxy = ((maxy + self.ss - 1) // self.ss) * self.ss
+        W = max(self.ss, maxx - minx)
+        H = max(self.ss, maxy - miny)
+        buf = np.zeros((H, W), dtype=np.uint8)
+        for t in tris:
+            x0, y0 = xy[t[0]]
+            x1, y1 = xy[t[1]]
+            x2, y2 = xy[t[2]]
+            bx0 = max(0, int(math.floor(min(x0, x1, x2))) - minx)
+            bx1 = min(W - 1, int(math.ceil(max(x0, x1, x2))) - minx)
+            by0 = max(0, int(math.floor(min(y0, y1, y2))) - miny)
+            by1 = min(H - 1, int(math.ceil(max(y0, y1, y2))) - miny)
+            if bx1 < bx0 or by1 < by0:
+                continue
+            gx = np.arange(bx0, bx1 + 1, dtype=np.float32)[None, :] + (minx + 0.5)
+            gy = np.arange(by0, by1 + 1, dtype=np.float32)[:, None] + (miny + 0.5)
+            e0 = (gx - x0) * (y1 - y0) - (gy - y0) * (x1 - x0)
+            e1 = (gx - x1) * (y2 - y1) - (gy - y1) * (x2 - x1)
+            e2 = (gx - x2) * (y0 - y2) - (gy - y2) * (x0 - x2)
+            inside = ((e0 >= 0) & (e1 >= 0) & (e2 >= 0)) | ((e0 <= 0) & (e1 <= 0) & (e2 <= 0))
+            buf[by0:by1 + 1, bx0:bx1 + 1] |= inside
+        # Downsample ss x ss -> anti-aliased alpha, flipped top-down (row 0 = top of glyph).
+        aa = buf.reshape(H // self.ss, self.ss, W // self.ss, self.ss).mean(axis=(1, 3)).astype(np.float32)
+        aa = aa[::-1].copy()
+        res = (aa, minx / scale, maxy / scale, adv)
+        self._cache[key] = res
+        return res
+
+    def measure(self, text, px_h, bold=False, condensed=False):
+        return sum(self.get(ch, bold, condensed)[3] for ch in text) * px_h
+
+    def draw(self, img, text, x, y_base, px_h, color, bold=False, condensed=False, align="left", max_w=None):
+        """Stamp anti-aliased text onto a top-down (H, W, 3) float32 image at baseline y_base."""
+        tot_w = self.measure(text, px_h, bold, condensed)
+        sx = 1.0
+        if max_w is not None and tot_w > max_w and tot_w > 1e-4:
+            sx = max_w / tot_w
+            tot_w = max_w
+        if align == "center":
+            cx = x - tot_w * 0.5
+        elif align == "right":
+            cx = x - tot_w
+        else:
+            cx = x
+        H, W = img.shape[:2]
+        col = np.asarray(color, dtype=np.float32)
+        for ch in text:
+            aa, x_off, y_top, adv = self.get(ch, bold, condensed)
+            if aa is not None:
+                gh, gw_ = aa.shape
+                tw = max(1, int(round(gw_ * (px_h / self.cap_px) * sx)))
+                th = max(1, int(round(gh * (px_h / self.cap_px))))
+                dx0 = int(round(cx + x_off * px_h * sx))
+                dy0 = int(round(y_base - y_top * px_h))
+                # Bilinear resample aa to (th, tw)
+                ys = np.linspace(0, gh - 1, th, dtype=np.float32)
+                xs = np.linspace(0, gw_ - 1, tw, dtype=np.float32)
+                y0 = np.floor(ys).astype(np.int32)
+                x0 = np.floor(xs).astype(np.int32)
+                y1 = np.minimum(y0 + 1, gh - 1)
+                x1 = np.minimum(x0 + 1, gw_ - 1)
+                fy = (ys - y0)[:, None]
+                fx = (xs - x0)[None, :]
+                sub = (aa[y0][:, x0] * (1.0 - fx) + aa[y0][:, x1] * fx) * (1.0 - fy) + (
+                    aa[y1][:, x0] * (1.0 - fx) + aa[y1][:, x1] * fx
+                ) * fy
+                # Clip to image bounds
+                ix0, iy0 = max(0, dx0), max(0, dy0)
+                ix1, iy1 = min(W, dx0 + tw), min(H, dy0 + th)
+                if ix1 > ix0 and iy1 > iy0:
+                    a = sub[iy0 - dy0:iy1 - dy0, ix0 - dx0:ix1 - dx0, None]
+                    img[iy0:iy1, ix0:ix1] = img[iy0:iy1, ix0:ix1] * (1.0 - a) + col * a
+            cx += adv * px_h * sx
+
+
+_GLYPHS = None
+
+
+def glyphs():
+    global _GLYPHS
+    if _GLYPHS is None:
+        _GLYPHS = _GlyphCache(cap_px=40, ss=2)
+    return _GLYPHS
+
+
+def _srgb(h):
+    h = h.lstrip("#")
+    return np.array([int(h[i:i + 2], 16) / 255.0 for i in (0, 2, 4)], dtype=np.float32)
+
+
+def bulletin_atlas_image():
+    """2048 x 1024 atlas (4 x 2 cells of 512 x 512) of crisp printed plant bulletin notices (zero black bars)."""
+    W, H = 2048, 1024
+    CW, CH = 512, 512
+    atlas = np.ones((H, W, 3), dtype=np.float32) * 0.92
+    gc = glyphs()
+    ink = _srgb("#1c1d20")
+    ink_soft = _srgb("#33363b")
+    ink_red = _srgb("#9e221b")
+    ink_blue = _srgb("#1d3e76")
+    rule_c = _srgb("#474a50")
+
+    def prep_sheet(col_idx, row_idx, paper_hex, seed):
+        x0, y0 = col_idx * CW, row_idx * CH
+        sub = atlas[y0:y0 + CH, x0:x0 + CW]
+        base = _srgb(paper_hex)
+        grain = gw.fbm((CH, CW), 42, seed, 3)
+        yy, xx = np.mgrid[0:CH, 0:CW].astype(np.float32)
+        edge = np.minimum(np.minimum(xx, CW - 1 - xx), np.minimum(yy, CH - 1 - yy))
+        vig = np.clip(0.92 + 0.08 * np.clip(edge / 32.0, 0.0, 1.0), 0.90, 1.0)
+        # Subtle horizontal fold crease across mid-sheet.
+        crease = 1.0 - 0.035 * np.exp(-((yy - CH * 0.51) / 4.5) ** 2)
+        sub[:] = np.clip(base * (0.955 + 0.055 * grain[:, :, None]) * vig[:, :, None] * crease[:, :, None], 0.0, 1.0)
+        return sub
+
+    def hline(sub, y, x0=34, x1=CW - 34, th=2, c=rule_c):
+        sub[max(0, y):min(CH, y + th), x0:x1] = c
+
+    def vline(sub, x, y0, y1, th=2, c=rule_c):
+        sub[y0:y1, max(0, x):min(CW, x + th)] = c
+
+    # Cell (0, 0): NOTICE - Line 4 break times
+    s = prep_sheet(0, 0, "#f2eee2", 301)
+    hline(s, 48, 32, CW - 32, 4, ink)
+    gc.draw(s, "NOTICE", CW // 2, 104, 48, ink, bold=True, align="center")
+    hline(s, 120, 32, CW - 32, 3, ink)
+    gc.draw(s, "EFFECTIVE MONDAY, OCT 20", CW // 2, 166, 26, ink_red, bold=True, align="center", max_w=440)
+    gc.draw(s, "PRESS LINE 4 BREAK SCHEDULE", 38, 214, 22, ink, bold=True, max_w=436)
+    gc.draw(s, "MOVES TO THE FOLLOWING TIMES:", 38, 246, 20, ink, bold=True, max_w=436)
+    hline(s, 264, 38, CW - 38, 2, rule_c)
+    for yy, lbl, tm in ((302, "FIRST BREAK:", "9:00 AM"), (338, "LUNCH PERIOD:", "11:30 AM"), (374, "SECOND BREAK:", "2:00 PM")):
+        gc.draw(s, lbl, 48, yy, 22, ink, bold=True)
+        gc.draw(s, tm, CW - 48, yy, 22, ink, bold=True, align="right")
+    hline(s, 394, 38, CW - 38, 2, rule_c)
+    gc.draw(s, "RETURN TO STATION ON THE BELL.", 38, 430, 19, ink, bold=True, max_w=436)
+    gc.draw(s, "DO NOT LEAVE PRESSES RUNNING.", 38, 458, 19, ink_soft, bold=True, max_w=436)
+    gc.draw(s, "FLOOR OPERATIONS  -  POSTED 10/14", CW // 2, 492, 16, ink, bold=True, align="center")
+
+    # Cell (1, 0): OVERTIME SIGN-UP (yellow sheet right beside the hero flyer!)
+    s = prep_sheet(1, 0, "#efde74", 302)
+    gc.draw(s, "OVERTIME SIGN-UP", CW // 2, 84, 38, ink, bold=True, align="center", max_w=450)
+    gc.draw(s, "SATURDAY, OCT 25  |  6 AM - 2 PM", CW // 2, 118, 21, ink, bold=True, align="center", max_w=450)
+    hline(s, 134, 28, CW - 28, 3, ink)
+    # Ruled table header + rows
+    ty0 = 142
+    s[ty0:ty0 + 30, 28:CW - 28] *= 0.88
+    gc.draw(s, "EMPLOYEE NAME", 38, ty0 + 22, 18, ink, bold=True)
+    gc.draw(s, "LINE", 312, ty0 + 22, 18, ink, bold=True)
+    gc.draw(s, "SHIFT", 398, ty0 + 22, 18, ink, bold=True)
+    rows = [
+        ("1. KOWALSKI, M.", "L-4", "1ST"),
+        ("2. DOMBROWSKI, S.", "L-4", "1ST"),
+        ("3. PATEL, R.", "L-2", "1ST"),
+        ("4. HENDERSON, T.", "L-3", "2ND"),
+        ("5. GARCIA, L.", "L-1", "1ST"),
+        ("6.", "", ""),
+        ("7.", "", ""),
+        ("8.", "", ""),
+        ("9.", "", ""),
+    ]
+    row_h = 31
+    for i, (nm, ln, sh) in enumerate(rows):
+        ry = ty0 + 30 + i * row_h
+        hline(s, ry, 28, CW - 28, 2, rule_c)
+        gc.draw(s, nm, 38, ry + 23, 19, ink_blue if ln else ink, bold=True, max_w=260)
+        if ln:
+            gc.draw(s, ln, 314, ry + 23, 19, ink_blue, bold=True)
+            gc.draw(s, sh, 402, ry + 23, 19, ink_blue, bold=True)
+    ty_end = ty0 + 30 + len(rows) * row_h
+    hline(s, ty_end, 28, CW - 28, 2, ink)
+    vline(s, 28, ty0, ty_end, 2, ink)
+    vline(s, 304, ty0, ty_end, 2, rule_c)
+    vline(s, 388, ty0, ty_end, 2, rule_c)
+    vline(s, CW - 28, ty0, ty_end, 2, ink)
+    gc.draw(s, "SIGN BY THURSDAY 3:00 PM - FOREMAN REQ.", CW // 2, 488, 16, ink, bold=True, align="center", max_w=460)
+
+    # Cell (2, 0): UNION HALL (pink sheet)
+    s = prep_sheet(2, 0, "#f2c6be", 303)
+    hline(s, 46, 32, CW - 32, 3, ink)
+    gc.draw(s, "UAW LOCAL 412", CW // 2, 96, 40, ink, bold=True, align="center", max_w=440)
+    gc.draw(s, "MONTHLY MEMBERSHIP MEETING", CW // 2, 132, 23, ink_red, bold=True, align="center", max_w=440)
+    hline(s, 148, 32, CW - 32, 2, ink)
+    gc.draw(s, "THURSDAY, OCT 23 AT 4:30 PM", CW // 2, 188, 23, ink, bold=True, align="center", max_w=440)
+    gc.draw(s, "UNION HALL - 418 MILL STREET", CW // 2, 218, 20, ink, bold=True, align="center", max_w=440)
+    gc.draw(s, "AGENDA ITEMS:", 40, 264, 21, ink, bold=True)
+    for k, ln in enumerate((
+        "- SHIFT DIFFERENTIAL VOTE",
+        "- CONTRACT COMMITTEE REPORT",
+        "- PRESS SAFETY & GRIEVANCES",
+        "- NOVEMBER STEWARD ELECTIONS",
+    )):
+        gc.draw(s, ln, 44, 302 + k * 34, 19, ink, bold=True, max_w=428)
+    hline(s, 440, 32, CW - 32, 2, rule_c)
+    gc.draw(s, "COFFEE & DONUTS AT 4:15 PM", CW // 2, 472, 18, ink, bold=True, align="center")
+    gc.draw(s, "ALL MEMBERS ENCOURAGED TO ATTEND", CW // 2, 496, 16, ink_soft, bold=True, align="center")
+
+    # Cell (3, 0): JOB POSTING (white sheet bottom-left)
+    s = prep_sheet(3, 0, "#f2eee2", 304)
+    s[44:108, 32:CW - 32] = ink_blue
+    gc.draw(s, "JOB POSTING", CW // 2, 91, 40, _srgb("#f4f2eb"), bold=True, align="center", max_w=430)
+    gc.draw(s, "DIE SETTER - 2ND SHIFT", CW // 2, 150, 28, ink, bold=True, align="center", max_w=440)
+    hline(s, 166, 34, CW - 34, 3, ink)
+    for k, (k_lbl, v_lbl) in enumerate((
+        ("DEPARTMENT:", "STAMPING BAY B"),
+        ("HOURS:", "3:00 PM - 11:30 PM"),
+        ("PAY GRADE:", "CLASS 4 ($16.40/HR)"),
+        ("OPENINGS:", "1 FULL-TIME POSITION"),
+    )):
+        ry = 204 + k * 34
+        gc.draw(s, k_lbl, 38, ry, 20, ink, bold=True)
+        gc.draw(s, v_lbl, 206, ry, 20, ink, bold=True, max_w=272)
+    hline(s, 330, 34, CW - 34, 2, rule_c)
+    gc.draw(s, "QUALIFICATIONS:", 38, 364, 20, ink, bold=True)
+    gc.draw(s, "- 3 YRS PROGRESSIVE DIE EXP.", 42, 396, 18, ink, bold=True, max_w=432)
+    gc.draw(s, "- CRANE & FORKLIFT CERTIFIED", 42, 424, 18, ink, bold=True, max_w=432)
+    gc.draw(s, "BID AT HR WINDOW BY OCT 28", CW // 2, 464, 19, ink_red, bold=True, align="center", max_w=440)
+    gc.draw(s, "HALVORSEN STAMPING CO. - EOE", CW // 2, 492, 16, ink, bold=True, align="center")
+
+    # Cell (0, 1): FOR SALE (light blue half-sheet bottom-center; clear top margin below pushpin)
+    s = prep_sheet(0, 1, "#cde0ee", 305)
+    hline(s, 68, 28, CW - 28, 3, ink_blue)
+    gc.draw(s, "FOR SALE", CW // 2, 130, 54, ink_blue, bold=True, align="center")
+    hline(s, 148, 28, CW - 28, 3, ink_blue)
+    gc.draw(s, "'88 16 FT BASS BOAT + TRAILER", CW // 2, 204, 30, ink, bold=True, align="center", max_w=456)
+    gc.draw(s, "40 HP MERCURY - RUNS STRONG", CW // 2, 256, 26, ink, bold=True, align="center", max_w=456)
+    gc.draw(s, "NEW BATTERY & TROLLING MOTOR", CW // 2, 306, 25, ink, bold=True, align="center", max_w=456)
+    gc.draw(s, "GARAGE KEPT  -  CLEAN TITLE", CW // 2, 356, 25, ink, bold=True, align="center", max_w=456)
+    hline(s, 390, 32, CW - 32, 2, rule_c)
+    gc.draw(s, "$2,400 OBO  -  CALL DAVE EXT 214", CW // 2, 450, 30, ink_red, bold=True, align="center", max_w=456)
+
+    # Cell (1, 1): SECOND SHIFT (white sheet bottom-right)
+    s = prep_sheet(1, 1, "#f2eee2", 306)
+    gc.draw(s, "SECOND SHIFT", CW // 2, 88, 40, ink, bold=True, align="center", max_w=440)
+    gc.draw(s, "PRODUCTION SCHEDULE - OCT 20", CW // 2, 124, 22, ink_blue, bold=True, align="center", max_w=440)
+    hline(s, 140, 32, CW - 32, 3, ink)
+    for k, ln in enumerate((
+        "LINE 1:  MON - FRI  3:00 - 11:30",
+        "LINE 2:  DIE CHANGEOVER TUE",
+        "LINE 3:  MON - THU  3:00 - 11:30",
+        "LINE 4:  MON - FRI  3:00 - 11:30",
+        "WELD CELL:  MON - FRI  FULL RUN",
+        "SHIP DOCK:  OPEN UNTIL 10:00 PM",
+    )):
+        gc.draw(s, ln, 38, 184 + k * 37, 20, ink, bold=True, max_w=436)
+    hline(s, 408, 32, CW - 32, 2, rule_c)
+    gc.draw(s, "SUPERVISOR: R. CALLAHAN", 38, 446, 20, ink, bold=True)
+    gc.draw(s, "REPORT TO TOOL CRIB AT 2:55 PM", 38, 480, 19, ink, bold=True, max_w=436)
+
+    # Cell (2, 1): TURKEY RAFFLE (light green sheet)
+    s = prep_sheet(2, 1, "#d6ebc4", 307)
+    hline(s, 48, 30, CW - 30, 3, ink)
+    gc.draw(s, "TURKEY RAFFLE", CW // 2, 102, 42, ink_red, bold=True, align="center", max_w=440)
+    gc.draw(s, "ANNUAL PLANT FUNDRAISER", CW // 2, 140, 23, ink, bold=True, align="center", max_w=440)
+    hline(s, 158, 30, CW - 30, 2, ink)
+    gc.draw(s, "$1 PER TICKET", CW // 2, 216, 36, ink, bold=True, align="center")
+    gc.draw(s, "6 TICKETS FOR $5", CW // 2, 258, 26, ink_blue, bold=True, align="center")
+    gc.draw(s, "12 BUTTERBALL TURKEYS", CW // 2, 314, 25, ink, bold=True, align="center", max_w=440)
+    gc.draw(s, "DRAWING: FRI NOV 14 AT NOON", CW // 2, 356, 22, ink, bold=True, align="center", max_w=440)
+    gc.draw(s, "PROCEEDS TO LOCAL FOOD BANK", CW // 2, 396, 20, ink, bold=True, align="center", max_w=440)
+    hline(s, 424, 34, CW - 34, 2, rule_c)
+    gc.draw(s, "SEE DEB IN THE BREAK ROOM", CW // 2, 470, 24, ink, bold=True, align="center", max_w=440)
+
+    # Cell (3, 1): SAFETY REMINDER (spare corridor/board notice)
+    s = prep_sheet(3, 1, "#f2eee2", 308)
+    s[34:96, 30:CW - 30] = ink_red
+    gc.draw(s, "SAFETY FIRST", CW // 2, 80, 38, _srgb("#f6f4ee"), bold=True, align="center")
+    gc.draw(s, "EYE & EAR PROTECTION REQUIRED", CW // 2, 146, 22, ink, bold=True, align="center", max_w=440)
+    gc.draw(s, "BEYOND THE PRESS FLOOR DOORS.", CW // 2, 182, 20, ink_soft, align="center", max_w=440)
+    gc.draw(s, "REPLACE WORN EARPLUGS AT CRIB.", CW // 2, 232, 19, ink_soft, align="center", max_w=440)
+    gc.draw(s, "REPORT SPILLS IMMEDIATELY.", CW // 2, 274, 19, ink_soft, align="center", max_w=440)
+    hline(s, 326, 36, CW - 36, 2, rule_c)
+    gc.draw(s, "SAFETY COMMITTEE - EXT 108", CW // 2, 386, 20, ink, bold=True, align="center")
+
+    return atlas[::-1].copy()
 
 
 def prism_image(size=256):
@@ -138,9 +688,52 @@ def build_materials():
                                orm=gw.np_image("pi_vct_orm", orm[::2, ::2], "Non-Color"), vertex_color=True)
     col, orm, nrm = ceiling_images()
     m["ceiling"] = gw.pbr_material("pi_ceiling", color=gw.np_image("pi_ceiling_color", col), normal=gw.np_image("pi_ceiling_normal", nrm, "Non-Color"),
-                                   orm=gw.np_image("pi_ceiling_orm", orm, "Non-Color"), vertex_color=True)
+                                   orm=gw.np_image("pi_ceiling_orm", orm, "Non-Color"), vertex_color=True, normal_strength=0.28)
+    col, orm, nrm = cork_images()
+    m["cork"] = gw.pbr_material("pi_cork", color=gw.np_image("pi_cork_color", col), normal=gw.np_image("pi_cork_normal", nrm, "Non-Color"),
+                                orm=gw.np_image("pi_cork_orm", orm[::2, ::2], "Non-Color"), vertex_color=False, normal_strength=0.65)
+    m["notices"] = gw.pbr_material("pi_bulletin_notices", color=gw.np_image("pi_bulletin_notices_color", bulletin_atlas_image()),
+                                   roughness=0.88, metallic=0.0, vertex_color=False, double_sided=True)
     m["paint"] = gw.worn_paint_material("pi_paint", (0.93, 0.93, 0.93), size=1024, seed=9, dirt=0.25, roughness=0.45, vertex_color=True)
     m["steel"] = gw.pbr_material("pi_steel", base=(0.8, 0.8, 0.8), roughness=0.32, metallic=1.0, vertex_color=True)
+    m["brass"] = gw.pbr_material("pi_brass", base=pc.hexc("#c8a048"), roughness=0.26, metallic=0.92, vertex_color=False)
+    m["ext_red"] = gw.pbr_material("pi_ext_red", base=pc.hexc("#b61c16"), roughness=0.25, metallic=0.08, coat=0.45, vertex_color=False)
+    m["rubber_black"] = gw.pbr_material("pi_rubber_black", base=pc.hexc("#1b1c1e"), roughness=0.82, metallic=0.0, vertex_color=False)
+    m["ext_label"] = gw.pbr_material("pi_ext_label", color=load_label_art("extinguisher_label", "pi_ext_label_color"),
+                                     roughness=0.38, metallic=0.0, vertex_color=False)
+    col, orm, nrm = liner_bag_images()
+    m["liner_bag"] = gw.pbr_material("pi_liner_bag", color=gw.np_image("pi_liner_bag_color", col),
+                                     normal=gw.np_image("pi_liner_bag_normal", nrm, "Non-Color"),
+                                     orm=gw.np_image("pi_liner_bag_orm", orm, "Non-Color"),
+                                     vertex_color=False, normal_strength=0.75, double_sided=True)
+    m["trash_bin"] = gw.pbr_material("pi_trash_bin", base=pc.hexc("#686d71"), roughness=0.64, metallic=0.0, vertex_color=False)
+    m["ceil_trim"] = gw.pbr_material("pi_ceil_trim", base=pc.hexc("#e8e7e0"), roughness=0.52, metallic=0.08, vertex_color=False)
+    m["locker_photo"] = gw.pbr_material("pi_locker_photo", color=locker_photo_image(), roughness=0.24, metallic=0.0, vertex_color=False)
+    # Translucent crepe masking tape strips holding Roger's snapshot to the steel locker back wall.
+    tape_arr = np.empty((64, 128, 4), dtype=np.float32)
+    tn = gw.fbm((64, 128), 28, 1149, 2)
+    tape_arr[:, :, :3] = _srgb("#e4d4a6") * (0.94 + 0.08 * tn[:, :, None])
+    tape_arr[:, :, 3] = np.clip(0.64 + 0.08 * tn, 0.56, 0.76)
+    m["masking_tape"] = gw.pbr_material("pi_masking_tape", color=gw.np_image("pi_masking_tape_color", tape_arr),
+                                        roughness=0.84, metallic=0.0, alpha=True, double_sided=True)
+    col, orm, nrm = work_twill_images()
+    m["work_twill"] = gw.pbr_material("pi_locker_twill", color=gw.np_image("pi_locker_twill_color", col),
+                                      normal=gw.np_image("pi_locker_twill_normal", nrm, "Non-Color"),
+                                      orm=gw.np_image("pi_locker_twill_orm", orm[::2, ::2], "Non-Color"),
+                                      vertex_color=True, normal_strength=0.55, double_sided=True)
+    m["shirt_button"] = gw.pbr_material("pi_shirt_button", base=pc.hexc("#232830"), roughness=0.45, metallic=0.0, vertex_color=False)
+    col, orm, nrm = hammertone_green_images()
+    m["thermos_green"] = gw.pbr_material("pi_thermos_green", color=gw.np_image("pi_thermos_green_color", col),
+                                         normal=gw.np_image("pi_thermos_green_normal", nrm, "Non-Color"),
+                                         orm=gw.np_image("pi_thermos_green_orm", orm[::2, ::2], "Non-Color"),
+                                         vertex_color=False, normal_strength=0.70)
+    col, orm, nrm = brushed_stainless_images()
+    m["thermos_steel"] = gw.pbr_material("pi_thermos_steel", color=gw.np_image("pi_thermos_steel_color", col),
+                                         normal=gw.np_image("pi_thermos_steel_normal", nrm, "Non-Color"),
+                                         orm=gw.np_image("pi_thermos_steel_orm", orm, "Non-Color"),
+                                         vertex_color=False, normal_strength=0.45)
+    m["thermos_black"] = gw.pbr_material("pi_thermos_black", base=pc.hexc("#191b1d"), roughness=0.48, metallic=0.0, vertex_color=False)
+    m["pin_red"] = gw.pbr_material("pi_pin_red", base=pc.hexc("#c4231c"), roughness=0.22, metallic=0.0, coat=0.5, vertex_color=False)
     m["plastic"] = gw.pbr_material("pi_plastic", base=(0.9, 0.9, 0.9), roughness=0.55, vertex_color=True)
     m["paper"] = gw.pbr_material("pi_paper", base=(0.95, 0.95, 0.95), roughness=0.85, vertex_color=True, double_sided=True)
     m["glass"] = gw.pbr_material("pi_glass", base=(0.05, 0.06, 0.06), roughness=0.05, alpha=True)
@@ -162,7 +755,7 @@ def build_materials():
 # ---------------------------------------------------------------------------
 # Building blocks
 # ---------------------------------------------------------------------------
-def wall(bm, a, b, holes=(), y0=0.0, y1=CEIL, t=WALL_T):
+def wall(bm, a, b, holes=(), y0=0.0, y1=CEIL + 0.18, t=WALL_T):
     """Block wall on the centerline a -> b (glTF x, z) as boxes around holes [(s0, s1, top), ...] along the wall."""
     ax, az = a
     bx, bz = b
@@ -348,11 +941,11 @@ def build_walls(m, root):
         hw = OPEN_W / 2
         # Exterior wall inside face (the lot GLB has the outer 6 cm of the jamb).
         wall(bm, (-8.4, EXT_IN / 2), (8.4, EXT_IN / 2), holes=[(8.4 - hw, 8.4 + hw, OPEN_H)], t=-EXT_IN)
-        # Entry hall sides and its north shoulders.
-        wall(bm, (HALL[0] - 0.1, EXT_IN), (HALL[0] - 0.1, HALL[3] - 0.1))
-        wall(bm, (HALL[1] + 0.1, EXT_IN), (HALL[1] + 0.1, HALL[3] - 0.1))
-        wall(bm, (HALL[0], HALL[3] - 0.1), (COR[0] - 0.1, HALL[3] - 0.1))
-        wall(bm, (COR[1] + 0.1, HALL[3] - 0.1), (HALL[1], HALL[3] - 0.1))
+        # Entry hall sides and its north shoulders (extended cleanly past the corner for zero plenum seam).
+        wall(bm, (HALL[0] - 0.1, EXT_IN), (HALL[0] - 0.1, HALL[3] - 0.2))
+        wall(bm, (HALL[1] + 0.1, EXT_IN), (HALL[1] + 0.1, HALL[3] - 0.2))
+        wall(bm, (HALL[0] - 0.2, HALL[3] - 0.1), (COR[0] - 0.1, HALL[3] - 0.1))
+        wall(bm, (COR[1] + 0.1, HALL[3] - 0.1), (HALL[1] + 0.2, HALL[3] - 0.1))
         # Corridor walls with their doors and the break room window (sill 1.0 m, head 2.1 m).
         wz0 = HALL[3] - 0.1
         L = wz0 - (COR[3] - 0.1)
@@ -495,8 +1088,12 @@ def build_floor_ceiling(m, root):
     del flo
 
     def ceiling(bm):
+        # Embed every ceiling slab 6 cm into the surrounding CMU wall thickness so no corner light leak can appear.
+        pad = 0.06
         for (x0, x1, z0, z1) in rects:
-            pc.bm_quad(bm, (x0, CEIL, z1), (x1, CEIL, z1), (x1, CEIL, z0), (x0, CEIL, z0), uv_scale=1 / 1.2192)
+            xa, xb = min(x0, x1) - pad, max(x0, x1) + pad
+            za, zb = max(z0, z1) + pad, min(z0, z1) - pad
+            pc.bm_quad(bm, (xa, CEIL, zb), (xb, CEIL, zb), (xb, CEIL, za), (xa, CEIL, za), uv_scale=1 / 1.2192)
 
     ce = pc.bm_obj("plant_int_ceiling", ceiling, [m["ceiling"]], parent=root, smooth_angle=None)
     # Water stains on a few tiles near the exterior wall and the break room.
@@ -506,7 +1103,25 @@ def build_floor_ceiling(m, root):
             s *= 1.0 - 0.35 * np.exp(-((q[:, 0] - sx) ** 2 + (q[:, 2] - sz) ** 2) / (r * r))
         return s
 
-    pc.tint(ce, (1.0, 0.98, 0.95), grime=stains)
+    pc.tint(ce, (1.0, 0.99, 0.96), grime=stains)
+
+    # Satin-white aluminum perimeter wall-angle molding sealing the CMU-to-ceiling junction around vestibule and corridor.
+    def ceil_trim(bm):
+        h_leg = 0.026
+        w_leg = 0.026
+        yt = CEIL - h_leg * 0.5
+        # Vestibule west, east, south, and north shoulder walls
+        for x, nx in ((HALL[0], 1), (HALL[1], -1)):
+            gw.bm_box(bm, (x + nx * (w_leg * 0.5), yt, (HALL[2] + HALL[3]) * 0.5), (w_leg, h_leg, HALL[2] - HALL[3] + 0.02), uv_scale=1.0)
+        gw.bm_box(bm, (0.0, yt, HALL[2] - w_leg * 0.5), (HALL[1] - HALL[0] + 0.02, h_leg, w_leg), uv_scale=1.0)
+        gw.bm_box(bm, ((HALL[0] + COR[0]) * 0.5, yt, HALL[3] + w_leg * 0.5), (COR[0] - HALL[0] + 0.04, h_leg, w_leg), uv_scale=1.0)
+        gw.bm_box(bm, ((COR[1] + HALL[1]) * 0.5, yt, HALL[3] + w_leg * 0.5), (HALL[1] - COR[1] + 0.04, h_leg, w_leg), uv_scale=1.0)
+        # Main corridor west, east, and north end walls
+        for x, nx in ((COR[0], 1), (COR[1], -1)):
+            gw.bm_box(bm, (x + nx * (w_leg * 0.5), yt, (COR[2] + COR[3]) * 0.5), (w_leg, h_leg, COR[2] - COR[3] + 0.02), uv_scale=1.0)
+        gw.bm_box(bm, (0.0, yt, COR[3] + w_leg * 0.5), (COR[1] - COR[0] + 0.02, h_leg, w_leg), uv_scale=1.0)
+
+    pc.bm_obj("plant_int_ceiling_trim", ceil_trim, [m["ceil_trim"]], parent=root, smooth_angle=None)
 
 
 def troffer_spots():
@@ -691,10 +1306,9 @@ def build_bulletin(m, root):
     zc = -2.0
 
     def board(bm):
-        gw.bm_box(bm, (x - 0.012, 1.45, zc), (0.024, 1.0, 1.52), uv_scale=1.0)
+        gw.bm_box(bm, (x - 0.012, 1.45, zc), (0.024, 1.0, 1.52), uv_scale=2.2)
 
-    b = pc.bm_obj("plant_entrance_bulletin_board", board, [m["paint"]], parent=root, smooth_angle=None)
-    pc.tint(b, C["cork"], grime=lambda q: 0.9 + 0.1 * np.sin(q[:, 2] * 13 + q[:, 1] * 7))
+    pc.bm_obj("plant_entrance_bulletin_board", board, [m["cork"]], parent=root, smooth_angle=None)
 
     def trim(bm):
         for dy in (-0.5, 0.5):
@@ -704,67 +1318,90 @@ def build_bulletin(m, root):
 
     tr = pc.bm_obj("plant_entrance_bulletin_trim", trim, [m["steel"]], parent=root, smooth_angle=None)
     pc.tint(tr, C["alum"])
+
+    # Printed notices mapped to the 4 x 2 cells of bulletin_atlas_image() (zero black-bar placeholders).
     notices = [
-        # (z offset, y, w, h, paper, headline, body lines)
-        (-0.52, 1.66, 0.215, 0.28, C["white"], "NOTICE", 9),
-        (-0.24, 1.70, 0.215, 0.28, pc.hexc("#f2e27a"), "OVERTIME SIGN-UP", 12),
-        (0.45, 1.68, 0.215, 0.28, pc.hexc("#f6c7c0"), "UNION HALL", 8),
-        (-0.48, 1.22, 0.215, 0.28, C["white"], "JOB POSTING", 10),
-        (-0.15, 1.24, 0.19, 0.14, pc.hexc("#cfe3f1"), "FOR SALE", 3),
-        (0.18, 1.22, 0.215, 0.28, C["white"], "SECOND SHIFT", 9),
-        (0.52, 1.20, 0.17, 0.22, pc.hexc("#d9f0c9"), "TURKEY RAFFLE", 4),
+        # (z offset, y, w, h, name, atlas_col, atlas_row, tilt_deg)
+        (-0.52, 1.66, 0.215, 0.28, "notice", 0, 0, -1.2),
+        (-0.24, 1.70, 0.215, 0.28, "overtime_sign_up", 1, 0, 0.9),
+        (0.45, 1.68, 0.215, 0.28, "union_hall", 2, 0, -0.8),
+        (-0.48, 1.22, 0.215, 0.28, "job_posting", 3, 0, 1.1),
+        (-0.15, 1.24, 0.19, 0.14, "for_sale", 0, 1, -1.5),
+        (0.18, 1.22, 0.215, 0.28, "second_shift", 1, 1, 0.7),
+        (0.52, 1.20, 0.17, 0.22, "turkey_raffle", 2, 1, -1.0),
     ]
-    bodies = {
-        "NOTICE": ["EFFECTIVE MONDAY OCT 20", "LINE 4 BREAKS MOVE TO", "9:00 / 11:30 / 2:00"],
-        "SAFETY MEETING": ["THURSDAY 2:45 PM", "TRAINING ROOM"],
-        "FOR SALE": ["'88 BASS BOAT", "EXT 214"],
-        "TURKEY RAFFLE": ["$1 A TICKET", "SEE DEB"],
-    }
-    papers, heads, lines = [], [], []
-    for (dz, y, w, h, colr, head, nlines) in notices:
-        z = zc + dz
-        tilt = RNG.normal(0, 1.2)
 
-        def pap(bm, z=z, y=y, w=w, h=h):
-            gw.bm_box(bm, (x - 0.026, y, z), (0.0015, h, w), uv_scale=1.0)
+    def notice_sheet(bm, cy, cz, w, h, col_i, row_i, tilt_deg):
+        """Slightly tilted printed sheet with subtle bottom-corner lift off the corkboard."""
+        uv = bm.loops.layers.uv.verify()
+        ang = math.radians(tilt_deg)
+        ca, sa = math.cos(ang), math.sin(ang)
+        u0, u1 = col_i / 4.0 + 0.002, (col_i + 1) / 4.0 - 0.002
+        # Row 0 is top of image (v in [0.5, 1.0]); row 1 is bottom (v in [0.0, 0.5]).
+        v1 = 1.0 - row_i * 0.5 - 0.002
+        v0 = v1 - 0.5 + 0.004
+        # 2 x 3 grid so the lower corners gently curl 1.8 mm away from the cork.
+        nx_g, ny_g = 3, 4
+        grid = []
+        for j in range(ny_g):
+            tv = j / (ny_g - 1)  # 0 = bottom, 1 = top
+            row_vs = []
+            for i in range(nx_g):
+                tu = i / (nx_g - 1)  # 0 = left (-z), 1 = right (+z)
+                lz = (tu - 0.5) * w
+                ly = (tv - 0.5) * h
+                rz = lz * ca - ly * sa
+                ry = lz * sa + ly * ca
+                curl = 0.0022 * ((1.0 - tv) ** 2) * (0.35 + 0.65 * abs(tu - 0.5) * 2.0)
+                px = x - 0.0258 - curl
+                row_vs.append((bm.verts.new(gw.g2b(px, cy + ry, cz + rz)), u0 + tu * (u1 - u0), v0 + tv * (v1 - v0)))
+            grid.append(row_vs)
+        for j in range(ny_g - 1):
+            for i in range(nx_g - 1):
+                a, b_, c_, d_ = grid[j][i], grid[j][i + 1], grid[j + 1][i + 1], grid[j + 1][i]
+                f = bm.faces.new((a[0], b_[0], c_[0], d_[0]))
+                f.smooth = True
+                for lp, vt in zip(f.loops, (a, b_, c_, d_)):
+                    lp[uv].uv = (vt[1], vt[2])
+                gw.keep_winding(bm, [f])
 
-        p = pc.bm_obj(f"plant_entrance_notice_{head.lower().replace(' ', '_').replace('-', '_')}", pap, [m["paper"]], parent=root, smooth_angle=None)
-        pc.tint(p, colr)
-        papers.append(p)
-        heads.append(pc.text_object(f"_h_{len(heads)}", head, min(0.024, w / max(6, len(head)) * 1.5), m["plastic"], (x - 0.0275, y + h / 2 - 0.045, z), (0, 0, 1),
-                                    (0, 1, 0), depth=0.0003, parent=root, max_width=w * 0.85))
-        body = bodies.get(head)
-        yy = y + h / 2 - 0.075
-        if body:
-            for ln in body:
-                lines.append(pc.text_object(f"_l_{len(lines)}", ln, 0.012, m["plastic"], (x - 0.0275, yy, z), (0, 0, 1), (0, 1, 0),
-                                            depth=0.0002, parent=root, max_width=w * 0.85))
-                yy -= 0.018
-        else:
-            def bars(bm, y0=yy, z=z, w=w, n=nlines):
-                for k in range(n):
-                    ww = w * (0.7 if k % 4 == 3 else 0.82)
-                    gw.bm_box(bm, (x - 0.0275, y0 - k * 0.016, z - (w * 0.82 - ww) / 2), (0.0004, 0.005, ww), uv_scale=1.0)
+    def all_notices(bm):
+        for (dz, y, w, h, _nm, ci, ri, tilt) in notices:
+            notice_sheet(bm, y, zc + dz, w, h, ci, ri, tilt)
 
-            lines.append(pc.bm_obj(f"_b_{len(lines)}", bars, [m["plastic"]], parent=root, smooth_angle=None))
-    pc.tint(join(heads, "plant_entrance_notice_heads", root), C["black"])
+    pc.bm_obj("plant_entrance_notices", all_notices, [m["notices"]], parent=root, smooth_angle=35)
 
     # The story's flyer: letter size, portrait, its own mesh with UVs 0..1 across the face (textured at runtime).
+    fz_hero, fy_hero, fw_hero, fh_hero = zc + 0.07, 1.56, 0.216, 0.279
+
     def flyer(bm):
-        fz, fy, w, h = zc + 0.07, 1.56, 0.216, 0.279
-        xf = x - 0.0275
-        uv_quad(bm, (xf, fy - h / 2, fz - w / 2), (xf, fy - h / 2, fz + w / 2), (xf, fy + h / 2, fz + w / 2), (xf, fy + h / 2, fz - w / 2))
+        xf = x - 0.0278
+        uv_quad(bm, (xf, fy_hero - fh_hero / 2, fz_hero - fw_hero / 2), (xf, fy_hero - fh_hero / 2, fz_hero + fw_hero / 2),
+                (xf, fy_hero + fh_hero / 2, fz_hero + fw_hero / 2), (xf, fy_hero + fh_hero / 2, fz_hero - fw_hero / 2))
 
     fl = pc.bm_obj("plant_entrance_flyer", flyer, [m["paper"]], parent=root, smooth_angle=None)
     pc.tint(fl, C["white"])
-    pc.tint(join(lines, "plant_entrance_notice_text", root), pc.hexc("#3a3a3a"))
+
+    # Realistic lathe-turned red plastic pushpins with brass pin collars on every notice AND the hero ALL-HANDS flyer.
+    def pushpin(bm, px, py, pz):
+        # Brass needle shank & thin collar against paper (mat 1), glossy red flanged pushpin head (mat 0).
+        gw.bm_lathe(bm, (px + 0.002, py, pz), (-1, 0, 0), [
+            (0.0, 0.0), (0.0009, 0.0), (0.0009, 0.0032), (0.0032, 0.0034), (0.0032, 0.0044), (0.0, 0.0044),
+        ], mat=1, segs=12)
+        gw.bm_lathe(bm, (px - 0.0022, py, pz), (-1, 0, 0), [
+            (0.0, 0.0), (0.0056, 0.0), (0.0058, 0.0014), (0.0031, 0.0032), (0.0028, 0.0068),
+            (0.0052, 0.0086), (0.0054, 0.0108), (0.0036, 0.0124), (0.0, 0.0128),
+        ], mat=0, segs=14)
 
     def pins(bm):
-        for (dz, y, w, h, *_rest) in notices:
-            gw.bm_cyl(bm, (x - 0.026, y + h / 2 - 0.012, zc + dz), (x - 0.034, y + h / 2 - 0.012, zc + dz), 0.005, segs=8)
+        for (dz, y, w, h, _nm, _ci, _ri, tilt) in notices:
+            ang = math.radians(tilt)
+            dy_p = h / 2 - 0.014
+            pushpin(bm, x - 0.0258, y + dy_p * math.cos(ang), zc + dz - dy_p * math.sin(ang))
+        # Hero ALL-HANDS MEETING flyer pushpin at top-center matching adjacent flyers.
+        pushpin(bm, x - 0.0278, fy_hero + fh_hero / 2 - 0.015, fz_hero)
 
-    pn = pc.bm_obj("plant_entrance_pins", pins, [m["plastic"]], parent=root, smooth_angle=None)
-    pc.tint(pn, C["red"])
+    pc.bm_obj("plant_entrance_pins", pins, [m["pin_red"], m["brass"]], parent=root, smooth_angle=40)
 
     # Safety counter above the board: white panel, red header, number cards slid into slots.
     def counter(bm):
@@ -789,6 +1426,97 @@ def build_bulletin(m, root):
     pc.tint(join([t2, t3, t4, t5], "plant_entrance_safety_board_text", root), C["black"])
     pc.tint(t1, C["white"])
     t1.name = "plant_entrance_safety_board_title"
+
+
+def trash_can_with_liner(bm, cx, cz):
+    """32-gallon utility trash can (mat 0) with rolled rim lip, handles, ribs, and draped dark charcoal liner bag (mat 1)."""
+    # Molded commercial utility bin with thick rolled rim lip and inner cavity.
+    gw.bm_lathe(bm, (cx, 0.0, cz), (0, 1, 0), [
+        (0.0, 0.0), (0.228, 0.0), (0.236, 0.014), (0.242, 0.040), (0.264, 0.720),
+        (0.270, 0.734), (0.270, 0.752), (0.282, 0.764), (0.288, 0.776), (0.285, 0.788),
+        (0.273, 0.793), (0.261, 0.788), (0.256, 0.765), (0.232, 0.045), (0.0, 0.045),
+    ], mat=0, segs=36, uv_scale=1.5)
+    # Two molded grip handles tucked cleanly below the draped trash liner skirt (no poke-through).
+    for sgn in (-1.0, 1.0):
+        gw.bm_box(bm, (cx + sgn * 0.270, 0.585, cz), (0.026, 0.022, 0.110), mat=0, bevel=0.005, segs=1, uv_scale=1.0)
+        gw.bm_box(bm, (cx + sgn * 0.278, 0.566, cz), (0.016, 0.032, 0.110), mat=0, bevel=0.004, segs=1, uv_scale=1.0)
+    # Subtle vertical reinforcement ribs around the lower skirt of the bin.
+    for k in range(8):
+        a = k * math.pi / 4.0 + 0.2
+        rx0, rz0 = cx + 0.242 * math.cos(a), cz + 0.242 * math.sin(a)
+        rx1, rz1 = cx + 0.255 * math.cos(a), cz + 0.255 * math.sin(a)
+        gw.bm_cyl(bm, (rx0, 0.04, rz0), (rx1, 0.36, rz1), 0.0055, mat=0, segs=6)
+
+    # Draped dark charcoal polyethylene trash liner bag (mat 1) lining the open top, folded over the rolled rim,
+    # and hanging organically down the outside with crinkled waves and a slight side cinch.
+    uv = bm.loops.layers.uv.verify()
+    n_seg = 48
+    # Profile steps: (y_base, r_base, fold_amp, is_skirt_t)
+    # First 4 rings descend into the shadowed bin interior; middle 3 wrap over the rim; last 6 drape down outside.
+    bag_steps = [
+        (0.320, 0.195, 0.018, -1.0),
+        (0.540, 0.228, 0.014, -1.0),
+        (0.735, 0.248, 0.007, -1.0),
+        (0.786, 0.257, 0.003, 0.0),
+        (0.799, 0.274, 0.0025, 0.0),
+        (0.794, 0.292, 0.003, 0.0),
+        (0.774, 0.296, 0.0045, 0.10),
+        (0.746, 0.292, 0.0065, 0.28),
+        (0.714, 0.287, 0.0085, 0.50),
+        (0.680, 0.283, 0.0105, 0.72),
+        (0.646, 0.280, 0.0120, 0.90),
+        (0.622, 0.278, 0.0125, 1.00),
+    ]
+    rings = []
+    v_acc = [0.0]
+    for (y0, r0, _, _), (y1, r1, _, _) in zip(bag_steps[:-1], bag_steps[1:]):
+        v_acc.append(v_acc[-1] + math.hypot(y1 - y0, r1 - r0))
+    for si, (yb, rb, famp, sk_t) in enumerate(bag_steps):
+        ring = []
+        for k in range(n_seg):
+            a = 2.0 * math.pi * k / n_seg
+            # Organic uneven overhang length around the perimeter plus a subtle gathered tuck on one side.
+            hem_wave = (0.032 * math.sin(2.0 * a + 0.8) + 0.020 * math.cos(3.0 * a - 0.5)
+                        + 0.014 * math.sin(5.0 * a + 1.1) - 0.026 * math.exp(-(((a - 2.4) % (2 * math.pi)) - 0.0) ** 2 / 0.22))
+            if sk_t > 0.0:
+                # Extra pinch toward the camera-facing side (+z/-x) for a realistic hand-tucked liner look.
+                cinch = math.exp(-((math.sin((a - 2.35) * 0.5)) ** 2) / 0.06)
+                y = yb - sk_t * (hem_wave - 0.038 * cinch)
+                crinkle = famp * (0.55 * math.sin(7.0 * a + 0.4 + si * 0.15) + 0.45 * math.cos(11.0 * a - 0.9))
+                # Ensure radial clearance outside the tapered bin wall (~0.264..0.288)
+                min_r = 0.272 if y < 0.74 else 0.292
+                r = max(min_r, rb + crinkle + 0.005 * sk_t * cinch)
+            elif sk_t < 0.0:
+                y = yb
+                crinkle = famp * (0.6 * math.sin(6.0 * a + si * 0.5) + 0.4 * math.cos(9.0 * a - si * 0.3))
+                r = rb + crinkle
+            else:
+                y = yb + 0.002 * math.sin(7.0 * a + 0.4)
+                r = rb + famp * math.sin(7.0 * a + 0.4)
+            ring.append(bm.verts.new(gw.g2b(cx + r * math.cos(a), y, cz + r * math.sin(a))))
+        rings.append(ring)
+    # Close deep inside bottom of liner so looking straight into the bin is solid dark polyethylene.
+    ctr_bot = bm.verts.new(gw.g2b(cx, 0.29, cz))
+    for k in range(n_seg):
+        k1 = (k + 1) % n_seg
+        f = bm.faces.new((ctr_bot, rings[0][k], rings[0][k1]))
+        f.material_index = 1
+        f.smooth = True
+        for lp in f.loops:
+            lp[uv].uv = (0.5, 0.5)
+        gw.keep_winding(bm, [f])
+    for ri in range(len(rings) - 1):
+        r0, r1 = rings[ri], rings[ri + 1]
+        v0, v1 = v_acc[ri] * 2.8, v_acc[ri + 1] * 2.8
+        for k in range(n_seg):
+            k1 = (k + 1) % n_seg
+            f = bm.faces.new((r0[k], r0[k1], r1[k1], r1[k]))
+            f.material_index = 1
+            f.smooth = True
+            u0, u1 = (k / n_seg) * 2.6, ((k + 1) / n_seg) * 2.6
+            for lp, (uu, vv) in zip(f.loops, ((u0, v0), (u1, v0), (u1, v1), (u0, v1))):
+                lp[uv].uv = (uu, vv)
+            gw.keep_winding(bm, [f])
 
 
 def build_hall_details(m, root):
@@ -819,34 +1547,118 @@ def build_hall_details(m, root):
                         parent=root)
     pc.tint(pt, C["white"])
 
-    # Fire extinguisher on its hook, east wall, with the red sign above.
+    # Detailed 10 lb ABC fire extinguisher on its wall bracket, east wall, with the red sign above.
     ez = -3.7
+    ex_x, ex_y0, ex_r = HALL[1] - 0.095, 0.92, 0.074
 
-    def ext(bm):
-        x = HALL[1] - 0.09
-        gw.bm_lathe(bm, (x, 0.92, ez), (0, 1, 0), [(0.0, 0.0), (0.07, 0.0), (0.075, 0.03), (0.075, 0.40), (0.05, 0.46), (0.02, 0.48), (0.0, 0.48)], segs=20)
-        gw.bm_tube(bm, [(x + 0.02, 1.38, ez + 0.03), (x + 0.03, 1.3, ez + 0.09), (x + 0.04, 1.05, ez + 0.09)], 0.009, segs=8)
+    def ext_body(bm):
+        gw.bm_lathe(bm, (ex_x, ex_y0, ez), (0, 1, 0), [
+            (0.0, 0.0), (0.068, 0.0), (0.075, 0.008), (0.075, 0.022), (0.074, 0.030),
+            (0.074, 0.385), (0.071, 0.410), (0.058, 0.438), (0.038, 0.458), (0.024, 0.466), (0.0, 0.466),
+        ], mat=0, segs=32)
 
-    e = pc.bm_obj("plant_entrance_extinguisher", ext, [m["paint"]], parent=root, smooth_angle=40)
-    pc.tint(e, C["red"])
+    pc.bm_obj("plant_entrance_extinguisher", ext_body, [m["ext_red"]], parent=root, smooth_angle=40)
 
-    def ehead(bm):
-        x = HALL[1] - 0.09
-        gw.bm_box(bm, (x, 1.43, ez), (0.05, 0.06, 0.1), uv_scale=1.0)
-        gw.bm_box(bm, (x + 0.02, 1.47, ez - 0.03), (0.02, 0.01, 0.12), uv_scale=1.0)
-        gw.bm_box(bm, (HALL[1] - 0.01, 1.3, ez), (0.02, 0.12, 0.06), uv_scale=1.0)
+    def ext_head_and_hose(bm):
+        # mat 0: brass, mat 1: matte black rubber/hose/horn, mat 2: steel (tinted dark/chrome)
+        # Brass neck collar, hexagonal valve body, and hose outlet fitting
+        gw.bm_lathe(bm, (ex_x, ex_y0 + 0.465, ez), (0, 1, 0), [
+            (0.0, 0.0), (0.025, 0.0), (0.025, 0.022), (0.019, 0.026), (0.019, 0.060), (0.014, 0.066), (0.0, 0.066),
+        ], mat=0, segs=18)
+        gw.bm_box(bm, (ex_x, ex_y0 + 0.506, ez), (0.044, 0.042, 0.046), mat=0, bevel=0.004, segs=1, uv_scale=1.0)
+        # Lower carry handle & raised upper squeeze lever extending toward the wall/corridor (-z)
+        gw.bm_box(bm, (ex_x + 0.004, ex_y0 + 0.514, ez + 0.056), (0.022, 0.009, 0.110), mat=0, bevel=0.002, segs=1,
+                  rot=Matrix.Rotation(math.radians(-6), 3, "X"), uv_scale=1.0)
+        gw.bm_box(bm, (ex_x + 0.004, ex_y0 + 0.544, ez + 0.052), (0.020, 0.008, 0.108), mat=0, bevel=0.002, segs=1,
+                  rot=Matrix.Rotation(math.radians(16), 3, "X"), uv_scale=1.0)
+        # Safety pull pin + circular finger ring (mat 2 bright steel, visible on +z/-x side)
+        gw.bm_cyl(bm, (ex_x - 0.022, ex_y0 + 0.526, ez + 0.014), (ex_x + 0.022, ex_y0 + 0.526, ez + 0.014), 0.0022, mat=2, segs=8)
+        pin_ring = [(ex_x - 0.026, ex_y0 + 0.526 + 0.015 * math.sin(2 * math.pi * i / 14),
+                     ez + 0.028 + 0.015 * math.cos(2 * math.pi * i / 14)) for i in range(15)]
+        gw.bm_tube(bm, pin_ring, 0.0020, mat=2, segs=6)
+        # Round brass pressure gauge bezel aimed toward the vestibule entry camera (-x, +z)
+        g_dir = Vector((-0.72, 0.0, 0.69)).normalized()
+        gp0 = (ex_x + g_dir.x * 0.020, ex_y0 + 0.508, ez + g_dir.z * 0.020)
+        gp1 = (ex_x + g_dir.x * 0.036, ex_y0 + 0.508, ez + g_dir.z * 0.036)
+        gw.bm_cyl(bm, gp0, gp1, 0.0175, mat=0, segs=22)
+        # Flexible black rubber discharge hose looping cleanly down the corridor-facing (-x, -z) silhouette
+        hose_ctrl = [
+            (ex_x - 0.010, ex_y0 + 0.496, ez - 0.020),
+            (ex_x - 0.028, ex_y0 + 0.492, ez - 0.056),
+            (ex_x - 0.044, ex_y0 + 0.460, ez - 0.088),
+            (ex_x - 0.052, ex_y0 + 0.395, ez - 0.098),
+            (ex_x - 0.054, ex_y0 + 0.310, ez - 0.096),
+            (ex_x - 0.050, ex_y0 + 0.220, ez - 0.090),
+            (ex_x - 0.046, ex_y0 + 0.155, ez - 0.084),
+        ]
+        # Brass ferrule at hose valve connection + smooth black rubber hose
+        gw.bm_cyl(bm, (ex_x - 0.006, ex_y0 + 0.498, ez - 0.012), (ex_x - 0.018, ex_y0 + 0.495, ez - 0.038), 0.010, mat=0, segs=12)
+        gw.bm_tube(bm, hose_ctrl, 0.0085, mat=1, segs=12)
+        # Flared conical discharge horn nozzle at the bottom of the hose (recessed dark bore)
+        hx, hz = ex_x - 0.046, ez - 0.084
+        gw.bm_lathe(bm, (hx, ex_y0 + 0.155, hz), (0, -1, 0), [
+            (0.0, 0.0), (0.010, 0.0), (0.011, 0.018), (0.013, 0.042), (0.024, 0.115),
+            (0.026, 0.122), (0.022, 0.122), (0.011, 0.045), (0.0, 0.045),
+        ], mat=1, segs=18)
+        # Lower retaining strap clip placed cleanly BELOW the white ABC label
+        clip_pts = [(ex_x + (ex_r + 0.003) * math.cos(2 * math.pi * i / 32), ex_y0 + 0.088,
+                     ez + (ex_r + 0.003) * math.sin(2 * math.pi * i / 32)) for i in range(33)]
+        gw.bm_tube(bm, clip_pts, 0.0035, mat=1, segs=6)
+        gw.bm_box(bm, (ex_x - 0.042, ex_y0 + 0.088, ez - 0.078), (0.024, 0.020, 0.024), mat=1, uv_scale=1.0)
+        # Wall mounting bracket backplate + upper cradle strap cleanly ABOVE the white ABC label
+        gw.bm_box(bm, (HALL[1] - 0.006, ex_y0 + 0.34, ez), (0.012, 0.28, 0.064), mat=1, uv_scale=1.0)
+        gw.bm_box(bm, (ex_x + ex_r + 0.006, ex_y0 + 0.345, ez), (0.022, 0.030, 0.036), mat=1, uv_scale=1.0)
+        band_pts = [(ex_x + (ex_r + 0.003) * math.cos(2 * math.pi * i / 32), ex_y0 + 0.345,
+                     ez + (ex_r + 0.003) * math.sin(2 * math.pi * i / 32)) for i in range(33)]
+        gw.bm_tube(bm, band_pts, 0.004, mat=1, segs=6)
 
-    eh = pc.bm_obj("plant_entrance_extinguisher_head", ehead, [m["steel"]], parent=root, smooth_angle=None)
-    pc.tint(eh, C["black"])
+    eh = pc.bm_obj("plant_entrance_extinguisher_head", ext_head_and_hose, [m["brass"], m["rubber_black"], m["steel"]], parent=root, smooth_angle=40)
+    pc.tint(eh, C["stainless"])
+
+    # Crisp white ABC instructional label wrapped onto cylinder + tiny pressure gauge dial face (extinguisher_label.webp).
+    def ext_label_mesh(bm):
+        uv = bm.loops.layers.uv.verify()
+        lr, ly0, ly1, n_seg = ex_r + 0.0010, ex_y0 + 0.112, ex_y0 + 0.324, 20
+        th_center = 0.72 * math.pi  # ~130 deg: faces directly toward the vestibule entry camera (-x, +z)
+        half_span = 1.08
+        cols = []
+        for i in range(n_seg + 1):
+            t = i / n_seg
+            th = th_center + half_span - 2.0 * half_span * t
+            cols.append((t, bm.verts.new(gw.g2b(ex_x + lr * math.cos(th), ly0, ez + lr * math.sin(th))),
+                         bm.verts.new(gw.g2b(ex_x + lr * math.cos(th), ly1, ez + lr * math.sin(th)))))
+        # Leave 10 px margin above the bottom-left gauge cell so bilinear filtering never bleeds the gauge rim.
+        v_lo, v_hi = 138.0 / 768.0, 0.996
+        for (t0, b0, t0v), (t1, b1, t1v) in zip(cols, cols[1:]):
+            f = bm.faces.new((b0, b1, t1v, t0v))
+            f.smooth = True
+            for lp, uvp in zip(f.loops, ((t0, v_lo), (t1, v_lo), (t1, v_hi), (t0, v_hi))):
+                lp[uv].uv = uvp
+            gw.keep_winding(bm, [f])
+        # Tiny round pressure gauge dial seated inside the brass gauge bezel
+        g_dir = Vector((-0.72, 0.0, 0.69)).normalized()
+        g_right = Vector((g_dir.z, 0.0, -g_dir.x)).normalized()  # viewer right when facing -g_dir
+        gc_p = Vector((ex_x + g_dir.x * 0.0366, ex_y0 + 0.508, ez + g_dir.z * 0.0366))
+        g_rad = 0.0148
+        ctr = bm.verts.new(gw.g2b(*gc_p))
+        ring = []
+        for i in range(20):
+            th = 2.0 * math.pi * i / 20
+            pt = gc_p + g_right * (g_rad * math.cos(th)) + Vector((0.0, g_rad * math.sin(th), 0.0))
+            ring.append((th, bm.verts.new(gw.g2b(*pt))))
+        for (th0, v0), (th1, v1) in zip(ring, ring[1:] + ring[:1]):
+            f = bm.faces.new((ctr, v0, v1))
+            for lp, (du, dv) in zip(f.loops, ((0.0, 0.0), (math.cos(th0), math.sin(th0)), (math.cos(th1), math.sin(th1)))):
+                lp[uv].uv = (0.125 + 0.109 * du, 64.0 / 768.0 + 0.0729 * dv)
+            gw.keep_winding(bm, [f])
+
+    pc.bm_obj("plant_entrance_extinguisher_label", ext_label_mesh, [m["ext_label"]], parent=root, smooth_angle=None)
     sign_plate(m, "plant_entrance_extinguisher_sign", (HALL[1] - 0.003, 1.95, ez), (-1, 0), 0.22, 0.3, C["red"], ["FIRE", "EXTINGUISHER"], C["white"], root,
                sizes=[0.04, 0.026])
 
-    # A 32 gal trash can by the hall corner.
-    def can(bm):
-        gw.bm_lathe(bm, (1.55, 0.0, -3.75), (0, 1, 0), [(0.0, 0.0), (0.24, 0.0), (0.27, 0.76), (0.285, 0.77), (0.285, 0.79), (0.26, 0.79), (0.24, 0.02)], segs=24)
-
-    cn = pc.bm_obj("plant_entrance_trash_can", can, [m["plastic"]], parent=root, smooth_angle=40)
-    pc.tint(cn, C["steel_gray"])
+    # A 32 gal commercial utility trash can with rolled rim lip, handles, and draped dark charcoal liner bag.
+    pc.bm_obj("plant_entrance_trash_can", lambda bm: trash_can_with_liner(bm, 1.55, -3.75),
+              [m["trash_bin"], m["liner_bag"]], parent=root, smooth_angle=45)
 
     # Thermostat and light switch.
     def small(bm):
@@ -1228,6 +2040,283 @@ def build_locker_corridor(m, root):
         sign_plate(m, name, pos, normal, 0.2, 0.2, C["red"], ["FIRE", "EXTINGUISHER"], C["white"], root, sizes=[0.03, 0.022])
 
 
+def locker_work_shirt(bm, x, zw, y_top):
+    """Roger's hanging cotton-twill button-up work shirt inside locker 1147: natural flat-hanging cloth drape,
+    open V-neck with folded pointed shirt collar flaps, center button placket with buttons, and two stitched
+    mitered chest pockets with buttoned flaps. mat 0: work_twill, mat 1: shirt_button."""
+    uv = bm.loops.layers.uv.verify()
+    uv_s = 5.5
+    n_ring = 36
+
+    def torso_pt(a, d, hw, zf, zb, fold_amp):
+        ca, sa = math.cos(a), math.sin(a)
+        front_w = max(0.0, sa)
+        back_w = max(0.0, -sa)
+        # Soft vertical gravity pleats across front and lower body; back rests flatter against the locker wall.
+        pleat = fold_amp * (
+            0.55 * math.sin(4.0 * a + 0.5) + 0.30 * math.cos(6.0 * a - 0.8) + 0.15 * math.sin(9.0 * a + 0.2)
+        ) * (0.20 + 0.80 * front_w)
+        # Flatter, realistic hanging-shirt cross-section (wide X, slim Z) rather than a round bottle.
+        xx = x + ca * (hw + pleat * 0.35)
+        z_mid = zw + 0.5 * (zf + zb)
+        z_half = 0.5 * (zf - zb)
+        # Front curves softly across chest; back stays flat against the steel back wall.
+        shape_z = sa * z_half * (1.0 - 0.22 * ca * ca) if sa >= 0 else sa * z_half * 0.65
+        zz = max(z_mid + shape_z + pleat * (0.85 * front_w - 0.18 * back_w), zw + 0.008)
+        # Open V-neck scoop at the front top (d < 0.10) so it reads as an open-collar shirt, not a capped bottle.
+        v_dip = 0.0
+        if d < 0.095 and front_w > 0.35:
+            neck_w = math.exp(-((ca / 0.32) ** 2))
+            v_dip = 0.062 * neck_w * max(0.0, 1.0 - d / 0.095)
+        return (xx, y_top - d - v_dip, zz)
+
+    # Profile from neckband down to lower shirt hem (natural hanger-shoulder slope inside 0.27 m locker).
+    prof = [
+        # (d, hw, zf, zb, fold_amp)
+        (0.000, 0.044, 0.048, 0.016, 0.000),   # top neckband resting on locker peg
+        (0.022, 0.080, 0.064, 0.015, 0.001),   # upper shoulder yoke
+        (0.056, 0.112, 0.075, 0.014, 0.0025),  # crisp hanger shoulders
+        (0.118, 0.114, 0.082, 0.013, 0.0045),  # upper chest
+        (0.210, 0.112, 0.084, 0.013, 0.0065),  # chest / pocket level
+        (0.320, 0.108, 0.080, 0.013, 0.0090),  # mid torso
+        (0.435, 0.108, 0.078, 0.014, 0.0110),  # lower waist
+        (0.555, 0.112, 0.076, 0.014, 0.0125),  # hip / shirttail drape
+        (0.625, 0.114, 0.074, 0.015, 0.0130),  # bottom shirttail hem
+        (0.605, 0.102, 0.060, 0.022, 0.0050),  # tucked-in inner hem lip
+    ]
+    rings = []
+    for (d, hw, zf, zb, fold_amp) in prof:
+        ring = []
+        for k in range(n_ring):
+            a = 2.0 * math.pi * k / n_ring
+            ring.append(bm.verts.new(gw.g2b(*torso_pt(a, d, hw, zf, zb, fold_amp))))
+        rings.append(ring)
+
+    def add_uv_loft(rlist, mat_i=0, cap_bot=False, wrap=True):
+        n = len(rlist[0])
+        segs = n if wrap else n - 1
+        for ri, (r0, r1) in enumerate(zip(rlist[:-1], rlist[1:])):
+            for k in range(segs):
+                k1 = (k + 1) % n
+                try:
+                    f = bm.faces.new((r0[k], r0[k1], r1[k1], r1[k]))
+                    f.material_index = mat_i
+                    f.smooth = True
+                    for lp in f.loops:
+                        co = lp.vert.co
+                        lp[uv].uv = ((co.x - x) * uv_s, (co.z - y_top) * uv_s)
+                except ValueError:
+                    pass
+        if cap_bot:
+            try:
+                f = bm.faces.new(rlist[-1])
+                f.material_index = mat_i
+            except ValueError:
+                pass
+
+    add_uv_loft(rings, mat_i=0, cap_bot=True, wrap=True)
+    # Dark recessed inner neck lining descending inside the open V-neck so no hollow gap shows through.
+    inner_neck = []
+    for (d_n, hw_n, zf_n, zb_n) in ((0.006, 0.039, 0.044, 0.018), (0.095, 0.048, 0.052, 0.016)):
+        nr = []
+        for k in range(n_ring):
+            a = 2.0 * math.pi * k / n_ring
+            p = torso_pt(a, d_n, hw_n, zf_n, zb_n, 0.0)
+            nr.append(bm.verts.new(gw.g2b(p[0], p[1], max(p[2] - 0.005, zw + 0.010))))
+        inner_neck.append(nr)
+    add_uv_loft([rings[0], inner_neck[0], inner_neck[1]], mat_i=0, cap_bot=True, wrap=True)
+
+    # Folded two-piece pointed work-shirt collar: thickened left & right folded collar lapels standing cleanly
+    # proud over the upper chest to frame the open V-neck unmistakably.
+    for sgn in (-1.0, 1.0):
+        # Sweep from back center (ang = -pi/2) around side of neck to pointed front lapel tip (ang = pi/2 - sgn * 0.26)
+        c_steps = 10
+        outer_top, outer_bot, inner_top, inner_bot = [], [], [], []
+        for k in range(c_steps + 1):
+            t = k / c_steps  # 0 = back center, 1 = front pointed collar tip
+            ang = -0.5 * math.pi + sgn * t * (0.88 * math.pi)
+            ca, sa = math.cos(ang), math.sin(ang)
+            front_w = max(0.0, sa)
+            # Collar widens into distinct pointed front lapels folding forward & down over the upper chest.
+            col_drop = 0.038 + 0.056 * (t ** 1.6)
+            y_fold = y_top - 0.002 - 0.020 * (t ** 1.7)
+            rx_t = 0.048 + 0.010 * front_w
+            rx_b = 0.070 + 0.028 * math.sin(t * math.pi * 0.72)
+            z_t = zw + 0.032 + 0.028 * sa
+            z_b = zw + 0.038 + 0.052 * sa + 0.018 * (t ** 1.8)
+            tip_x = x + ca * rx_b * (1.0 - 0.22 * (t ** 4))
+            outer_top.append(bm.verts.new(gw.g2b(x + ca * rx_t, y_fold, max(z_t + 0.004, zw + 0.016))))
+            outer_bot.append(bm.verts.new(gw.g2b(tip_x, y_fold - col_drop, max(z_b + 0.006, zw + 0.015))))
+            inner_top.append(bm.verts.new(gw.g2b(x + ca * (rx_t - 0.004), y_fold - 0.002, max(z_t - 0.002, zw + 0.014))))
+            inner_bot.append(bm.verts.new(gw.g2b(tip_x - sgn * 0.003, y_fold - col_drop + 0.002, max(z_b - 0.003, zw + 0.013))))
+        for k in range(c_steps):
+            quads = [
+                (outer_top[k], outer_top[k + 1], outer_bot[k + 1], outer_bot[k]) if sgn > 0 else (outer_top[k + 1], outer_top[k], outer_bot[k], outer_bot[k + 1]),
+                (inner_top[k + 1], inner_top[k], inner_bot[k], inner_bot[k + 1]) if sgn > 0 else (inner_top[k], inner_top[k + 1], inner_bot[k + 1], inner_bot[k]),
+                (inner_top[k], inner_top[k + 1], outer_top[k + 1], outer_top[k]) if sgn > 0 else (inner_top[k + 1], inner_top[k], outer_top[k], outer_top[k + 1]),
+                (outer_bot[k], outer_bot[k + 1], inner_bot[k + 1], inner_bot[k]) if sgn > 0 else (outer_bot[k + 1], outer_bot[k], inner_bot[k], inner_bot[k + 1]),
+            ]
+            for qv in quads:
+                try:
+                    f = bm.faces.new(qv)
+                    f.material_index = 0
+                    f.smooth = True
+                    for lp in f.loops:
+                        co = lp.vert.co
+                        lp[uv].uv = ((co.x - x) * uv_s, (co.z - y_top) * uv_s)
+                except ValueError:
+                    pass
+        # Cap the pointed front collar tip edge
+        try:
+            f = bm.faces.new((outer_top[-1], inner_top[-1], inner_bot[-1], outer_bot[-1]))
+            f.material_index = 0
+        except ValueError:
+            pass
+
+    # Softly draped sleeves compressed naturally inside the narrow locker walls (clear of x +/- 0.136).
+    n_sl = 14
+    sl_prof = [
+        # (x_off, d, z_c, rx, rz, fold)
+        (0.086, 0.075, 0.044, 0.020, 0.024, 0.000),
+        (0.106, 0.118, 0.046, 0.023, 0.032, 0.002),
+        (0.112, 0.210, 0.048, 0.021, 0.033, 0.004),
+        (0.110, 0.330, 0.051, 0.020, 0.031, 0.005),
+        (0.105, 0.455, 0.052, 0.019, 0.029, 0.004),
+        (0.098, 0.545, 0.052, 0.018, 0.026, 0.003),
+        (0.098, 0.525, 0.052, 0.012, 0.018, 0.001),
+    ]
+    for sgn in (-1.0, 1.0):
+        s_rings = []
+        for (xo, do, zc_s, rx_s, rz_s, famp) in sl_prof:
+            sr = []
+            for k in range(n_sl):
+                a = 2.0 * math.pi * k / n_sl
+                ca, sa = math.cos(a), math.sin(a)
+                pl = famp * math.sin(3.0 * a + sgn * 0.7)
+                sx = x + sgn * xo + ca * (rx_s + pl * 0.4)
+                sz = max(zw + zc_s + sa * (rz_s + pl * 0.6), zw + 0.010)
+                sr.append(bm.verts.new(gw.g2b(sx, y_top - do, sz)))
+            s_rings.append(sr)
+        add_uv_loft(s_rings, mat_i=0, cap_bot=True, wrap=True)
+
+    # Front center folded button placket (2.4 cm wide) conforming snugly to the front torso drape.
+    def front_z_at(lx, d):
+        """Interpolate approximate front torso surface Z at offset lx and drop d."""
+        # Find nearest profile bracket
+        for (d0, hw0, zf0, zb0, fa0), (d1, hw1, zf1, zb1, fa1) in zip(prof[:-2], prof[1:-1]):
+            if d0 <= d <= d1:
+                u = (d - d0) / max(d1 - d0, 1e-6)
+                hw = hw0 + u * (hw1 - hw0)
+                zf = zf0 + u * (zf1 - zf0)
+                zb = zb0 + u * (zb1 - zb0)
+                fa = fa0 + u * (fa1 - fa0)
+                ca = max(-0.95, min(0.95, lx / max(hw, 0.03)))
+                sa = math.sqrt(max(0.0, 1.0 - ca * ca))
+                a = math.atan2(sa, ca)
+                return torso_pt(a, d, hw, zf, zb, fa)[2]
+        return zw + 0.080
+
+    pl_ds = [0.088, 0.140, 0.215, 0.300, 0.390, 0.480, 0.570, 0.618]
+    pl_w = 0.0125
+    pl_out_l, pl_out_r, pl_in_l, pl_in_r = [], [], [], []
+    for d in pl_ds:
+        zl = front_z_at(-pl_w, d)
+        zr = front_z_at(pl_w, d)
+        pl_out_l.append(bm.verts.new(gw.g2b(x - pl_w, y_top - d, zl + 0.0032)))
+        pl_out_r.append(bm.verts.new(gw.g2b(x + pl_w, y_top - d, zr + 0.0032)))
+        pl_in_l.append(bm.verts.new(gw.g2b(x - pl_w - 0.001, y_top - d, zl - 0.0005)))
+        pl_in_r.append(bm.verts.new(gw.g2b(x + pl_w + 0.001, y_top - d, zr - 0.0005)))
+    for k in range(len(pl_ds) - 1):
+        for qv in (
+            (pl_out_l[k], pl_out_l[k + 1], pl_out_r[k + 1], pl_out_r[k]),
+            (pl_in_l[k], pl_in_l[k + 1], pl_out_l[k + 1], pl_out_l[k]),
+            (pl_out_r[k], pl_out_r[k + 1], pl_in_r[k + 1], pl_in_r[k]),
+        ):
+            try:
+                f = bm.faces.new(qv)
+                f.material_index = 0
+                f.smooth = False
+                for lp in f.loops:
+                    co = lp.vert.co
+                    lp[uv].uv = ((co.x - x) * uv_s, (co.z - y_top) * uv_s)
+            except ValueError:
+                pass
+
+    # Five round shirt buttons stitched down the center placket (mat 1).
+    for d_btn in (0.125, 0.220, 0.315, 0.410, 0.505):
+        zb_p = front_z_at(0.0, d_btn) + 0.0034
+        gw.bm_cyl(bm, (x, y_top - d_btn, zb_p), (x, y_top - d_btn, zb_p + 0.0024), 0.0054, mat=1, segs=12)
+
+    # Two tailored contoured chest work-shirt pockets with mitered bottom corners, pointed flaps, and flap buttons.
+    for sgn in (-1.0, 1.0):
+        pcx = sgn * 0.056
+        pw_h = 0.032
+        d_top, d_mid, d_bot = 0.196, 0.268, 0.284
+        # Thin contoured pocket patch (3 mm proud, following the exact front chest surface)
+        p_ring_in, p_ring_out = [], []
+        poly_2d = [
+            (pcx - pw_h, d_top), (pcx + pw_h, d_top),
+            (pcx + pw_h, d_mid), (pcx + pw_h * 0.68, d_bot),
+            (pcx - pw_h * 0.68, d_bot), (pcx - pw_h, d_mid),
+        ]
+        for (lx, ld) in poly_2d:
+            zf_p = front_z_at(lx, ld)
+            p_ring_in.append(bm.verts.new(gw.g2b(x + lx, y_top - ld, zf_p - 0.0005)))
+            p_ring_out.append(bm.verts.new(gw.g2b(x + lx, y_top - ld, zf_p + 0.0032)))
+        try:
+            f = bm.faces.new(list(reversed(p_ring_out)))
+            f.material_index = 0
+            for lp in f.loops:
+                co = lp.vert.co
+                lp[uv].uv = ((co.x - x) * uv_s, (co.z - y_top) * uv_s)
+        except ValueError:
+            pass
+        n_p = len(poly_2d)
+        for k in range(n_p):
+            k1 = (k + 1) % n_p
+            try:
+                f = bm.faces.new((p_ring_in[k], p_ring_out[k], p_ring_out[k1], p_ring_in[k1]))
+                f.material_index = 0
+            except ValueError:
+                pass
+        # Pointed buttoned pocket flap overlapping top of pocket (1.8 mm proud of pocket body)
+        flap_2d = [
+            (pcx - pw_h - 0.002, d_top - 0.003), (pcx + pw_h + 0.002, d_top - 0.003),
+            (pcx + pw_h + 0.002, d_top + 0.020), (pcx, d_top + 0.029),
+            (pcx - pw_h - 0.002, d_top + 0.020),
+        ]
+        f_in, f_out = [], []
+        for (lx, ld) in flap_2d:
+            zf_p = front_z_at(lx, ld)
+            f_in.append(bm.verts.new(gw.g2b(x + lx, y_top - ld, zf_p + 0.0028)))
+            f_out.append(bm.verts.new(gw.g2b(x + lx, y_top - ld, zf_p + 0.0052)))
+        try:
+            f = bm.faces.new(list(reversed(f_out)))
+            f.material_index = 0
+            for lp in f.loops:
+                co = lp.vert.co
+                lp[uv].uv = ((co.x - x) * uv_s, (co.z - y_top) * uv_s)
+        except ValueError:
+            pass
+        nf = len(flap_2d)
+        for k in range(nf):
+            k1 = (k + 1) % nf
+            try:
+                f = bm.faces.new((f_in[k], f_out[k], f_out[k1], f_in[k1]))
+                f.material_index = 0
+            except ValueError:
+                pass
+        # Small pocket-flap button (mat 1)
+        zb_fb = front_z_at(pcx, d_top + 0.017) + 0.0054
+        gw.bm_cyl(bm, (x + pcx, y_top - (d_top + 0.017), zb_fb), (x + pcx, y_top - (d_top + 0.017), zb_fb + 0.0020), 0.0046, mat=1, segs=10)
+        # Subtle stitched pen-slot seam ridge on left chest pocket
+        if sgn < 0:
+            px_pen = pcx + pw_h * 0.42
+            zf_pt = front_z_at(px_pen, d_top + 0.024) + 0.0036
+            zf_pb = front_z_at(px_pen, d_bot - 0.003) + 0.0036
+            gw.bm_cyl(bm, (x + px_pen, y_top - (d_top + 0.024), zf_pt), (x + px_pen, y_top - (d_bot - 0.003), zf_pb), 0.0009, mat=0, segs=4)
+
+
 def garments(bm, items, zw, y_top, sw=1.0):
     """Work clothes hung on wall pegs facing +z at zw: continuous one-piece draped coveralls (connected yoke,
     collar, chest pockets, placket, cinched waist, bifurcated trouser legs, smoothly blended sleeves) and shop
@@ -1592,21 +2681,105 @@ def build_locker_room(m, root):
         o.parent = piv
         o.matrix_world = mw
 
-    # Inside: the green steel thermos and a 4 x 6 photo on the shelf, his work shirt on the hook, boots on the floor.
+    # Inside: classic green hammer-tone thermos, warm 1990s family snapshot taped to the back wall,
+    # matte cotton-twill work shirt on the hook, and steel-toe work boots on the floor.
     zmid = rzf - LK_D / 2
 
     def thermos(bm):
-        gw.bm_lathe(bm, (rx + 0.07, SHELF_Y, zmid), (0, 1, 0),
-                    [(0.0, 0.0), (0.042, 0.0), (0.045, 0.01), (0.045, 0.25), (0.036, 0.27), (0.036, 0.31), (0.0, 0.31)], segs=20)
+        # mat 0: green hammer-tone enamel, mat 1: brushed stainless steel, mat 2: matte black plastic collar/handle
+        tx, ty0, tz = rx + 0.072, SHELF_Y, zmid
+        # Brushed stainless bottom foot ring
+        gw.bm_lathe(bm, (tx, ty0, tz), (0, 1, 0), [
+            (0.0, 0.0), (0.041, 0.0), (0.0445, 0.004), (0.0445, 0.015), (0.0435, 0.017),
+        ], mat=1, segs=28, uv_scale=4.0)
+        # Green hammer-tone main vacuum flask body with subtle rolled bead grooves and curved shoulder
+        gw.bm_lathe(bm, (tx, ty0, tz), (0, 1, 0), [
+            (0.0435, 0.016), (0.0450, 0.022), (0.0450, 0.032), (0.0442, 0.035), (0.0442, 0.194),
+            (0.0450, 0.198), (0.0450, 0.207), (0.0435, 0.214), (0.0405, 0.226), (0.0365, 0.238), (0.0355, 0.244),
+        ], mat=0, segs=28, uv_scale=3.8)
+        # Black ribbed plastic threaded collar ring
+        gw.bm_lathe(bm, (tx, ty0, tz), (0, 1, 0), [
+            (0.0355, 0.242), (0.0382, 0.245), (0.0382, 0.251), (0.0368, 0.253), (0.0382, 0.255),
+            (0.0382, 0.262), (0.0360, 0.264),
+        ], mat=2, segs=28, uv_scale=3.0)
+        # Brushed stainless steel screw-on insulated cup cap
+        gw.bm_lathe(bm, (tx, ty0, tz), (0, 1, 0), [
+            (0.0360, 0.262), (0.0394, 0.265), (0.0396, 0.270), (0.0390, 0.273), (0.0382, 0.314),
+            (0.0358, 0.321), (0.0300, 0.3245), (0.0, 0.3255),
+        ], mat=1, segs=28, uv_scale=4.0)
+        # Two stainless steel retaining bands clamping the molded side handle to the thermos body
+        for yb in (0.068, 0.180):
+            gw.bm_lathe(bm, (tx, ty0 + yb, tz), (0, 1, 0), [
+                (0.0442, -0.005), (0.0460, -0.004), (0.0460, 0.004), (0.0442, 0.005),
+            ], mat=1, segs=28, uv_scale=4.0)
+        # Molded black heavy-duty D-handle facing forward-left (+z, -x) so it reads clearly in the open locker
+        hang = math.radians(122)  # cos ~ -0.53 (left), sin ~ +0.85 (forward toward aisle)
+        hx_u, hz_u = math.cos(hang), math.sin(hang)
+        h_pts = [
+            (tx + hx_u * 0.043, ty0 + 0.180, tz + hz_u * 0.043),
+            (tx + hx_u * 0.064, ty0 + 0.178, tz + hz_u * 0.064),
+            (tx + hx_u * 0.074, ty0 + 0.168, tz + hz_u * 0.074),
+            (tx + hx_u * 0.076, ty0 + 0.124, tz + hz_u * 0.076),
+            (tx + hx_u * 0.074, ty0 + 0.080, tz + hz_u * 0.074),
+            (tx + hx_u * 0.064, ty0 + 0.070, tz + hz_u * 0.064),
+            (tx + hx_u * 0.043, ty0 + 0.068, tz + hz_u * 0.043),
+        ]
+        gw.bm_tube(bm, h_pts, 0.0072, mat=2, segs=10)
+        # Molded mounting brackets joining the handle arms to the steel bands
+        for yb in (0.068, 0.180):
+            gw.bm_box(bm, (tx + hx_u * 0.050, ty0 + yb, tz + hz_u * 0.050), (0.016, 0.018, 0.016), mat=2,
+                      bevel=0.003, segs=1, rot=Matrix.Rotation(-hang, 3, "Z"), uv_scale=1.0)
 
-    th = pc.bm_obj("plant_entrance_locker_thermos", thermos, [m["paint"]], parent=root, smooth_angle=40)
-    pc.tint(th, pc.hexc("#2f5a3c"), grime=lambda q: 0.85 + 0.15 * np.sin(q[:, 1] * 60.0))
-    ph = pc.bm_obj("plant_entrance_locker_photo", lambda bm: fquad(bm, rx - 0.11, rx + 0.0, SHELF_Y + 0.06, SHELF_Y + 0.21, rzf - LK_D + 0.022, 1),
-                   [m["paper"]], parent=root, smooth_angle=None)
-    pc.tint(ph, pc.hexc("#c8b9a0"))
-    sh = pc.bm_obj("plant_entrance_locker_clothes", lambda bm: garments(bm, [(rx, "jacket", 0.5)], rzf - LK_D + 0.025, SHELF_Y - 0.06, sw=0.55),
-                   [m["paint"]], parent=root, smooth_angle=40)
-    pc.tint(sh, pc.hexc("#5d6b78"))
+    pc.bm_obj("plant_entrance_locker_thermos", thermos, [m["thermos_green"], m["thermos_steel"], m["thermos_black"]], parent=root, smooth_angle=42)
+
+    def locker_photo_with_tape(bm):
+        # Landscape 4x6 snapshot of Roger's family on the porch, tilted slightly, held by translucent masking tape corners.
+        pcx, pcy, pz = rx - 0.056, SHELF_Y + 0.132, rzf - LK_D + 0.0218
+        pw, ph_h = 0.134, 0.100
+        ang = math.radians(-2.2)
+        ca, sa = math.cos(ang), math.sin(ang)
+
+        def pt(lx, ly, dz=0.0):
+            return (pcx + lx * ca - ly * sa, pcy + lx * sa + ly * ca, pz + dz)
+
+        # Photo face (mat 0) with clean 0..1 UVs
+        f = uv_quad(bm, pt(-pw * 0.5, -ph_h * 0.5), pt(pw * 0.5, -ph_h * 0.5),
+                    pt(pw * 0.5, ph_h * 0.5), pt(-pw * 0.5, ph_h * 0.5))
+        f.material_index = 0
+        # Translucent diagonal crepe masking-tape strips across all 4 corners (mat 1)
+        for (sx, sy, tang) in ((-1, 1, 42), (1, 1, -44), (-1, -1, -46), (1, -1, 40)):
+            tcx, tcy = sx * (pw * 0.46), sy * (ph_h * 0.44)
+            ta = math.radians(tang)
+            cta, sta = math.cos(ta), math.sin(ta)
+            tw, th_t = 0.032, 0.011
+
+            def tpt(u, v):
+                lx = tcx + u * cta - v * sta
+                ly = tcy + u * sta + v * cta
+                return pt(lx, ly, dz=0.0011)
+
+            ft = uv_quad(bm, tpt(-tw * 0.5, -th_t * 0.5), tpt(tw * 0.5, -th_t * 0.5),
+                         tpt(tw * 0.5, th_t * 0.5), tpt(-tw * 0.5, th_t * 0.5))
+            ft.material_index = 1
+
+    pc.bm_obj("plant_entrance_locker_photo", locker_photo_with_tape, [m["locker_photo"], m["masking_tape"]], parent=root, smooth_angle=None)
+
+    sh = pc.bm_obj("plant_entrance_locker_clothes", lambda bm: locker_work_shirt(bm, rx, rzf - LK_D + 0.022, SHELF_Y - 0.062),
+                   [m["work_twill"], m["shirt_button"]], parent=root, smooth_angle=55)
+    sq = pc.world_verts(sh)
+    zw_lkr = rzf - LK_D + 0.022
+    y_sh_top = SHELF_Y - 0.062
+    # Matte washed slate-blue cotton twill with crisp AO in open V-neck, collar fold, placket edge, and pocket seams.
+    twill_base = np.array(pc.hexc("#5a6c80"), dtype=np.float32)
+    z_depth = np.clip((sq[:, 2] - zw_lkr) / 0.092, 0.0, 1.0)
+    fold_ao = 0.72 + 0.28 * z_depth
+    # Open V-neck hollow shadow right between the folded collar lapels + subtle highlight on proud folded lapels
+    neck_ao = 1.0 - 0.42 * np.exp(-((sq[:, 0] - rx) / 0.026) ** 2 - ((sq[:, 1] - (y_sh_top - 0.038)) / 0.038) ** 2) * (sq[:, 2] < zw_lkr + 0.084)
+    collar_hi = 1.0 + 0.14 * np.exp(-((sq[:, 1] - (y_sh_top - 0.055)) / 0.036) ** 2) * (sq[:, 2] > zw_lkr + 0.086)
+    placket_seam = 1.0 - 0.14 * np.exp(-((np.abs(sq[:, 0] - rx) - 0.013) / 0.003) ** 2) * (sq[:, 1] < y_sh_top - 0.09)
+    pocket_ao = 1.0 - 0.16 * np.exp(-((sq[:, 1] - (y_sh_top - 0.220)) / 0.014) ** 2) * (np.abs(sq[:, 0] - rx) > 0.024)
+    side_ao = 0.84 + 0.16 * (1.0 - np.clip(np.abs(sq[:, 0] - rx) / 0.13, 0.0, 1.0) ** 2)
+    pc.tint(sh, twill_base[None, :] * (fold_ao * neck_ao * collar_hi * placket_seam * pocket_ao * side_ao)[:, None])
 
     def boots(bm):
         for dx in (-0.065, 0.065):
@@ -1719,11 +2892,8 @@ def build_locker_room(m, root):
     ct = pc.bm_obj("plant_lkr_uniform_cart", cart, [m["plastic"]], parent=root, smooth_angle=40)
     pc.tint(ct, pc.hexc("#4b5866"), grime=lambda q: 0.75 + 0.25 * np.clip(q[:, 1] / 0.9, 0, 1))
 
-    def can(bm):
-        gw.bm_lathe(bm, (19.45, 0.0, z0 - 0.4), (0, 1, 0), [(0.0, 0.0), (0.24, 0.0), (0.27, 0.78), (0.285, 0.8), (0.0, 0.8)], segs=18)
-
-    cn = pc.bm_obj("plant_lkr_trash_can", can, [m["plastic"]], parent=root, smooth_angle=40)
-    pc.tint(cn, pc.hexc("#5f6163"))
+    pc.bm_obj("plant_lkr_trash_can", lambda bm: trash_can_with_liner(bm, 19.45, z0 - 0.4),
+              [m["trash_bin"], m["liner_bag"]], parent=root, smooth_angle=45)
 
     cxw, cyw = 20.1, 2.12
     wc = pc.bm_obj("plant_lkr_wall_clock", lambda bm: gw.bm_cyl(bm, (cxw, cyw, z0), (cxw, cyw, z0 - 0.05), 0.16, segs=28), [m["plastic"]], parent=root,
@@ -1746,9 +2916,8 @@ def build_locker_room(m, root):
     dr = pc.bm_obj("plant_lkr_floor_drain", lambda bm: gw.bm_cyl(bm, (26.9, 0.0, -15.4), (26.9, 0.004, -15.4), 0.11, segs=20), [m["steel"]],
                    parent=root, smooth_angle=None)
     pc.tint(dr, (0.3, 0.3, 0.28))
-    ck = pc.bm_obj("plant_lkr_corkboard", lambda bm: gw.bm_box(bm, (x0 + 0.012, 1.45, CORK_Z), (0.024, 0.9, 1.2), uv_scale=1.0), [m["paint"]],
-                   parent=root, smooth_angle=None)
-    pc.tint(ck, C["cork"])
+    pc.bm_obj("plant_lkr_corkboard", lambda bm: gw.bm_box(bm, (x0 + 0.012, 1.45, CORK_Z), (0.024, 0.9, 1.2), uv_scale=2.2), [m["cork"]],
+              parent=root, smooth_angle=None)
 
     # Story anchors (names agreed with epi-story): the room's zone just inside the door and its exit, Roger's spot at
     # his locker, the changing spot, the coworkers' talk at the east end of his aisle (one on the bench, three
@@ -1790,16 +2959,12 @@ WEAR_TILES = {"heel": (0, 0, 256, 256), "scuff": (256, 0, 256, 256), "post": [(5
               "ceiling_stain": (256, 256, 256, 256)}
 
 
-def _srgb(h):
-    h = h.lstrip("#")
-    return np.array([int(h[i:i + 2], 16) / 255.0 for i in (0, 2, 4)], dtype=np.float32)
-
-
 def wear_atlas_image():
     rng = np.random.default_rng(46)
     W, H = WEAR_N
     img = np.zeros((H, W, 3), dtype=np.float32)
     al = np.zeros((H, W), dtype=np.float32)
+    gc = glyphs()
 
     def tile_grid(t):
         x, y, w, h = t
@@ -1826,20 +2991,23 @@ def wear_atlas_image():
     edge = np.clip(np.minimum(xx, t[2] - 1 - xx) / 60, 0, 1) * np.clip(np.minimum(yy, t[3] - 1 - yy) / 50, 0, 1)
     img[t[1]:t[1] + t[3], t[0]:t[0] + t[2]] = _srgb("#2a2826")
     al[t[1]:t[1] + t[3], t[0]:t[0] + t[2]] = edge * np.clip(n * 1.6 - 0.45, 0, 1) * 0.5
-    # Taped postings: a letter sheet with a header, text lines and two strips of tape.
+    # Taped postings: crisp printed memos with header, real text lines and two diagonal strips of tape.
+    memo_copy = [
+        ("SHIFT MEMO", "#1b1b1b", ["LOCK OUT PRESSES", "BEFORE DIE CHECK.", "SIGN LOG SHEET AT", "START OF SHIFT.", "KEEP AISLES CLEAR", "FOR FORKLIFT RUNS."]),
+        ("SAFETY ALERT", "#a8261e", ["EYE & EAR PPE", "REQUIRED ON FLOOR.", "REPORT OIL SPILLS", "TO MAINTENANCE.", "FIRST AID STATION", "WEST CORRIDOR."]),
+        ("LOCKER NOTICE", "#1f3d7a", ["CLEAN OUT TOP OF", "LOCKERS BY FRIDAY.", "UNCLAIMED BOOTS", "HELD IN STORAGE.", "SEE SHIFT FOREMAN", "FOR NEW PADLOCK."]),
+    ]
     for k, t in enumerate(WEAR_TILES["post"]):
         x0, y0 = t[0] + 36, t[1] + 9
         pw, ph = 184, 238
         sub = img[y0:y0 + ph, x0:x0 + pw]
         sub[:] = _srgb("#ece8dc") * (0.94 + 0.06 * gw.fbm((ph, pw), 30, 70 + k, 2))[..., None]
         al[y0:y0 + ph, x0:x0 + pw] = 1.0
-        head = _srgb(["#1b1b1b", "#a8261e", "#1f3d7a"][k])
-        sub[18:40, 16:pw - 16] = head
-        y = 54
-        while y < ph - 20:
-            L = int(rng.uniform(0.45, 1.0) * (pw - 32))
-            sub[y:y + 5, 16:16 + L] = _srgb("#6d6a64")
-            y += int(rng.choice([11, 11, 11, 22]))
+        hdr, hcol, mlines = memo_copy[k]
+        sub[16:42, 14:pw - 14] = _srgb(hcol)
+        gc.draw(sub, hdr, pw // 2, 35, 16, _srgb("#f4f2eb"), bold=True, align="center", max_w=pw - 34)
+        for li, mtxt in enumerate(mlines):
+            gc.draw(sub, mtxt, 16, 66 + li * 25, 12, _srgb("#2b2c30"), bold=(li % 2 == 0), max_w=pw - 32)
         for (tx, ang) in ((x0 + 6, 0.5), (x0 + pw - 6, -0.5)):
             yy2, xx2 = np.mgrid[t[1]:t[1] + 40, tx - 22:tx + 22].astype(np.float32)
             u = (xx2 - tx) * math.cos(ang) + (yy2 - (y0 + 4)) * math.sin(ang)
@@ -2073,7 +3241,7 @@ def write_contract(spots):
             "out": "assets/plant_entrance_collision.json",
             "bounds": {"x": [-8.6, 29.6], "z": [-17.4, 0.6]},
             "cell": 0.08,
-            "skipNodes": ["plant_int_floor", "plant_int_ceiling", "plant_int_troffer_lenses", "plant_int_troffer_frames", "plant_entrance_floor_mat", "plant_int_wear",
+            "skipNodes": ["plant_int_floor", "plant_int_ceiling", "plant_int_ceiling_trim", "plant_int_troffer_lenses", "plant_int_troffer_frames", "plant_entrance_floor_mat", "plant_int_wear",
                           "plant_entrance_threshold_tape", "plant_entrance_threshold_tape_b", "plant_int_cove_base", "plant_lkr_cove_base",
                           "plant_lkr_floor_drain"],
             "boxes": [

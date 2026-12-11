@@ -97,6 +97,7 @@
   "skipNodes": [
    "plant_int_floor",
    "plant_int_ceiling",
+   "plant_int_ceiling_trim",
    "plant_int_troffer_lenses",
    "plant_int_troffer_frames",
    "plant_entrance_floor_mat",
