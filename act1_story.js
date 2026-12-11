@@ -376,11 +376,49 @@
     return "play";
   }
 
+  // Concise grounded text notices for optional non-blocking prologue micro-interactions (no voice calls).
+  const PROLOGUE_NOTICES = {
+    lot_smoker: [
+      "First shift trickling in. Nobody talks much before six.",
+      "Half a pack before the bell. Same corner every morning."
+    ],
+    lot_notice: "1st Shift: 6:00 AM to 2:30 PM. Badge required past this door.",
+    lot_dash: [
+      "5:41 AM. Thermos is still hot. Twenty minutes to clock in.",
+      "Quarter tank of gas. Heater core barely blowing warm."
+    ],
+    entrance_safety: {
+      early: "312 days without a lost-time injury. Last reset was Marek's thumb on Press 2.",
+      leave: "312 days without a lost-time injury. Still reads 312."
+    },
+    entrance_coffee: "Half a pot of dark roast left from third shift. Smells burnt.",
+    entrance_break_window: {
+      early: "Empty tables and the hum of the fridge. No doughnuts out.",
+      leave: "Chairs pushed in. Coffee pot is down to a dark ring."
+    },
+    entrance_locker_photo: "Polaroid taped inside the door. Lake trip, three summers back.",
+    entrance_locker_thermos: "Dented green steel thermos. Still warm from the kitchen counter.",
+    floor_board: {
+      press: "LINE 4 / 1ST SHIFT: Quota 420 brackets. Meridian run across the top line.",
+      mid: "LINE 4 / 1ST SHIFT: Ahead of pace. Still nothing written about nine o'clock.",
+      stopped: "LINE 4 / 1ST SHIFT: Line stopped at 08:55. Chalk tray untouched."
+    },
+    floor_cooler: "Lukewarm tap water in a paper cone. Stack of cups is half gone.",
+    floor_safety: "312 safe days on the floor. Hearing protection mandatory past the yellow line.",
+    drive_gauge: [
+      "Needle drops a hair, then climbs right back.",
+      "Not a stuck gauge. She is running hot."
+    ],
+    drive_hazards_on: "Hazard flashers on.",
+    drive_hazards_off: "Hazard flashers off."
+  };
+
   return {
     VERSION: VERSION,
     STEPS: STEPS,
     STEP_MAP: STEP_MAP,
     LINES: LINES,
+    PROLOGUE_NOTICES: PROLOGUE_NOTICES,
     PLAYER_GAP_SEC: PLAYER_GAP_SEC,
     WAIT_MAX_SEC: WAIT_MAX_SEC,
     createState: createState,

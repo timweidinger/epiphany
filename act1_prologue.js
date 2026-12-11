@@ -53,10 +53,60 @@
     const tickers = [];
     const items = [];
     let alive = true;
+    const noticeCounts = {};
+    let noticeSeq = 0;
+    function sfx(key) { if (ctx.audio && ctx.audio.playSfx) ctx.audio.playSfx(key); }
+    function showNotice(text, sec) {
+      if (!text) return;
+      const el = typeof document !== "undefined" ? document.getElementById("noticeLine") : null;
+      if (!el) return;
+      el.textContent = text;
+      el.classList.remove("hidden");
+      const seq = ++noticeSeq;
+      after(sec || Math.max(3.4, String(text).length * 0.062), function () {
+        if (seq === noticeSeq && el) el.classList.add("hidden");
+      });
+    }
+    function hideNotice() {
+      noticeSeq++;
+      const el = typeof document !== "undefined" ? document.getElementById("noticeLine") : null;
+      if (el) el.classList.add("hidden");
+    }
+    function pickNotice(key) {
+      const n = STORY && STORY.PROLOGUE_NOTICES && STORY.PROLOGUE_NOTICES[key];
+      if (!n) return "";
+      if (Array.isArray(n)) {
+        const idx = noticeCounts[key] || 0;
+        noticeCounts[key] = idx + 1;
+        return n[idx % n.length];
+      }
+      return n;
+    }
+    // Smoothly swings a hinged door open by deg degrees, holds, then closes back to its home angle.
+    function swingDoor(door, deg, dur, holdSec) {
+      if (!door) return;
+      if (door.userData.doorHomeY === undefined) door.userData.doorHomeY = door.rotation.y;
+      const home = door.userData.doorHomeY;
+      const delta = (deg || -75) * Math.PI / 180;
+      const tok = (door.userData.doorToken = (door.userData.doorToken || 0) + 1);
+      tween(dur || 0.55, function (k) {
+        if (door.userData.doorToken !== tok) return;
+        door.rotation.y = home + delta * ease(k);
+      }, function () {
+        if (door.userData.doorToken !== tok) return;
+        after(holdSec || 1.2, function () {
+          if (door.userData.doorToken !== tok) return;
+          tween(dur || 0.65, function (k) {
+            if (door.userData.doorToken !== tok) return;
+            door.rotation.y = home + delta * (1 - ease(k));
+          });
+        });
+      });
+    }
     const K = {
       THREE: THREE, ctx: ctx, SIM: SIM, mesh: mesh, mat: mat, after: after, tween: tween, ease: ease, canvasTex: canvasTex,
       scene: ctx.scene, camera: ctx.camera, debug: {},
-      blip: function () { if (ctx.audio && ctx.audio.playSfx) ctx.audio.playSfx("sfx_order_chime"); },
+      blip: function () { sfx("sfx_order_chime"); },
       burst: function () {},
       // Plays a story line through the audio engine; returns what the engine returns (false: a thought could not start).
       line: function (id, opts) {
@@ -85,6 +135,72 @@
     function fadeOut(then) { fade.style.opacity = "1"; after(1.1, then); }
     function fadeIn() { fade.style.opacity = "0"; }
 
+    // ---------- Soft rising smoke wisps (lot smoker cigarette & exhale) ----------
+    const smokePuffs = [];
+    const smokeTex = K.canvasTex(64, 64, function (g, w, h) {
+      const gr = g.createRadialGradient(w / 2, h / 2, 2, w / 2, h / 2, w / 2);
+      gr.addColorStop(0, "rgba(225,232,240,0.65)");
+      gr.addColorStop(0.5, "rgba(195,205,218,0.26)");
+      gr.addColorStop(1, "rgba(180,190,205,0)");
+      g.fillStyle = gr; g.fillRect(0, 0, w, h);
+    });
+    const smokeGeo = own(new THREE.PlaneGeometry(0.14, 0.14));
+    function spawnSmoke(pos, scale, life, vx, vz) {
+      if (!space || !space.props || smokePuffs.length >= 18) return;
+      const m = new THREE.MeshBasicMaterial({ map: smokeTex, transparent: true, opacity: 0.22, depthWrite: false, side: THREE.DoubleSide });
+      const sp = new THREE.Mesh(smokeGeo, m);
+      sp.position.copy(pos);
+      sp.scale.setScalar(scale || 0.45);
+      space.props.add(sp);
+      smokePuffs.push({ mesh: sp, mat: m, t: 0, life: life || 2.1, s0: scale || 0.45, vx: vx || 0.04, vy: 0.19 + Math.random() * 0.07, vz: vz || -0.02 });
+    }
+    function clearSmoke() {
+      for (let i = 0; i < smokePuffs.length; i++) {
+        if (smokePuffs[i].mesh.parent) smokePuffs[i].mesh.parent.remove(smokePuffs[i].mesh);
+        smokePuffs[i].mat.dispose();
+      }
+      smokePuffs.length = 0;
+    }
+    function tickSmoke(dt) {
+      for (let i = smokePuffs.length - 1; i >= 0; i--) {
+        const p = smokePuffs[i];
+        p.t += dt;
+        const k = p.t / p.life;
+        if (k >= 1) {
+          if (p.mesh.parent) p.mesh.parent.remove(p.mesh);
+          p.mat.dispose();
+          smokePuffs.splice(i, 1);
+          continue;
+        }
+        p.mesh.position.x += (p.vx + Math.sin(runT * 2.1 + i) * 0.025) * dt;
+        p.mesh.position.y += p.vy * dt;
+        p.mesh.position.z += p.vz * dt;
+        p.mesh.scale.setScalar(p.s0 * (1 + k * 2.4));
+        p.mat.opacity = 0.30 * Math.sin(Math.min(1, k * 3.2) * Math.PI * 0.5) * (1 - k);
+        p.mesh.quaternion.copy(K.camera.quaternion);
+      }
+    }
+
+    // ---------- Drive micro-interaction prompt (never touches #objText) ----------
+    let driveHintEl = null;
+    function setDriveHint(html) {
+      if (typeof document === "undefined") return;
+      if (!html) {
+        if (driveHintEl) driveHintEl.classList.add("hidden");
+        return;
+      }
+      if (!driveHintEl) {
+        driveHintEl = document.createElement("div");
+        driveHintEl.id = "proDriveHint";
+        driveHintEl.className = "epiPrompt hidden";
+        driveHintEl.style.cssText = "gap:8px;opacity:0.86;pointer-events:none;font-size:12px;";
+        const host = document.querySelector(".epiR-bottom") || document.body;
+        host.appendChild(driveHintEl);
+      }
+      if (driveHintEl.innerHTML !== html) driveHintEl.innerHTML = html;
+      driveHintEl.classList.remove("hidden");
+    }
+
     // ---------- Spaces ----------
     let space = null; // { id, mount, props }
     const local = {};
@@ -99,15 +215,21 @@
     function yawTo(from, to) { return Math.atan2(-(to.x - from.x), -(to.z - from.z)); }
     const PLANT = function () { return window.__EPIPHANY__ && window.__EPIPHANY__.plant; };
     function leaveSpace() {
+      hideNotice();
+      setDriveHint("");
+      clearSmoke();
       if (local.clockFocus) { local.clockFocus = false; if (FP() && FP().isFocused()) FP().exitFocus(); }
       if (FP() && FP().setDynamicColliders) FP().setDynamicColliders(null);
-      if (drive && drive.tempLamp && drive.tempLamp.parent) drive.tempLamp.parent.remove(drive.tempLamp);
-      if (drive && drive.tempLampLight && drive.tempLampLight.parent) drive.tempLampLight.parent.remove(drive.tempLampLight);
+      if (drive) {
+        ["tempLamp", "tempLampLight", "hazardL", "hazardR", "hazardIcon", "hazardLight"].forEach(function (k) {
+          if (drive[k] && drive[k].parent) drive[k].parent.remove(drive[k]);
+        });
+      }
+      people.length = 0; local.people = {};
       if (!space) return;
       if (space.plant) PLANT().exit(); else space.mount.dispose();
       K.scene.remove(space.props);
       Object.keys(hits).forEach(function (k) { delete hits[k]; });
-      people.length = 0; local.people = {};
       space = null;
     }
     // Mounts a space (asynchronously for epi-plant's real ones), builds its props, then calls then().
@@ -150,6 +272,279 @@
     const hits = {}; // anchor name -> the hit mesh in the current space
     function meshUnder(o) { let m = null; if (o) o.traverse(function (c) { if (!m && c.isMesh) m = c; }); return m; }
 
+    // Builds the detailed Halvorsen Stamping photo ID card with navy woven lanyard and brushed metal clip.
+    function buildBadgeProp(props, bd, facePos) {
+      const badgeTex = K.canvasTex(512, 768, function (g, w, h) {
+        // White PVC card body with realistic satin laminate tone (prevents washout under overhead light).
+        g.fillStyle = "#e6e8ec"; g.fillRect(0, 0, w, h);
+        // Subtle card border.
+        g.strokeStyle = "#bcc3cc"; g.lineWidth = 8; g.strokeRect(4, 4, w - 8, h - 8);
+        // Punched lanyard slot at top center.
+        g.fillStyle = "#2b323c";
+        g.beginPath(); g.roundRect(w / 2 - 46, 22, 92, 20, 10); g.fill();
+        // Corporate navy header banner.
+        g.fillStyle = "#162a48"; g.fillRect(16, 58, w - 32, 126);
+        g.fillStyle = "#c88b2e"; g.fillRect(16, 184, w - 32, 14);
+        g.fillStyle = "#ffffff"; g.textAlign = "center"; g.textBaseline = "middle";
+        g.font = "bold 50px sans-serif"; g.fillText("HALVORSEN", w / 2, 108);
+        g.font = "600 24px sans-serif"; g.fillStyle = "#cbd6e6"; g.fillText("STAMPING CO.", w / 2, 154);
+        // Framed miniature ID portrait silhouette.
+        const px = 44, py = 228, pw = 176, ph = 224;
+        const pGrad = g.createLinearGradient(px, py, px, py + ph);
+        pGrad.addColorStop(0, "#cfd7e2"); pGrad.addColorStop(1, "#aab5c4");
+        g.fillStyle = pGrad; g.fillRect(px, py, pw, ph);
+        g.strokeStyle = "#3a4a60"; g.lineWidth = 4; g.strokeRect(px, py, pw, ph);
+        // Shoulders (navy work shirt).
+        g.fillStyle = "#253852";
+        g.beginPath();
+        g.moveTo(px + 14, py + ph);
+        g.quadraticCurveTo(px + 22, py + ph - 66, px + pw * 0.5, py + ph - 72);
+        g.quadraticCurveTo(px + pw - 22, py + ph - 66, px + pw - 14, py + ph);
+        g.closePath(); g.fill();
+        // Collar and undershirt V.
+        g.fillStyle = "#dfe3e8";
+        g.beginPath(); g.moveTo(px + pw * 0.5 - 22, py + ph - 68); g.lineTo(px + pw * 0.5, py + ph - 34); g.lineTo(px + pw * 0.5 + 22, py + ph - 68); g.closePath(); g.fill();
+        // Neck & head silhouette.
+        g.fillStyle = "#b88d72";
+        g.fillRect(px + pw * 0.5 - 18, py + ph - 94, 36, 32);
+        g.fillStyle = "#c99c80";
+        g.beginPath(); g.ellipse(px + pw * 0.5, py + 94, 40, 49, 0, 0, Math.PI * 2); g.fill();
+        // Short cropped salt-and-pepper hair.
+        g.fillStyle = "#524c48";
+        g.beginPath(); g.ellipse(px + pw * 0.5, py + 62, 41, 24, 0, Math.PI, Math.PI * 2); g.fill();
+        // Subtle facial features (brows/shadow).
+        g.fillStyle = "#6e5546";
+        g.fillRect(px + pw * 0.5 - 24, py + 84, 16, 4);
+        g.fillRect(px + pw * 0.5 + 8, py + 84, 16, 4);
+        // Employee identity block on right of portrait.
+        g.textAlign = "left";
+        g.fillStyle = "#141a22"; g.font = "bold 42px sans-serif";
+        g.fillText("ROGER H.", 244, 272);
+        g.fillStyle = "#2b4a72"; g.font = "bold 24px sans-serif";
+        g.fillText("PRESS", 244, 324);
+        g.fillText("OPERATOR", 244, 354);
+        g.fillStyle = "#3f4956"; g.font = "bold 25px monospace";
+        g.fillText("EMP #1147", 244, 410);
+        g.fillStyle = "#646f7d"; g.font = "600 20px sans-serif";
+        g.fillText("LINE 4  |  1ST", 244, 444);
+        // Divider line.
+        g.fillStyle = "#cfd5dd"; g.fillRect(36, 484, w - 72, 4);
+        // Facility access tag.
+        g.textAlign = "center"; g.fillStyle = "#2c3848"; g.font = "bold 22px sans-serif";
+        g.fillText("PLANT FLOOR ACCESS  -  ZONE A", w / 2, 526);
+        // Barcode block.
+        const bx = 56, by = 564, bw = w - 112, bh = 116;
+        g.fillStyle = "#ffffff"; g.fillRect(bx - 8, by - 8, bw + 16, bh + 52);
+        const bars = [3, 1, 2, 4, 1, 2, 1, 3, 2, 1, 4, 1, 2, 2, 1, 3, 1, 2, 3, 1, 2, 4, 1, 1, 3, 2, 1, 3, 2, 1, 2, 3, 1, 4, 2, 1, 2, 1, 3];
+        let cx = bx;
+        g.fillStyle = "#111316";
+        for (let i = 0; i < bars.length && cx < bx + bw; i++) {
+          const run = bars[i] * 5.2;
+          if (i % 2 === 0) g.fillRect(cx, by, Math.min(run, bx + bw - cx), bh);
+          cx += run;
+        }
+        g.fillStyle = "#1b2128"; g.font = "bold 24px monospace";
+        g.fillText("* 1 1 4 7 - 0 4 *", w / 2, by + bh + 26);
+      });
+      const lanyardTex = K.canvasTex(128, 64, function (g, w, h) {
+        g.fillStyle = "#13233e"; g.fillRect(0, 0, w, h);
+        g.strokeStyle = "rgba(180,200,235,0.14)"; g.lineWidth = 2;
+        for (let x = -h; x < w + h; x += 6) {
+          g.beginPath(); g.moveTo(x, 0); g.lineTo(x + h, h); g.stroke();
+        }
+        g.fillStyle = "rgba(218,226,238,0.32)"; g.font = "bold 16px sans-serif"; g.textAlign = "center"; g.textBaseline = "middle";
+        g.fillText("HALVORSEN", w / 2, h / 2);
+      });
+      lanyardTex.wrapS = THREE.RepeatWrapping; lanyardTex.wrapT = THREE.RepeatWrapping; lanyardTex.repeat.set(6, 1);
+
+      const grp = new THREE.Group();
+      grp.name = "prologue_halvorsen_badge";
+      grp.position.copy(bd);
+      if (facePos) grp.rotation.y = Math.atan2(facePos.x - bd.x, facePos.z - bd.z) + 0.16;
+      props.add(grp);
+
+      // Clear rigid holder rim + printed PVC card.
+      const edgeMat = mat({ color: 0xdce0e6, roughness: 0.48, metalness: 0.04 });
+      const topMat = mat({ color: 0xf4f4f4, map: badgeTex, roughness: 0.52, metalness: 0.02 });
+      const backMat = mat({ color: 0xd0d5dc, roughness: 0.5 });
+      const card = new THREE.Mesh(own(new THREE.BoxGeometry(0.062, 0.0028, 0.094)), [edgeMat, edgeMat, topMat, backMat, edgeMat, edgeMat]);
+      card.position.set(0, 0.0022, 0); card.castShadow = true; card.receiveShadow = true;
+      grp.add(card);
+
+      // Matte protective sleeve rim slightly framing the card.
+      const holderMat = mat({ color: 0xd0d8e2, roughness: 0.25, metalness: 0.1, transparent: true, opacity: 0.42 });
+      const holder = mesh(new THREE.BoxGeometry(0.066, 0.0020, 0.098), holderMat, grp);
+      holder.position.set(0, 0.0014, 0);
+
+      // Brushed metal alligator clip, swivel ring, and slotted strap tab at card top (-z).
+      const clipMat = mat({ color: 0xc9cfd6, metalness: 0.86, roughness: 0.26 });
+      const strapMat = mat({ color: 0xd8dde4, roughness: 0.45, metalness: 0.08 });
+      const strap = mesh(new THREE.BoxGeometry(0.012, 0.0038, 0.018), strapMat, grp);
+      strap.position.set(0, 0.0042, -0.049);
+      const snap = mesh(new THREE.CylinderGeometry(0.0036, 0.0036, 0.0045, 12), clipMat, grp);
+      snap.position.set(0, 0.0052, -0.049);
+      const jaw = mesh(new THREE.BoxGeometry(0.011, 0.0072, 0.024), clipMat, grp);
+      jaw.position.set(0, 0.0062, -0.066);
+      const ring = mesh(new THREE.TorusGeometry(0.0075, 0.0016, 8, 18), clipMat, grp);
+      ring.rotation.x = Math.PI / 2;
+      ring.position.set(0, 0.0055, -0.082);
+
+      // Dark navy woven lanyard loop draped naturally on the desk surface from the clip ring.
+      const curve = new THREE.CatmullRomCurve3([
+        new THREE.Vector3(0.0, 0.0052, -0.088),
+        new THREE.Vector3(0.038, 0.0048, -0.118),
+        new THREE.Vector3(0.105, 0.0046, -0.092),
+        new THREE.Vector3(0.132, 0.0046, -0.022),
+        new THREE.Vector3(0.092, 0.0050, 0.048),
+        new THREE.Vector3(0.045, 0.0054, 0.012),
+        new THREE.Vector3(0.048, 0.0048, -0.056),
+        new THREE.Vector3(0.006, 0.0052, -0.088)
+      ]);
+      const lanMat = mat({ color: 0xffffff, map: lanyardTex, roughness: 0.88, metalness: 0.02 });
+      const lanGeo = own(new THREE.TubeGeometry(curve, 56, 0.0046, 8, false));
+      lanGeo.scale(1, 0.42, 1); // flattened woven ribbon profile
+      const lanyard = new THREE.Mesh(lanGeo, lanMat);
+      lanyard.position.y = 0.0022;
+      lanyard.castShadow = true; lanyard.receiveShadow = true;
+      grp.add(lanyard);
+      return grp;
+    }
+
+    // Helper: convert plant-local (x, z) to world coordinates when real model is mounted.
+    function toSpaceWorld(x, z, y) {
+      if (space && space.mount && space.mount.toWorld) {
+        const w = space.mount.toWorld(x, z);
+        return new THREE.Vector3(w.x, y || 0, w.z);
+      }
+      return new THREE.Vector3(x, y || 0, z);
+    }
+
+    // Spawns the smoking coworker + 2 arriving shift coworkers in the 5:41 AM lot.
+    function buildLotLife(props) {
+      if (phase !== "lot") return;
+      local.people = local.people || {};
+      const smNode = node("plant_lot_coworker_smoker");
+      if (smNode) {
+        const smAt = wp("plant_lot_coworker_smoker");
+        const door = wp("plant_lot_entrance_door");
+        const yaw = space.real ? -1.05 : Math.atan2(door.x - smAt.x, door.z - smAt.z);
+        const sm = figure(props, "smoker", smAt, yaw);
+        sm.userData.isSmoker = true;
+        sm.userData.smokePhase = 4.2;
+        sm.userData.baseYaw = yaw;
+        local.smoker = sm;
+        local.people.smoker = sm;
+      }
+      // Two arriving first-shift coworkers walking from parked cars into the staff entrance door.
+      const door = wp("plant_lot_entrance_door");
+      const lotDoorNode = node("plant_lot_entrance_door");
+      const openDeg = (lotDoorNode && lotDoorNode.userData && isFinite(lotDoorNode.userData.openYawDeg)) ? lotDoorNode.userData.openYawDeg * 0.76 : -75;
+      function launchLotWalker(who, pts, speed, delaySec, loopPts) {
+        const startAt = pts[0].clone();
+        const g = figure(props, who, startAt, 0);
+        g.visible = false;
+        local.people[who] = g;
+        function runLeg(wayPts, waitSec) {
+          later(waitSec, function () {
+            if (!space || space.id !== "plant_lot" || phase !== "lot") return;
+            g.position.copy(wayPts[0]);
+            g.visible = true;
+            const approach = wayPts.slice(1, wayPts.length - 1);
+            const inside = wayPts[wayPts.length - 1];
+            walkPerson(g, approach, speed, function () {
+              if (!space || space.id !== "plant_lot" || phase !== "lot") return;
+              // Brief pause at the badge reader before pulling the door open.
+              g.userData.badgeSwipeUntil = runT + 0.45;
+              later(0.38, function () {
+                if (!space || space.id !== "plant_lot" || phase !== "lot") return;
+                swingDoor(lotDoorNode, openDeg, 0.5, 1.35);
+                walkPerson(g, [inside], speed * 0.95, function () {
+                  g.visible = false;
+                  if (loopPts) runLeg(loopPts, 14);
+                });
+              });
+            });
+          });
+        }
+        runLeg(pts, delaySec);
+      }
+      if (space.real) {
+        launchLotWalker("lot_walker_1", [
+          toSpaceWorld(-5.8, 10.6), toSpaceWorld(-2.6, 5.6), toSpaceWorld(-0.35, 1.85), toSpaceWorld(0.0, 0.85), toSpaceWorld(0.0, -0.75)
+        ], 1.15, 0.2, [
+          toSpaceWorld(-11.8, 13.8), toSpaceWorld(-6.2, 8.8), toSpaceWorld(-2.0, 4.4), toSpaceWorld(-0.32, 1.75), toSpaceWorld(0.0, 0.85), toSpaceWorld(0.0, -0.75)
+        ]);
+        launchLotWalker("lot_walker_2", [
+          toSpaceWorld(4.2, 9.6), toSpaceWorld(2.2, 4.8), toSpaceWorld(0.45, 1.8), toSpaceWorld(0.12, 0.85), toSpaceWorld(0.0, -0.75)
+        ], 1.06, 0.45, [
+          toSpaceWorld(6.4, 12.6), toSpaceWorld(3.8, 7.8), toSpaceWorld(1.6, 3.8), toSpaceWorld(0.42, 1.75), toSpaceWorld(0.12, 0.85), toSpaceWorld(0.0, -0.75)
+        ]);
+      } else {
+        const car = wp("plant_lot_car_spot");
+        const mid1 = car.clone().lerp(door, 0.38).setY(0);
+        const mid2 = car.clone().lerp(door, 0.72).setY(0);
+        const inDoor = door.clone().setY(0);
+        launchLotWalker("lot_walker_1", [mid1.clone().add(new THREE.Vector3(2.2, 0, 0)), mid2, inDoor.clone().add(new THREE.Vector3(0, 0, 1.0)), inDoor], 1.15, 0.25, null);
+        launchLotWalker("lot_walker_2", [mid1.clone().add(new THREE.Vector3(5.5, 0, -1.0)), mid2.clone().add(new THREE.Vector3(2.4, 0, 0)), inDoor.clone().add(new THREE.Vector3(0.2, 0, 1.0)), inDoor], 1.05, 1.0, null);
+      }
+    }
+
+    // Spawns 1 to 2 shift coworkers walking down the corridor to punch in and enter the press floor.
+    function buildCorridorWalkers(props) {
+      if (!space.real || (phase !== "locker_room" && phase !== "clock_in")) return;
+      local.people = local.people || {};
+      const doorR = node("plant_entrance_door_floor_r");
+      const openDeg = (doorR && doorR.userData && isFinite(doorR.userData.openDeg)) ? doorR.userData.openDeg * 0.78 : -72;
+      function launchCorridorWalker(who, pts, speed, delaySec, punchText) {
+        const g = figure(props, who, pts[0], 0);
+        g.visible = false;
+        local.people[who] = g;
+        later(delaySec, function () {
+          if (!space || space.id !== "plant_entrance") return;
+          if (phase !== "locker_room" && phase !== "clock_in") return;
+          g.position.copy(pts[0]);
+          g.visible = true;
+          walkPerson(g, pts.slice(1), speed, function () {
+            if (!space || space.id !== "plant_entrance") return;
+            // Face the time clock (+x), swipe badge, flash display, then continue through the press-floor double doors.
+            g.userData.faceYaw = Math.PI / 2;
+            g.userData.badgeSwipeUntil = runT + 1.05;
+            later(0.48, function () {
+              if (!space || space.id !== "plant_entrance") return;
+              if (!local.clocking) {
+                flashClock(punchText);
+                const pose = FP() && FP().getPose();
+                const tc = wp("plant_entrance_time_clock");
+                if (pose && Math.hypot(pose.x - tc.x, pose.z - tc.z) < 15) sfx("sfx_order_chime");
+              }
+              later(0.75, function () {
+                if (!space || space.id !== "plant_entrance") return;
+                walkPerson(g, [toSpaceWorld(0.05, -15.55)], speed, function () {
+                  if (!space || space.id !== "plant_entrance") return;
+                  swingDoor(doorR, openDeg, 0.45, 1.25);
+                  walkPerson(g, [toSpaceWorld(0.05, -17.35)], speed, function () {
+                    g.visible = false;
+                  });
+                });
+              });
+            });
+          });
+        });
+      }
+      if (phase === "locker_room") {
+        launchCorridorWalker("corridor_1", [
+          toSpaceWorld(-0.08, -6.2), toSpaceWorld(0.18, -13.15)
+        ], 1.12, 0.35, "IN 05:44");
+        launchCorridorWalker("corridor_2", [
+          toSpaceWorld(4.6, -11.5), toSpaceWorld(0.25, -11.5), toSpaceWorld(0.20, -13.15)
+        ], 1.15, 5.2, "IN 05:45");
+      } else if (phase === "clock_in") {
+        launchCorridorWalker("corridor_1", [
+          toSpaceWorld(5.8, -11.5), toSpaceWorld(0.25, -11.5), toSpaceWorld(0.20, -13.15)
+        ], 1.18, 0.6, "IN 05:54");
+      }
+    }
+
     const BUILD = {
       plant_lot: function (props) {
         local.lotSeat = node("plant_lot_player_seat");
@@ -158,6 +553,33 @@
         hits.plant_lot_entrance_door = hitOn(props, ["plant_lot_entrance_door", "plant_lot_door_frame"], 0.15) || hitAt(props, "plant_lot_entrance_door", 1.4, 2.2, 0.4, 1.1);
         // The car's own driver door panel (padded), so the prompt shows wherever the player stands at the door.
         hits.plant_lot_car_door = hitOn(props, "car_door_fl", 0.15) || hitAt(props, "plant_lot_car_door", 0.3, 1.0, 1.2);
+        // Living lot: smoking coworker + arriving shift walkers + non-blocking micro-interactions.
+        buildLotLife(props);
+        if (phase === "lot") {
+          if (node("plant_lot_coworker_smoker")) {
+            hits.plant_lot_smoker = hitAt(props, "plant_lot_coworker_smoker", 1.0, 1.85, 1.0, 0.92);
+          }
+          hits.plant_lot_notice = hitOn(props, ["plant_lot_sign_0", "plant_lot_sign_1", "plant_lot_sign_2"], 0.06);
+          if (!hits.plant_lot_notice && node("plant_lot_entrance_door")) {
+            const d = wp("plant_lot_entrance_door");
+            const nb = box(0.5, 0.7, 0.2, 0x000000, d.x + 1.55, 1.45, d.z + 0.08, props); nb.material.visible = false; nb.castShadow = false;
+            hits.plant_lot_notice = nb;
+          }
+          // Car thermos on center console & dash micro-interaction while seated in the lot.
+          const sh = node("car_shifter") || node("car_gauge_temp");
+          if (sh) {
+            const sp = wp(node("car_shifter") ? "car_shifter" : "car_gauge_temp");
+            const th = new THREE.Group(); th.name = "prologue_car_thermos";
+            th.position.set(sp.x + 0.14, sp.y + 0.14, sp.z - 0.12);
+            props.add(th);
+            mesh(new THREE.CylinderGeometry(0.042, 0.042, 0.22, 14), mat({ color: 0x2c6448, metalness: 0.45, roughness: 0.38 }), th).position.y = 0.11;
+            mesh(new THREE.CylinderGeometry(0.044, 0.044, 0.055, 14), mat({ color: 0xc2c7ce, metalness: 0.78, roughness: 0.28 }), th).position.y = 0.245;
+            local.carThermos = th;
+            const hb = box(0.28, 0.28, 0.28, 0x000000, th.position.x, th.position.y + 0.12, th.position.z, props);
+            hb.material.visible = false; hb.castShadow = false;
+            hits.plant_lot_dash = hb;
+          }
+        }
       },
       plant_entrance: function (props) {
         // The display and the flyer are meshes in epi-plant's model (UVs 0..1); empty anchors in a stand-in.
@@ -184,7 +606,18 @@
         // player can stand); a stand-in's empty node gets a box raised off the floor.
         hits.plant_entrance_time_clock = hitOn(props, "plant_entrance_time_clock", 0.12) || hitAt(props, "plant_entrance_time_clock", 0.4, 0.5, 0.4, 1.4);
         hits.plant_entrance_locker = hitOn(props, "plant_entrance_locker", 0.25) || hitAt(props, "plant_entrance_locker", 0.7, 1.8, 0.7, 0.9);
+        // Optional non-blocking entrance & locker micro-interactions.
+        hits.plant_entrance_safety = hitOn(props, ["plant_entrance_safety_board", "plant_entrance_safety_board_text"], 0.10);
+        hits.plant_entrance_coffee = hitOn(props, ["plant_brk_coffee_pot", "plant_brk_coffee_body"], 0.12);
+        hits.plant_entrance_break_window = hitOn(props, "plant_int_break_window_glass", 0.08);
+        if (node("plant_entrance_locker_photo")) hits.plant_entrance_locker_photo = hitOn(props, "plant_entrance_locker_photo", 0.06) || hitAt(props, "plant_entrance_locker_photo", 0.18, 0.2, 0.14);
+        if (node("plant_entrance_locker_thermos")) hits.plant_entrance_locker_thermos = hitOn(props, "plant_entrance_locker_thermos", 0.06) || hitAt(props, "plant_entrance_locker_thermos", 0.16, 0.26, 0.16);
         if (phase === "locker_room") buildLockerCrew(props);
+        if (phase === "clock_in" && local.lockerPivot) {
+          // Leave locker slightly ajar after changing so Roger can inspect his photo & thermos if he looks back.
+          local.lockerPivot.rotation.y = local.lockerHome + local.lockerOpen * 0.62;
+        }
+        buildCorridorWalkers(props);
       },
       plant_floor: function (props) {
         const M = space.mount, real = space.real;
@@ -220,8 +653,14 @@
         // During the shift three of the crew work the other presses; after the all-hands is called, the crowd stands
         // in the break area.
         if (isPress(phase)) {
-          [["marek", "plant_floor_coworker_1"], ["devon", "plant_floor_coworker_2"], ["hector", "plant_floor_coworker_3"]].forEach(function (c) {
-            if (node(c[1])) local.people[c[0]] = figure(props, c[0], wp(c[1]).setY(0), Math.PI);
+          [["marek", "plant_floor_coworker_1", 0.0, 1], ["devon", "plant_floor_coworker_2", 2.15, -1], ["hector", "plant_floor_coworker_3", 4.3, 1]].forEach(function (c) {
+            if (!node(c[1])) return;
+            const g = figure(props, c[0], wp(c[1]).setY(0), Math.PI);
+            g.userData.pressTend = true;
+            g.userData.pressBaseYaw = Math.PI;
+            g.userData.pressPhase = c[2];
+            g.userData.tubSide = c[3];
+            local.people[c[0]] = g;
           });
         } else { local.running = false; local.winding = 1; }
         if (AFTER_CALL.indexOf(phase) !== -1) buildCrowd(props, false);
@@ -249,10 +688,26 @@
         const envNode = node("plant_floor_envelope");
         if (real && meshUnder(envNode)) { props.attach(envNode); local.envelope = envNode; }
         else { const ev = wp("plant_floor_envelope"); local.envelope = box(0.24, 0.006, 0.11, 0xd9c79c, ev.x, ev.y, ev.z, props); }
+        // Prepare envelope slide endpoints from Linda's side of the desk toward Roger's side.
+        const toLinda = linda.clone().sub(chairAt).setY(0);
+        if (toLinda.lengthSq() > 1e-4) toLinda.normalize(); else toLinda.set(1, 0, 0);
+        const envBase = local.envelope.position.clone();
+        local.envelopeStartPos = envBase.clone().addScaledVector(toLinda, 0.24);
+        local.envelopeEndPos = envBase.clone().addScaledVector(toLinda, -0.09);
+        local.envelopeBaseRotY = local.envelope.rotation.y;
+        local.envelopeSlid = false;
+        local.envelope.position.copy(local.envelopeStartPos);
         const bd = wp("plant_floor_badge_drop");
-        local.badgeDesk = box(0.054, 0.004, 0.086, 0xe8e8ea, bd.x, bd.y, bd.z, props); local.badgeDesk.visible = false;
-        hits.plant_floor_envelope = hitAt(props, "plant_floor_envelope", 0.3, 0.1, 0.2);
-        hits.plant_floor_badge_drop = hitAt(props, "plant_floor_badge_drop", 0.4, 0.1, 0.3);
+        local.badgeDesk = buildBadgeProp(props, bd, chairAt);
+        local.badgeDesk.visible = false;
+        local.badgeBaseY = bd.y;
+        hits.plant_floor_envelope = hitAt(props, "plant_floor_envelope", 0.34, 0.12, 0.24);
+        hits.plant_floor_envelope.position.copy(local.envelopeEndPos);
+        hits.plant_floor_badge_drop = hitAt(props, "plant_floor_badge_drop", 0.4, 0.12, 0.3);
+        // Optional non-blocking press floor micro-interactions.
+        hits.plant_floor_board = hitOn(props, ["plant_floor_production_board", "plant_floor_production_board_face"], 0.10);
+        hits.plant_floor_cooler = hitOn(props, "plant_floor_water_cooler", 0.14);
+        hits.plant_floor_safety = hitOn(props, ["plant_floor_safety_record", "plant_floor_safety_record_text"], 0.15);
         if (!real) [[-6, -3], [6, -3], [0, 4], [9, -5]].forEach(function (p) { const l = new THREE.PointLight(0xf0f2ff, 22, 16, 2); l.position.set(conv.x + p[0], 5.0, conv.z + p[1]); props.add(l); });
         // 5:47 is before dawn; after the clock jump to 9:15 the clerestories show an overcast day.
         if (M.setDaylight) M.setDaylight(phase === "press" ? 0 : 1);
@@ -278,7 +733,12 @@
       extra_a: { node: "worker_carpenter", scale: 1.04, tint: 0x4d6b7c, idle: "crossed" },
       extra_b: { node: "worker_mechanic", scale: 0.95, tint: 0x988f72, idle: "hip_rest" },
       extra_c: { node: "worker_packer", scale: 0.94, tint: 0xa47c62, idle: "relaxed" },
-      extra_d: { node: "worker_machinist_young", scale: 0.94, tint: 0x7e545e, idle: "clasped" }
+      extra_d: { node: "worker_machinist_young", scale: 0.94, tint: 0x7e545e, idle: "clasped" },
+      smoker: { node: "worker_carpenter", scale: 1.02, tint: 0x3b4856, idle: "relaxed" },
+      lot_walker_1: { node: "worker_mechanic", scale: 0.99, tint: 0x6b7766, idle: "relaxed" },
+      lot_walker_2: { node: "worker_packer", scale: 0.96, tint: 0x8a6d56, idle: "relaxed" },
+      corridor_1: { node: "worker_carpenter", scale: 1.01, tint: 0x4f6478, idle: "relaxed" },
+      corridor_2: { node: "worker_machinist_young", scale: 0.96, tint: 0x765c66, idle: "relaxed" }
     };
     const FABRIC = /flannel|shirt|jacket|hoodie|canvas|cargo|pants|vest|worksuit|sweater|trouser/;
     // Relaxed standing idle pose presets (glTF +Z forward, +Y up, +X left; all bones rest at identity).
@@ -433,7 +893,41 @@
       if (def.stand) standUp(g);
       else if (g.userData.seatY !== undefined) sitDown(g);
       else applyIdlePose(g);
+      if (g.userData.isSmoker && bones.wrist_r) {
+        const cig = new THREE.Group(); cig.name = "prologue_cigarette";
+        cig.position.set(0.01, -0.095, 0.036);
+        cig.rotation.set(1.25, 0.15, -0.3);
+        const filter = mesh(new THREE.CylinderGeometry(0.0038, 0.0038, 0.022, 8), mat({ color: 0xc98a4a, roughness: 0.85 }), cig);
+        filter.position.y = 0.011; filter.castShadow = false;
+        const paper = mesh(new THREE.CylinderGeometry(0.0038, 0.0038, 0.056, 8), mat({ color: 0xefede8, roughness: 0.9 }), cig);
+        paper.position.y = 0.05; paper.castShadow = false;
+        const emberMat = own(new THREE.MeshBasicMaterial({ color: 0xff6a1a, toneMapped: false }));
+        const ember = new THREE.Mesh(own(new THREE.SphereGeometry(0.0056, 8, 8)), emberMat);
+        ember.position.y = 0.08;
+        cig.add(ember);
+        const emberLight = new THREE.PointLight(0xff6218, 0.22, 0.9, 2);
+        emberLight.position.set(0, 0.085, 0);
+        cig.add(emberLight);
+        bones.wrist_r.add(cig);
+        g.userData.cigEmber = ember;
+        g.userData.cigEmberMat = emberMat;
+        g.userData.cigLight = emberLight;
+      }
+      if (g.userData.pressTend && bones.wrist_r) {
+        const hb = mesh(bracketGeo.clone(), bracketMat, bones.wrist_r);
+        hb.position.set(0, -0.09, 0.05);
+        hb.rotation.set(0.4, 0.3, 0);
+        hb.visible = false;
+        g.userData.handBracket = hb;
+      }
       return true;
+    }
+    // Restores a bench-seated worker back to standing height before walking out.
+    function standUpFromBench(g) {
+      if (g.userData.seatY === undefined) return;
+      g.userData.seatY = undefined;
+      if (g.userData.body) g.userData.body.position.y = 0;
+      applyIdlePose(g);
     }
     // A standing body sat down on a bench (seat height seatY): thighs forward from the hips, shins down from the
     // knees, relaxed hands resting near the thighs, and the hips lowered onto the seat.
@@ -534,15 +1028,21 @@
     function yawFrom(g, p) { const o = g.getWorldPosition(new THREE.Vector3()); return Math.atan2(p.x - o.x, p.z - o.z); }
     const wrapA = function (a) { while (a > Math.PI) a -= 2 * Math.PI; while (a < -Math.PI) a += 2 * Math.PI; return a; };
     const tmpLook = new THREE.Vector3();
+    const tmpSmokePos = new THREE.Vector3();
+    function smoothStep(a, b, x) { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); }
     function tickPeople(dt) {
+      const inOffice = phase === "take_envelope" || phase === "return_badge" || phase === "walk_out";
       for (let i = 0; i < people.length; i++) {
         const g = people[i];
         if (!g.userData.body && !dress(g)) continue;
+        if (!g.visible) continue;
         if (g.userData.faceYaw !== undefined && !g.userData.walking) {
           const d = wrapA(g.userData.faceYaw - g.rotation.y), st = 2.5 * dt;
           g.rotation.y += Math.abs(d) < st ? d : Math.sign(d) * st;
         }
         const b = g.userData.bones;
+        let headPitch = 0;
+        let headYawBias = 0;
         if (b && !g.userData.walking) {
           const sd = g.userData.idleSeed || 0;
           const breath = Math.sin(runT * (1.28 + (sd % 0.35)) + sd);
@@ -560,13 +1060,148 @@
           } else if (CREW[g.userData.who] && CREW[g.userData.who].stand && b.spine03) {
             b.spine03.rotation.z = -sway * 0.012;
           }
+
+          // 1. Smoking coworker at the 5:41 AM smokers pad: periodic drag gesture, glowing ember, rising smoke wisps.
+          if (g.userData.isSmoker) {
+            const cy = (runT + (g.userData.smokePhase || 0)) % 6.8;
+            const raise = smoothStep(3.0, 3.9, cy) * (1 - smoothStep(4.9, 5.7, cy));
+            if (b.upperarm01_r) {
+              b.upperarm01_r.rotation.order = "YXZ";
+              b.upperarm01_r.rotation.set(-0.26 - raise * 1.04, 0.12 + raise * 0.28, 0.04 - raise * 0.18);
+            }
+            if (b.lowerarm01_r) {
+              b.lowerarm01_r.rotation.order = "YXZ";
+              b.lowerarm01_r.rotation.set(-0.58 - raise * 0.80, 0.24 + raise * 0.74, -0.04 + raise * 0.12);
+            }
+            if (b.wrist_r) b.wrist_r.rotation.set(raise * 0.25, 0, 0.08);
+            const dragGlow = smoothStep(3.7, 4.2, cy) * (1 - smoothStep(4.7, 5.2, cy));
+            if (g.userData.cigEmberMat) {
+              g.userData.cigEmberMat.color.setRGB(1.0, 0.32 + dragGlow * 0.44, 0.05 + dragGlow * 0.18);
+            }
+            if (g.userData.cigLight) g.userData.cigLight.intensity = 0.18 + dragGlow * 0.42;
+            if (g.userData.cigEmber) {
+              g.userData.smokeEmit = (g.userData.smokeEmit || 0) - dt;
+              if (g.userData.smokeEmit <= 0) {
+                g.userData.smokeEmit = 0.42;
+                g.userData.cigEmber.getWorldPosition(tmpSmokePos);
+                spawnSmoke(tmpSmokePos, 0.42, 2.3, 0.03, -0.02);
+              }
+              if (cy > 5.0 && cy < 6.2) {
+                g.userData.exhaleEmit = (g.userData.exhaleEmit || 0) - dt;
+                if (g.userData.exhaleEmit <= 0) {
+                  g.userData.exhaleEmit = 0.22;
+                  const o = g.getWorldPosition(tmpSmokePos);
+                  o.y += 1.56;
+                  o.x += Math.sin(g.rotation.y) * 0.18;
+                  o.z += Math.cos(g.rotation.y) * 0.18;
+                  spawnSmoke(o, 0.68, 2.7, Math.sin(g.rotation.y) * 0.12, Math.cos(g.rotation.y) * 0.12);
+                }
+              }
+            }
+            headPitch += raise * 0.12;
+            if (g.userData.nodUntil && runT < g.userData.nodUntil) {
+              const nk = 1 - (g.userData.nodUntil - runT) / 0.85;
+              headPitch += Math.sin(nk * Math.PI) * 0.28;
+            }
+          }
+
+          // 2. Badge-swipe arm raise at the lot door reader or hallway time clock.
+          if (g.userData.badgeSwipeUntil && runT < g.userData.badgeSwipeUntil) {
+            const sk = Math.sin(Math.min(1, (g.userData.badgeSwipeUntil - runT) / 0.65) * Math.PI);
+            if (b.upperarm01_r) { b.upperarm01_r.rotation.order = "YXZ"; b.upperarm01_r.rotation.set(-0.78 * sk, 0.12 * sk, 0); }
+            if (b.lowerarm01_r) { b.lowerarm01_r.rotation.order = "YXZ"; b.lowerarm01_r.rotation.set(-0.62 * sk, 0.18 * sk, 0); }
+          }
+
+          // 3. Adjacent press-floor operators: realistic press-tending cycles that halt and look up on the PA call.
+          if (g.userData.pressTend && space && space.id === "plant_floor") {
+            if (isPress(phase) && local.running) {
+              g.userData.pressHalted = false;
+              const cy = (runT + (g.userData.pressPhase || 0)) % 6.4;
+              const side = g.userData.tubSide || 1;
+              const palmK = smoothStep(0.15, 0.9, cy) * (1 - smoothStep(2.0, 2.55, cy));
+              const pickK = smoothStep(2.45, 3.25, cy) * (1 - smoothStep(3.75, 4.25, cy));
+              const turnK = smoothStep(3.75, 4.55, cy) * (1 - smoothStep(5.25, 6.05, cy));
+              const dropK = smoothStep(4.35, 4.8, cy) * (1 - smoothStep(5.0, 5.4, cy));
+              g.rotation.y = (g.userData.pressBaseYaw || Math.PI) + side * 0.72 * turnK;
+              const armLX = -0.18 - palmK * 0.72 - turnK * 0.18;
+              const armRX = -0.18 - palmK * 0.72 - pickK * 0.95 - turnK * 0.56 - dropK * 0.28;
+              const elbLX = -0.24 - palmK * 0.45 - turnK * 0.18;
+              const elbRX = -0.24 - palmK * 0.45 - pickK * 0.38 - turnK * 0.52 + dropK * 0.25;
+              if (b.upperarm01_l) { b.upperarm01_l.rotation.order = "YXZ"; b.upperarm01_l.rotation.set(armLX, -0.18 * palmK, -0.08 * palmK); }
+              if (b.lowerarm01_l) { b.lowerarm01_l.rotation.order = "YXZ"; b.lowerarm01_l.rotation.set(elbLX, -0.1 * palmK, 0.04); }
+              if (b.upperarm01_r) { b.upperarm01_r.rotation.order = "YXZ"; b.upperarm01_r.rotation.set(armRX, 0.18 * palmK - 0.15 * pickK, 0.08 * palmK); }
+              if (b.lowerarm01_r) { b.lowerarm01_r.rotation.order = "YXZ"; b.lowerarm01_r.rotation.set(elbRX, 0.14 * palmK + 0.18 * turnK, -0.04); }
+              if (b.spine03) {
+                b.spine03.rotation.x = 0.04 + palmK * 0.08 + pickK * 0.12 + dropK * 0.10;
+                b.spine03.rotation.y = side * 0.16 * turnK;
+              }
+              if (g.userData.handBracket) g.userData.handBracket.visible = cy >= 2.95 && cy <= 4.9;
+              headPitch += 0.14 * (palmK + pickK) + 0.18 * dropK;
+            } else if (!local.running) {
+              if (!g.userData.pressHalted) {
+                g.userData.pressHalted = true;
+                if (g.userData.handBracket) g.userData.handBracket.visible = false;
+                applyIdlePose(g);
+                g.userData.faceYaw = (g.userData.pressBaseYaw || Math.PI) + (g.userData.tubSide || 1) * 0.65;
+              }
+              // Immediately look up toward the overhead PA speakers when the line stops.
+              headPitch -= 0.28;
+              headYawBias += Math.sin(runT * 0.9 + sd) * 0.18;
+            }
+          }
+
+          // 4. Linda Marsh: subtle measured seated hand/head speaking gestures and envelope slide reach.
+          if (g.userData.who === "linda" && inOffice) {
+            const talking = local.activeSpeaker === "linda";
+            g.userData.talkBlend = (g.userData.talkBlend || 0) + ((talking ? 1 : 0) - (g.userData.talkBlend || 0)) * Math.min(1, dt * 4.5);
+            const tb = g.userData.talkBlend;
+            const pushK = local.lindaPushUntil && runT < local.lindaPushUntil ? Math.sin(Math.min(1, (local.lindaPushUntil - runT) / 0.95) * Math.PI) : 0;
+            const g1 = Math.sin(runT * 3.1) * 0.5 + 0.5;
+            const g2 = Math.sin(runT * 2.3 + 1.4);
+            if (b.spine03) {
+              b.spine03.rotation.x = 0.04 * tb + 0.08 * pushK + breath * 0.01;
+              b.spine03.rotation.y = g2 * 0.03 * tb;
+            }
+            if (b.upperarm01_r) { b.upperarm01_r.rotation.order = "YXZ"; b.upperarm01_r.rotation.set(-0.24 * tb - 0.38 * pushK, 0.10 * tb, 0); }
+            if (b.lowerarm01_r) { b.lowerarm01_r.rotation.order = "YXZ"; b.lowerarm01_r.rotation.set(-0.38 * tb * g1 - 0.22 * pushK, 0.16 * tb, 0.10 * tb * g2); }
+            if (b.wrist_r) b.wrist_r.rotation.set(-0.20 * tb * g1, 0.12 * tb * g2, 0.10 * tb);
+            if (b.upperarm01_l) { b.upperarm01_l.rotation.order = "YXZ"; b.upperarm01_l.rotation.set(-0.08 * tb, -0.06 * tb, 0); }
+            if (b.lowerarm01_l) { b.lowerarm01_l.rotation.order = "YXZ"; b.lowerarm01_l.rotation.set(-0.14 * tb * (1 - g1 * 0.5), -0.08 * tb, -0.05 * tb * g2); }
+            headPitch += (Math.sin(runT * 3.8) * 0.055 + 0.025) * tb + 0.08 * pushK;
+            if (!g.userData.lookAt) g.userData.lookAt = "player";
+          }
+
+          // 5. Dale Pruitt in the office: uncomfortable weight shifts and averted glances.
+          if (g.userData.who === "dale" && inOffice) {
+            const daleTalk = local.activeSpeaker === "dale";
+            const shift = Math.sin(runT * 0.68 + 0.4) * 0.028;
+            if (b.hips) b.hips.rotation.z = shift;
+            if (b.spine03) {
+              b.spine03.rotation.z = -shift * 0.85;
+              b.spine03.rotation.x = 0.035 + (daleTalk ? 0.03 : 0);
+            }
+            if (daleTalk) {
+              // Apologetic slight shoulder raise and eye contact when speaking his line.
+              if (b.clavicle_l) b.clavicle_l.rotation.z = -0.06;
+              if (b.clavicle_r) b.clavicle_r.rotation.z = 0.06;
+              headPitch += 0.04 * Math.sin(runT * 3.2);
+            } else {
+              // Periodically averts his eyes downward or sideways while Linda speaks.
+              const avert = smoothStep(0.1, 0.7, Math.sin(runT * 0.55));
+              headPitch += 0.16 * avert;
+              headYawBias += 0.24 * Math.sin(runT * 0.42 + 1.1) * avert;
+            }
+          }
         }
         const head = b && b.head; if (!head) continue;
         const t = g.userData.lookAt === "player" ? camPos() : g.userData.lookAt && g.userData.lookAt.isObject3D ? g.userData.lookAt.getWorldPosition(tmpLook) : g.userData.lookAt;
         let want = 0;
         if (t) { const o = g.getWorldPosition(new THREE.Vector3()); want = Math.max(-0.75, Math.min(0.75, wrapA(Math.atan2(t.x - o.x, t.z - o.z) - g.rotation.y))); }
+        want = Math.max(-0.75, Math.min(0.75, want + headYawBias));
         g.userData.headYaw += (want - g.userData.headYaw) * Math.min(1, dt * 4);
         head.rotation.y = g.userData.headYaw;
+        g.userData.headPitch = (g.userData.headPitch || 0) + (headPitch - (g.userData.headPitch || 0)) * Math.min(1, dt * 5);
+        head.rotation.x = g.userData.headPitch;
       }
     }
 
@@ -589,6 +1224,30 @@
       });
       local.talkCenter = c;
     }
+    // Staggered visible departure of Stan, Devon, Hector, and Marek toward the locker room exit corridor.
+    function departLockerCrew() {
+      const ppl = local.people || {};
+      const order = ["devon", "stan", "hector", "marek"];
+      const exitPts = space && space.real
+        ? [toSpaceWorld(20.2, -11.5), toSpaceWorld(18.0, -11.5), toSpaceWorld(9.5, -11.5)]
+        : [wp("plant_entrance_time_clock").setY(0)];
+      order.forEach(function (who, idx) {
+        const g = ppl[who];
+        if (!g || !g.visible) return;
+        later(0.25 + idx * 0.48, function () {
+          if (!space || space.id !== "plant_entrance" || !g.visible) return;
+          standUpFromBench(g);
+          g.userData.lookAt = null;
+          let pts = exitPts.slice();
+          if (space.real) {
+            if (who === "hector") pts = [toSpaceWorld(26.85, -12.3), toSpaceWorld(26.85, -11.5)].concat(exitPts);
+            else if (who === "stan") pts = [toSpaceWorld(26.8, -11.5)].concat(exitPts);
+            else if (who === "marek") pts = [toSpaceWorld(25.0, -11.55)].concat(exitPts);
+          }
+          walkPerson(g, pts, 1.15 + idx * 0.04, function () { g.visible = false; });
+        });
+      });
+    }
     // About 75 s of talk; it ends with Stan asking Roger, then Roger's thought, and the locker opens to him.
     function startLockerTalk() {
       chain(["v_lk_stan_doughnuts", 0.3, "v_lk_devon_contract", 0.4, "v_lk_marek_suits", 0.5, "v_lk_hector_house", 0.4,
@@ -598,7 +1257,10 @@
           const ppl = local.people || {};
           Object.keys(ppl).forEach(function (k) { const g = ppl[k]; g.userData.lookAt = g.userData.center || null; });
           if (ppl.stan && local.talkCenter) ppl.stan.userData.faceYaw = yawFrom(ppl.stan, local.talkCenter);
-        }], function () { local.talkDone = true; });
+        }], function () {
+          local.talkDone = true;
+          departLockerCrew();
+        });
     }
 
     // ---------- The all-hands, in the floor's break area by the water cooler ----------
@@ -648,6 +1310,11 @@
       CROWD.forEach(function (c) {
         const at = crowdAt(S, c), yaw = Math.atan2(S.x - at.x, S.z - at.z);
         let g = local.people[c[0]];
+        if (g) {
+          g.userData.pressTend = false;
+          g.userData.pressHalted = false;
+          if (g.userData.handBracket) g.userData.handBracket.visible = false;
+        }
         if (g && walk) {
           walkPerson(g, [at], c[0] === "dale" ? 1.4 : 1.25, function () { g.userData.faceYaw = yaw; g.userData.lookAt = glen; });
           return;
@@ -669,11 +1336,22 @@
     }
 
     let clockText = "05:41";
+    let clockFlashSeq = 0;
     const clockTex = K.canvasTex(256, 96, function () {});
-    function drawClock() {
+    function drawClock(overrideText, flash) {
       const g = clockTex.image.getContext("2d");
-      g.fillStyle = "#0b1410"; g.fillRect(0, 0, 256, 96); g.fillStyle = "#7dff9a"; g.font = "bold 44px monospace"; g.textAlign = "center"; g.textBaseline = "middle";
-      g.fillText(clockText, 128, 50); clockTex.needsUpdate = true;
+      g.fillStyle = flash ? "#13301c" : "#0b1410"; g.fillRect(0, 0, 256, 96);
+      if (flash) { g.strokeStyle = "#8dffaa"; g.lineWidth = 5; g.strokeRect(4, 4, 248, 88); }
+      g.fillStyle = flash ? "#c4ffd2" : "#7dff9a"; g.font = "bold 44px monospace"; g.textAlign = "center"; g.textBaseline = "middle";
+      g.fillText(overrideText || clockText, 128, 50); clockTex.needsUpdate = true;
+    }
+    function flashClock(label) {
+      if (local.clocking) return;
+      const seq = ++clockFlashSeq;
+      drawClock(label, true);
+      after(1.3, function () {
+        if (seq === clockFlashSeq && !local.clocking) drawClock();
+      });
     }
     // Drawn at twice its size so it stays sharp in the close-up (PR20).
     const flyerTex = K.canvasTex(512, 680, function (g) {
@@ -752,19 +1430,25 @@
     function play(id, done) {
       const line = STORY.LINES[id], g = gen, thought = line.kind === "p";
       const ev = thought ? "epiphany:thought-ended" : "epiphany:voice-ended";
+      const spKey = !thought && line && line.speaker ? SPEAKER[line.speaker] : null;
       let startedAt = null;
+      function clearSp() {
+        if (spKey && local.activeLineId === id) { local.activeSpeaker = null; local.activeLineId = null; }
+      }
       function fin(e) {
         if (thought && e && e.detail && e.detail.key !== id) return;
         window.removeEventListener(ev, fin);
         const rest = startedAt === null ? 0 : Math.max(0, line.text.length * 0.055 - (runT - startedAt));
-        if (done && g === gen) { if (rest > 0.05) later(rest, done); else done(); }
+        const finishLine = function () { clearSp(); if (done && g === gen) done(); };
+        if (g === gen) { if (rest > 0.05) later(rest, finishLine); else finishLine(); } else clearSp();
       }
       window.addEventListener(ev, fin);
       // A thought waits its turn behind any line or thought until it plays; only a phase change drops it.
       (function tryPlay() {
-        if (g !== gen) { window.removeEventListener(ev, fin); return; }
+        if (g !== gen) { window.removeEventListener(ev, fin); clearSp(); return; }
         const at = thought ? null : voiceAt(id);
         if (!thought) focusOn(id);
+        if (spKey) { local.activeSpeaker = spKey; local.activeLineId = id; }
         startedAt = runT;
         const ok = K.line(id, at ? { at: at } : undefined);
         if (thought && ok === false) after(0.3, tryPlay);
@@ -820,9 +1504,28 @@
       return { x: disp.x + nx * d, y: disp.y, z: disp.z + nz * d, disp: disp, nx: nx, nz: nz };
     }
 
+    function slideEnvelope() {
+      if (!local.envelope || local.envelopeSlid || !local.envelopeStartPos || !local.envelopeEndPos) return;
+      local.envelopeSlid = true;
+      local.lindaPushUntil = runT + 0.95;
+      sfx("sfx_box_pack");
+      const env = local.envelope;
+      const from = local.envelopeStartPos.clone();
+      const to = local.envelopeEndPos.clone();
+      const rot0 = local.envelopeBaseRotY || env.rotation.y;
+      tween(0.85, function (k) {
+        const e = ease(k);
+        env.position.lerpVectors(from, to, e);
+        env.rotation.y = rot0 + 0.055 * e;
+        if (hits.plant_floor_envelope) hits.plant_floor_envelope.position.copy(env.position);
+      });
+    }
+
     // resume: the phase was loaded from a save (or the prologue just started), so the player starts at its space.
     function enterPhase(id, resume) {
       phase = id;
+      local.activeSpeaker = null;
+      local.activeLineId = null;
       dropShot();
       if (id === "lot") {
         // The opening line waits for the lot to mount and the loading screen to lift, then a 1 s beat.
@@ -840,7 +1543,10 @@
         // Changed, in the same hallway: only the clock's time moves on (a resumed save mounts the hallway).
         clockText = hhmm(ctx.getState().clockMin);
         local.clocking = false;
-        if (!resume && space && space.id === "plant_entrance") drawClock();
+        if (!resume && space && space.id === "plant_entrance") {
+          drawClock();
+          buildCorridorWalkers(space.props);
+        }
         else enterSpace("plant_entrance", function () {
           // A resumed save starts where the change left him: at his locker facing the aisle exit, pitch 0.
           poseAfterLockerChange();
@@ -870,14 +1576,24 @@
       } else if (id === "take_envelope") {
         const sit = function () {
           placeDaleInOffice();
+          if (local.linda) local.linda.userData.lookAt = "player";
+          if (local.envelope && local.envelopeStartPos) {
+            local.envelope.visible = true;
+            local.envelope.position.copy(local.envelopeStartPos);
+            local.envelopeSlid = false;
+          }
           FP().sitIn(local.chairSeat, local.chairStand, { instant: !!resume, exitKeys: false });
           later(1.2, function () {
-            chain(["v_pro_linda_seat", 0.4, "v_pro_linda_cut", 0.4, "v_pro_dale_work", 0.4, "p_pro_eleven", 0.4, "v_pro_linda_envelope"], function () { local.envelopeReady = true; });
+            chain(["v_pro_linda_seat", 0.4, "v_pro_linda_cut", 0.4, "v_pro_dale_work", 0.4, "p_pro_eleven", 0.4,
+              function () { slideEnvelope(); }, "v_pro_linda_envelope"], function () {
+                slideEnvelope();
+                local.envelopeReady = true;
+              });
           });
         };
         if (resume) enterSpace("plant_floor", function () { sit(); }); else sit();
       } else if (id === "return_badge") {
-        const ask = function () { play("v_pro_linda_badge", function () { local.badgeReady = true; }); };
+        const ask = function () { if (local.linda) local.linda.userData.lookAt = "player"; play("v_pro_linda_badge", function () { local.badgeReady = true; }); };
         if (resume) enterSpace("plant_floor", function () { placeDaleInOffice(); FP().sitIn(local.chairSeat, local.chairStand, { instant: true, exitKeys: false }); local.envelope.visible = false; ask(); });
         else ask();
       } else if (id === "walk_out") {
@@ -1004,7 +1720,7 @@
         local.changing = true;
         tween(0.5, function (k) { pv.rotation.y = h + o * ease(k); }, function () {
           fadeOut(function () {
-            pv.rotation.y = h;
+            pv.rotation.y = h + o * 0.62;
             const clothes = node("plant_entrance_locker_clothes"); if (clothes) clothes.visible = false; // he has them on
             Object.keys(local.people || {}).forEach(function (k) { local.people[k].visible = false; });
             poseAfterLockerChange();
@@ -1040,14 +1756,84 @@
     });
     item("plant_floor_envelope", "Envelope", function () { return phase === "take_envelope" && local.envelopeReady; }, function () {
       local.envelopeReady = false;
-      const env = local.envelope, from = env.position.clone(), to = wp("plant_floor_envelope").add(new THREE.Vector3(0, 0.25, 0.45));
+      const env = local.envelope, from = env.position.clone();
+      const to = local.chairSeat ? from.clone().lerp(local.chairSeat.position, 0.55) : from.clone().add(new THREE.Vector3(0, 0.25, 0.45));
+      to.y = Math.max(from.y + 0.22, to.y - 0.12);
+      sfx("sfx_box_pack");
       tween(0.6, function (k) { env.position.lerpVectors(from, to, ease(k)); env.rotation.x = -0.6 * ease(k); }, function () { env.visible = false; later(0.3, function () { advance("take_envelope"); }); });
     });
     item("plant_floor_badge_drop", "Badge", function () { return phase === "return_badge" && local.badgeReady; }, function () {
-      local.badgeReady = false; local.badgeDesk.visible = true;
+      local.badgeReady = false;
+      local.badgeDesk.visible = true;
+      const y0 = local.badgeBaseY !== undefined ? local.badgeBaseY : local.badgeDesk.position.y;
+      const r0 = local.badgeDesk.rotation.y;
+      tween(0.28, function (k) {
+        const e = ease(k);
+        local.badgeDesk.position.y = y0 + (1 - e) * 0.042;
+        local.badgeDesk.rotation.y = r0 - (1 - e) * 0.09;
+      }, function () { sfx("sfx_metal_pick"); });
       K.burst(0.03, 0.1, "bandpass", 1500, 2);
-      later(0.6, function () { advance("return_badge"); });
+      later(0.65, function () { advance("return_badge"); });
     });
+
+    // Optional non-blocking prologue micro-interactions (concise notices, tactile SFX, subtle animations).
+    item("plant_lot_smoker", "Smokers pad", function () { return phase === "lot" && !FP().isFocused(); }, function () {
+      if (local.smoker) {
+        local.smoker.userData.lookAt = "player";
+        local.smoker.userData.nodUntil = runT + 0.85;
+      }
+      sfx("sfx_ui_click");
+      showNotice(pickNotice("lot_smoker"));
+    }, 2.5);
+    item("plant_lot_notice", "Shift notice", function () { return phase === "lot" && !FP().isFocused(); }, function () {
+      sfx("sfx_ui_click");
+      showNotice(pickNotice("lot_notice"));
+    }, 2.2);
+    item("plant_lot_dash", "Thermos & dash", function () { return phase === "lot" && FP().isFocused(); }, function () {
+      sfx("sfx_metal_pick");
+      if (local.carThermos) {
+        const th = local.carThermos, baseZ = th.rotation.z;
+        tween(0.32, function (k) { th.rotation.z = baseZ + Math.sin(k * Math.PI * 2) * 0.09 * (1 - k); }, function () { th.rotation.z = baseZ; });
+      }
+      showNotice(pickNotice("lot_dash"));
+    }, 1.6);
+    item("plant_entrance_safety", "Safety record", function () { return phase === "locker_room" || phase === "clock_in" || phase === "clear_locker"; }, function () {
+      sfx("sfx_ui_click");
+      const n = STORY.PROLOGUE_NOTICES && STORY.PROLOGUE_NOTICES.entrance_safety;
+      showNotice(n ? (phase === "clear_locker" ? n.leave : n.early) : "");
+    }, 2.8);
+    item("plant_entrance_coffee", "Coffee pot", function () { return phase === "locker_room" || phase === "clock_in" || phase === "clear_locker"; }, function () {
+      sfx("sfx_metal_pick");
+      showNotice(pickNotice("entrance_coffee"));
+    }, 2.2);
+    item("plant_entrance_break_window", "Break room window", function () { return phase === "locker_room" || phase === "clock_in" || phase === "clear_locker"; }, function () {
+      sfx("sfx_caliper_tick");
+      const n = STORY.PROLOGUE_NOTICES && STORY.PROLOGUE_NOTICES.entrance_break_window;
+      showNotice(n ? (phase === "clear_locker" ? n.leave : n.early) : "");
+    }, 2.0);
+    // Locker photo & thermos are inspectable only in clock_in so E Locker stays primary and unmistakable in locker_room & clear_locker.
+    item("plant_entrance_locker_photo", "Locker photo", function () { return phase === "clock_in"; }, function () {
+      sfx("sfx_ui_click");
+      showNotice(pickNotice("entrance_locker_photo"));
+    }, 2.0);
+    item("plant_entrance_locker_thermos", "Thermos", function () { return phase === "clock_in"; }, function () {
+      sfx("sfx_metal_pick");
+      showNotice(pickNotice("entrance_locker_thermos"));
+    }, 2.0);
+    item("plant_floor_board", "Line 4 board", function () { return (isPress(phase) || phase === "all_hands" || phase === "follow" || phase === "walk_out") && !FP().isFocused(); }, function () {
+      sfx("sfx_ui_click");
+      const n = STORY.PROLOGUE_NOTICES && STORY.PROLOGUE_NOTICES.floor_board;
+      const msg = !n ? "" : !local.running ? n.stopped : phase === "press" ? n.press : n.mid;
+      showNotice(msg);
+    }, 2.6);
+    item("plant_floor_cooler", "Water cooler", function () { return space.id === "plant_floor" && !FP().isFocused(); }, function () {
+      sfx("sfx_spring_click");
+      showNotice(pickNotice("floor_cooler"));
+    }, 2.2);
+    item("plant_floor_safety", "Safety sign", function () { return space.id === "plant_floor" && !FP().isFocused(); }, function () {
+      sfx("sfx_ui_click");
+      showNotice(pickNotice("floor_safety"));
+    }, 2.8);
 
     // ---------- Zones and looks, checked every frame ----------
     const camDir = new THREE.Vector3();
@@ -1185,8 +1971,58 @@
       g.fillStyle = "#fff5f0"; g.font = "bold 38px sans-serif"; g.textAlign = "center"; g.textBaseline = "middle";
       g.fillText("TEMP", 180, 66);
     });
+    const hazardArrowTex = K.canvasTex(128, 128, function (g, w, h) {
+      g.fillStyle = "#2b1602"; g.fillRect(0, 0, w, h);
+      const gr = g.createRadialGradient(w / 2, h / 2, 6, w / 2, h / 2, w * 0.52);
+      gr.addColorStop(0, "#ffb820"); gr.addColorStop(0.7, "#e07b08"); gr.addColorStop(1, "#4a2002");
+      g.fillStyle = gr; g.fillRect(4, 4, w - 8, h - 8);
+      // Glowing amber hazard triangle with inner triangle.
+      g.strokeStyle = "#fff4d2"; g.lineWidth = 10; g.lineJoin = "round";
+      g.beginPath(); g.moveTo(w / 2, 22); g.lineTo(w - 20, h - 22); g.lineTo(20, h - 22); g.closePath(); g.stroke();
+      g.lineWidth = 6;
+      g.beginPath(); g.moveTo(w / 2, 46); g.lineTo(w - 40, h - 34); g.lineTo(40, h - 34); g.closePath(); g.stroke();
+    });
+    function tapDriveGauge() {
+      if (phase !== "drive" || !drive || !drive.ready) return false;
+      sfx("sfx_caliper_tick");
+      drive.gaugeTaps = (drive.gaugeTaps || 0) + 1;
+      const tok = (drive.twitchTok = (drive.twitchTok || 0) + 1);
+      tween(0.38, function (k) {
+        if (!drive || drive.twitchTok !== tok) return;
+        drive.tempTwitch = Math.sin(k * Math.PI * 3.5) * (1 - k) * 0.055;
+      }, function () {
+        if (drive && drive.twitchTok === tok) drive.tempTwitch = 0;
+      });
+      showNotice(pickNotice("drive_gauge"));
+      return true;
+    }
+    function toggleDriveHazards() {
+      if (phase !== "drive" || !drive || !drive.ready) return false;
+      drive.hazards = !drive.hazards;
+      drive.hazardPhase = 0;
+      drive.hazardLit = drive.hazards;
+      sfx("sfx_ui_keycap");
+      showNotice(pickNotice(drive.hazards ? "drive_hazards_on" : "drive_hazards_off"), 2.4);
+      return true;
+    }
+    function onDriveKeyDown(e) {
+      if (!alive || phase !== "drive" || !drive || !drive.ready || e.repeat) return;
+      if (document.body && (document.body.classList.contains("fpPaused") || document.body.classList.contains("fpSettingsOpen"))) return;
+      if (e.code === "KeyE") { tapDriveGauge(); }
+      else if (e.code === "KeyH") { toggleDriveHazards(); }
+    }
+    function onDrivePointerDown(e) {
+      if (!alive || phase !== "drive" || !drive || !drive.ready || e.button !== 0) return;
+      if (document.body && (document.body.classList.contains("fpPaused") || document.body.classList.contains("fpSettingsOpen"))) return;
+      if (e.target && e.target.closest && e.target.closest("button,a,input,select,.epiDrawer")) return;
+      tapDriveGauge();
+    }
+    if (typeof window !== "undefined") {
+      window.addEventListener("keydown", onDriveKeyDown);
+      window.addEventListener("pointerdown", onDrivePointerDown);
+    }
     function runDrive(resume) {
-      drive = { t: 0, v: CRUISE, s: 0, temp: 0.5, ready: false };
+      drive = { t: 0, v: CRUISE, s: 0, temp: 0.5, ready: false, tempTwitch: 0, hazards: false, hazardPhase: 0, hazardLit: false, gaugeTaps: 0 };
       enterSpace("plant_lot", function () {
         const seat = node("car_seat_eye_fl"), stand = node("car_stand_fl");
         let car = seat; while (car && car.parent && car.parent !== space.mount.root) car = car.parent;
@@ -1217,6 +2053,28 @@
           lampLight.position.set(-0.044, 0.012, 0.024);
           tempHost.add(lampLight);
           drive.tempLampLight = lampLight;
+        }
+        // Mount dual pulsing amber dash hazard triangles clearly inside the cluster window above the speedometer.
+        const speedHost = (drive.needles.speed && drive.needles.speed.parent) || tempHost;
+        if (speedHost) {
+          const hazMat = own(new THREE.MeshBasicMaterial({ map: hazardArrowTex, toneMapped: false, side: THREE.DoubleSide }));
+          const hazGeo = own(new THREE.PlaneGeometry(0.017, 0.017));
+          const hazL = new THREE.Mesh(hazGeo, hazMat);
+          hazL.name = "prologue_dash_hazard_l";
+          hazL.position.set(-0.058, 0.030, 0.009);
+          hazL.visible = false;
+          speedHost.add(hazL);
+          drive.hazardL = hazL;
+          const hazR = new THREE.Mesh(hazGeo, hazMat);
+          hazR.name = "prologue_dash_hazard_r";
+          hazR.position.set(0.058, 0.030, 0.009);
+          hazR.visible = false;
+          speedHost.add(hazR);
+          drive.hazardR = hazR;
+          const hazLight = new THREE.PointLight(0xff9a18, 0, 0.26, 2);
+          hazLight.position.set(0, 0.032, 0.028);
+          speedHost.add(hazLight);
+          drive.hazardLight = hazLight;
         }
         car.traverse(function (o) { if (o.isMesh) (Array.isArray(o.material) ? o.material : [o.material]).forEach(function (m) { if (/gw_int_gauge_(print|needle)/.test(m.name || "") && m.emissive) m.emissiveIntensity = 1; }); });
         // sitIn needs open floor at the standing spot: a strip along the road stands in for the lot's walk map.
@@ -1253,7 +2111,7 @@
         if (sig !== d.signal) { d.signal = sig; space.mount.setSignal(sig); }
       }
       if (d.t > 8) d.temp = Math.min(0.97, 0.5 + (d.t - 8) * 0.05);
-      needle("temp", d.temp);
+      needle("temp", Math.max(0.05, Math.min(0.99, d.temp - (d.tempTwitch || 0))));
       needle("speed", d.v * 2.237 / 120); // mph on a 120 mph dial
       needle("tach", (d.v > 0 ? 0.12 + 0.18 * d.v / CRUISE : 0.1) + Math.sin(d.t * 23) * 0.004);
       needle("fuel", 0.22);
@@ -1266,6 +2124,29 @@
         }
       }
       if (d.tempLampLight) d.tempLampLight.intensity = hot ? 0.05 : 0;
+      // Pulsing amber dash hazard triangles + thermal relay click when hazards are active.
+      if (d.hazards) {
+        d.hazardPhase = (d.hazardPhase + dt) % 0.72;
+        const lit = d.hazardPhase < 0.38;
+        if (lit !== d.hazardLit) {
+          d.hazardLit = lit;
+          sfx(lit ? "sfx_ui_keycap" : "sfx_caliper_tick");
+        }
+        if (d.hazardL) d.hazardL.visible = lit;
+        if (d.hazardR) d.hazardR.visible = lit;
+        if (d.hazardLight) d.hazardLight.intensity = lit ? 0.08 : 0;
+      } else {
+        if (d.hazardL) d.hazardL.visible = false;
+        if (d.hazardR) d.hazardR.visible = false;
+        if (d.hazardLight) d.hazardLight.intensity = 0;
+      }
+      if (d.t >= 17) {
+        setDriveHint('<kbd>H</kbd><span>' + (d.hazards ? "Hazards ON" : "Hazards") + '</span><kbd>E</kbd><span>Tap gauge</span>');
+      } else if (d.t >= 8.5) {
+        setDriveHint('<kbd>E</kbd><span>Tap temp gauge</span>');
+      } else {
+        setDriveHint("");
+      }
       if (steam) { steam.setIntensity(Math.max(0, Math.min(1, (d.t - 17) / 3))); steam.update(dt, ctx.camera); }
     }
 
@@ -1298,6 +2179,7 @@
       tickLook(dt);
       tickZones();
       tickPeople(dt);
+      tickSmoke(dt);
       if (space && space.id === "plant_floor" && local.conveyor) {
         const speed = local.running ? 1 : Math.max(0, 1 - (local.winding || 0));
         const andon = local.running ? "green" : speed < 0.05 ? "red" : "yellow";
@@ -1330,11 +2212,16 @@
     function dispose() {
       if (!alive) return;
       dropShot();
+      if (typeof window !== "undefined") {
+        window.removeEventListener("keydown", onDriveKeyDown);
+        window.removeEventListener("pointerdown", onDrivePointerDown);
+      }
       alive = false; gen++; phase = null; drive = null;
       leaveSpace();
       syncItems();
       if (steam) { steam.dispose(); steam = null; }
       owned.forEach(function (x) { if (x && x.dispose) x.dispose(); });
+      if (driveHintEl && driveHintEl.parentNode) { driveHintEl.parentNode.removeChild(driveHintEl); driveHintEl = null; }
       if (fade.parentNode) fade.parentNode.removeChild(fade);
       if (window.__EPIPHANY__ && window.__EPIPHANY__.prologue && window.__EPIPHANY__.prologue.view === view) delete window.__EPIPHANY__.prologue;
     }
@@ -1371,7 +2258,7 @@
       return { phase: phase, space: phase === "drive" ? "car" : space ? space.id : null, waitingFor: waitingFor(), voiceLog: voiceLog.slice(), t: Math.round(runT * 10) / 10, tweens: tweens.length, carrying: !!local.carrying, seated: !!(FP() && FP().isFocused()), moved: local.moved,
         ready: { follow: !!local.followReady, envelope: !!local.envelopeReady, badge: !!local.badgeReady, bagged: !!local.bagged, talk: !!local.talkDone, speech: !!local.speech },
         people: people.map(function (g) { return g.userData.who + (g.userData.body ? "" : ":stub"); }),
-        pose: pose ? { x: Math.round(pose.x * 100) / 100, z: Math.round(pose.z * 100) / 100 } : null, drive: drive ? Math.round(drive.t * 10) / 10 : null, shot: shot ? { k: Math.round(shot.k * 100) / 100, dir: shot.dir, fov: Math.round(K.camera.fov * 10) / 10 } : null };
+        pose: pose ? { x: Math.round(pose.x * 100) / 100, z: Math.round(pose.z * 100) / 100 } : null, drive: drive ? Math.round(drive.t * 10) / 10 : null, hazards: !!(drive && drive.hazards), gaugeTaps: drive ? (drive.gaugeTaps || 0) : 0, shot: shot ? { k: Math.round(shot.k * 100) / 100, dir: shot.dir, fov: Math.round(K.camera.fov * 10) / 10 } : null };
     };
     // The anchor or zone the current step waits on, so a scripted run can say where it got stuck.
     function waitingFor() {
@@ -1470,7 +2357,9 @@
         return null;
       },
       // Turns the player toward a node, as the player's own look would.
-      lookAt: function (name) { const v = wp(name), ty = v.y < 0.35 ? 1.35 : v.y, p = FP().getPose(); FP().setPose({ x: p.x, z: p.z, yaw: Math.atan2(-(v.x - p.eyeX), -(v.z - p.eyeZ)), pitch: Math.atan2(ty - p.eyeY, Math.hypot(v.x - p.eyeX, v.z - p.eyeZ)) }); return "ok"; }
+      lookAt: function (name) { const v = wp(name), ty = v.y < 0.35 ? 1.35 : v.y, p = FP().getPose(); FP().setPose({ x: p.x, z: p.z, yaw: Math.atan2(-(v.x - p.eyeX), -(v.z - p.eyeZ)), pitch: Math.atan2(ty - p.eyeY, Math.hypot(v.x - p.eyeX, v.z - p.eyeZ)) }); return "ok"; },
+      tapGauge: function () { return tapDriveGauge() ? "ok" : "not_available"; },
+      toggleHazards: function () { return toggleDriveHazards() ? "ok" : "not_available"; }
     };
     // Wayfinding (act1_wayfind.js): what the step wants the player to reach, the place's name, and the step's line
     // as the stall hint. A node with meshes is cued itself; an empty one gets its E target or a door-sized marker.

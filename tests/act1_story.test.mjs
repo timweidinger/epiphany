@@ -158,3 +158,24 @@ test("look-at, quiet and event thoughts are real lines, and each quiet thought p
   s.act1 = STORY.markHeard(s.act1, "p_look_car");
   assert.equal(SIM.loadState(SIM.serializeState(s)).state.act1.heard.p_look_car, true);
 });
+
+test("prologue micro-interaction notices are present, concise, and free of em dashes", () => {
+  const notices = STORY.PROLOGUE_NOTICES;
+  assert.ok(notices, "PROLOGUE_NOTICES must be exported");
+  const required = [
+    "lot_smoker", "lot_notice", "lot_dash",
+    "entrance_safety", "entrance_coffee", "entrance_break_window",
+    "entrance_locker_photo", "entrance_locker_thermos",
+    "floor_board", "floor_cooler", "floor_safety",
+    "drive_gauge", "drive_hazards_on", "drive_hazards_off"
+  ];
+  const collect = (v) => (typeof v === "string" ? [v] : Array.isArray(v) ? v : Object.values(v));
+  for (const key of required) {
+    assert.ok(notices[key], "missing notice key: " + key);
+    for (const text of collect(notices[key])) {
+      assert.equal(typeof text, "string");
+      assert.ok(text.length > 6 && text.length <= 100, key + " notice length out of bounds: " + text);
+      assert.ok(!text.includes("\u2014"), key + " notice must not contain an em dash");
+    }
+  }
+});
