@@ -36,8 +36,8 @@
     // and aim are the mouth's center and normal, measured from prop_lamp. A live light only, not baked.
     { id: "bench_lamp", kind: "bulb", lumens: 1100, kelvin: 2700, shadeEfficiency: 0.75, halfAngleDeg: 55, radius: 0.035,
       position: [0.614, 1.474, -2.648], aim: [0.400, -0.916, 0.021], states: ["night", "dawn"], baked: false },
-    // The early-morning sun, 15 degrees up: about 30,000 lux direct and warm, through the west window.
-    { id: "sun", kind: "sun", lux: 30000, kelvin: 3500, aim: [0.962, -0.259, -0.084], states: ["dawn"], baked: true }
+    // Early morning sun (6:40 AM dawn, ~20 deg up) filtered through backyard trees and dirty garage glass.
+    { id: "sun", kind: "sun", lux: 11000, kelvin: 3450, aim: [0.935, -0.345, -0.084], states: ["dawn"], baked: true }
   ];
   const inState = function (state) { return FIXTURE_LIST.filter(function (f) { return f.states.indexOf(state) !== -1; }); };
   // Environment intensity per state, the stand-in for indirect light until the bake lands. Exposure is not here:
@@ -102,7 +102,7 @@
         light = new THREE.DirectionalLight(0xffffff, rasterIntensity(f));
         light.position.set(WINDOW_CENTER[0] - f.aim[0] * 6, WINDOW_CENTER[1] - f.aim[1] * 6, WINDOW_CENTER[2] - f.aim[2] * 6);
         light.target.position.set(WINDOW_CENTER[0], WINDOW_CENTER[1], WINDOW_CENTER[2]);
-        shadow(light, 2048, { left: -3.8, right: 3.8, top: 3.2, bottom: -2.0, near: 0.5, far: 14.0, bias: -0.00035, normalBias: 0.024 });
+        shadow(light, 2048, { left: -4.4, right: 4.4, top: 3.9, bottom: -2.3, near: 3.0, far: 15.5, bias: -0.0002, normalBias: 0.006, radius: 1.5 });
       } else if (f.kind === "tube") {
         // A downward Lambertian panel: on-axis intensity flux / pi, falling off smoothly to zero at 75 degrees. A
         // wider cone needs a shadow map so wide that its texels are centimeters across at the car, which shows as a
@@ -126,6 +126,18 @@
       lights[f.id] = light;
     });
 
+    // Subtle reflected shop-light bounce under the propped-open hood so the engine bay valve and hose clamps stay
+    // readable instead of falling into crushed black shadow. Short range and raster-only (ptIgnore).
+    let underHoodBounce = null;
+    if (THREE && typeof THREE.PointLight === "function" && scene) {
+      underHoodBounce = new THREE.PointLight(0xfff1dc, 0.55, 1.85, 2.0);
+      underHoodBounce.name = "under_hood_shop_bounce";
+      underHoodBounce.position.set(-1.84, 1.15, -1.56);
+      underHoodBounce.castShadow = false;
+      underHoodBounce.userData = { ptIgnore: true };
+      scene.add(underHoodBounce);
+    }
+
     let beam = null, nightBeam = null;
     function aimBeam(isMorning) {
       if (!beam) return;
@@ -145,13 +157,62 @@
       beam.updateMatrixWorld();
     }
 
+    const DYNO_METAL_FLOORS = [
+      [/^Mat_Brushed_Stainless/i, 0.46, 0.62, 0.70],
+      [/^Mat_Brushed_Aluminum/i, 0.44, 0.62, 0.65],
+      [/^Mat_Braided_Steel_Hose/i, 0.38, 0.72, 0.45],
+      [/^Mat_TIG_Weld_Steel/i, 0.40, 0.68, 0.50],
+      [/^Mat_Dyno_Alum_Caustic/i, 0.40, 0.68, 0.50]
+    ];
+
+    function polishDynoScene(targetScene) {
+      if (!targetScene || typeof targetScene.traverse !== "function") return;
+      const act1Mat = typeof globalThis !== "undefined" ? globalThis.EPIPHANY_ACT1_MATERIALS : null;
+      targetScene.traverse(function (o) {
+        if (o.isPointLight && !o.name && o.color && typeof o.color.getHex === "function") {
+          const hex = o.color.getHex();
+          if (hex === 0x168a28 || hex === 0x1a8832) {
+            // Keep coolant refraction tint strictly inside the dyno frame so it never spills green onto the bench vise.
+            o.distance = hex === 0x168a28 ? 0.22 : 0.26;
+            if (o.position && o.position.z < -2.0 && o.position.x > 0.0) {
+              o.position.set(0.196, hex === 0x168a28 ? 1.08 : 1.12, -2.356);
+            }
+            o.color.setRGB(0.14, 0.19, 0.05);
+          }
+        }
+        if (!o.isMesh || !o.material) return;
+        const mats = Array.isArray(o.material) ? o.material : [o.material];
+        mats.forEach(function (m) {
+          if (!m) return;
+          const mn = m.name || "";
+          if (mn === "act1_bubble") o.receiveShadow = true;
+          if (/^Mat_Dyno_Alum_Caustic$/i.test(mn) && typeof m.emissiveIntensity === "number" && m.emissiveIntensity > 0.4) {
+            m.emissiveIntensity = 0.35;
+          }
+          for (let i = 0; i < DYNO_METAL_FLOORS.length; i++) {
+            const rule = DYNO_METAL_FLOORS[i];
+            if (rule[0].test(mn)) {
+              if (act1Mat && typeof act1Mat.tameDynoMetalMaterial === "function") {
+                act1Mat.tameDynoMetalMaterial(m, { roughnessFloor: rule[1], maxEnvMapIntensity: rule[2], specularRolloff: rule[3] });
+              } else if (typeof m.envMapIntensity === "number") {
+                m.envMapIntensity = Math.min(m.envMapIntensity, rule[2]);
+              }
+              break;
+            }
+          }
+        });
+      });
+    }
+
     let exterior = null;
     let lastMorning = false;
     function apply(isMorning) {
       lastMorning = !!isMorning;
       const on = FIXTURES[lastMorning ? "dawn" : "night"].map(function (f) { return f.id; });
       Object.keys(lights).forEach(function (id) { lights[id].visible = on.indexOf(id) !== -1; });
+      if (underHoodBounce) underHoodBounce.intensity = lastMorning ? 0.62 : 0.52;
       if (scene) scene.environmentIntensity = ENVIRONMENT[lastMorning ? "dawn" : "night"];
+      polishDynoScene(scene);
       aimBeam(lastMorning);
       if (exterior) exterior.setTime(lastMorning);
       const state = lastMorning ? "dawn" : "night";
@@ -263,8 +324,48 @@
       exterior = createWindowExterior(THREE, shellRoot);
       if (exterior) exterior.setTime(lastMorning);
       weatherBrick(shellRoot);
+      sealShellShadowMaps(THREE, shellRoot);
       sealShellForPathTracer(shellRoot);
       prepareShellLightmap(shellRoot);
+    }
+
+    // Seals the garage shell against directional sun leaks in raster shadow maps: forces double-sided shadow casting
+    // on opaque shell meshes and adds a solid exterior roof/eave cap above the single-sided ceiling sheathing so
+    // flush joist tops and thin upper wall seams cannot peter-pan into sunlight.
+    function sealShellShadowMaps(T, shellRoot) {
+      shellRoot.traverse(function (o) {
+        if (!o.isMesh || !o.castShadow || !o.material) return;
+        (Array.isArray(o.material) ? o.material : [o.material]).forEach(function (m) {
+          if (!m || m.transparent || m.transmission > 0) return;
+          m.shadowSide = T.DoubleSide;
+          m.needsUpdate = true;
+        });
+      });
+      if (!T.BoxGeometry || !T.MeshStandardMaterial || !T.Group) return;
+      if (shellRoot.getObjectByName("garage_sun_shadow_cap")) return;
+      const capGroup = new T.Group();
+      capGroup.name = "garage_sun_shadow_cap";
+      capGroup.userData.ptIgnore = true;
+      const capMat = new T.MeshStandardMaterial({ color: 0x101010, roughness: 1.0, metalness: 0.0, side: T.DoubleSide });
+      capMat.shadowSide = T.DoubleSide;
+      const slabs = [
+        // Thick roof cap sitting 5 mm above the opaque ceiling sheathing (y = 3.000), covering all joists and eaves.
+        { name: "garage_roof_shadow_slab", size: [7.8, 0.45, 7.2], pos: [0.0, 3.23, 0.0] },
+        // West wall upper eave overlap above the window (y = 2.75..3.40), sealing the west wall-to-ceiling seam.
+        { name: "garage_west_eave_shadow_apron", size: [0.24, 0.65, 7.2], pos: [-3.68, 3.08, 0.0] },
+        // Front (south) wall upper eave overlap above the garage door header (y = 2.70..3.40).
+        { name: "garage_front_eave_shadow_apron", size: [7.8, 0.70, 0.24], pos: [0.0, 3.05, 3.42] }
+      ];
+      slabs.forEach(function (s) {
+        const mesh = new T.Mesh(new T.BoxGeometry(s.size[0], s.size[1], s.size[2]), capMat);
+        mesh.name = s.name;
+        mesh.position.set(s.pos[0], s.pos[1], s.pos[2]);
+        mesh.castShadow = true;
+        mesh.receiveShadow = false;
+        mesh.userData.ptIgnore = true;
+        capGroup.add(mesh);
+      });
+      shellRoot.add(capGroup);
     }
 
     // The shell's walls and ceiling are single-sided, which the path tracer honors: seen from outside they let the
@@ -546,6 +647,7 @@
       opts.scene.traverse(function (o) {
         if (!o.isMesh || !o.material) return;
         (Array.isArray(o.material) ? o.material : [o.material]).forEach(function (m) {
+          if (m && m.name === "act1_bubble") o.receiveShadow = true;
           if (m && DYNO_REFLECTIVE.test(m.name || "")) mats.add(m);
         });
       });
@@ -581,31 +683,38 @@
   }
 
   // The car is a 15-year-old daily driver parked outside most of its life: the clear coat on the upward-facing
-  // panels (hood, roof, trunk lid) is sun-faded and lightly oxidized, so it is rougher, thinner and slightly chalky
-  // in blotches, while the sides keep their gloss. Raster only; it keys on the panel's own normal, so the raised
-  // hood keeps its fade.
+  // panels (hood, roof, trunk lid) is sun-faded and lightly oxidized, so it is rougher and thinner in blotches
+  // while keeping its deep dark green pigment (the baked texture already carries the dust and mild fade; pulling
+  // back the pale dust wash in map_fragment keeps both diffuse and metallic specular rich dark green under the
+  // close overhead shop fixture).
   function weatherCarPaint(THREE, m) {
     if (!m || m.userData.weathered) return;
     m.userData.weathered = true;
+    m.envMapIntensity = 0.38;
+    if (typeof m.clearcoatRoughness === "number") m.clearcoatRoughness = Math.max(m.clearcoatRoughness, 0.20);
     m.onBeforeCompile = function (shader) {
       shader.vertexShader = shader.vertexShader
         .replace("#include <common>", "#include <common>\nvarying vec3 vPaintUp;\nvarying vec3 vPaintPos;")
         .replace("#include <beginnormal_vertex>", "#include <beginnormal_vertex>\nvPaintUp = objectNormal;\nvPaintPos = position;");
       shader.fragmentShader = shader.fragmentShader
         .replace("#include <common>", "#include <common>\nvarying vec3 vPaintUp;\nvarying vec3 vPaintPos;\n" + BRICK_NOISE.replace("varying vec3 vBrickWorld;", ""))
+        .replace("#include <map_fragment>", [
+          "#include <map_fragment>",
+          "float paintUp = smoothstep(0.35, 0.78, normalize(vPaintUp).y);",
+          "diffuseColor.rgb *= mix(vec3(1.0), vec3(0.36, 0.48, 0.42), paintUp);"
+        ].join("\n"))
         .replace("#include <roughnessmap_fragment>", blurredChunk(THREE, "roughnessmap_fragment", "texture2D( roughnessMap, vRoughnessMapUv"))
         .replace("#include <metalnessmap_fragment>", blurredChunk(THREE, "metalnessmap_fragment", "texture2D( metalnessMap, vMetalnessMapUv"))
         .replace("#include <lights_physical_fragment>", [
           blurredChunk(THREE, "lights_physical_fragment", "texture2D( clearcoatMap, vClearcoatMapUv"),
           "float paintBlotch = brickFbm(vPaintPos.xz * 3.0 + vPaintPos.y * 1.7);",
-          "float paintSun = smoothstep(0.5, 0.85, normalize(vPaintUp).y) * smoothstep(0.25, 0.7, paintBlotch);",
+          "float paintSun = paintUp * smoothstep(0.25, 0.7, paintBlotch);",
           "material.clearcoatRoughness = mix(material.clearcoatRoughness, 0.42, paintSun);",
-          "material.clearcoat *= 1.0 - 0.45 * paintSun;",
-          "material.roughness = mix(material.roughness, min(1.0, material.roughness + 0.25), paintSun);",
-          "material.diffuseColor += vec3(0.045, 0.047, 0.045) * paintSun;"
+          "material.clearcoat *= 1.0 - 0.60 * paintUp;",
+          "material.roughness = mix(material.roughness, min(0.68, material.roughness + 0.10), paintSun);"
         ].join("\n"));
     };
-    m.customProgramCacheKey = function () { return "gw_car_paint_weathered"; };
+    m.customProgramCacheKey = function () { return "gw_car_paint_weathered_v3"; };
     m.needsUpdate = true;
   }
 

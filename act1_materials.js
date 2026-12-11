@@ -770,7 +770,48 @@
     return { material: material, textures: textures };
   }
 
+  // Raises the effective roughness floor, caps environment reflection boost, and softly compresses extreme specular
+  // spikes on bright machined dyno fittings (worm-gear hose clamps, elbows, braided hoses) so close shop lights do
+  // not trigger white bloom starbursts while preserving crisp metallic shading.
+  function tameDynoMetalMaterial(mat, opts) {
+    if (!mat || (mat.userData && mat.userData.dynoMetalTamed)) return mat;
+    const o = opts || {};
+    const floor = typeof o.roughnessFloor === "number" ? o.roughnessFloor : 0.42;
+    const maxEnv = typeof o.maxEnvMapIntensity === "number" ? o.maxEnvMapIntensity : 0.65;
+    const specRoll = typeof o.specularRolloff === "number" ? o.specularRolloff : 0.55;
+    if (!mat.userData) mat.userData = {};
+    mat.userData.dynoMetalTamed = true;
+    if (typeof mat.envMapIntensity === "number") {
+      mat.envMapIntensity = Math.min(mat.envMapIntensity, maxEnv);
+    }
+    if (!mat.roughnessMap && typeof mat.roughness === "number") {
+      mat.roughness = Math.max(mat.roughness, floor);
+    }
+    const prev = typeof mat.onBeforeCompile === "function" ? mat.onBeforeCompile : null;
+    const prevKey = typeof mat.customProgramCacheKey === "function" ? mat.customProgramCacheKey : null;
+    const floorStr = floor.toFixed(3);
+    const rollStr = specRoll.toFixed(3);
+    mat.onBeforeCompile = function (sh, r) {
+      if (prev) prev.call(this, sh, r);
+      sh.fragmentShader = sh.fragmentShader
+        .replace(
+          "#include <lights_physical_fragment>",
+          "#include <lights_physical_fragment>\nmaterial.roughness = max(material.roughness, " + floorStr + ");"
+        )
+        .replace(
+          "#include <lights_fragment_end>",
+          "#include <lights_fragment_end>\nreflectedLight.directSpecular = reflectedLight.directSpecular / (vec3(1.0) + reflectedLight.directSpecular * " + rollStr + ");"
+        );
+    };
+    mat.customProgramCacheKey = function () {
+      return (prevKey ? prevKey.call(this) : "") + "|dyno_metal_tame_" + floorStr + "_" + rollStr;
+    };
+    mat.needsUpdate = true;
+    return mat;
+  }
+
   return {
+    tameDynoMetalMaterial: tameDynoMetalMaterial,
     createPaperTowelMaterial: createPaperTowelMaterial,
     createScoredBoreMaterial: createScoredBoreMaterial,
     createShopRagMaterial: createShopRagMaterial,

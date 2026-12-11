@@ -87,3 +87,34 @@ test("The contact shadow darkens most under a body on the floor and spreads and 
   assert.equal(c.object.userData.ptIgnore, true);
   c.dispose();
 });
+
+test("dawn sun shadow frustum covers the full shell, seals roof/eaves, tightens dyno spill, and enables bubble receiveShadow", () => {
+  const shadowCalls = {};
+  const bubbleMesh = { isMesh: true, receiveShadow: false, material: { name: "act1_bubble" } };
+  const greenLight = {
+    isPointLight: true,
+    name: "",
+    distance: 1.2,
+    position: vec().set(0.196, 1.076, -2.326),
+    color: { hex: 0x168a28, getHex() { return this.hex; }, setRGB(r, g, b) { this.rgb = [r, g, b]; this.hex = 0x3e4d1c; } }
+  };
+  const added = [];
+  const scene = {
+    add: (o) => added.push(o),
+    environmentIntensity: 1,
+    traverse: (fn) => { fn(bubbleMesh); fn(greenLight); }
+  };
+  const rig = GL.install({
+    THREE,
+    scene,
+    lookdev: { applyCleanShadowBias: (l, size, opts) => { l.castShadow = true; shadowCalls[l.name || "pending"] = { size, opts, light: l }; } }
+  });
+  const sunCall = Object.values(shadowCalls).find((c) => c.light === rig.lights.sun);
+  assert.ok(sunCall && sunCall.opts, "sun shadow options must be configured");
+  assert.ok(sunCall.opts.left <= -4.2 && sunCall.opts.right >= 4.2, "sun shadow frustum covers full shell width");
+  assert.ok(sunCall.opts.top >= 3.6 && sunCall.opts.bottom <= -2.1, "sun shadow frustum covers full shell height");
+  assert.ok(sunCall.opts.near >= 2.0 && sunCall.opts.far >= 15.0, "sun shadow depth covers shell without clipping");
+  assert.ok(sunCall.opts.normalBias <= 0.01, "tight normalBias prevents ceiling and jamb peter-panning");
+  assert.equal(bubbleMesh.receiveShadow, true, "act1_bubble receives shadows");
+  assert.ok(greenLight.distance <= 0.30, "coolant point light radius stays tight inside the dyno frame");
+});

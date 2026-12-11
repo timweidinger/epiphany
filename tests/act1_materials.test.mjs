@@ -114,3 +114,25 @@ test("the bore is scored only on its stated side, and the rag is matte cotton", 
   assert.equal(rag.material.name, "act1_rag");
   assert.ok(rag.material.roughness >= 0.9 && rag.material.metalness === 0);
 });
+
+test("tameDynoMetalMaterial raises roughness floor, caps envMapIntensity, and compresses direct specular spikes idempotently", () => {
+  const mat = {
+    name: "Mat_Brushed_Stainless_316",
+    roughness: 0.22,
+    envMapIntensity: 1.24,
+    roughnessMap: {},
+    userData: {}
+  };
+  A.tameDynoMetalMaterial(mat, { roughnessFloor: 0.46, maxEnvMapIntensity: 0.62, specularRolloff: 0.70 });
+  assert.equal(mat.envMapIntensity, 0.62);
+  assert.equal(mat.userData.dynoMetalTamed, true);
+  assert.equal(typeof mat.onBeforeCompile, "function");
+  const sh = { fragmentShader: "#include <lights_physical_fragment>\n#include <lights_fragment_end>" };
+  mat.onBeforeCompile(sh);
+  assert.match(sh.fragmentShader, /material\.roughness = max\(material\.roughness, 0\.460\);/);
+  assert.match(sh.fragmentShader, /reflectedLight\.directSpecular = reflectedLight\.directSpecular \/ \(vec3\(1\.0\) \+ reflectedLight\.directSpecular \* 0\.700\);/);
+  const fnFirst = mat.onBeforeCompile;
+  A.tameDynoMetalMaterial(mat, { roughnessFloor: 0.9, maxEnvMapIntensity: 0.1 });
+  assert.equal(mat.onBeforeCompile, fnFirst, "idempotent on repeated calls");
+  assert.equal(mat.envMapIntensity, 0.62);
+});
