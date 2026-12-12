@@ -234,7 +234,7 @@ test("Press floor operators and new QC/rack background workers are collision-fre
     ["press_2_op", -3.35, -33.42, 0.30],
     ["press_3_op", 4.15, -33.42, 0.30],
     ["qc_inspector", 15.5, -44.85, 0.50],
-    ["mat_handler", 24.0, -40.0, 0.50]
+    ["mat_handler", 22.95, -39.65, 0.50]
   ];
   for (const [label, x, z, minClear] of spots) {
     const cl = clearanceAt(x, z);
@@ -326,4 +326,33 @@ test("Dale portrait clipboard palm-side grip, QC pinch/caliper, seated bench 90 
   // Linda's envelope push reaches LOW forward across desk blotter (extending right elbow) to slide the severance envelope.
   const lindaPush = B.computeSpeakerGesture("linda", 2.4, 2.0, 0.4, { pushK: 1.0 });
   assert.ok(lindaPush.armR[0] < -0.15 && lindaPush.elbR[0] > 0.20, "Linda reaches low forward across desk blotter to slide the severance envelope");
+});
+
+test("Iter 10 Track 3 regressions: Hector neutral spine, lot walker swing ankle roll, Linda binocular vergence, QC caliper & matte clip", () => {
+  // 1. Hector (worker_carpenter) uprightPostureFix keeps spine03X and kneeX strictly neutral (0.00-0.03 rad, zero swayback lean).
+  assert.match(proSrc, /return \{ spine03X: 0\.0, spine02X: 0\.0, thighX: -0\.115, kneeX: 0\.0, footX: 0\.115, armX: 0\.0 \};/);
+
+  // 2. Lot walker swing-phase ankle kinematics: clear plantarflexion in early swing and dorsiflexion into heel-strike (zero flat horizontal float).
+  const calL = B.DEFAULT_CALIB.l;
+  const earlySwingU = B.STANCE_FRAC + (1 - B.STANCE_FRAC) * 0.25;
+  const lateSwingU = B.STANCE_FRAC + (1 - B.STANCE_FRAC) * 0.88;
+  const earlySwing = B.sampleFootTrajectory(earlySwingU, B.STRIDE_LEN, calL.footLen, calL.heelLen, calL.footRestY, 1.0);
+  const lateSwing = B.sampleFootTrajectory(lateSwingU, B.STRIDE_LEN, calL.footLen, calL.heelLen, calL.footRestY, 1.0);
+  assert.equal(earlySwing.stance, false, "early swing is off ground");
+  assert.equal(lateSwing.stance, false, "late swing is off ground");
+  assert.ok(earlySwing.pitch > 0.25, `early swing retains natural toe-down plantarflexion (got ${earlySwing.pitch.toFixed(3)} rad)`);
+  assert.ok(lateSwing.pitch < -0.14, `late swing dorsiflexes cleanly toward heel-strike (got ${lateSwing.pitch.toFixed(3)} rad)`);
+
+  // 3. Linda binocular eye convergence aims left eye (-yaw) and right eye (+yaw) symmetrically onto a close centered target.
+  const verg = B.computeEyeVergence([0, 0.09, 1.2], [0.03, 0.09, 0.10], [-0.03, 0.09, 0.10], { yawBias: 0, pitchBias: 0 });
+  assertAllFinite(verg, "eyeVergence");
+  assert.ok(verg.l[1] < -0.02 && verg.r[1] > 0.02, `binocular convergence turns left eye inward (${verg.l[1].toFixed(3)}) and right eye inward (${verg.r[1].toFixed(3)})`);
+  assert.ok(Math.abs(verg.l[1] + verg.r[1]) < 1e-6, "symmetric centered target produces symmetric eye vergence");
+  assertAllFinite(B.computeEyeVergence([NaN, Infinity, -1], [0.03, 0.09, 0.1], [-0.03, 0.09, 0.1]), "eyeVergenceNaN");
+
+  // 4. Matte brushed steel clipboard clip (no fluorescent white glare), QC caliper clear of palm, and asymmetric walk-out stances.
+  assert.match(proSrc, /clipSteel = mat\(\{ color: 0x767f88, metalness: 0\.42, roughness: 0\.62 \}\)/);
+  assert.match(proSrc, /cal\.position\.set\(0\.034, -0\.118, 0\.116\)/);
+  assert.match(proSrc, /walkout_shift_l:\s*\{/);
+  assert.match(proSrc, /walkout_shift_r:\s*\{/);
 });

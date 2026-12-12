@@ -124,18 +124,18 @@ test("Break room all-hands packed 12-worker layout has zero adjacent clone twins
     ["glen", -6.85, -7.60, "plant_manager_m", false],
     ["player", -3.20, -7.50, "player", false],
     ["dale", -2.05, -6.30, "worker_machinist", false],
-    ["extra_d", -6.22, -6.58, "worker_machinist_young", false],
-    ["extra_e", -4.13, -4.72, "worker_machinist", true],
-    ["extra_b", -5.05, -6.80, "worker_mechanic", false],
+    ["extra_d", -6.22, -6.58, "worker_carpenter", false],
+    ["extra_e", -4.13, -4.58, "worker_machinist_young", true],
+    ["extra_b", -5.05, -6.80, "worker_machinist_young", false],
     ["marek", -4.72, -6.02, "worker_packer", false],
     ["extra_g", -4.08, -6.72, "worker_carpenter", false],
-    ["extra_a", -6.18, -8.56, "worker_machinist", false],
-    ["extra_f", -5.03, -9.88, "worker_machinist_young", true],
+    ["extra_a", -6.18, -8.56, "worker_packer", false],
+    ["extra_f", -5.03, -10.02, "worker_machinist_young", true],
     ["hector", -5.38, -8.28, "worker_carpenter", false],
     ["extra_c", -4.35, -8.22, "worker_packer", false],
     ["stan", -3.42, -8.62, "worker_mechanic", false],
     ["devon", -2.42, -7.88, "worker_machinist_young", false],
-    ["extra_h", -4.07, -9.88, "worker_carpenter", true]
+    ["extra_h", -4.07, -10.02, "worker_carpenter", true]
   ];
   let seatedCount = 0;
   for (const [label, x, z, _arch, seated] of spots) {
@@ -155,6 +155,24 @@ test("Break room all-hands packed 12-worker layout has zero adjacent clone twins
   assert.equal(seatedCount, 3, "Break Room seats 3 workers naturally on the blue table chairs");
   assert.match(proSrc, /seatedAtTable/);
   assert.match(proSrc, /coffeeSteamEmit/);
+  // Seated Break Room workers sit cleanly backed off >= 0.22 m from the South (-4.82) & North (-9.78) table edges,
+  // with seated elbow/wrist vertical clearance above the 0.75 m tabletop.
+  const southTableEdgeZ = -4.82;
+  const northTableEdgeZ = -9.78;
+  const extraE = spots.find((s) => s[0] === "extra_e");
+  const extraF = spots.find((s) => s[0] === "extra_f");
+  const extraH = spots.find((s) => s[0] === "extra_h");
+  assert.ok(extraE[2] - southTableEdgeZ >= 0.22, `extra_e backed off cleanly from South table edge (gap=${(extraE[2] - southTableEdgeZ).toFixed(2)} m)`);
+  assert.ok(northTableEdgeZ - extraF[2] >= 0.22, `extra_f backed off cleanly from North table edge (gap=${(northTableEdgeZ - extraF[2]).toFixed(2)} m)`);
+  assert.ok(northTableEdgeZ - extraH[2] >= 0.22, `extra_h backed off cleanly from North table edge (gap=${(northTableEdgeZ - extraH[2]).toFixed(2)} m)`);
+  assert.match(proSrc, /if \(elY >= 0\.790 && wrY >= 0\.775\) break;/);
+  // Zero identical Dale (worker_machinist) or Stan (worker_mechanic) clone twins among Break Room extras.
+  const daleClones = spots.filter((s) => s[0].startsWith("extra_") && s[3] === "worker_machinist");
+  const stanClones = spots.filter((s) => s[0].startsWith("extra_") && s[3] === "worker_mechanic");
+  assert.equal(daleClones.length, 0, "no Break Room extra duplicates Dale's worker_machinist archetype");
+  assert.equal(stanClones.length, 0, "no Break Room extra duplicates Stan's worker_mechanic archetype");
+  assert.match(proSrc, /extra_e:\s*\{\s*node:\s*"worker_machinist_young"/);
+  assert.match(proSrc, /extra_b:\s*\{\s*node:\s*"worker_machinist_young"/);
   for (let i = 0; i < spots.length; i++) {
     for (let j = i + 1; j < spots.length; j++) {
       const d = Math.hypot(spots[i][1] - spots[j][1], spots[i][2] - spots[j][2]);

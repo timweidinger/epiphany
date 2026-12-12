@@ -177,8 +177,8 @@
       const a = clamp(amp, 0, 1);
       const sl = strideLen * a;
       const zStrike = 0.285 * (sl / STRIDE_LEN);
-      const heelAngle0 = -0.18 * a; // -10.3 deg crisp heel contact
-      const pushAngle1 = 0.64 * a;  // +36.7 deg natural push-off onto ball of foot
+      const heelAngle0 = -0.22 * a; // -12.6 deg crisp dorsiflexed heel contact
+      const pushAngle1 = 0.66 * a;  // +37.8 deg natural plantarflexed push-off onto ball of foot
 
       const zFlatAt = function (uu) { return zStrike - uu * sl; };
       const zStrikeActual = (zFlatAt(0) - heelLen) + heelLen * Math.cos(heelAngle0);
@@ -222,10 +222,12 @@
       const z = hermite(zOffActual, vOffW, zStrikeActual, vStrikeW, w);
       const yBase = yOffActual * (1 - smoothStep(0, 1, w)) + yStrikeActual * smoothStep(0, 1, w);
       const y = yBase + 0.042 * a * Math.sin(Math.pow(w, 0.85) * Math.PI);
-      const pitch = w < 0.42
-        ? pushAngle1 * (1 - smoothStep(0, 0.42, w))
-        : heelAngle0 * smoothStep(0.42, 1.0, w);
-      const toe = -pushAngle1 * 0.85 * (1 - smoothStep(0, 0.22, w));
+      // Continuous swing-phase ankle roll: retains toe-down plantarflexion through early swing,
+      // sweeps smoothly through neutral near mid-swing (zero flat horizontal float), and dorsiflexes
+      // crisply into heel-strike preparation before contact.
+      const rollT = clamp(w / 0.90, 0, 1);
+      const pitch = hermite(pushAngle1, -0.35 * a, heelAngle0, -0.28 * a, rollT);
+      const toe = -pushAngle1 * 0.85 * (1 - smoothStep(0, 0.28, w));
       return { z: z, y: y, pitch: pitch, toe: toe, stance: false };
     }
     // Exact 2-bone analytic sagittal leg IK: guarantees zero knee hyperextension & exact foot-ground placement.
@@ -711,6 +713,27 @@
       return { x: wantX, z: wantZ, yaw: pYaw, adjusted: true };
     }
 
+    // Computes binocular eye yaw/pitch in head-local space so left and right eyes converge accurately on a close target.
+    function computeEyeVergence(targetLocal, eyeLeftPos, eyeRightPos, opts) {
+      const o = opts || {};
+      const yawBias = isFinite(o.yawBias) ? o.yawBias : 0;
+      const pitchBias = isFinite(o.pitchBias) ? o.pitchBias : 0;
+      const maxYaw = isFinite(o.maxYaw) ? o.maxYaw : 0.32;
+      const maxPitch = isFinite(o.maxPitch) ? o.maxPitch : 0.22;
+      function aim(ep) {
+        const dx = (targetLocal[0] || 0) - (ep[0] || 0);
+        const dy = (targetLocal[1] || 0) - (ep[1] || 0);
+        const dz = (targetLocal[2] || 0) - (ep[2] || 0);
+        if (dz <= 0.06 || !isFinite(dx) || !isFinite(dy) || !isFinite(dz)) return [0, 0];
+        const yaw = clamp(Math.atan2(dx, dz) + yawBias, -maxYaw, maxYaw);
+        const pitch = clamp(-Math.atan2(dy, Math.hypot(dx, dz)) + pitchBias, -maxPitch, maxPitch);
+        return [pitch, yaw];
+      }
+      const l = aim(eyeLeftPos || [0.03, 0.09, 0.10]);
+      const r = aim(eyeRightPos || [-0.03, 0.09, 0.10]);
+      return { l: l, r: r };
+    }
+
     return Object.freeze({
       STRIDE_LEN: STRIDE_LEN,
       STANCE_FRAC: STANCE_FRAC,
@@ -731,6 +754,7 @@
       computeWeightShift: computeWeightShift,
       computeBreathing: computeBreathing,
       computeGazeChain: computeGazeChain,
+      computeEyeVergence: computeEyeVergence,
       computeSpeakerGesture: computeSpeakerGesture,
       computePressCycle: computePressCycle,
       computeSmokerCycle: computeSmokerCycle,
@@ -1676,9 +1700,10 @@
             const qcAt = toSpaceWorld(15.5, -44.85, 0);
             const qc = figure(props, "qc_inspector", qcAt, Math.PI, { qcInspect: true, baseYaw: Math.PI });
             local.people.qc_inspector = qc;
-            // Subtle background material handler checking staged pallets along the east racks (clear of haul aisle).
-            const mhAt = toSpaceWorld(24.0, -40.0, 0);
-            const mh = figure(props, "mat_handler", mhAt, Math.PI / 2, { rackCheck: true, baseYaw: Math.PI / 2 });
+            // Active material handler / rigger checking staged rack manifests cleanly clear of the yellow aisle line and open crate.
+            const mhAt = toSpaceWorld(22.95, -39.65, 0);
+            const mhYaw = Math.PI / 2 - 0.58;
+            const mh = figure(props, "mat_handler", mhAt, mhYaw, { rackCheck: true, baseYaw: mhYaw });
             local.people.mat_handler = mh;
             // Replace Dale's static wall-staring spot under the mezzanine with an active south-rack & floor
             // inspection patrol using the calibrated walkPerson engine + clipboard rack-check pauses.
@@ -1796,14 +1821,14 @@
       dale: { node: "worker_machinist", scale: 1.03, idle: "relaxed" },
       glen: { node: "plant_manager_m", scale: 1.0, idle: "exec_standing" },
       linda: { node: "investor_exec_f", scale: 1.0 },
-      extra_a: { node: "worker_machinist", scale: 1.02, tint: 0x4d6b7c, idle: "crossed" },
-      extra_b: { node: "worker_mechanic", scale: 0.96, tint: 0x988f72, idle: "hip_rest" },
+      extra_a: { node: "worker_packer", scale: 1.01, tint: 0x4b6276, idle: "crossed" },
+      extra_b: { node: "worker_machinist_young", scale: 0.97, tint: 0x7e544a, hairTint: 0x3e2a1e, idle: "hip_rest" },
       extra_c: { node: "worker_packer", scale: 0.95, tint: 0xa47c62, idle: "relaxed" },
-      extra_d: { node: "worker_machinist_young", scale: 0.95, tint: 0x7e545e, idle: "clasped" },
-      extra_e: { node: "worker_machinist", scale: 0.98, tint: 0x5c7268, idle: "crossed" },
+      extra_d: { node: "worker_carpenter", scale: 0.96, tint: 0x8d524c, hairTint: 0x3b2c22, idle: "clasped" },
+      extra_e: { node: "worker_machinist_young", scale: 0.98, tint: 0x4b6878, hairTint: 0x543a28, idle: "relaxed" },
       extra_f: { node: "worker_machinist_young", scale: 0.97, tint: 0x8c7056, idle: "hip_rest" },
-      extra_g: { node: "worker_carpenter", scale: 1.01, tint: 0x526274, idle: "clasped" },
-      extra_h: { node: "worker_carpenter", scale: 1.02, tint: 0x6d755e, idle: "relaxed" },
+      extra_g: { node: "worker_carpenter", scale: 1.01, tint: 0x4a5e70, idle: "crossed" },
+      extra_h: { node: "worker_carpenter", scale: 1.02, tint: 0x6d7c5e, idle: "relaxed" },
       smoker: { node: "worker_carpenter", scale: 1.02, tint: 0x3b4856, idle: "relaxed" },
       lot_walker_1: { node: "worker_mechanic", scale: 0.99, tint: 0x6b7766, idle: "relaxed" },
       lot_walker_2: { node: "worker_packer", scale: 0.96, tint: 0x8a6d56, idle: "relaxed" },
@@ -1901,6 +1926,28 @@
         upperleg01_r: [0.01, -0.02, -0.010], lowerleg01_r: [0.02, 0, 0],
         fingerCurl: 0.14,
         thumbTuck: 0.55
+      },
+      // Walk-out quiet asymmetric stances: contrapposto hip shift, staggered feet (no rigid symmetric A-frame),
+      // and natural asymmetric arm positions as coworkers watch Roger leave.
+      walkout_shift_l: {
+        hips: [0, 0.06, 0.038], spine03: [0.02, -0.055, -0.034],
+        clavicle_l: [0, 0.01, -0.02], clavicle_r: [0, 0.03, 0.018],
+        upperarm01_l: [-0.04, -0.02, -0.042], lowerarm01_l: [-0.18, -0.24, 0.01], wrist_l: [0.02, -0.24, -0.02],
+        upperarm01_r: [0.06, -0.14, 0.08], lowerarm01_r: [-0.72, 0.62, 0.02], wrist_r: [0.02, 0.30, 0.04],
+        upperleg01_l: [0.01, -0.03, -0.038], lowerleg01_l: [0.02, 0, 0], foot_l: [0, 0, 0],
+        upperleg01_r: [-0.10, 0.09, 0.016], lowerleg01_r: [0.15, 0, 0], foot_r: [-0.04, 0.05, 0],
+        fingerCurl: 0.16,
+        thumbTuck: 0.60
+      },
+      walkout_shift_r: {
+        hips: [0, -0.06, -0.038], spine03: [0.025, 0.05, 0.034],
+        clavicle_l: [0, 0.04, -0.018], clavicle_r: [0, -0.04, 0.018],
+        upperarm01_l: [-0.30, -0.04, -0.06], lowerarm01_l: [-0.94, -1.04, -0.08], wrist_l: [0.0, 0.36, -0.22],
+        upperarm01_r: [-0.38, 0.04, 0.06], lowerarm01_r: [-1.06, 1.06, 0.08], wrist_r: [0.0, -0.36, 0.22],
+        upperleg01_l: [-0.10, -0.09, -0.016], lowerleg01_l: [0.15, 0, 0], foot_l: [-0.04, -0.05, 0],
+        upperleg01_r: [0.01, 0.03, 0.038], lowerleg01_r: [0.02, 0, 0], foot_r: [0, 0, 0],
+        fingerCurl: 0.22,
+        thumbTuck: 0.55
       }
     };
     const ARM_YXZ = { upperarm01_l: true, lowerarm01_l: true, upperarm01_r: true, lowerarm01_r: true };
@@ -1949,11 +1996,11 @@
         if (t2) t2.rotation.set(0.14, 0, sgn * 0.10);
       });
     }
-    // Upright standing posture compensation for worker_carpenter (Hector) whose GLB bind pose has baked
-    // backward lumbar arch (-9 deg) and forward-pitched pelvis (+6 deg thighs) so he stands plumb and grounded.
+    // Upright standing posture compensation: keeps worker_carpenter (Hector) spine strictly neutral (0.00-0.03 rad)
+    // while pulling his baked backward-slanted MPFB2 thighs plumb beneath his hips (with matching flat-foot ankle offset).
     function uprightPostureFix(def) {
       if (def && def.node === "worker_carpenter") {
-        return { spine03X: 0.12, spine02X: 0.03, thighX: -0.065, kneeX: 0.075, footX: -0.01, armX: -0.15 };
+        return { spine03X: 0.0, spine02X: 0.0, thighX: -0.115, kneeX: 0.0, footX: 0.115, armX: 0.0 };
       }
       return null;
     }
@@ -1980,6 +2027,13 @@
           if (b["lowerleg01_" + sd]) b["lowerleg01_" + sd].rotation.x += pfix.kneeX;
           if (b["foot_" + sd]) b["foot_" + sd].rotation.x += pfix.footX;
           if (b["upperarm01_" + sd]) b["upperarm01_" + sd].rotation.x += pfix.armX;
+        });
+      } else if (g.userData.walkCalib && g.userData.walkCalib.l && g.userData.walkCalib.l.thighRestPitch > 0.10) {
+        // Gently plumb standing MPFB2 legs beneath hips so indoor coworkers do not exhibit backward leg slant.
+        const plumb = -Math.min(0.085, (g.userData.walkCalib.l.thighRestPitch - 0.05) * 0.65);
+        ["l", "r"].forEach(function (sd) {
+          if (b["upperleg01_" + sd]) b["upperleg01_" + sd].rotation.x += plumb;
+          if (b["foot_" + sd]) b["foot_" + sd].rotation.x -= plumb;
         });
       }
       if (b.hips && g.userData.hipsRestPos) b.hips.position.copy(g.userData.hipsRestPos);
@@ -2034,8 +2088,8 @@
       // Crisp portrait off-white printed paper roster sheet resting cleanly on the outward palm-facing (-X) side.
       const sheet = mesh(new THREE.BoxGeometry(0.003, 0.264, 0.194), mat({ color: 0xffffff, map: clipboardPaperTex, roughness: 0.90 }), cb);
       sheet.position.set(-0.0052, -0.008, 0);
-      // Brushed steel spring clip centered cleanly at the TOP edge (+Y).
-      const clipSteel = mat({ color: 0xc4ccd4, metalness: 0.86, roughness: 0.24 });
+      // Matte-satin brushed steel spring clip centered cleanly at the TOP edge (+Y); higher roughness prevents ceiling bloom glare.
+      const clipSteel = mat({ color: 0x767f88, metalness: 0.42, roughness: 0.62 });
       const clipBase = mesh(new THREE.BoxGeometry(0.006, 0.026, 0.082), clipSteel, cb);
       clipBase.position.set(-0.0085, 0.132, 0);
       const clipBar = mesh(new THREE.BoxGeometry(0.011, 0.012, 0.064), clipSteel, cb);
@@ -2049,33 +2103,34 @@
     function attachCaliper(wrist) {
       const cal = new THREE.Group();
       cal.name = "prologue_vernier_caliper";
-      // Mounted cleanly in the right hand's palm/thumb-index cradle (+X palm side, clear of fingers so steel never impales skin).
-      cal.position.set(0.048, -0.092, 0.072);
-      cal.rotation.set(0.16, -0.10, -0.08);
+      // Mounted cleanly in front of the right thumb & index fingertip grip with the mechanical dial facing the camera
+      // and the measuring jaws on the +X side reaching inward toward the left-hand L-bracket (zero palm clipping).
+      cal.position.set(0.034, -0.118, 0.116);
+      cal.rotation.set(0.08, -0.22, 0.04);
       const steelMat = mat({ color: 0xd4dbe2, metalness: 0.86, roughness: 0.22 });
       const sliderMat = mat({ color: 0x8e98a4, metalness: 0.78, roughness: 0.30 });
       const dialMat = mat({ color: 0xf4f1e6, roughness: 0.45, metalness: 0.1 });
       // Main graduated scale beam (210 mm long).
       mesh(new THREE.BoxGeometry(0.21, 0.016, 0.005), steelMat, cal);
-      // Fixed measuring jaw at left end (-X).
+      // Fixed measuring jaw at inward (+X) end pointing cleanly toward the L-bracket.
       const jawL = mesh(new THREE.BoxGeometry(0.014, 0.058, 0.0055), steelMat, cal);
-      jawL.position.set(-0.098, -0.022, 0);
-      // Inside-measurement upper nib at left end.
+      jawL.position.set(0.098, -0.022, 0);
+      // Inside-measurement upper nib at inward end.
       const nibL = mesh(new THREE.BoxGeometry(0.010, 0.022, 0.0045), steelMat, cal);
-      nibL.position.set(-0.098, 0.018, 0);
+      nibL.position.set(0.098, 0.018, 0);
       // Sliding carriage + movable jaw positioned cleanly around a bracket flange width.
       const carriage = mesh(new THREE.BoxGeometry(0.048, 0.026, 0.011), sliderMat, cal);
-      carriage.position.set(-0.016, 0, 0.001);
+      carriage.position.set(0.016, 0, 0.001);
       const jawR = mesh(new THREE.BoxGeometry(0.014, 0.058, 0.0055), steelMat, cal);
-      jawR.position.set(-0.034, -0.022, 0);
+      jawR.position.set(0.034, -0.022, 0);
       const nibR = mesh(new THREE.BoxGeometry(0.010, 0.022, 0.0045), steelMat, cal);
-      nibR.position.set(-0.034, 0.018, 0);
-      // Classic 1990s mechanical dial bezel on the Vernier carriage.
+      nibR.position.set(0.034, 0.018, 0);
+      // Classic 1990s mechanical dial bezel on the Vernier carriage facing the viewer.
       const dialRim = mesh(new THREE.CylinderGeometry(0.017, 0.017, 0.008, 16), sliderMat, cal);
       dialRim.rotation.x = Math.PI / 2;
-      dialRim.position.set(-0.004, -0.002, 0.007);
+      dialRim.position.set(0.004, -0.002, 0.007);
       const dialFace = mesh(new THREE.CircleGeometry(0.014, 16), dialMat, cal);
-      dialFace.position.set(-0.004, -0.002, 0.0115);
+      dialFace.position.set(0.004, -0.002, 0.0115);
       wrist.add(cal);
       return cal;
     }
@@ -2171,10 +2226,17 @@
         if (!o.isMesh) return;
         o.castShadow = true; o.receiveShadow = true; o.frustumCulled = false;
         const tint = function (m) {
-          if (!m || !FABRIC.test(m.name || "") || !m.color) return m;
-          const c = own(m.clone()); c.color.multiply(new THREE.Color(def.tint)); return c;
+          if (!m || !m.color) return m;
+          const nm = m.name || "";
+          if (def.tint && FABRIC.test(nm)) {
+            const c = own(m.clone()); c.color.multiply(new THREE.Color(def.tint)); return c;
+          }
+          if (def.hairTint && /hair_card/.test(nm)) {
+            const c = own(m.clone()); c.color.multiply(new THREE.Color(def.hairTint)); return c;
+          }
+          return m;
         };
-        if (def.tint) o.material = Array.isArray(o.material) ? o.material.map(tint) : tint(o.material);
+        if (def.tint || def.hairTint) o.material = Array.isArray(o.material) ? o.material.map(tint) : tint(o.material);
       });
       g.add(body); g.userData.body = body; g.userData.bones = bones;
       if (bones.hips) g.userData.hipsRestPos = bones.hips.position.clone();
@@ -2284,11 +2346,11 @@
       const atTable = !!g.userData.seatedAtTable;
       const seatBase = atTable
         ? {
-            spine03: [0.06, 0, 0],
-            // Table-seated Break Room posture: forearms lifted slightly above the 0.75 m laminate tabletop
-            // so hands rest naturally near the edge (or hold a steaming coffee cup in right hand) with zero clipping.
-            upperarm01_l: [-0.42, -0.10, -0.02], lowerarm01_l: [-1.02, -0.44, 0.02], wrist_l: [-0.04, -0.48, -0.02],
-            upperarm01_r: [-0.40, 0.10, 0.02], lowerarm01_r: [-1.00, 0.42, -0.02], wrist_r: [-0.04, 0.46, 0.02]
+            spine03: [0.08, 0, 0],
+            // Table-seated Break Room posture: upper arms lifted forward so elbows stay cleanly ABOVE the 0.75 m
+            // laminate tabletop while forearms and softly curled hands rest relaxed on top with zero clipping.
+            upperarm01_l: [-0.62, -0.10, -0.04], lowerarm01_l: [-0.74, -0.44, 0.02], wrist_l: [-0.02, -0.34, -0.02],
+            upperarm01_r: [-0.60, 0.10, 0.04], lowerarm01_r: [-0.72, 0.42, -0.02], wrist_r: [-0.02, 0.32, 0.02]
           }
         : {
             spine03: [0.10, 0, 0],
@@ -2322,6 +2384,31 @@
         const footErr = (o.y + footRestY) - Math.min(fL.y, fR.y);
         if (Math.abs(footErr) > 0.008 && Math.abs(footErr) < 0.16) {
           g.userData.body.position.y += footErr * 0.85;
+        }
+      }
+      // Guarantee seated-at-table elbows and wrists clear the 0.75 m tabletop surface for every archetype height.
+      if (atTable && b.lowerarm01_l && b.wrist_l) {
+        const tmpArm = new THREE.Vector3();
+        for (let iter = 0; iter < 3; iter++) {
+          g.updateMatrixWorld(true);
+          const elY = Math.min(
+            b.lowerarm01_l.getWorldPosition(tmpArm).y,
+            b.lowerarm01_r ? b.lowerarm01_r.getWorldPosition(tmpArm).y : 9
+          );
+          const wrY = Math.min(
+            b.wrist_l.getWorldPosition(tmpArm).y,
+            b.wrist_r ? b.wrist_r.getWorldPosition(tmpArm).y : 9
+          );
+          if (elY >= 0.790 && wrY >= 0.775) break;
+          const lift = Math.max(0.790 - elY, 0.775 - wrY) * 2.4;
+          seatBase.upperarm01_l[0] -= lift;
+          seatBase.upperarm01_r[0] -= lift;
+          seatBase.lowerarm01_l[0] += lift * 0.55;
+          seatBase.lowerarm01_r[0] += lift * 0.55;
+          b.upperarm01_l.rotation.x = seatBase.upperarm01_l[0];
+          if (b.upperarm01_r) b.upperarm01_r.rotation.x = seatBase.upperarm01_r[0];
+          b.lowerarm01_l.rotation.x = seatBase.lowerarm01_l[0];
+          if (b.lowerarm01_r) b.lowerarm01_r.rotation.x = seatBase.lowerarm01_r[0];
         }
       }
       g.userData.seatedBase = seatBase;
@@ -2459,6 +2546,8 @@
     const tmpPeer = new THREE.Vector3();
     const tmpSmokePos = new THREE.Vector3();
     const tmpSelfPos = new THREE.Vector3();
+    const tmpHeadInv = new THREE.Matrix4();
+    const tmpEyeTgt = new THREE.Vector3();
     const smoothStep = BIOMECH.smoothStep;
 
     // Frame-driven, continuous, distance-locked walking controller (zero foot skating, smooth turns & head anticipation).
@@ -2781,20 +2870,24 @@
           }
           if (g.userData.rackCheck && space && space.id === "plant_floor" && !g.userData.walking) {
             if (isPress(phase) && local.running) {
-              const cy = (runT + sd * 1.4) % 9.2;
-              const lookUpK = smoothStep(0.6, 1.5, cy) * (1 - smoothStep(3.8, 4.7, cy));
-              const checkClipK = smoothStep(4.6, 5.4, cy) * (1 - smoothStep(7.8, 8.6, cy));
-              if (b.upperarm01_l) { b.upperarm01_l.rotation.order = "YXZ"; b.upperarm01_l.rotation.set(-0.16 - 0.10 * checkClipK, -0.06, -0.06); }
-              if (b.lowerarm01_l) { b.lowerarm01_l.rotation.order = "YXZ"; b.lowerarm01_l.rotation.set(-1.02 - 0.12 * checkClipK, -0.34, 0.04); }
+              const cy = (runT + sd * 1.4) % 8.4;
+              const lookUpK = smoothStep(0.6, 1.5, cy) * (1 - smoothStep(3.4, 4.3, cy));
+              const checkClipK = smoothStep(4.0, 4.8, cy) * (1 - smoothStep(7.2, 8.0, cy));
+              const isRigger = who === "mat_handler";
+              // Keep clipboard raised clearly at chest height; rigger stays actively engaged inspecting & checking
+              // off rack manifests instead of letting an idle arm hang near the crate.
+              const activeClip = isRigger ? (0.45 + 0.55 * checkClipK) : checkClipK;
+              if (b.upperarm01_l) { b.upperarm01_l.rotation.order = "YXZ"; b.upperarm01_l.rotation.set(-0.20 - 0.12 * activeClip, -0.06, -0.06); }
+              if (b.lowerarm01_l) { b.lowerarm01_l.rotation.order = "YXZ"; b.lowerarm01_l.rotation.set(-1.06 - 0.12 * activeClip, -0.34, 0.04); }
               if (b.wrist_l) b.wrist_l.rotation.set(0.04, 0.36, -0.04);
-              if (b.upperarm01_r) { b.upperarm01_r.rotation.order = "YXZ"; b.upperarm01_r.rotation.set(-0.10 - 0.22 * checkClipK, 0.06 * checkClipK, 0.02); }
-              if (b.lowerarm01_r) { b.lowerarm01_r.rotation.order = "YXZ"; b.lowerarm01_r.rotation.set(-0.22 - 0.66 * checkClipK, 0.50 * checkClipK + 0.05 * Math.sin(runT * 7.2) * checkClipK, -0.02); }
+              if (b.upperarm01_r) { b.upperarm01_r.rotation.order = "YXZ"; b.upperarm01_r.rotation.set(-0.14 - 0.24 * activeClip - (isRigger ? 0.16 * lookUpK : 0), 0.08 * activeClip, 0.02); }
+              if (b.lowerarm01_r) { b.lowerarm01_r.rotation.order = "YXZ"; b.lowerarm01_r.rotation.set(-0.34 - 0.62 * activeClip - (isRigger ? 0.24 * lookUpK : 0), 0.48 * activeClip + 0.06 * Math.sin(runT * 6.8) * activeClip, -0.02); }
               if (b.spine03) {
-                b.spine03.rotation.x = 0.02 - 0.06 * lookUpK + 0.06 * checkClipK;
+                b.spine03.rotation.x = 0.02 - 0.05 * lookUpK + 0.05 * activeClip;
                 b.spine03.rotation.y = Math.sin(runT * 0.5 + sd) * 0.10;
               }
-              headPitch += -0.26 * lookUpK + 0.24 * checkClipK;
-              headYawBias += Math.sin(runT * 0.65 + sd) * 0.22 * (1 - checkClipK * 0.7);
+              headPitch += -0.24 * lookUpK + 0.20 * checkClipK;
+              headYawBias += Math.sin(runT * 0.65 + sd) * 0.22 * (1 - checkClipK * 0.65);
             }
           }
 
@@ -2926,9 +3019,9 @@
             const sipK = tens < 0.35 ? smoothStep(1.8, 2.7, sipCy) * (1 - smoothStep(3.3, 4.2, sipCy)) : 0;
             const freezeDrop = smoothStep(0.35, 0.85, tens);
             if (g.userData.seatedAtTable) {
-              // Seated at Break Room table: hold paper coffee cup comfortably above the 0.75 m tabletop.
-              blendBoneRot(b.upperarm01_r, [-0.26 - 0.24 * sipK + 0.04 * freezeDrop, 0.08, -0.02], Math.min(1, stepDt * 5), true);
-              blendBoneRot(b.lowerarm01_r, [-1.20 - 0.26 * sipK + 0.12 * freezeDrop, 0.26 + 0.14 * sipK, -0.03], Math.min(1, stepDt * 5), true);
+              // Seated at Break Room table: hold paper coffee cup comfortably above the 0.75 m tabletop with elevated elbow.
+              blendBoneRot(b.upperarm01_r, [-0.58 - 0.20 * sipK + 0.04 * freezeDrop, 0.10, 0.02], Math.min(1, stepDt * 5), true);
+              blendBoneRot(b.lowerarm01_r, [-0.88 - 0.24 * sipK + 0.10 * freezeDrop, 0.28 + 0.14 * sipK, -0.03], Math.min(1, stepDt * 5), true);
               blendBoneRot(b.wrist_r, [0.06 + 0.12 * sipK - 0.03 * freezeDrop, 0.04, 0.04], Math.min(1, stepDt * 5), false);
             } else {
               blendBoneRot(b.upperarm01_r, [-0.14 - 0.34 * sipK + 0.06 * freezeDrop, 0.06, -0.05], Math.min(1, stepDt * 5), true);
@@ -3056,6 +3149,27 @@
         }
         head.rotation.y = chainGaze.headYaw;
         head.rotation.x = chainGaze.headPitch;
+        // 7b. Binocular eye convergence onto the active gaze target (eliminates Linda's subtle outward right-eye drift).
+        if (b.eye_l && b.eye_r && !g.userData.walking && (who === "linda" || g.userData.lookAt === "player")) {
+          const eyeWorldTarget = g.userData.lookAt === "player"
+            ? camPos()
+            : g.userData.lookAt && g.userData.lookAt.isObject3D
+              ? g.userData.lookAt.getWorldPosition(tmpLook)
+              : null;
+          if (eyeWorldTarget) {
+            head.updateMatrixWorld(true);
+            tmpHeadInv.copy(head.matrixWorld).invert();
+            tmpEyeTgt.copy(eyeWorldTarget).applyMatrix4(tmpHeadInv);
+            const verg = BIOMECH.computeEyeVergence(
+              [tmpEyeTgt.x, tmpEyeTgt.y, tmpEyeTgt.z],
+              [b.eye_l.position.x, b.eye_l.position.y, b.eye_l.position.z],
+              [b.eye_r.position.x, b.eye_r.position.y, b.eye_r.position.z],
+              who === "linda" ? { yawBias: 0.055, pitchBias: -0.145, maxYaw: 0.26, maxPitch: 0.08 } : { maxYaw: 0.22, maxPitch: 0.14 }
+            );
+            b.eye_l.rotation.set(verg.l[0], verg.l[1], 0);
+            b.eye_r.rotation.set(verg.r[0], verg.r[1], 0);
+          }
+        }
       }
     }
 
@@ -3195,21 +3309,21 @@
       // [who, x, z, holdsCoffee, idlePose, yawOffset, seatOpts]
       // seatOpts (when seated on a blue Break Room chair): { seatY, yaw, atTable: true }
       crowd: [
-        // Left flank (staggered standing cluster + 1 worker seated at South break table SW chair)
+        // Left flank (staggered standing cluster + 1 worker seated cleanly backed off from South break table edge)
         ["extra_d", -6.22, -6.58, false, "crossed",   0.14],
-        ["extra_e", -4.13, -4.72, false, "relaxed",   0.0,  { seatY: 0.455, yaw: Math.PI, atTable: true }],
+        ["extra_e", -4.13, -4.58, false, "relaxed",   0.0,  { seatY: 0.455, yaw: Math.PI, atTable: true }],
         ["extra_b", -5.05, -6.80, false, "hip_rest",  0.16],
         ["marek",   -4.72, -6.02, true,  "relaxed",  -0.10],
         ["extra_g", -4.08, -6.72, false, "crossed",   0.18],
-        // Right flank (standing cluster + 2 workers seated on the blue chairs at the North break table)
+        // Right flank (standing cluster + 2 workers seated cleanly backed off from North break table edge)
         ["extra_a", -6.18, -8.56, false, "crossed",  -0.16],
-        ["extra_f", -5.03, -9.88, true,  "relaxed",   0.0,  { seatY: 0.455, yaw: 0, atTable: true }],
-        ["hector",  -5.38, -8.28, false, "clasped",  -0.14],
+        ["extra_f", -5.03, -10.02, true, "relaxed",   0.0,  { seatY: 0.455, yaw: 0, atTable: true }],
+        ["hector",  -5.38, -8.28, false, "crossed",  -0.14],
         ["extra_c", -4.35, -8.22, false, "hip_rest",  0.15],
         // Peripheral & doorway coworkers + second North table seated worker
         ["stan",    -3.42, -8.62, false, "crossed",  -0.18],
         ["devon",   -2.42, -7.88, false, "hip_rest",  0.10],
-        ["extra_h", -4.07, -9.88, false, "relaxed",   0.0,  { seatY: 0.455, yaw: 0, atTable: true }]
+        ["extra_h", -4.07, -10.02, false, "relaxed",  0.0,  { seatY: 0.455, yaw: 0, atTable: true }]
       ]
     };
     function breakRoomStageSpot() {
@@ -4218,12 +4332,12 @@
       // emotionally instead of walking through an empty warehouse (all spots verified >= 0.55 m open concrete).
       const spots = space.real
         ? [
-            ["marek", toSpaceWorld(10.2, -24.6, 0), 0.72, "relaxed"],
+            ["marek", toSpaceWorld(10.2, -24.6, 0), 0.72, "walkout_shift_l"],
             ["hector", toSpaceWorld(4.8, -28.5, 0), 1.48, "clasped"],
-            ["stan", toSpaceWorld(2.6, -21.8, 0), 1.18, "hip_rest"]
+            ["stan", toSpaceWorld(2.6, -21.8, 0), 1.18, "walkout_shift_r"]
           ]
         : [
-            ["marek", wp("plant_floor_door_entrance").add(new THREE.Vector3(4.5, 0, -4.5)).setY(0), 0.72, "relaxed"],
+            ["marek", wp("plant_floor_door_entrance").add(new THREE.Vector3(4.5, 0, -4.5)).setY(0), 0.72, "walkout_shift_l"],
             ["hector", wp("plant_floor_door_entrance").add(new THREE.Vector3(2.2, 0, -6.0)).setY(0), 1.48, "clasped"]
           ];
       spots.forEach(function (s) {

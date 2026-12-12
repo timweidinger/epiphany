@@ -77,6 +77,8 @@
     const age = new Float32Array(n), life = new Float32Array(n), seed = new Float32Array(n);
     const layer = new Uint8Array(n);
     const scaleJitter = new Float32Array(n);
+    const streakDir = new Float32Array(n * 3);
+    const streakLen = new Float32Array(n);
     let intensity = 1;
     const frame = { origin: [0, 0, 0], axisX: [1, 0, 0], axisY: [0, 1, 0], axisZ: [0, 0, 1], emitterVel: [0, 0, 0] };
 
@@ -84,7 +86,12 @@
       const f = i / n;
       layer[i] = f < LAYERS[0].share ? 0 : (f < LAYERS[0].share + LAYERS[1].share ? 1 : 2);
       scaleJitter[i] = 0.74 + 0.52 * rand();
+      streakDir[i * 3 + 1] = 1;
+      streakLen[i] = 1;
     }
+
+    // Distinct cowl-gap ribbon anchors when driving so early steam streams as continuous weaving wisps instead of scattered dots.
+    const COWL_VENTS = [-0.56, -0.19, 0.14, 0.52];
 
     // Each puff starts at one opening, in emitter-local meters, with a local velocity: the front seam pushes steam
     // up and back along the hood, the grille pushes it forward and up, the side seams curl out over the fenders.
@@ -111,25 +118,36 @@
       const eSpeed = Math.hypot(ev[0], ev[1], ev[2]);
       const moveK = eSpeed > 0.5 ? Math.min(1, eSpeed / 14.0) : 0;
       if (moveK > 0) {
-        // On a moving car, hood-seam steam rides the aerodynamic slipstream up and over the windshield wipers
-        // rather than getting left behind below the hood line in a tenth of a second.
-        if (layer[i] === 0 && r < o.sources[0] + o.sources[1] && rand() < 0.42) {
-          const u = ventU(rand, 0);
-          lp = [o.seamCenterX + u * (o.hoodHalfWidth * 0.88), o.hoodRise * (0.78 + 0.22 * rand()), o.hoodLength * (0.74 + 0.24 * rand())];
-          lv = [u * 0.14, 0.85 + 0.45 * moveK, 0.55 + 0.35 * moveK];
+        // On a moving car, hood-cowl steam vents from clustered rear-cowl openings and rides the windshield
+        // slipstream as continuous wind-sheared ribbons streaming up and back across the wipers.
+        if (layer[i] === 0 && rand() < 0.78) {
+          const ventBase = COWL_VENTS[i % COWL_VENTS.length];
+          const u = Math.max(-0.95, Math.min(0.95, ventBase + (rand() - 0.5) * 0.18));
+          const cowlS = 0.46 + 0.34 * rand();
+          lp = [o.seamCenterX + u * (o.hoodHalfWidth * 0.84), o.hoodRise * cowlS + 0.02, o.hoodLength * cowlS];
+          // Aerodynamic windshield slipstream fans outward slightly toward the A-pillars with gentle right crosswind shear.
+          const latSweep = (u * 0.65 + 0.28 + (rand() - 0.5) * 0.22) * moveK;
+          lv = [latSweep, 0.72 + 0.44 * moveK, 1.05 + 0.68 * moveK];
         } else {
-          lv[1] += 0.52 * moveK;
-          lv[2] += 0.42 * moveK;
+          lv[0] += ((lp[0] - o.seamCenterX) * 0.55 + 0.24) * moveK;
+          lv[1] += 0.54 * moveK;
+          lv[2] += 0.68 * moveK;
         }
       }
-      const carry = moveK > 0 ? (0.94 - 0.05 * rand()) : 0;
+      const carry = moveK > 0 ? (0.91 - 0.05 * rand()) : 0;
       for (let k = 0; k < 3; k++) {
         pos[i * 3 + k] = frame.origin[k] + frame.axisX[k] * lp[0] + frame.axisY[k] * lp[1] + frame.axisZ[k] * lp[2];
-        vel[i * 3 + k] = ev[k] * carry + sp * (frame.axisX[k] * lv[0] + frame.axisY[k] * lv[1] + frame.axisZ[k] * lv[2]) + (rand() - 0.5) * 0.16;
+        vel[i * 3 + k] = ev[k] * carry + sp * (frame.axisX[k] * lv[0] + frame.axisY[k] * lv[1] + frame.axisZ[k] * lv[2]) + (rand() - 0.5) * 0.14;
       }
       age[i] = 0;
-      life[i] = (o.life[0] + (o.life[1] - o.life[0]) * rand()) * spec.life;
+      life[i] = (o.life[0] + (o.life[1] - o.life[0]) * rand()) * spec.life * (moveK > 0 && layer[i] === 0 ? 0.72 : 1.0);
       seed[i] = rand();
+      const rvx = vel[i * 3] - ev[0], rvy = vel[i * 3 + 1] - ev[1], rvz = vel[i * 3 + 2] - ev[2];
+      const rvLen = Math.hypot(rvx, rvy, rvz) || 1;
+      streakDir[i * 3] = rvx / rvLen;
+      streakDir[i * 3 + 1] = rvy / rvLen;
+      streakDir[i * 3 + 2] = rvz / rvLen;
+      streakLen[i] = 1.0 + moveK * (layer[i] === 0 ? 1.8 : 1.1);
     }
 
     // Births are staggered over one lifetime so the plume is continuous from the first frame.
@@ -163,9 +181,22 @@
         vel[i * 3] = vel[i * 3] * damp + (slipTargetX + o.wind[0] * shear + sw1 + sw2) * (1 - damp);
         // Buoyancy accelerates shortly after leaving the hood gap so steam rolls briefly then billows upward.
         const lift = smoothstep(moveK > 0 ? 0.02 : 0.06, moveK > 0 ? 0.22 : 0.42, t);
-        vel[i * 3 + 1] = vel[i * 3 + 1] * damp + o.rise * spec.rise * heatLift * lift * (1 + 0.45 * moveK) * dt;
+        vel[i * 3 + 1] = vel[i * 3 + 1] * damp + o.rise * spec.rise * heatLift * lift * (1 + 0.48 * moveK) * dt;
         vel[i * 3 + 2] = vel[i * 3 + 2] * damp + (slipTargetZ + o.wind[2] * shear + 0.55 * sw1 - 0.35 * sw2) * (1 - damp);
         for (let k = 0; k < 3; k++) pos[i * 3 + k] += vel[i * 3 + k] * dt;
+        // Relative slipstream vector in world space: sweeps moving-car wisps diagonally outward & upward across the
+        // windshield cowl with natural crosswind shear while stationary plumes remain isotropic billowing clouds.
+        const rvx = (vel[i * 3] - ev[0]) + (0.65 + sw1 * 0.85) * moveK;
+        const rvy = (vel[i * 3 + 1] - ev[1]) + 0.48 * moveK;
+        const rvz = (vel[i * 3 + 2] - ev[2]);
+        const rvLen = Math.hypot(rvx, rvy, rvz);
+        if (rvLen > 1e-4) {
+          streakDir[i * 3] = rvx / rvLen;
+          streakDir[i * 3 + 1] = rvy / rvLen;
+          streakDir[i * 3 + 2] = rvz / rvLen;
+        }
+        const ageStretch = 0.72 + 0.55 * smoothstep(0.04, 0.55, x);
+        streakLen[i] = 1.0 + moveK * (layer[i] === 0 ? 2.25 : 1.55) * ageStretch;
       }
     }
 
@@ -191,10 +222,15 @@
       return base * spec.size * iScale * scaleJitter[i];
     }
 
+    function stretch(i) {
+      return streakLen[i] || 1.0;
+    }
+
     reset();
     return {
-      options: o, frame: frame, pos: pos, age: age, life: life, seed: seed, layer: layer, count: n,
-      step: step, reset: reset, opacity: opacity, size: size,
+      options: o, frame: frame, pos: pos, age: age, life: life, seed: seed, layer: layer,
+      streakDir: streakDir, streakLen: streakLen, count: n,
+      step: step, reset: reset, opacity: opacity, size: size, stretch: stretch,
       setIntensity: function (v) { intensity = Math.max(0, Math.min(1, v)); },
       intensity: function () { return intensity; }
     };
@@ -202,14 +238,25 @@
 
   const VERT = [
     "attribute vec3 aCenter;",
-    "attribute vec4 aPuff;", // x size, y opacity, z seed, w ageFrac
+    "attribute vec4 aPuff;",   // x size, y opacity, z seed, w ageFrac
+    "attribute vec4 aStreak;", // xyz world slipstream dir, w elongation factor (1 = isotropic, >1 = wind-sheared ribbon)
     "varying vec2 vUv;",
     "varying vec4 vPuff;",
+    "varying float vStretch;",
     "void main() {",
     "  vUv = uv;",
     "  vPuff = aPuff;",
+    "  float stretchK = clamp((aStreak.w - 1.0) / 2.4, 0.0, 1.0);",
+    "  vStretch = stretchK;",
     "  vec4 mv = viewMatrix * vec4(aCenter, 1.0);",
-    "  mv.xy += position.xy * aPuff.x;",
+    "  vec3 sv = (viewMatrix * vec4(aStreak.xyz, 0.0)).xyz;",
+    "  float svLen = length(sv.xy);",
+    "  vec2 flow2 = svLen > 0.02 ? (sv.xy / svLen) : vec2(0.0, 1.0);",
+    "  vec2 perp2 = vec2(-flow2.y, flow2.x);",
+    "  float lenScale = mix(1.0, 1.38, stretchK);",
+    "  float widScale = mix(1.0, 0.56, stretchK);",
+    "  vec2 offset = flow2 * (position.x * aPuff.x * lenScale) + perp2 * (position.y * aPuff.x * widScale);",
+    "  mv.xy += mix(position.xy * aPuff.x, offset, smoothstep(0.02, 0.25, stretchK));",
     "  gl_Position = projectionMatrix * mv;",
     "}"
   ].join("\n");
@@ -219,6 +266,7 @@
     "uniform float uTime;",
     "varying vec2 vUv;",
     "varying vec4 vPuff;",
+    "varying float vStretch;",
     "float h(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }",
     "float n2(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);",
     "  return mix(mix(h(i), h(i + vec2(1.0, 0.0)), f.x), mix(h(i + vec2(0.0, 1.0)), h(i + vec2(1.0, 1.0)), f.x), f.y); }",
@@ -231,7 +279,7 @@
     "  if (r > 1.0) discard;",
     "  float seed = vPuff.z;",
     "  float age = vPuff.w;",
-    // Slow seeded rotation so adjacent puffs roll and curl instead of sliding in lockstep.
+    // Stationary mode: curling round vapor puff. Moving mode: wind-sheared translucent cowl steam ribbon.
     "  float dir = seed > 0.5 ? 1.0 : -1.0;",
     "  float ang = seed * 6.28318 + dir * (age * 1.55 + uTime * 0.18);",
     "  float ca = cos(ang), sa = sin(ang);",
@@ -239,19 +287,29 @@
     "  vec2 baseQ = rp * mix(1.85, 1.35, age) + vec2(seed * 19.3, seed * 37.7 - uTime * 0.22);",
     "  vec2 warp = vec2(n2(baseQ * 0.9 + 3.1) - 0.5, n2(baseQ * 0.9 + 14.7) - 0.5) * 0.55;",
     "  float billow = fbm(baseQ + warp);",
-    // Soft radial falloff carved by multi-octave billow noise: tighter curls when young, softer vapor as it disperses.
     "  float edgeSoft = mix(0.20, 0.42, age);",
     "  float radial = smoothstep(0.98, edgeSoft, r + 0.58 * (billow - 0.48));",
     "  float wisp = smoothstep(0.18, 0.72, billow);",
-    "  float puff = radial * mix(0.45, 1.0, wisp);",
-    "  float a = vPuff.y * puff;",
+    "  float puffRound = radial * mix(0.45, 1.0, wisp);",
+    // Elongated wind-sheared filament noise advecting along +p.x (slipstream direction) with organic S-curve curl and feathered tails.
+    "  float wave = (sin(p.x * 3.0 + seed * 18.0 - uTime * 2.2) * 0.24 + cos(p.x * 5.2 + seed * 31.0) * 0.09);",
+    "  float pyWave = p.y + wave;",
+    "  vec2 ribQ = vec2(p.x * 1.25 - uTime * 1.25 + seed * 17.3, pyWave * 2.35 + seed * 29.1);",
+    "  vec2 ribWarp = vec2(n2(ribQ * 1.1 + 2.3) - 0.5, n2(ribQ * 1.3 + 9.7) - 0.5) * 0.58;",
+    "  float ribNoise = fbm(ribQ + ribWarp);",
+    "  float endTaper = smoothstep(0.98, 0.28, abs(p.x));",
+    "  float coreMask = smoothstep(0.92, 0.14, abs(pyWave) + 0.52 * (ribNoise - 0.44));",
+    "  float streakStrands = smoothstep(0.18, 0.74, ribNoise);",
+    "  float puffRibbon = endTaper * coreMask * mix(0.38, 1.0, streakStrands);",
+    "  float puff = mix(puffRound, puffRibbon, vStretch);",
+    "  float a = vPuff.y * puff * mix(1.0, 0.90, vStretch);",
     "  if (a < 0.002) discard;",
     // Overcast daylight scattering: luminous cool-white upper crests, softly shadowed undersides, silver-lined thin edges.
     "  float up = clamp(0.5 + 0.52 * p.y + 0.16 * p.x, 0.0, 1.0);",
-    "  float crest = clamp(up * 0.72 + billow * 0.28, 0.0, 1.0);",
-    "  vec3 shadeTint = mix(vec3(0.72, 0.75, 0.79), vec3(1.06, 1.07, 1.05), crest);",
-    "  float rimScatter = smoothstep(0.65, 0.08, puff) * (0.12 + 0.10 * up);",
-    "  vec3 col = uLight * shadeTint * mix(1.0, 0.86, puff) + uLight * rimScatter;",
+    "  float crest = clamp(up * 0.68 + mix(billow, ribNoise, vStretch) * 0.32, 0.0, 1.0);",
+    "  vec3 shadeTint = mix(vec3(0.76, 0.79, 0.83), vec3(1.06, 1.07, 1.06), crest);",
+    "  float rimScatter = smoothstep(0.65, 0.08, puff) * (0.14 + 0.10 * up);",
+    "  vec3 col = uLight * shadeTint * mix(1.0, 0.88, puff) + uLight * rimScatter;",
     "  gl_FragColor = vec4(col * a, a);",
     "  #include <colorspace_fragment>",
     "}"
@@ -271,10 +329,13 @@
     geo.setAttribute("uv", quad.attributes.uv);
     const center = new THREE.InstancedBufferAttribute(new Float32Array(n * 3), 3);
     const puff = new THREE.InstancedBufferAttribute(new Float32Array(n * 4), 4);
+    const streak = new THREE.InstancedBufferAttribute(new Float32Array(n * 4), 4);
     center.setUsage(THREE.DynamicDrawUsage);
     puff.setUsage(THREE.DynamicDrawUsage);
+    streak.setUsage(THREE.DynamicDrawUsage);
     geo.setAttribute("aCenter", center);
     geo.setAttribute("aPuff", puff);
+    geo.setAttribute("aStreak", streak);
     geo.instanceCount = n;
 
     // uLight is the light the steam scatters toward the camera: albedo times the surrounding illuminance in scene
@@ -347,9 +408,14 @@
         puff.array[k * 4 + 1] = sim.opacity(i);
         puff.array[k * 4 + 2] = sim.seed[i];
         puff.array[k * 4 + 3] = Math.min(1, Math.max(0, sim.age[i]) / Math.max(1e-4, sim.life[i]));
+        streak.array[k * 4] = sim.streakDir[i * 3];
+        streak.array[k * 4 + 1] = sim.streakDir[i * 3 + 1];
+        streak.array[k * 4 + 2] = sim.streakDir[i * 3 + 2];
+        streak.array[k * 4 + 3] = sim.stretch(i);
       }
       center.needsUpdate = true;
       puff.needsUpdate = true;
+      streak.needsUpdate = true;
     }
 
     function update(dt, camera) {

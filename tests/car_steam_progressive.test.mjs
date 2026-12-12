@@ -69,4 +69,21 @@ test("moving-car early hood steam carries forward slipstream momentum and rises 
     }
   }
   assert.ok(visibleOverWipers >= 10, `early moving-car steam rises visibly over wipers (got ${visibleOverWipers} puffs)`);
+
+  // Moving-car hood wisps elongate into directional wind-sheared ribbons (stretch >= 2.0), whereas stationary plumes remain isotropic (stretch === 1.0).
+  let shearedCount = 0;
+  for (let i = 0; i < sim.count; i++) {
+    if (sim.opacity(i) > 0.01 && sim.stretch(i) >= 2.0) shearedCount++;
+  }
+  assert.ok(shearedCount >= 20, `moving-car wisps form elongated wind-sheared ribbons (got ${shearedCount})`);
+
+  const stat = createSim({ seed: 19, wind: [0, 0, 0], seamCenterX: 0 });
+  stat.setIntensity(0.75);
+  stat.frame.origin = [0, 0.745, 0];
+  stat.frame.emitterVel = [0, 0, 0];
+  stat.reset();
+  for (let s = 0; s < 45; s++) stat.step(1 / 30);
+  for (let i = 0; i < stat.count; i++) {
+    assert.equal(stat.stretch(i), 1.0, "stationary radiator steam remains isotropic billowing clouds");
+  }
 });
