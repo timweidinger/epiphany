@@ -3433,14 +3433,24 @@ window.EPI_BOOT = (function () {
   let controlsCardTimer = null;
   let controlsCardActive = null;
   let controlsCardWatch = null;
+  let benchControlsCardWatch = null;
   const controlsCardShown = {};
+  function benchControlsCardBlocked(camMode, st, nextPart) {
+    if (camMode !== "workbench") return true;
+    if (!st) return false;
+    if (st.explodedView) return true;
+    const total = SIM && Array.isArray(SIM.BOM_PARTS) && SIM.BOM_PARTS.length > 0 ? SIM.BOM_PARTS.length : 20;
+    if (Array.isArray(st.installedParts) && st.installedParts.length >= total) return true;
+    if (nextPart === null) return true;
+    return false;
+  }
   function controlsCardBlocked(kind) {
     if (hudCinematic || customCamOverride || act1CloseUp) return true;
     if (document.body.classList.contains("epi-loading") || document.body.classList.contains("epiProShot") || document.body.classList.contains("epiHoldingTool")) return true;
     if (act1rt && ((act1rt.debug && act1rt.debug.held && act1rt.debug.held()) || (act1rt.getHandTarget && act1rt.getHandTarget()))) return true;
     if (kind === "walk" && (state.day >= 2 || state.phase === "morning_ringing" || state.phase === "phone_call" || state.phase === "act1_complete")) return true;
     if (kind === "walk" && (cameraMode !== "fp" || FP.isFocused())) return true;
-    if (kind === "bench" && cameraMode !== "workbench") return true;
+    if (kind === "bench" && benchControlsCardBlocked(cameraMode, state, SIM.getNextPart(state))) return true;
     if (state.phase === "prologue") {
       if (state.prologue && state.prologue.phase !== "lot") return true;
       if (prologueRt && prologueRt.blocksControlsCard && prologueRt.blocksControlsCard()) return true;
@@ -3461,7 +3471,28 @@ window.EPI_BOOT = (function () {
   }
   function showControlsCard(kind) {
     const id = "card_" + kind;
-    if (!CONTROL_CARDS[kind] || controlsCardShown[id] || hintVoiced(id) || controlsCardBlocked(kind)) return false;
+    if (!CONTROL_CARDS[kind] || controlsCardShown[id] || hintVoiced(id)) return false;
+    if (controlsCardBlocked(kind)) {
+      if (kind === "bench" && cameraMode === "workbench" && state && state.explodedView && SIM.getNextPart(state) && !benchControlsCardWatch) {
+        benchControlsCardWatch = GameTime.every(0.25, function () {
+          if (controlsCardShown.card_bench || hintVoiced("card_bench") || cameraMode !== "workbench" || !SIM.getNextPart(state)) {
+            GameTime.cancel(benchControlsCardWatch);
+            benchControlsCardWatch = null;
+            return;
+          }
+          if (!controlsCardBlocked("bench")) {
+            GameTime.cancel(benchControlsCardWatch);
+            benchControlsCardWatch = null;
+            showControlsCard("bench");
+          }
+        });
+      }
+      return false;
+    }
+    if (kind === "bench" && benchControlsCardWatch) {
+      GameTime.cancel(benchControlsCardWatch);
+      benchControlsCardWatch = null;
+    }
     controlsCardShown[id] = true;
     state = SIM.markHintVoiced(state, id);
     saveState();

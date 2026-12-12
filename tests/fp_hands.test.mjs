@@ -812,12 +812,40 @@ test("inspect_pinch smooths the lower-pinky knuckle curl and skin guard sharpens
 
   // Enhanced macro skin shader retains crisp crease AO (applied post-highlight-compression so bright lights never flatten dorsal tendons), calm valve-core highlight cap, inner steering-rim fingertip AO, and satin nail roughness recovery.
   const fpSrc = fs.readFileSync(path.join(ROOT, "fp_hands.js"), "utf8");
-  assert.ok(fpSrc.includes("fp_skin_guard_r7"), "fp_hands.js uses updated working-hand dorsal relief skin shader key");
-  assert.ok(fpSrc.includes("mix(0.56, 1.0, fpOrmPost.r)"), "fp_hands.js deepens macro dorsal tendon & knuckle crease AO post-compression");
+  assert.ok(fpSrc.includes("fp_skin_guard_r8"), "fp_hands.js uses updated working-hand dorsal relief skin shader key");
+  assert.ok(fpSrc.includes("mix(0.48, 1.0, fpOrmPost.r)"), "fp_hands.js deepens macro dorsal tendon & knuckle crease AO post-compression");
   assert.ok(fpSrc.indexOf("fpPostAo") > fpSrc.indexOf("outgoingLight *= fpScale;"), "fpPostAo applies after highlight shoulder so dorsal anatomy never flattens under bright lamps");
-  assert.ok(fpSrc.includes("float fpCap = 0.325;"), "fp_hands.js calms valve-core lamp highlight shoulder");
-  assert.ok(fpSrc.includes("uFpRimShade"), "fp_hands.js shades inner curling steering fingertips inside wheel rim");
+  assert.ok(fpSrc.includes("float fpCap = 0.300;"), "fp_hands.js calms valve-core lower palm highlight shoulder");
+  assert.ok(fpSrc.includes("uFpRimShade") && fpSrc.includes("uFpWheelCenterView"), "fp_hands.js shades inner curling steering fingertips inside wheel rim using view-space wheel center");
   assert.ok(fpSrc.includes("mix(material.roughness, 0.22, fpNailGloss * 0.92)"), "fp_hands.js gives nails crisp satin specular contrast");
+  assert.ok(fpSrc.includes("!/button/i.test(mName)"), "fp_hands.js keeps horn/pearl cuff buttons separate from sleeve fabric swaps");
+});
+
+test("workbench controlsCardBlocked hides stale bench card at Step 20/20 complete and in Exploded View, and restores when exiting Exploded View with parts remaining", async () => {
+  const vm = await import("node:vm");
+  const html = fs.readFileSync(path.join(ROOT, "game.html"), "utf8");
+  const fnMatch = html.match(/function benchControlsCardBlocked\([\s\S]*?\n  \}/);
+  assert.ok(fnMatch, "game.html defines benchControlsCardBlocked helper");
+  assert.ok(html.includes('if (kind === "bench" && benchControlsCardBlocked(cameraMode, state, SIM.getNextPart(state))) return true;'), "controlsCardBlocked delegates bench check to benchControlsCardBlocked");
+  assert.ok(html.includes("benchControlsCardWatch"), "showControlsCard retries bench card when exiting Exploded View while parts remain");
+
+  const sandbox = { SIM: { BOM_PARTS: Array.from({ length: 20 }, (_, i) => ({ idx: i + 1 })) } };
+  vm.runInNewContext(fnMatch[0], sandbox);
+  const blocked = sandbox.benchControlsCardBlocked;
+
+  // Outside workbench: blocked.
+  assert.equal(blocked("fp", { explodedView: false, installedParts: [1, 2, 3] }, { idx: 4 }), true);
+  // Active assembly mid-bench (Step 6/20, Exploded View off): allowed.
+  assert.equal(blocked("workbench", { explodedView: false, installedParts: [1, 2, 3, 4, 5] }, { idx: 6 }), false);
+  // Exploded View active mid-assembly: blocked.
+  assert.equal(blocked("workbench", { explodedView: true, installedParts: [1, 2, 3, 4, 5] }, { idx: 6 }), true);
+  // Exiting Exploded View while parts remain: returns cleanly (unblocked).
+  assert.equal(blocked("workbench", { explodedView: false, installedParts: [1, 2, 3, 4, 5] }, { idx: 6 }), false);
+  // Step 20/20 complete (all 20 parts installed or nextPart === null): blocked even with Exploded View off.
+  assert.equal(blocked("workbench", { explodedView: false, installedParts: Array.from({ length: 20 }, (_, i) => i + 1) }, null), true);
+  assert.equal(blocked("workbench", { explodedView: false, installedParts: [1, 2] }, null), true);
+  // Step 20/20 complete in Exploded View: blocked.
+  assert.equal(blocked("workbench", { explodedView: true, installedParts: Array.from({ length: 20 }, (_, i) => i + 1) }, null), true);
 });
 
 test("workbench hands retract cleanly out of frame in Exploded View and after Step 20/20 completion, and return when exiting Exploded View mid-assembly", () => {

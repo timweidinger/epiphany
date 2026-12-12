@@ -58,7 +58,7 @@ def skin_material(maps):
     normal = H.pack_image("tex_skin_fp_hands_norm", maps["normal"], "Non-Color", quality=100)
     orm = H.pack_image("tex_skin_fp_hands_orm", half(maps["orm"]), "Non-Color", quality=85)
     return H._fresh_material(cw, "mat_skin_" + SPEC["skin_key"], albedo_img=albedo, normal_img=normal,
-                             orm_img=orm, normal_strength=0.88, specular=0.26)
+                             orm_img=orm, normal_strength=0.94, specular=0.24)
 
 
 def attach_skin_ct(path, ct):
@@ -136,14 +136,16 @@ def hair_material():
 
 
 def build_cuffs(part, bones, models):
-    """Both rolled cuffs as one triangle soup, skinned like the nearest forearm skin vertex."""
+    """Both sleeves/cuffs and their small outer-ulnar horn buttons, skinned like the nearest forearm skin vertex."""
     rng = np.random.default_rng(21)
     used = np.zeros(len(part["pos"]), bool)
     used[part["tri"][part["keep"]].ravel()] = True
     pos_l, tri_l, uv_l, src_l, shade_l, off = [], [], [], [], [], 0
-    folds_v = None
+    bpos_l, btri_l, buv_l, bsrc_l, bshade_l, boff = [], [], [], [], [], 0
+    cuff_meta = None
     for side in ("L", "R"):
-        p, t, uv, folds_v, cap_shade = cuff.cuff_side(part["pos"], used, bones, side, models[side]["dorsal"], rng)
+        p, t, uv, cuff_meta, cap_shade, btn = cuff.cuff_side(
+            part["pos"], used, bones, side, models[side]["dorsal"], rng, lat=models[side]["lat"])
         cand = np.nonzero(used & ((part["pos"][:, 0] > 0) == (side == "L")))[0]
         cand = cand[np.linalg.norm(part["pos"][cand] - bones["wrist." + side][0], axis=1) > 0.06]
         near = np.array([cand[np.argmin(np.linalg.norm(part["pos"][cand] - q, axis=1))] for q in p])
@@ -153,14 +155,30 @@ def build_cuffs(part, bones, models):
         src_l.append(near)
         shade_l.append(cap_shade)
         off += len(p)
-    pos, tri, uv = np.concatenate(pos_l), np.concatenate(tri_l), np.concatenate(uv_l)
-    fn = np.cross(pos[tri[:, 1]] - pos[tri[:, 0]], pos[tri[:, 2]] - pos[tri[:, 0]])
-    vn = np.zeros_like(pos)
-    for j in range(3):
-        np.add.at(vn, tri[:, j], fn)
-    vn /= np.maximum(np.linalg.norm(vn, axis=1, keepdims=True), 1e-9)
-    return {"pos": pos, "tri": tri, "uv": uv[tri], "nrm": vn[tri], "src": np.concatenate(src_l),
-            "folds_v": folds_v, "cap_shade": np.concatenate(shade_l)}
+        # Skin the entire cuff button rigidly to the nearest forearm vertex to its center so it never stretches.
+        btn_center = btn["pos"].mean(axis=0)
+        btn_near = int(cand[np.argmin(np.linalg.norm(part["pos"][cand] - btn_center, axis=1))])
+        bpos_l.append(btn["pos"])
+        btri_l.append(btn["tri"] + boff)
+        buv_l.append(btn["uv"])
+        bsrc_l.append(np.full(len(btn["pos"]), btn_near, np.int64))
+        bshade_l.append(btn["shade"])
+        boff += len(btn["pos"])
+
+    def _pack_soup(pl, tl, uvl, sl, shl):
+        pos_a, tri_a, uv_a = np.concatenate(pl), np.concatenate(tl), np.concatenate(uvl)
+        fn = np.cross(pos_a[tri_a[:, 1]] - pos_a[tri_a[:, 0]], pos_a[tri_a[:, 2]] - pos_a[tri_a[:, 0]])
+        vn = np.zeros_like(pos_a)
+        for j in range(3):
+            np.add.at(vn, tri_a[:, j], fn)
+        vn /= np.maximum(np.linalg.norm(vn, axis=1, keepdims=True), 1e-9)
+        return {"pos": pos_a, "tri": tri_a, "uv": uv_a[tri_a], "nrm": vn[tri_a],
+                "src": np.concatenate(sl), "cap_shade": np.concatenate(shl)}
+
+    out = _pack_soup(pos_l, tri_l, uv_l, src_l, shade_l)
+    out["cuff_meta"] = cuff_meta
+    out["button"] = _pack_soup(bpos_l, btri_l, buv_l, bsrc_l, bshade_l)
+    return out
 
 
 def smooth_wrist_weights(part, bones, iters=3):
@@ -207,12 +225,17 @@ def smooth_wrist_weights(part, bones, iters=3):
     part["mw"] = Wmat[wid].astype(part["mw"].dtype)
 
 
-def cuff_material(folds_v):
-    alb, nrm = cuff.chambray_texture(1024, folds_v)
+def cuff_material(cuff_meta):
+    alb, nrm = cuff.chambray_texture(1024, cuff_meta)
     albedo = H.pack_image("tex_fp_cuff_chambray", alb, "sRGB", quality=88)
     normal = H.pack_image("tex_fp_cuff_chambray_norm", nrm, "Non-Color", quality=85)
     return H._fresh_material(cw, "mat_shirt_fp_cuff_chambray", albedo_img=albedo, normal_img=normal,
-                             roughness=0.86, specular=0.3, normal_strength=1.0, double_sided=True)
+                             roughness=0.86, specular=0.28, normal_strength=1.0, double_sided=True)
+
+
+def button_material():
+    return H._fresh_material(cw, "mat_button_fp_horn", albedo_rgb=(0.64, 0.58, 0.49),
+                             roughness=0.40, specular=0.38)
 
 
 def build():
@@ -295,14 +318,16 @@ def build():
     hair = card_part("fp_hands_hair", "hair", hc, 1)
     cf = build_cuffs(part, bones, maps["models"])
     cuffp = card_part("fp_hands_cuff", "garment", cf, 0)
+    btnp = card_part("fp_hands_cuff_button", "garment", cf["button"], 1)
     mats = [skin_material(maps), hair_material()]
     # Blend soft cuff-lip ambient occlusion onto the forearm skin so the wrist enters the sleeve organically
     # without a harsh bright-skin-vs-dark-cuff cutoff seam.
     H.bake_ao([part, hair])
     skin_col = part["col"].copy()
-    H.bake_ao([part, cuffp])
+    H.bake_ao([part, cuffp, btnp])
     cuffp["col"] = (cuffp["col"] * cf["cap_shade"][:, None]).astype(np.float32)
-    part["col"] = (0.72 * skin_col + 0.28 * part["col"]).astype(np.float32)
+    btnp["col"] = (btnp["col"] * cf["button"]["cap_shade"][:, None]).astype(np.float32)
+    part["col"] = (0.50 * skin_col + 0.50 * part["col"]).astype(np.float32)
 
     root = cw.make_empty("fp_hands", loc_g=(0.0, 0.0, 0.0))
     bpy.data.objects.remove(body, do_unlink=True)
@@ -329,8 +354,9 @@ def build():
     smooth_wrist_weights(part, bones, iters=3)
     hair["mw"] = part["mw"][hc["src"]]
     cuffp["mw"] = part["mw"][cf["src"]]
+    btnp["mw"] = part["mw"][cf["button"]["src"]]
     obj, n_verts = H.assemble(cw, "fp_hands_mesh", [part, hair], mats, arm_obj, names)
-    cuff_obj, n_cuff = H.assemble(cw, "fp_hands_cuff_mesh", [cuffp], [cuff_material(cf["folds_v"])], arm_obj, names)
+    cuff_obj, n_cuff = H.assemble(cw, "fp_hands_cuff_mesh", [cuffp, btnp], [cuff_material(cf["cuff_meta"]), button_material()], arm_obj, names)
     print(f"[fp_hands] verts={n_verts} skin_tris={int(part['keep'].sum())} hair_cards={len(hc['tri']) // 8} "
           f"cuff_verts={n_cuff} bones={len(kept)}")
     return root, arm_obj, obj, maps["models"], bones, maps["ct"]

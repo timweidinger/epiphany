@@ -51,6 +51,7 @@ test("fp_hands.glb keeps the hand rig and the separate optional cuff", () => {
   const names = new Set(gltf.nodes.map((n) => n.name));
   for (const n of ["wrist_l", "wrist_r", "fp_hands_mesh", "fp_hands_cuff_mesh"]) assert.ok(names.has(n), `node ${n}`);
   assert.ok(gltf.materials.some((m) => m.name.startsWith("mat_hair_card_")), "forearm hair cards");
+  assert.ok(gltf.materials.some((m) => m.name === "mat_button_fp_horn"), "cuff horn/pearl button material");
 });
 
 test("fp_hands.glb stays under 25 MiB budget and embeds rich ORM micro-anatomy detail", () => {
@@ -73,6 +74,8 @@ test("fp_hands_skin.py and fp_hands_cuff.py encode working-hand patina micro-con
   assert.ok(skinPy.includes('"wrist_crease": wrist_crease') && skinPy.includes("0.14 * fd[\"wrist_crease\"]"), "wrist flexion creases painted as subtle warm-taupe folds instead of orange streaks");
   assert.ok(skinPy.includes("np.array([0.81, 0.80, 0.77], np.float32)"), "diffuse albedo calibrated ~10-12% lower and balanced for working-hand realism");
   assert.ok(skinPy.includes("0.32 * fd[\"sulcus\"]") && skinPy.includes("0.62 * fd[\"free_edge\"]"), "crisp cuticle sulcus rim and translucent nail free edge painted");
+  assert.ok(skinPy.includes('"forearm_hair": forearm_hair') && skinPy.includes('"cuff_ao": cuff_ao') && skinPy.includes('"thenar_heel": thenar_heel'), "forearm hair micro-texture, wrist-under-cuff AO, and lower palm thenar highlight roll-off painted");
   assert.ok(cuffPy.includes("droop = np.pi"), "cuff droop is deterministic palmar-side so left flannel cuff has no top gap");
   assert.ok(cuffPy.includes("r_lip_skin + 0.25 * MM"), "cuff inner lip seats snugly against wrist skin without shadow seam");
+  assert.ok(cuffPy.includes("_cuff_button_mesh") && cuffPy.includes("sleeve_folds") && cuffPy.includes("placket_overlap"), "sleeve carries organic cloth drape folds, stitched cuff band, placket overlap, and 3D horn button");
 });

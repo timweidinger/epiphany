@@ -304,29 +304,29 @@
       const sz = 512;
       g.fillStyle = "#52463c";
       g.fillRect(0, 0, sz, sz);
-      // Primary dark charcoal plaid bands.
-      g.fillStyle = "rgba(32, 27, 24, 0.38)";
-      for (let x = 0; x < sz; x += 128) g.fillRect(x, 0, 42, sz);
-      for (let y = 0; y < sz; y += 128) g.fillRect(0, y, sz, 42);
+      // Primary dark charcoal plaid bands (scaled cleanly for UV_SPAN = 0.78 m).
+      g.fillStyle = "rgba(30, 25, 22, 0.40)";
+      for (let x = 0; x < sz; x += 52) g.fillRect(x, 0, 17, sz);
+      for (let y = 0; y < sz; y += 52) g.fillRect(0, y, sz, 17);
       // Warm rust-tan secondary stripes.
-      g.fillStyle = "rgba(116, 82, 56, 0.34)";
-      for (let x = 56; x < sz; x += 128) g.fillRect(x, 0, 16, sz);
-      for (let y = 56; y < sz; y += 128) g.fillRect(0, y, sz, 16);
+      g.fillStyle = "rgba(118, 82, 54, 0.36)";
+      for (let x = 23; x < sz; x += 52) g.fillRect(x, 0, 7, sz);
+      for (let y = 23; y < sz; y += 52) g.fillRect(0, y, sz, 7);
       // Fine oatmeal overcheck lines.
-      g.strokeStyle = "rgba(176, 156, 132, 0.20)";
-      g.lineWidth = 2;
-      for (let k = 20; k < sz; k += 128) {
+      g.strokeStyle = "rgba(178, 158, 134, 0.22)";
+      g.lineWidth = 1.3;
+      for (let k = 8; k < sz; k += 52) {
         g.beginPath(); g.moveTo(k, 0); g.lineTo(k, sz); g.stroke();
         g.beginPath(); g.moveTo(0, k); g.lineTo(sz, k); g.stroke();
       }
       // Subtle diagonal flannel twill weave so the cuff reads as brushed woven fabric close up.
-      g.strokeStyle = "rgba(210, 195, 178, 0.055)";
+      g.strokeStyle = "rgba(210, 195, 178, 0.06)";
       g.lineWidth = 1;
-      for (let i = -sz; i < sz * 2; i += 4) {
+      for (let i = -sz; i < sz * 2; i += 3) {
         g.beginPath(); g.moveTo(i, 0); g.lineTo(i + sz, sz); g.stroke();
       }
-      g.strokeStyle = "rgba(14, 11, 9, 0.085)";
-      for (let y = 0; y < sz; y += 4) {
+      g.strokeStyle = "rgba(14, 11, 9, 0.09)";
+      for (let y = 0; y < sz; y += 3) {
         g.beginPath(); g.moveTo(0, y); g.lineTo(sz, y); g.stroke();
       }
     } else {
@@ -916,6 +916,10 @@
     const bones = {};
     const cuffEntries = [];
     const skinRimShadeUniform = { value: 0.0 };
+    const skinWheelCenterViewUniform = {
+      value: THREE && typeof THREE.Vector3 === "function" ? new THREE.Vector3(0, -0.25, -0.58) : { x: 0, y: -0.25, z: -0.58, set: function () {} }
+    };
+    const skinWheelCenterValidUniform = { value: 0.0 };
     let skinCtTex = null;
     let skinAlbedoTex = null;
     function sanitizeSkinAlbedo(srcTex) {
@@ -967,12 +971,12 @@
       if (!mat) return;
       // Preserve tactile dorsal tendons, veins, knuckle folds, pores and calm palm creases cleanly in close-up lighting.
       if (mat.normalScale && typeof mat.normalScale.set === "function") {
-        const sy = mat.normalScale.y < 0 ? -0.94 : 0.94;
-        mat.normalScale.set(0.94, sy);
+        const sy = mat.normalScale.y < 0 ? -0.98 : 0.98;
+        mat.normalScale.set(0.98, sy);
       }
       // Keep skin matte-satin rather than glossy plastic under overhead garage lamps.
-      if (typeof mat.specularIntensity === "number" && mat.specularIntensity > 0.26) {
-        mat.specularIntensity = 0.22;
+      if (typeof mat.specularIntensity === "number" && mat.specularIntensity > 0.24) {
+        mat.specularIntensity = 0.21;
       }
       if (mat.map && !skinAlbedoTex) {
         const cleaned = sanitizeSkinAlbedo(mat.map);
@@ -1003,15 +1007,21 @@
         const prevKey = typeof mat.customProgramCacheKey === "function" ? mat.customProgramCacheKey : null;
         mat.customProgramCacheKey = function () {
           const base = prevKey ? String(prevKey.call(this) || "") : "";
-          return base ? base + "|fp_skin_guard_r7" : "fp_skin_guard_r7";
+          return base ? base + "|fp_skin_guard_r8" : "fp_skin_guard_r8";
         };
         mat.onBeforeCompile = function (shader, renderer) {
           if (prevCompile) prevCompile.call(this, shader, renderer);
           if (shader && shader.uniforms) {
             shader.uniforms.uFpRimShade = skinRimShadeUniform;
+            shader.uniforms.uFpWheelCenterView = skinWheelCenterViewUniform;
+            shader.uniforms.uFpWheelCenterValid = skinWheelCenterValidUniform;
           }
           if (shader && typeof shader.fragmentShader === "string" && shader.fragmentShader.indexOf("uFpRimShade") === -1) {
-            shader.fragmentShader = "uniform float uFpRimShade;\n" + shader.fragmentShader;
+            shader.fragmentShader =
+              "uniform float uFpRimShade;\n" +
+              "uniform vec3 uFpWheelCenterView;\n" +
+              "uniform float uFpWheelCenterValid;\n" +
+              shader.fragmentShader;
           }
           if (shader && typeof shader.fragmentShader === "string" && shader.fragmentShader.indexOf("fpNailGloss") === -1) {
             shader.fragmentShader = shader.fragmentShader.replace(
@@ -1022,8 +1032,8 @@
               "  vec3 fpOrm = texture2D(roughnessMap, vRoughnessMapUv).rgb;\n" +
               "  float fpNailGloss = 1.0 - smoothstep(0.24, 0.44, fpOrm.g);\n" +
               "  material.roughness = mix(material.roughness, 0.22, fpNailGloss * 0.92);\n" +
-              "  float fpCreaseAo = mix(0.60, 1.0, fpOrm.r);\n" +
-              "  float fpSkinGrain = mix(1.04, 0.90, smoothstep(0.46, 0.88, fpOrm.g) * (1.0 - fpNailGloss));\n" +
+              "  float fpCreaseAo = mix(0.54, 1.0, fpOrm.r);\n" +
+              "  float fpSkinGrain = mix(1.06, 0.88, smoothstep(0.45, 0.88, fpOrm.g) * (1.0 - fpNailGloss));\n" +
               "  float fpMicroShade = fpCreaseAo * fpSkinGrain;\n" +
               "  material.diffuseColor *= fpMicroShade;\n" +
               "  material.diffuseContribution *= fpMicroShade;\n" +
@@ -1043,8 +1053,8 @@
               "  float fpHotOrange = smoothstep(0.46, 0.82, fpSat) * smoothstep(0.36, 0.70, fpRbRel);\n" +
               "  vec3 fpWarmNeutral = vec3(fpLum * 1.11, fpLum * 0.96, fpLum * 0.83);\n" +
               "  outgoingLight = mix(outgoingLight, fpWarmNeutral, fpHotOrange * 0.42);\n" +
-              "  float fpKnee = 0.145;\n" +
-              "  float fpCap = 0.325;\n" +
+              "  float fpKnee = 0.130;\n" +
+              "  float fpCap = 0.300;\n" +
               "  float fpExcess = max(fpLum - fpKnee, 0.0);\n" +
               "  float fpTargetLum = fpKnee + (fpCap - fpKnee) * (fpExcess / (fpExcess + (fpCap - fpKnee)));\n" +
               "  float fpScale = fpLum > 1e-4 ? (fpTargetLum / fpLum) : 1.0;\n" +
@@ -1052,15 +1062,23 @@
               "  float fpComp = smoothstep(fpKnee, fpCap * 1.6, fpLum);\n" +
               "  float fpNewLum = dot(outgoingLight, vec3(0.2126, 0.7152, 0.0722));\n" +
               "  outgoingLight = max(mix(vec3(fpNewLum), outgoingLight, 1.0 + 0.08 * fpComp), vec3(0.0));\n" +
+              "  float fpNailEdgeKeep = 0.0;\n" +
               "#ifdef USE_ROUGHNESSMAP\n" +
               "  vec3 fpOrmPost = texture2D(roughnessMap, vRoughnessMapUv).rgb;\n" +
               "  float fpNailPost = 1.0 - smoothstep(0.24, 0.44, fpOrmPost.g);\n" +
-              "  float fpPostAo = mix(0.56, 1.0, fpOrmPost.r);\n" +
-              "  float fpPostGrain = mix(1.06, 0.87, smoothstep(0.45, 0.88, fpOrmPost.g) * (1.0 - fpNailPost));\n" +
+              "  fpNailEdgeKeep = fpNailPost;\n" +
+              "  float fpPostAo = mix(0.48, 1.0, fpOrmPost.r);\n" +
+              "  float fpPostGrain = mix(1.07, 0.85, smoothstep(0.44, 0.88, fpOrmPost.g) * (1.0 - fpNailPost));\n" +
               "  outgoingLight *= fpPostAo * fpPostGrain;\n" +
               "#endif\n" +
-              "  float fpInnerRim = uFpRimShade * smoothstep(0.168, 0.122, abs(vViewPosition.x));\n" +
-              "  outgoingLight *= mix(1.0, 0.68, fpInnerRim);\n" +
+              "  vec3 fpFragView = -vViewPosition;\n" +
+              "  float fpWheelRadial = length(fpFragView.xy - uFpWheelCenterView.xy);\n" +
+              "  float fpWheelInner = mix(smoothstep(0.174, 0.126, abs(vViewPosition.x)), smoothstep(0.186, 0.146, fpWheelRadial), uFpWheelCenterValid);\n" +
+              "  float fpWheelWrap = uFpRimShade * smoothstep(0.198, 0.162, mix(abs(vViewPosition.x), fpWheelRadial, uFpWheelCenterValid));\n" +
+              "  float fpInnerRim = uFpRimShade * fpWheelInner;\n" +
+              "  vec3 fpRimShadowTint = mix(vec3(0.36, 0.31, 0.28), vec3(0.56, 0.52, 0.49), fpNailEdgeKeep * 0.75);\n" +
+              "  outgoingLight *= mix(vec3(1.0), vec3(0.76, 0.73, 0.70), fpWheelWrap * 0.45);\n" +
+              "  outgoingLight *= mix(vec3(1.0), fpRimShadowTint, fpInnerRim);\n" +
               "}\n#include <opaque_fragment>"
             );
           }
@@ -1075,7 +1093,7 @@
         // Receive room and sun shadows so interior walls block the dawn sun on the hands and sleeves.
         o.receiveShadow = true;
         const mName = o.material && o.material.name ? o.material.name : "";
-        if (/cuff/i.test(o.name || "") || /cuff|shirt/i.test(mName)) {
+        if ((/cuff/i.test(o.name || "") || /cuff|shirt/i.test(mName)) && !/button/i.test(mName)) {
           const mat = o.material || null;
           cuffEntries.push({
             mesh: o,
@@ -1464,6 +1482,7 @@
       cfg.hands.visible = on;
       if (!on) {
         skinRimShadeUniform.value = 0.0;
+        skinWheelCenterValidUniform.value = 0.0;
         return;
       }
       if (cfg.sleeveStyle) setSleeveStyle(cfg.sleeveStyle());
@@ -1477,6 +1496,7 @@
       const h = cfg.held();
       if (mode === "workbench") {
         skinRimShadeUniform.value = 0.0;
+        skinWheelCenterValidUniform.value = 0.0;
         const benchSurfaceY = getBenchSurfaceY();
         const part16Obs = getPart16Obstacle(benchSurfaceY, h);
         const benchOpts = part16Obs ? { obstacle: part16Obs, clearRadius: BENCH_PART16_CLEAR_RADIUS } : null;
@@ -1528,6 +1548,7 @@
       lastBenchHand = null;
       if (h && poseLib[h.hand]) {
         skinRimShadeUniform.value = 0.0;
+        skinWheelCenterValidUniform.value = 0.0;
         const isSaw = h.kind === "saw";
         const isPhone = h.kind === "phone";
         const isInspect = h.kind === "inspect";
@@ -1545,11 +1566,19 @@
           skinRimShadeUniform.value = 1.0;
           wheel.updateWorldMatrix(true, false);
           wheel.getWorldPosition(_wp);
+          if (cfg.camera && cfg.camera.matrixWorldInverse && typeof _wp.applyMatrix4 === "function" && skinWheelCenterViewUniform.value && typeof skinWheelCenterViewUniform.value.copy === "function") {
+            if (typeof cfg.camera.updateMatrixWorld === "function") cfg.camera.updateMatrixWorld();
+            skinWheelCenterViewUniform.value.copy(_wp).applyMatrix4(cfg.camera.matrixWorldInverse);
+            skinWheelCenterValidUniform.value = 1.0;
+          } else {
+            skinWheelCenterValidUniform.value = 0.0;
+          }
           const driveState = detectCarDriveMotion(_wp.toArray(), stepDt);
           poseSide("r", carWheelHand("r", eye, wheel, driveState), CAR_WHEEL_R.grip, eye, CAR_ARM, null, CAR_MAX_WRIST_BEND_DEG);
           poseSide("l", carWheelHand("l", eye, wheel, driveState), CAR_WHEEL_R.grip, eye, CAR_ARM, null, CAR_MAX_WRIST_BEND_DEG);
         } else {
           skinRimShadeUniform.value = 0.0;
+          skinWheelCenterValidUniform.value = 0.0;
           prevWheelPos = null;
           wheelMovingSmooth = 0;
           poseSide("r", idleHand("r", eye), "relaxed", eye, ARM);
@@ -1557,6 +1586,7 @@
         }
       } else {
         skinRimShadeUniform.value = 0.0;
+        skinWheelCenterValidUniform.value = 0.0;
         prevWheelPos = null;
         wheelMovingSmooth = 0;
         poseSide("r", idleHand("r", eye), "relaxed", eye, ARM);
