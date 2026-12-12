@@ -2939,6 +2939,17 @@ def build_tree_lines(m, root):
             x = -88.0 - row * 12.0 - rng.uniform(0.0, 10.0)
             add_tree(x, z + rng.uniform(-2.0, 2.0), k, h, w, rng.uniform(0.72, 0.96))
         z += rng.uniform(5.5, 8.5)
+    # Dense low dark-autumn understory brush along the west woods edge to soften/seal the bright pale horizon
+    # strip peeking between bare lower tree trunks in dawn vista shots.
+    for (bx0, bx1, hmin, hmax, step, tmin, tmax) in (
+        (-86.5, -82.5, 3.2, 5.4, 3.4, 0.44, 0.64),
+        (-99.0, -93.0, 4.4, 7.2, 4.6, 0.34, 0.52),
+    ):
+        zb = -34.0
+        while zb < 66.0:
+            bh = rng.uniform(hmin, hmax)
+            add_brush(rng.uniform(bx0, bx1), zb + rng.uniform(-0.8, 0.8), bh, bh * rng.uniform(1.45, 2.05), rng.uniform(tmin, tmax))
+            zb += rng.uniform(0.65, 1.0) * step
 
     V = np.array(verts, dtype=np.float32)
     me = gw.mesh_from_arrays("plant_lot_trees", np.stack([V[:, 0], -V[:, 2], V[:, 1]], 1), np.array(tris, dtype=np.int32),
@@ -3077,8 +3088,20 @@ def place_cars(root):
             name = f"plant_lot_parked_{len(cars)}"
             car = {"name": name, "class": cls, "paint": paint, "pos": [round(cx, 3), 0.0, round(zc, 3)], "yawDeg": round(cyaw, 2)}
             if rng.random() < 0.15:
-                car["panelPaint"] = PAINTS[int(rng.integers(0, len(PAINTS)))]
+                alt = PAINTS[int(rng.integers(0, len(PAINTS)))]
+                # Avoid harsh near-black mismatched doors on light sedans (reads like a vertical shadow artifact under sodium lamps).
+                p_lum = sum(pc.hexc(paint)) / 3.0
+                a_lum = sum(pc.hexc(alt)) / 3.0
+                if abs(p_lum - a_lum) < 0.22:
+                    car["panelPaint"] = alt
             cars.append(car)
+    # Keep Row B/C vehicles in the dock wing cleanly clear (>= 1.6 m) of the concrete light-pole base at (-41.20, 20.70)
+    # without disturbing the RNG layout for the rest of the lot.
+    pole0_x, pole0_z = STALL_X0 + 4 * STALL_W, ROW_B[1]
+    for c in cars:
+        if ROW_B[0] <= c["pos"][2] <= ROW_B[1] and abs(c["pos"][0] - pole0_x) < 2.2:
+            # Shift pickup cleanly two stalls east into open stall i = 5 (-37.15) with ~2.76 m pole clearance.
+            c["pos"][0] = round(stall_x(5) + (c["pos"][0] - stall_x(3)), 3)
     # Arrival order: early birds take the stalls nearest the door. The two cars closest to the walk from the
     # player's car to the door are repainted Alders and are there from the start.
     sx, sz = player

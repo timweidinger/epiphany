@@ -1902,20 +1902,38 @@ def build_trees(m, root):
 
 
 def build_road_car_shadows(root):
-    """Soft dark contact shadow decals beneath every parked residential driveway and lot car so tires & chassis read grounded."""
-    img = gw.np_image("pl_grime_color", pl.grime_atlas_image())
-    decal = gw.pbr_material("pl_grime_decal", color=img, roughness=0.88, alpha=True)
-    u0, v0, u1, v1 = pl._tile_uv(pl.GRIME_TILES["ao"][0])
+    """Dead-matte dark contact shadow decals beneath every parked residential driveway and lot car so tires & chassis
+    read solidly grounded against bright concrete driveways with zero grazing-angle specular Fresnel glow."""
+    sz = 256
+    yy, xx = np.mgrid[0:sz, 0:sz].astype(np.float32)
+    u, v = (xx + 0.5) / sz * 2.0 - 1.0, (yy + 0.5) / sz * 2.0 - 1.0
+    # Full chassis footprint AO (reaching cleanly under front/rear overhangs) + deeper tire contact patches.
+    # Convert perceptual sRGB darkening into linear HDR alpha (1 - (1 - s)^2.2) so shadows stay rich on concrete.
+    d = (np.abs(u / 0.88) ** 4 + np.abs(v / 0.78) ** 4) ** 0.25
+    s = 0.78 * np.clip((1.24 - d) / 0.44, 0.0, 1.0) ** 1.30
+    for (wu, wv) in ((-0.58, -0.62), (-0.58, 0.62), (0.58, -0.62), (0.58, 0.62)):
+        s = np.maximum(s, 0.90 * np.exp(-(((u - wu) / 0.14) ** 2 + ((v - wv) / 0.24) ** 2)))
+    a = 1.0 - np.power(1.0 - np.clip(s, 0.0, 0.92), 2.2)
+    rgba = np.zeros((sz, sz, 4), dtype=np.float32)
+    rgba[..., 3] = np.clip(a, 0.0, 0.985)
+    img = gw.np_image("pr_car_shadow_color", rgba[::-1].copy())
+    decal = gw.pbr_material("pr_car_shadow", color=img, roughness=1.0, metallic=0.0, alpha=True, ior=1.0)
+    for node in decal.node_tree.nodes:
+        if node.type == "BSDF_PRINCIPLED":
+            if "Specular IOR Level" in node.inputs:
+                node.inputs["Specular IOR Level"].default_value = 0.0
+            if "Specular Tint" in node.inputs:
+                node.inputs["Specular Tint"].default_value = (0.0, 0.0, 0.0, 1.0)
     V, T, UV = [], [], []
     for (name, cls, _paint, (x, z), yaw) in ROAD_CARS:
         L, W = pl.CAR_CLASSES.get(cls, (4.85, 1.78))[:2]
-        a = math.radians(yaw)
-        ca, sa = math.cos(a), math.sin(a)
-        hl, hw = L * 0.5 + 0.28, W * 0.5 + 0.26
-        # Residential driveways sit at y = 0.015; commercial lots/road sit at y = -0.010..0.0.
-        y = 0.022 if name.startswith("house_") else 0.006
+        a_rad = math.radians(yaw)
+        ca, sa = math.cos(a_rad), math.sin(a_rad)
+        hl, hw = L * 0.5 + 0.24, W * 0.5 + 0.22
+        # Residential driveways sit at y = 0.015; place shadow safely at y = 0.028 (clear of Draco quantization & concrete).
+        y = 0.028 if name.startswith("house_") else 0.008
         b = len(V)
-        for (px, pz, uu, vv) in ((-hw, -hl, u0, v0), (-hw, hl, u1, v0), (hw, hl, u1, v1), (hw, -hl, u0, v1)):
+        for (px, pz, uu, vv) in ((-hw, -hl, 0.0, 0.0), (-hw, hl, 1.0, 0.0), (hw, hl, 1.0, 1.0), (hw, -hl, 0.0, 1.0)):
             V.append((x + px * ca + pz * sa, y, z - px * sa + pz * ca))
             UV.append((uu, vv))
         T += [(b, b + 1, b + 2), (b, b + 2, b + 3)]
@@ -1977,7 +1995,8 @@ def main():
             "requiredNodes": REQUIRED_NODES,
             "road": {"x": [X0, X1], "z": [RZ0, RZ1], "eastboundLaneZ": LANE_E, "crossRoadX": CROSS_X, "stopLineX": STOP_X},
             "path": [[round(float(x), 3), LANE_E] for x in xs],
-            "parkedCars": [{"name": "plant_road_car_" + n, "class": c, "paint": p, "pos": [x, 0.0, z], "yawDeg": y, "sets": ["morning"]}
+            "parkedCars": [{"name": "plant_road_car_" + n, "class": c, "paint": p,
+                            "pos": [x, 0.015 if n.startswith("house_") else 0.0, z], "yawDeg": y, "sets": ["morning"]}
                            for (n, c, p, (x, z), y) in ROAD_CARS],
         }
         with open(OUT_JSON, "w") as f:

@@ -698,33 +698,108 @@ def lp_tank_images(size=128):
     return col, orm, nrm
 
 
-def envelope_image(w=512, h=256):
-    """Warm manila/buff #10 Personnel severance envelope (toned so troffer glare never blows it out pure white)."""
-    grain = gw.fbm((h, w), 36, 809, 3, periodic=True)
-    # Warm buff/manila kraft-cream paper reflectance (~0.70 sRGB max, rich and readable under troffer).
-    base = 0.76 - 0.045 * grain
-    canvas = np.stack([base * 1.0, base * 0.91, base * 0.74], axis=-1).astype(np.float32)
-    # Subtle soft shading along envelope edges and flap seam.
-    _px_frame(canvas, 0, 0, w, h, (0.58, 0.52, 0.41), thick=4)
-    _px_rect(canvas, 10, 8, w - 10, 12, (0.66, 0.59, 0.47), alpha=0.5)
-    navy = (0.11, 0.16, 0.28)
-    red = (0.62, 0.11, 0.09)
-    # Return address (upper left).
-    _px_text(canvas, "HALVORSEN STAMPING, INC.", 20, 20, 8, 15, navy, rad=1.4, gap=0.24)
-    _px_text(canvas, "PERSONNEL DEPARTMENT", 20, 42, 6.5, 12, navy, rad=1.2, gap=0.24)
-    _px_text(canvas, "4100 INDUSTRIAL DR.", 20, 60, 6.0, 11, (0.24, 0.28, 0.34), rad=1.1, gap=0.24)
-    # Window / recipient block (center-right).
-    _px_rect(canvas, 178, 102, 464, 186, (0.81, 0.78, 0.70))
-    _px_frame(canvas, 178, 102, 464, 186, (0.52, 0.48, 0.40), thick=2)
-    _px_text(canvas, "ROGER H.", 196, 118, 12, 22, (0.10, 0.11, 0.13), rad=1.8, gap=0.26)
-    _px_text(canvas, "BADGE #1047 - LINE 4", 196, 152, 7.5, 14, (0.22, 0.24, 0.26), rad=1.2, gap=0.22)
-    # Red boxed CONFIDENTIAL rubber stamp (lower left).
-    _px_frame(canvas, 20, 194, 212, 236, red, thick=3)
-    _px_frame(canvas, 25, 199, 207, 231, red, thick=1)
-    _px_text(canvas, "CONFIDENTIAL", 116, 207, 10, 18, red, rad=1.6, gap=0.24, align="center")
+def envelope_image(w=512, h=640):
+    """Warm 1995 kraft manila 9x12 Personnel clasp severance envelope with crisp triangular flap seam,
+    HALVORSEN STAMPING header, and red CONFIDENTIAL rubber stamp (reads upright from Roger's chair)."""
+    grain = gw.fbm((h, w), 42, 809, 3, periodic=True)
+    fiber = gw.fbm((h, w), 140, 811, 2, periodic=True)
+    # Warm golden-tan kraft manila paper reflectance (toned so overhead troffer glare never blows it white).
+    base = 0.72 - 0.050 * grain - 0.025 * fiber
+    canvas = np.stack([base * 1.00, base * 0.87, base * 0.64], axis=-1).astype(np.float32)
+    # Crisp outer paper edge shading & folded side-seam creases.
+    _px_frame(canvas, 0, 0, w, h, (0.50, 0.42, 0.30), thick=5)
+    _px_rect(canvas, 6, 6, 18, h - 6, (0.60, 0.50, 0.36), alpha=0.35)
+    _px_rect(canvas, w - 18, 6, w - 6, h - 6, (0.60, 0.50, 0.36), alpha=0.35)
+    # Triangular folded clasp-envelope top flap seam (top edge y=0 down to rounded point at y=168) with crease shadow.
+    yy, xx = np.mgrid[0:h, 0:w].astype(np.float32)
+    flap_y = 22.0 + 150.0 * np.clip(1.0 - np.abs(xx - w * 0.5) / (w * 0.46), 0.0, 1.0)
+    # Slight rounded tip around the brass clasp at x = w/2.
+    tip_r = np.abs(xx - w * 0.5)
+    flap_y = np.where(tip_r < 28.0, 168.0 - 0.008 * (tip_r ** 2), flap_y)
+    in_flap = yy < flap_y
+    near_seam = (yy >= flap_y - 2.5) & (yy < flap_y + 7.5)
+    canvas[in_flap] *= np.array([1.03, 1.02, 1.00], dtype=np.float32)
+    seam_k = np.clip(1.0 - np.abs(yy - (flap_y + 2.0)) / 5.5, 0.0, 1.0) * 0.38
+    canvas[near_seam] *= (1.0 - seam_k[near_seam, None])
+    # Printed navy corporate header & PERSONNEL SEVERANCE PACKET block below the folded flap.
+    navy = (0.10, 0.16, 0.28)
+    ink = (0.14, 0.15, 0.17)
+    red = (0.64, 0.10, 0.08)
+    _px_rect(canvas, 34, 212, w - 34, 218, navy, alpha=0.92)
+    _px_text(canvas, "HALVORSEN STAMPING, INC.", w * 0.5, 232, 11.5, 22, navy, rad=1.8, gap=0.22, align="center")
+    _px_text(canvas, "HUMAN RESOURCES - PERSONNEL", w * 0.5, 266, 8.2, 15, (0.20, 0.24, 0.32), rad=1.3, gap=0.22, align="center")
+    _px_rect(canvas, 34, 294, w - 34, 298, (0.48, 0.40, 0.29), alpha=0.85)
+    # Recipient label block (center).
+    _px_rect(canvas, 56, 336, w - 56, 444, (0.83, 0.80, 0.72), alpha=0.94)
+    _px_frame(canvas, 56, 336, w - 56, 444, (0.45, 0.39, 0.30), thick=3)
+    _px_text(canvas, "HAYES, ROGER", 82, 358, 13.0, 24, ink, rad=1.9, gap=0.24)
+    _px_text(canvas, "BADGE #1047 - PRESS LINE 4", 82, 398, 8.2, 15, (0.24, 0.25, 0.28), rad=1.3, gap=0.22)
+    # Bold red boxed CONFIDENTIAL rubber stamp across lower center.
+    _px_frame(canvas, 84, 492, w - 84, 574, red, thick=5)
+    _px_frame(canvas, 92, 500, w - 92, 566, red, thick=2)
+    _px_text(canvas, "CONFIDENTIAL", w * 0.5, 514, 15.5, 28, red, rad=2.3, gap=0.26, align="center")
+    _px_text(canvas, "SEVERANCE PACKET", w * 0.5, 548, 7.2, 13, red, rad=1.1, gap=0.22, align="center")
     rgba = np.ones((h, w, 4), dtype=np.float32)
     rgba[:, :, :3] = np.clip(canvas[::-1], 0.0, 1.0)
     return rgba
+
+
+def pedestal_plate_image(w=512, h=256):
+    """Engraved 1995 phenolic OSHA two-hand press control legend plates:
+    upper half (v in 0.5..1.0) = top-deck LEFT RUN / E-STOP / RIGHT RUN strip,
+    lower half (v in 0.0..0.5) = front-bezel OSHA ANTI-TIE-DOWN nameplate."""
+    canvas = np.full((h, w, 3), (0.06, 0.065, 0.072), dtype=np.float32)
+    wht = (0.93, 0.93, 0.90)
+    yel = (0.90, 0.72, 0.10)
+    grn = (0.16, 0.58, 0.24)
+    red = (0.76, 0.12, 0.10)
+    # Upper half (rows 0..127 -> v in 0.5..1.0): LEFT RUN | E-STOP | RIGHT RUN
+    _px_frame(canvas, 4, 6, w - 4, 122, (0.58, 0.60, 0.62), thick=3)
+    _px_rect(canvas, 16, 18, 160, 110, (0.08, 0.09, 0.10))
+    _px_rect(canvas, 16, 18, 160, 34, grn)
+    _px_text(canvas, "RUN", 88, 52, 16, 32, wht, rad=2.4, gap=0.26, align="center")
+    _px_rect(canvas, 178, 18, 334, 110, yel)
+    _px_frame(canvas, 182, 22, 330, 106, red, thick=4)
+    _px_text(canvas, "E-STOP", 256, 50, 15, 30, (0.06, 0.06, 0.07), rad=2.3, gap=0.22, align="center")
+    _px_rect(canvas, 352, 18, 496, 110, (0.08, 0.09, 0.10))
+    _px_rect(canvas, 352, 18, 496, 34, grn)
+    _px_text(canvas, "RUN", 424, 52, 16, 32, wht, rad=2.4, gap=0.26, align="center")
+    # Lower half (rows 128..255 -> v in 0.0..0.5): front bezel OSHA TWO-HAND CONTROL nameplate.
+    _px_frame(canvas, 6, 134, w - 6, 250, (0.62, 0.64, 0.66), thick=3)
+    _px_rect(canvas, 14, 142, w - 14, 178, yel)
+    _px_text(canvas, "TWO-HAND ANTI-TIE-DOWN", w * 0.5, 148, 10.5, 20, (0.06, 0.06, 0.07), rad=1.7, gap=0.20, align="center")
+    _px_text(canvas, "PRESS CYCLE   RUN / E-STOP", w * 0.5, 198, 10.0, 20, wht, rad=1.6, gap=0.22, align="center")
+    return np.clip(canvas[::-1], 0.0, 1.0)
+
+
+def mezz_deck_images(size=512):
+    """Weathered steel diamond-plate mezzanine decking with raised alternating tread lugs, panel seams & boot wear."""
+    yy, xx = np.mgrid[0:size, 0:size].astype(np.float32)
+    u = (xx + 0.5) / size * 16.0
+    v = (yy + 0.5) / size * 16.0
+    ci = np.floor(u).astype(np.int32)
+    cj = np.floor(v).astype(np.int32)
+    fu = (u - ci) - 0.5
+    fv = (v - cj) - 0.5
+    alt = ((ci + cj) % 2) == 0
+    # Alternating +45 deg and -45 deg elliptical diamond tread lugs.
+    lu = np.where(alt, (fu + fv) * 0.7071, (fu - fv) * 0.7071)
+    lv = np.where(alt, (-fu + fv) * 0.7071, (fu + fv) * 0.7071)
+    lug = np.clip(1.0 - ((lu / 0.34) ** 2 + (lv / 0.12) ** 2), 0.0, 1.0) ** 0.7
+    # Panel seam grooves every 8 lugs.
+    seam = ((np.abs((xx % (size // 2)) - 1.5) < 1.5) | (np.abs((yy % (size // 2)) - 1.5) < 1.5)).astype(np.float32)
+    grime = gw.fbm((size, size), 12, 913, 4, periodic=True)
+    wear = gw.fbm((size, size), 32, 919, 3, periodic=True)
+    # Dark oiled industrial tread-plate steel with polished bright tread crests & scuffed dust in troughs.
+    base = 0.24 + 0.08 * wear - 0.07 * grime + 0.11 * lug - 0.10 * seam
+    col = np.stack([base * 0.96, base * 0.99, base * 1.03], axis=-1).astype(np.float32)
+    orm = np.ones((size, size, 3), dtype=np.float32)
+    orm[..., 0] = np.clip(0.82 + 0.18 * lug - 0.28 * seam, 0.45, 1.0)
+    orm[..., 1] = np.clip(0.76 - 0.24 * lug + 0.14 * grime, 0.38, 0.96)
+    orm[..., 2] = np.clip(0.42 + 0.28 * lug - 0.20 * grime, 0.15, 0.78)
+    hmap = lug * 0.0024 - seam * 0.0020 + wear * 0.0003
+    nrm = gw.height_to_normal(hmap, 1.0)
+    return np.clip(col, 0.0, 1.0), orm, nrm
 
 
 def desk_doc_image(w=512, h=640):
@@ -1483,6 +1558,16 @@ def build_materials():
     m["office_fabric"] = gw.pbr_material("pf_office_fabric", color=gw.np_image("pf_office_fabric_color", of_col),
                                          normal=gw.np_image("pf_office_fabric_normal", of_nrm, "Non-Color"),
                                          orm=gw.np_image("pf_office_fabric_orm", of_orm[::2, ::2], "Non-Color"), vertex_color=True)
+    # Engraved OSHA press pedestal legend plates, weathered diamond-plate mezzanine deck, matte structural steel, & bulkhead lamp globe.
+    m["pedestal_plate"] = gw.pbr_material("pf_pedestal_plate", color=gw.np_image("pf_pedestal_plate_color", pedestal_plate_image()),
+                                          normal=flat_nrm, orm=satin_orm)
+    md_col, md_orm, md_nrm = mezz_deck_images(512)
+    m["mezz_deck"] = gw.pbr_material("pf_mezz_deck", color=gw.np_image("pf_mezz_deck_color", md_col),
+                                     normal=gw.np_image("pf_mezz_deck_normal", md_nrm, "Non-Color"),
+                                     orm=gw.np_image("pf_mezz_deck_orm", md_orm[::2, ::2], "Non-Color"), vertex_color=True)
+    m["mezz_steel"] = gw.pbr_material("pf_mezz_steel", base=(0.34, 0.35, 0.37), roughness=0.90, metallic=0.18, vertex_color=True)
+    m["bulkhead_glow"] = gw.pbr_material("pf_bulkhead_glow", base=(0.98, 0.94, 0.84), roughness=0.28,
+                                         emission=(1.0, 0.92, 0.76), emission_strength=4.2, normal=flat_nrm)
     return m
 
 
@@ -2477,16 +2562,33 @@ def build_office(m, root):
             yc_h = slope_y(x_cup) + 0.020
             P.box(bm, x_cup - 0.022, x_cup + 0.022, yc_h - 0.016, yc_h + 0.018, -0.100, -0.048, 0, bevel=0.010, segs=2)
 
-        # 6. Tight helical coiled handset cord routing neatly from the front mouthpiece around the left edge into console.
-        handset_pts = [P.p(-0.092, slope_y(-0.092) + 0.014, -0.074), P.p(-0.098, y + 0.018, -0.118)]
-        for t in np.linspace(0.0, 12.0 * math.pi, 84):
-            u = t / (12.0 * math.pi)
-            cx_c = -0.094 + u * 0.165 + 0.0075 * math.cos(t)
-            cy_c = y + 0.011 + 0.0075 * math.sin(t)
-            cz_c = -0.126 - 0.022 * math.sin(u * math.pi)
+        # 6. Realistic helical coiled black handset cord cascading from the front handset mouthpiece visibly out onto the
+        # left desk blotter (between the phone console and stapler) and looping cleanly back into the console RJ9 jack.
+        # RJ9 modular strain-relief boot on the handset mouthpiece & left rear console flank.
+        P.cyl(bm, (-0.094, slope_y(-0.094) + 0.013, -0.074), (-0.114, slope_y(-0.094) + 0.004, -0.098), 0.0055, 0, segs=8)
+        P.cyl(bm, (0.068, y + 0.024, -0.106), (0.068, y + 0.022, -0.124), 0.0055, 0, segs=8)
+        handset_pts = [
+            P.p(-0.104, slope_y(-0.094) + 0.009, -0.088),
+            P.p(-0.116, y + 0.026, -0.118),
+            P.p(-0.112, y + 0.017, -0.140),
+        ]
+        n_coils = 18.0
+        for t in np.linspace(0.0, n_coils * 2.0 * math.pi, 168):
+            u = t / (n_coils * 2.0 * math.pi)
+            # Sweeping natural U-arc resting visibly on the desk blotter alongside the phone's left edge.
+            axis_x = -0.108 + u * 0.178
+            axis_z = -0.142 - 0.030 * math.sin(u * math.pi)
+            axis_y = y + 0.0165 + 0.004 * (1.0 - math.sin(u * math.pi))
+            hr = 0.0108
+            cx_c = axis_x + 0.0032 * math.cos(t)
+            cy_c = axis_y + hr * math.sin(t)
+            cz_c = axis_z + hr * math.cos(t)
             handset_pts.append(P.p(cx_c, cy_c, cz_c))
-        handset_pts.append(P.p(0.074, y + 0.020, -0.106))
-        gw.bm_tube(bm, handset_pts, 0.0023, mat=0, segs=4)
+        handset_pts.extend([
+            P.p(0.070, y + 0.020, -0.136),
+            P.p(0.068, y + 0.023, -0.112),
+        ])
+        gw.bm_tube(bm, handset_pts, 0.0034, mat=5, segs=6)
 
         # 7. Wall line cord running neatly off the rear of the phone base straight to the rear (+x) edge of the desk.
         gw.bm_tube(bm, [
@@ -2497,9 +2599,11 @@ def build_office(m, root):
             (dx + 0.425, y - 0.28, dz + 0.54),
         ], 0.0025, mat=0, segs=4)
 
-    ph = pc.bm_obj("plant_floor_office_phone", phone, [m["abs_plastic"], m["abs_plastic"], m["abs_plastic"], m["paper"], m["led_green"]],
+    ph = pc.bm_obj("plant_floor_office_phone", phone,
+                   [m["abs_plastic"], m["abs_plastic"], m["abs_plastic"], m["paper"], m["led_green"], m["abs_plastic"]],
                    parent=root, smooth_angle=35)
-    kit.tint_mats(ph, [(0.055, 0.058, 0.064), (0.58, 0.59, 0.56), (0.04, 0.07, 0.05), (0.90, 0.89, 0.85), (1.0, 1.0, 1.0)])
+    kit.tint_mats(ph, [(0.055, 0.058, 0.064), (0.58, 0.59, 0.56), (0.04, 0.07, 0.05), (0.90, 0.89, 0.85), (1.0, 1.0, 1.0),
+                       (0.088, 0.092, 0.100)])
 
     # Authentic 1990s HR desk dressing: dark leatherette desk blotter, walnut & brass 'L. MARSH - HR' nameplate,
     # stoneware ceramic coffee mug with handle, metal in-tray with stacked HR folders, stapler & pen.
@@ -2742,18 +2846,39 @@ def build_office(m, root):
             reparent(ct, mk)
     pc.marker("plant_floor_linda", (dx + 0.7, 0.0, dz + 1.05), 35.0, parent=root, extras={"note": "HR (Linda), seated in the HR chair"})
 
-    # The #10 manila Personnel severance envelope, address up, turned toward the player's chair.
+    # Thin 4.2 mm 1995 kraft manila Personnel severance envelope with physical triangular flap seam,
+    # 2-piece stamped brass prong clasp, and crisp HALVORSEN STAMPING / CONFIDENTIAL printed face.
+    # Materials: 0 kraft manila paper edges/flap, 1 printed top face (pf_envelope), 2 stamped brass clasp.
     def env(bm):
         uv = bm.loops.layers.uv.verify()
-        # Thin buff body for the side edges + cleanly UV-mapped printed top face (mat=1).
-        kit.B(bm, -0.1205, 0.1205, 0.0, 0.0020, -0.0525, 0.0525, 0)
-        f = pc.bm_quad(bm, (-0.1205, 0.0022, 0.0525), (0.1205, 0.0022, 0.0525),
-                       (0.1205, 0.0022, -0.0525), (-0.1205, 0.0022, -0.0525), mat=1)
-        for lp, (uu, vv) in zip(f.loops, ((0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0))):
+        ew, el, eh = 0.082, 0.114, 0.0042
+        # Chamfered thin paper envelope body (~4.2 mm realistic stuffed-packet thickness).
+        kit.B(bm, -ew, ew, 0.0, eh, -el, el, 0, bevel=0.0008, segs=1)
+        # Crisp printed top face (+y normal, upright toward Roger's chair: -x=left, +x=right, +z=top, -z=bottom).
+        f = pc.bm_quad(bm, (-ew + 0.0005, eh + 0.00025, el - 0.0005), (ew - 0.0005, eh + 0.00025, el - 0.0005),
+                       (ew - 0.0005, eh + 0.00025, -el + 0.0005), (-ew + 0.0005, eh + 0.00025, -el + 0.0005), mat=1)
+        for lp, (uu, vv) in zip(f.loops, ((0.0, 1.0), (1.0, 1.0), (1.0, 0.0), (0.0, 0.0))):
             lp[uv].uv = (uu, vv)
+        # Sculpted 0.5 mm raised triangular top flap seam folded down from +z top edge toward clasp tip (z = +0.054).
+        y_f0, y_f1 = eh + 0.0002, eh + 0.00075
+        flap_pts = [(-ew + 0.003, el - 0.003), (ew - 0.003, el - 0.003), (0.010, 0.054), (-0.010, 0.054)]
+        vb = [bm.verts.new(gw.g2b(px_, y_f0, pz_)) for px_, pz_ in flap_pts]
+        vt = [bm.verts.new(gw.g2b(px_, y_f1, pz_)) for px_, pz_ in flap_pts]
+        try:
+            ft = bm.faces.new(vt)
+            ft.material_index = 0
+            for k_f in range(4):
+                kn_f = (k_f + 1) % 4
+                fs = bm.faces.new((vb[k_f], vb[kn_f], vt[kn_f], vt[k_f]))
+                fs.material_index = 0
+        except ValueError:
+            pass
+        # Authentic 2-piece stamped brass prong clasp (grommet eyelet ring + twin folded brass tabs on flap tip).
+        kit.C(bm, (0.0, eh + 0.0007, 0.056), (0.0, eh + 0.0014, 0.056), 0.0085, 2, segs=16)
+        kit.B(bm, -0.0032, 0.0032, eh + 0.0012, eh + 0.0020, 0.044, 0.068, 2, bevel=0.0003)
 
-    ev = pc.bm_obj("plant_floor_envelope", env, [m["paper"], m["envelope"]], parent=root, smooth_angle=None)
-    kit.tint_mats(ev, [pc.hexc("#bfa982"), (1.0, 1.0, 1.0)])
+    ev = pc.bm_obj("plant_floor_envelope", env, [m["paper"], m["envelope"], m["brass"]], parent=root, smooth_angle=30)
+    kit.tint_mats(ev, [pc.hexc("#c8ad7f"), (1.0, 1.0, 1.0), (1.0, 1.0, 1.0)])
     ev.location = gw.g2b(dx - 0.22, DESK_Y + 0.001, dz + 0.1)
     bpy.context.view_layer.update()
     ev.rotation_euler = (0.0, 0.0, math.radians(-90.0))
@@ -2917,16 +3042,59 @@ def build_office(m, root):
     mx0, mx1, mz0, mz1, my = MEZZ
 
     def mezz(bm):
-        box(bm, mx0, mx1, my - 0.05, my, mz1, mz0)
+        # Matte structural steel fascia, underside, beams & columns (mat=0) + weathered diamond-plate steel top deck (mat=1).
+        kit.B(bm, mx0, mx1, my - 0.05, my - 0.004, mz1, mz0, 0)
+        # Diamond-plate steel deck surface tiled cleanly at ~1.25 m per plate across the full mezzanine top.
+        _uv_quad(bm, (mx0, my + 0.001, mz0), (mx1, my + 0.001, mz0),
+                 (mx1, my + 0.001, mz1), (mx0, my + 0.001, mz1),
+                 1, 0.0, 0.0, (mx1 - mx0) / 1.25, (mz0 - mz1) / 1.25)
         for zz in (mz1 + 0.05, -18.4, mz0 - 0.05):
-            box(bm, mx0, mx1, my - 0.3, my - 0.05, zz - 0.05, zz + 0.05)
-        box(bm, mx0, mx0 + 0.1, my - 0.3, my - 0.05, mz1, mz0)
-        box(bm, mx0 + 0.02, mx0 + 0.15, 0.0, my - 0.3, mz1 + 0.02, mz1 + 0.15)
-        box(bm, mx0 + 0.02, mx0 + 0.15, 0.0, my - 0.3, mz0 - 0.15, mz0 - 0.02)
-        box(bm, mx0 - 0.1, mx0 + 0.25, 0.0, 0.01, mz1 - 0.08, mz1 + 0.25)
+            kit.B(bm, mx0, mx1, my - 0.3, my - 0.05, zz - 0.05, zz + 0.05, 0)
+        kit.B(bm, mx0, mx0 + 0.1, my - 0.3, my - 0.05, mz1, mz0, 0)
+        kit.B(bm, mx0 + 0.02, mx0 + 0.15, 0.0, my - 0.3, mz1 + 0.02, mz1 + 0.15, 0)
+        kit.B(bm, mx0 + 0.02, mx0 + 0.15, 0.0, my - 0.3, mz0 - 0.15, mz0 - 0.02, 0)
+        kit.B(bm, mx0 - 0.1, mx0 + 0.25, 0.0, 0.01, mz1 - 0.08, mz1 + 0.25, 0)
 
-    mz = pc.bm_obj("plant_floor_mezzanine", mezz, [m["paint"]], parent=root, smooth_angle=None)
-    pc.tint(mz, (0.33, 0.34, 0.35))
+    mz = pc.bm_obj("plant_floor_mezzanine", mezz, [m["mezz_steel"], m["mezz_deck"]], parent=root, smooth_angle=None)
+    kit.tint_mats(mz, [(0.92, 0.94, 0.96), (1.0, 1.0, 1.0)])
+
+    # Caged industrial cast-aluminum vapor-tight bulkhead ceiling light fixture mounted under the mezzanine overhang
+    # over the maintenance bay & office doorway approach (replaces bare circular ceiling light bloom in 17b!).
+    # Materials: 0 cast aluminum housing/junction box, 1 frosted warm-white glass globe (emissive), 2 galvanized wire cage & conduit.
+    def mezz_bulkhead(bm):
+        bx_l, by_l, bz_l = 21.15, my - 0.05, -19.65
+        # Circular cast-aluminum wall/ceiling mounting flange + 4 bolted mounting lugs + junction collar.
+        kit.C(bm, (bx_l, by_l, bz_l), (bx_l, by_l - 0.036, bz_l), 0.135, 0, segs=20)
+        kit.C(bm, (bx_l, by_l - 0.036, bz_l), (bx_l, by_l - 0.068, bz_l), 0.105, 0, segs=18)
+        for ang_l in (0.0, 90.0, 180.0, 270.0):
+            al = math.radians(ang_l)
+            kit.C(bm, (bx_l + math.cos(al) * 0.142, by_l, bz_l + math.sin(al) * 0.142),
+                  (bx_l + math.cos(al) * 0.142, by_l - 0.028, bz_l + math.sin(al) * 0.142), 0.016, 0, segs=8)
+        # Fluted frosted warm-white industrial jelly-jar glass globe.
+        gw.bm_lathe(bm, (bx_l, by_l - 0.066, bz_l), (0, -1, 0), [
+            (0.078, 0.0), (0.084, 0.020), (0.086, 0.095), (0.074, 0.132), (0.044, 0.152), (0.0, 0.158)
+        ], mat=1, segs=18)
+        # Protective galvanized steel wire guard cage: 6 curved ribs + equatorial ring + bottom guard ring.
+        for k_w in range(6):
+            ang_w = k_w * math.pi / 3.0
+            ca, sa = math.cos(ang_w), math.sin(ang_w)
+            rib_pts = [
+                (bx_l + ca * 0.102, by_l - 0.056, bz_l + sa * 0.102),
+                (bx_l + ca * 0.102, by_l - 0.165, bz_l + sa * 0.102),
+                (bx_l + ca * 0.084, by_l - 0.210, bz_l + sa * 0.084),
+                (bx_l + ca * 0.042, by_l - 0.232, bz_l + sa * 0.042),
+            ]
+            gw.bm_tube(bm, rib_pts, 0.0045, mat=2, segs=6)
+        for (ry_g, rr_g) in ((by_l - 0.135, 0.103), (by_l - 0.195, 0.092), (by_l - 0.232, 0.042)):
+            ring_pts = [(bx_l + math.cos(a) * rr_g, ry_g, bz_l + math.sin(a) * rr_g) for a in np.linspace(0.0, 2.0 * math.pi, 19)]
+            gw.bm_tube(bm, ring_pts, 0.0045, mat=2, segs=6)
+        # Galvanized 1/2" EMT conduit running east along the mezzanine underside into the office wall (x = 22.0) + saddle strap.
+        kit.C(bm, (bx_l + 0.115, by_l - 0.022, bz_l), (OFFICE[0] + 0.02, by_l - 0.022, bz_l), 0.011, 2, segs=10)
+        kit.B(bm, bx_l + 0.44, bx_l + 0.48, by_l - 0.036, by_l, bz_l - 0.026, bz_l + 0.026, 2)
+
+    mbl = pc.bm_obj("plant_floor_mezz_bulkhead_lamp", mezz_bulkhead,
+                    [m["paint"], m["bulkhead_glow"], m["precision_steel"]], parent=root, smooth_angle=35)
+    kit.tint_mats(mbl, [(0.38, 0.40, 0.42), (1.0, 1.0, 1.0), (0.74, 0.76, 0.78)])
 
     sx0, sx1, sw = 22.3, 25.0, 0.9     # stair along the office's north face, rising east
 
@@ -2980,16 +3148,87 @@ def build_office(m, root):
     rl = pc.bm_obj("plant_floor_mezzanine_rails", rails, [m["guardy"]], parent=root, smooth_angle=40)
     pc.tint(rl, (1, 1, 1))
 
+    # Dressed mezzanine storage along the back half (z = -17.6..-16.5, front walkway completely clear!):
+    # 3 wooden slatted pallets supporting taped & shipping-labeled corrugated cartons, plus a compact steel parts shelf rack.
+    # Materials: 0 weathered pallet wood, 1 warm kraft cardboard cartons, 2 tan packing tape strips,
+    # 3 crisp shipping/inventory labels (m["rack_labels"]).
     def stored(bm):
-        for k in range(9):
-            bx_ = mx0 + 0.4 + k * 0.75
-            h = rng.uniform(0.3, 0.7)
-            box(bm, bx_, bx_ + rng.uniform(0.45, 0.65), my, my + h, mz0 - 0.15 - rng.uniform(0.5, 0.7), mz0 - 0.15)
-            if k % 2 == 0:
-                box(bm, bx_ + 0.05, bx_ + 0.45, my + h, my + h + 0.3, mz0 - 0.65, mz0 - 0.25)
+        pallet_xs = (mx0 + 0.85, mx0 + 2.35, mx0 + 3.85)
+        pz_c = mz0 - 0.68
+        for pi, px_p in enumerate(pallet_xs):
+            # Wooden slatted 4-way pallet (1.20 x 0.14 x 1.02 m): 3 bottom stringer runners + 6 top deck slats.
+            for sx_r in (-0.54, 0.0, 0.54):
+                kit.B(bm, px_p + sx_r - 0.045, px_p + sx_r + 0.045, my, my + 0.105, pz_c - 0.50, pz_c + 0.50, 0)
+            for si in range(6):
+                sz_s = pz_c - 0.44 + si * 0.176
+                kit.B(bm, px_p - 0.60, px_p + 0.60, my + 0.105, my + 0.138, sz_s - 0.064, sz_s + 0.064, 0)
+            # 2-tier taped & shipping-labeled corrugated cartons stacked cleanly on each pallet.
+            y_base = my + 0.138
+            stacks = (
+                ((-0.28, -0.02, 0.52, 0.46, 0.44), (0.28, 0.04, 0.50, 0.52, 0.46), (-0.18, 0.04, 0.44, 0.36, 0.38)),
+                ((-0.26, 0.02, 0.50, 0.56, 0.48), (0.27, -0.04, 0.52, 0.42, 0.44), (0.18, 0.00, 0.42, 0.34, 0.36)),
+                ((-0.28, -0.03, 0.54, 0.48, 0.46), (0.27, 0.03, 0.48, 0.62, 0.46), (-0.20, 0.02, 0.40, 0.32, 0.38)),
+            )[pi]
+            # Bottom pair of cartons + 1 top carton on the stack.
+            tops = []
+            for bi, (ox, oz, bw, bh, bd) in enumerate(stacks):
+                yb = y_base if bi < 2 else (y_base + tops[0 if pi != 1 else 1])
+                cx_b, cz_b = px_p + ox, pz_c + oz
+                kit.B(bm, cx_b - bw * 0.5, cx_b + bw * 0.5, yb, yb + bh, cz_b - bd * 0.5, cz_b + bd * 0.5, 1, bevel=0.006)
+                # Kraft packing tape across top center seam + down front/back flaps.
+                kit.B(bm, cx_b - bw * 0.5 - 0.002, cx_b + bw * 0.5 + 0.002, yb + bh - 0.002, yb + bh + 0.003,
+                      cz_b - 0.028, cz_b + 0.028, 2)
+                kit.B(bm, cx_b - 0.028, cx_b + 0.028, yb + bh - 0.08, yb + bh + 0.003,
+                      cz_b - bd * 0.5 - 0.002, cz_b - bd * 0.5 + 0.002, 2)
+                # Crisp white shipping/part-lot label slapped onto the front (-z) carton face.
+                lbl_idx = (pi * 3 + bi) % 4
+                lu0, lv0 = (lbl_idx % 2) * 0.5, (lbl_idx // 2) * 0.5
+                lw_q, lh_q = min(bw * 0.52, 0.24), min(bh * 0.44, 0.18)
+                zf_q = cz_b - bd * 0.5 - 0.0035
+                yc_q = yb + bh * 0.56
+                _uv_quad(bm, (cx_b + lw_q * 0.5, yc_q - lh_q * 0.5, zf_q),
+                         (cx_b - lw_q * 0.5, yc_q - lh_q * 0.5, zf_q),
+                         (cx_b - lw_q * 0.5, yc_q + lh_q * 0.5, zf_q),
+                         (cx_b + lw_q * 0.5, yc_q + lh_q * 0.5, zf_q),
+                         3, lu0, lv0, lu0 + 0.5, lv0 + 0.5)
+                if bi < 2:
+                    tops.append(bh)
 
-    sb = pc.bm_obj("plant_floor_mezzanine_boxes", stored, [m["plastic"]], parent=root, smooth_angle=None)
-    pc.tint(sb, pc.hexc("#9c7a52"), grime=lambda q: 0.85 + 0.15 * np.sin(q[:, 0] * 7.0))
+    sb = pc.bm_obj("plant_floor_mezzanine_boxes", stored, [m["oak_wood"], m["plastic"], m["paper"], m["rack_labels"]],
+                   parent=root, smooth_angle=None)
+    kit.tint_mats(sb, [pc.hexc("#8f6d47"), pc.hexc("#9b774e"), pc.hexc("#c8ab7c"), (1.0, 1.0, 1.0)],
+                  grime=lambda q: 0.86 + 0.14 * np.sin(q[:, 0] * 5.2 + q[:, 1] * 2.1))
+
+    # Compact 3-tier industrial steel parts shelf rack on the east-back mezzanine deck (x = 23.95..25.60, z = -17.12..-16.52,
+    # keeping front walkway & stair landing completely clear!).
+    # Materials: 0 industrial steel uprights/shelves, 1 blue Akro parts bins, 2 red Akro parts bins, 3 galvanized filter cans, 4 kraft spare boxes.
+    def mezz_rack(bm):
+        rx0, rx1, rz0, rz1 = 23.95, 25.60, mz0 - 0.62, mz0 - 0.08
+        for sx_r in (rx0, rx1):
+            for sz_r in (rz0, rz1):
+                kit.B(bm, sx_r - 0.022, sx_r + 0.022, my, my + 1.62, sz_r - 0.022, sz_r + 0.022, 0)
+        for sy_r in (my + 0.16, my + 0.64, my + 1.12, my + 1.58):
+            kit.B(bm, rx0, rx1, sy_r - 0.026, sy_r, rz0, rz1, 0)
+        # Shelf 1 (y = my + 0.16): 4 blue & red Akro-style open-front industrial parts bins.
+        for bi in range(4):
+            bx_r = rx0 + 0.22 + bi * 0.39
+            bmat = 1 if bi % 2 == 0 else 2
+            kit.B(bm, bx_r - 0.14, bx_r + 0.14, my + 0.16, my + 0.36, rz0 + 0.06, rz1 - 0.06, bmat, bevel=0.005)
+        # Shelf 2 (y = my + 0.64): 3 spare hydraulic filter canisters + 2 taped spare belt cartons.
+        for ci in range(3):
+            cx_f = rx0 + 0.20 + ci * 0.20
+            kit.C(bm, (cx_f, my + 0.64, (rz0 + rz1) * 0.5), (cx_f, my + 0.90, (rz0 + rz1) * 0.5), 0.068, 3, segs=12)
+        kit.B(bm, rx0 + 0.84, rx0 + 1.22, my + 0.64, my + 0.94, rz0 + 0.06, rz1 - 0.06, 4, bevel=0.005)
+        kit.B(bm, rx0 + 1.26, rx0 + 1.56, my + 0.64, my + 0.88, rz0 + 0.08, rz1 - 0.06, 1, bevel=0.005)
+        # Shelf 3 (y = my + 1.12): 3 medium blue/kraft inventory cartons.
+        kit.B(bm, rx0 + 0.10, rx0 + 0.58, my + 1.12, my + 1.44, rz0 + 0.06, rz1 - 0.06, 4, bevel=0.005)
+        kit.B(bm, rx0 + 0.64, rx0 + 1.06, my + 1.12, my + 1.38, rz0 + 0.08, rz1 - 0.06, 2, bevel=0.005)
+        kit.B(bm, rx0 + 1.12, rx0 + 1.54, my + 1.12, my + 1.42, rz0 + 0.06, rz1 - 0.06, 4, bevel=0.005)
+
+    mrk = pc.bm_obj("plant_floor_mezzanine_rack", mezz_rack,
+                    [m["steel"], m["plastic"], m["plastic"], m["precision_steel"], m["plastic"]],
+                    parent=root, smooth_angle=30)
+    kit.tint_mats(mrk, [(0.34, 0.37, 0.40), pc.hexc("#1f4d82"), pc.hexc("#a8261e"), (0.76, 0.78, 0.80), pc.hexc("#9b774e")])
 
     # Bold wall-mounted LINE 4 OUTPUT / DAYS WITHOUT LTA industrial digital production scoreboard above the mezzanine.
     def mezz_scoreboard(bm):
@@ -3043,15 +3282,20 @@ def build_details(m, root):
             for k in range(3):
                 gw.bm_tube(bm, gw.sag_curve((px - 1.2 + k * 0.3, 7.15, z - 1.15), (px - 1.0 + k * 0.1, 5.4, z - 1.32), 0.3, n=8), 0.018, segs=6)
             box(bm, px - 1.7, px + 1.7, 0.0, 0.05, z - 1.4, z + 1.4)
-            # Two-hand control station on its pedestal at the operator's side.
-            gw.bm_cyl(bm, (px - 0.55, 0.0, z + 2.05), (px - 0.55, 0.95, z + 2.05), 0.04, segs=8)
-            gw.bm_cyl(bm, (px - 0.55, 0.0, z + 2.05), (px - 0.55, 0.02, z + 2.05), 0.22, segs=14)
-            box(bm, px - 0.95, px - 0.15, 0.95, 1.12, z + 1.9, z + 2.2)
 
     hw = pc.bm_obj("plant_floor_press_hardware", hardware, [m["paint"]], parent=root, smooth_angle=30)
     v = pc.world_verts(hw)
     gray, blue = np.array(pc.hexc("#6d7275")), np.array(C["press"])
     pc.tint(hw, np.where(((v[:, 1] > 6.9) | (v[:, 1] < 0.06))[:, None], gray[None, :], blue[None, :]))
+
+    # Authentic 1995 OSHA 1910.217 anti-tie-down two-hand press control pedestals (Presses 1-4):
+    # chamfered industrial gray/blue steel enclosure, safety-yellow palm-button shroud rings, yellow E-stop collar,
+    # crisp RUN / E-STOP legend plates, mode selector, amber pilot lamp, and bolted steel floor flange.
+    ped = pc.bm_obj("plant_floor_press_pedestals", lambda bm: [kit.press_osha_pedestal(bm, px, z) for px in PRESS_X],
+                    [m["paint"], m["guardy"], m["plastic"], m["precision_steel"], m["pedestal_plate"], m["amber"]],
+                    parent=root, smooth_angle=35)
+    kit.tint_mats(ped, [pc.hexc("#46596b"), (1.0, 1.0, 1.0), (0.075, 0.080, 0.088), (0.76, 0.78, 0.80), (1.0, 1.0, 1.0), (1.0, 1.0, 1.0)],
+                  grime=lambda q: pc.ground_dirt(q, height=0.45, strength=0.22))
 
     cab = pc.bm_obj("plant_floor_press_cabinets", lambda bm: [kit.press_cabinet(bm, px, z) for px in PRESS_X],
                     [m["paint"], m["precision_steel"], m["plastic"], m["paint"], m["paint"], m["nema_placard"], m["led_green"], m["amber"]],
@@ -3060,21 +3304,26 @@ def build_details(m, root):
                         (1.0, 1.0, 1.0), (1.0, 1.0, 1.0), (1.0, 1.0, 1.0)],
                   grime=lambda q: pc.ground_dirt(q, height=0.55, strength=0.25))
 
-    # Two green palm buttons and the red emergency stop between them.
+    # Sculpted domed green dual-hand palm buttons recessed safely inside the yellow OSHA shroud rings.
     def palms(bm):
         for px in PRESS_X:
-            for dx in (-0.75, -0.35):
-                gw.bm_cyl(bm, (px + dx, 1.12, z + 2.05), (px + dx, 1.17, z + 2.05), 0.045, segs=14)
+            for dx in (-0.77, -0.33):
+                gw.bm_lathe(bm, (px + dx, 1.132, z + 2.045), (0, 1, 0), [
+                    (0.038, 0.0), (0.041, 0.020), (0.037, 0.032), (0.024, 0.038), (0.0, 0.041)
+                ], segs=18)
 
-    bt = pc.bm_obj("plant_floor_press_buttons", palms, [m["plastic"]], parent=root, smooth_angle=None)
-    pc.tint(bt, pc.hexc("#2f8a3c"))
+    bt = pc.bm_obj("plant_floor_press_buttons", palms, [m["plastic"]], parent=root, smooth_angle=40)
+    pc.tint(bt, pc.hexc("#247a34"))
 
+    # Sculpted crimson-red mushroom-head E-stop actuator rising cleanly out of the yellow safety collar & chrome nut.
     def estops(bm):
         for px in PRESS_X:
-            gw.bm_cyl(bm, (px - 0.55, 1.12, z + 2.12), (px - 0.55, 1.19, z + 2.12), 0.03, segs=12)
+            gw.bm_lathe(bm, (px - 0.55, 1.136, z + 2.095), (0, 1, 0), [
+                (0.012, 0.0), (0.012, 0.018), (0.029, 0.022), (0.031, 0.034), (0.024, 0.042), (0.0, 0.045)
+            ], segs=18)
 
-    es = pc.bm_obj("plant_floor_press_estops", estops, [m["plastic"]], parent=root, smooth_angle=None)
-    pc.tint(es, pc.hexc("#c8271e"))
+    es = pc.bm_obj("plant_floor_press_estops", estops, [m["plastic"]], parent=root, smooth_angle=40)
+    pc.tint(es, pc.hexc("#b81e18"))
 
     # Danger signs on the uprights, hearing protection on the columns facing the line.
     for k, px in enumerate(PRESS_X):
@@ -5035,7 +5284,8 @@ def write_contract():
                           "plant_floor_column_utilities", "plant_floor_osha_signs", "plant_floor_floor_weathering",
                           "plant_floor_wall_clock", "plant_floor_wall_clock_hands",
                           "plant_floor_exhaust_fans", "plant_floor_exhaust_fan_1_rotor", "plant_floor_exhaust_fan_2_rotor",
-                          "plant_floor_exhaust_fan_3_rotor", "plant_floor_exhaust_fan_4_rotor"]
+                          "plant_floor_exhaust_fan_3_rotor", "plant_floor_exhaust_fan_4_rotor",
+                          "plant_floor_mezzanine_rack", "plant_floor_mezz_bulkhead_lamp"]
                          # Door pivots (their leaves report the pivot's name): the runtime blocks doorways with the doors'
                          # dynamic boxes.
                          + ["plant_floor_office_door", "plant_floor_entrance_door_l", "plant_floor_entrance_door_r"],
@@ -5048,7 +5298,7 @@ def write_contract():
                            "plant_floor_press_2", "plant_floor_press_3", "plant_floor_press_4", "plant_floor_out_conveyor", "plant_floor_guard_posts",
                            "plant_floor_tub", "plant_floor_andon_post", "plant_floor_dies", "plant_floor_bins", "plant_floor_scrap_tubs",
                            "plant_floor_press_cabinets", "plant_floor_spare_coils", "plant_floor_blanks",
-                           "plant_floor_office_walls", "plant_floor_office_desk", "plant_floor_press_hardware", "plant_floor_full_tubs",
+                           "plant_floor_office_walls", "plant_floor_office_desk", "plant_floor_press_hardware", "plant_floor_press_pedestals", "plant_floor_full_tubs",
                            "plant_floor_bay_gear"],
         },
         "lights": {"highbays": [[x, EAVE - 1.35, z] for x, z in LIGHTS]},

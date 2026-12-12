@@ -349,6 +349,105 @@ def press_cabinet(bm, px, z):
     B(bm, x0 + 0.14, x1 - 0.06, 3.16, 3.22, zm - 0.042, zm + 0.042, 1, bevel=0.003)
 
 
+def press_osha_pedestal(bm, px, z):
+    """Authentic 1995 OSHA 1910.217 anti-tie-down two-hand press control pedestal at (px - 0.55, z + 2.05):
+    bolted circular steel floor flange with 4 hex anchor bolts, gusseted steel column, rear EMT conduit drop,
+    chamfered NEMA 12 industrial steel console, recessed dark anodized faceplate, safety-yellow C-shroud
+    palm-button guard rings around left/right dual-hand wells, safety-yellow E-stop collar with locknut,
+    3-position mode selector switch, amber pilot lamp, and crisp RUN / E-STOP legend plates.
+    Indices: 0 industrial blue-gray steel enclosure, 1 safety yellow guard/collar, 2 dark anodized plate/conduit,
+    3 galvanized/chrome steel bolts & fasteners, 4 UV-mapped RUN/E-STOP legend plate, 5 amber pilot lens."""
+    cx, cz = px - 0.55, z + 2.05
+    uv = bm.loops.layers.uv.verify()
+
+    def _uv_quad(a, b, c, d, mat, u0=0.0, v0=0.0, u1=1.0, v1=1.0):
+        f = pc.bm_quad(bm, a, b, c, d, mat=mat)
+        for lp, (uu, vv) in zip(f.loops, ((u0, v0), (u1, v0), (u1, v1), (u0, v1))):
+            lp[uv].uv = (uu, vv)
+
+    # 1. Heavy beveled circular steel floor flange + 4 galvanized hex anchor bolts with washers + base gussets.
+    C(bm, (cx, 0.0, cz), (cx, 0.022, cz), 0.215, 0, segs=20)
+    C(bm, (cx, 0.022, cz), (cx, 0.028, cz), 0.198, 0, segs=20)
+    for ang_deg in (45.0, 135.0, 225.0, 315.0):
+        a = math.radians(ang_deg)
+        bx, bz = cx + math.cos(a) * 0.162, cz + math.sin(a) * 0.162
+        C(bm, (bx, 0.022, bz), (bx, 0.028, bz), 0.017, 3, segs=12)
+        C(bm, (bx, 0.028, bz), (bx, 0.042, bz), 0.012, 3, segs=6)
+        C(bm, (bx, 0.042, bz), (bx, 0.050, bz), 0.007, 3, segs=8)
+    for sx, sz in ((-1, 0), (1, 0), (0, -1), (0, 1)):
+        B(bm, cx + sx * 0.068 - (0.032 if sx else 0.006), cx + sx * 0.068 + (0.032 if sx else 0.006),
+          0.024, 0.125, cz + sz * 0.068 - (0.032 if sz else 0.006), cz + sz * 0.068 + (0.032 if sz else 0.006), 0, bevel=0.002)
+
+    # 2. Heavy-wall tubular pedestal column + welded upper console flange + rear galvanized EMT conduit drop.
+    C(bm, (cx, 0.024, cz), (cx, 0.942, cz), 0.044, 0, segs=14)
+    B(bm, cx - 0.095, cx + 0.095, 0.922, 0.946, cz - 0.085, cz + 0.085, 0, bevel=0.004)
+    C(bm, (cx + 0.072, 0.0, cz - 0.052), (cx + 0.072, 0.035, cz - 0.052), 0.020, 3, segs=10)
+    C(bm, (cx + 0.072, 0.030, cz - 0.052), (cx + 0.072, 0.942, cz - 0.052), 0.013, 2, segs=10)
+    for yc in (0.28, 0.62):
+        B(bm, cx + 0.032, cx + 0.090, yc - 0.012, yc + 0.012, cz - 0.068, cz - 0.036, 3)
+
+    # 3. Chamfered NEMA 12 industrial steel two-hand control console enclosure (y = 0.945..1.120).
+    x0, x1 = px - 0.96, px - 0.14
+    z0, z1 = z + 1.895, z + 2.205
+    B(bm, x0, x1, 0.945, 1.118, z0, z1, 0, bevel=0.015, segs=2)
+    B(bm, x0 + 0.028, x1 - 0.028, 1.115, 1.124, z0 + 0.024, z1 - 0.024, 2, bevel=0.003)
+    for sx_b in (x0 + 0.044, x1 - 0.044):
+        for sz_b in (z0 + 0.040, z1 - 0.040):
+            C(bm, (sx_b, 1.124, sz_b), (sx_b, 1.130, sz_b), 0.006, 3, segs=6)
+
+    # 4. Two safety-yellow OSHA 1910.217 anti-tie-down palm-button shroud rings (open toward operator +z).
+    for dx in (-0.77, -0.33):
+        bx, bz = px + dx, z + 2.045
+        C(bm, (bx, 1.123, bz), (bx, 1.129, bz), 0.068, 1, segs=20)
+        C(bm, (bx, 1.128, bz), (bx, 1.136, bz), 0.047, 2, segs=18)
+        n_seg = 12
+        a0_arc, a1_arc = math.radians(128.0), math.radians(412.0)
+        r_in, r_out = 0.052, 0.066
+        y_bot, y_top = 1.128, 1.182
+        for k in range(n_seg):
+            t0 = a0_arc + (a1_arc - a0_arc) * (k / n_seg)
+            t1 = a0_arc + (a1_arc - a0_arc) * ((k + 1) / n_seg)
+            tm = 0.5 * (t0 + t1)
+            seg_len = max((t1 - t0) * 0.5 * (r_in + r_out), 0.012) + 0.004
+            rm = 0.5 * (r_in + r_out)
+            wx = bx + math.cos(tm) * rm
+            wz = bz + math.sin(tm) * rm
+            F_sh = Frame(wx, wz, -tm)
+            F_sh.box(bm, -0.007, 0.007, y_bot, y_top, -seg_len * 0.5, seg_len * 0.5, 1, bevel=0.002)
+        for k in range(n_seg):
+            t0 = a0_arc + (a1_arc - a0_arc) * (k / n_seg)
+            t1 = a0_arc + (a1_arc - a0_arc) * ((k + 1) / n_seg)
+            tm = 0.5 * (t0 + t1)
+            seg_len = max((t1 - t0) * 0.061, 0.012) + 0.004
+            F_sh = Frame(bx + math.cos(tm) * 0.061, bz + math.sin(tm) * 0.061, -tm)
+            F_sh.box(bm, -0.011, 0.011, y_top - 0.004, y_top + 0.006, -seg_len * 0.5, seg_len * 0.5, 1, bevel=0.002)
+
+    # 5. Center Emergency Stop yellow legend collar plate + knurled chrome nut + mode selector switch + amber pilot lens.
+    ex, ez = px - 0.55, z + 2.095
+    C(bm, (ex, 1.123, ez), (ex, 1.130, ez), 0.048, 1, segs=18)
+    C(bm, (ex, 1.130, ez), (ex, 1.139, ez), 0.022, 3, segs=14)
+    sx_r, sz_r = px - 0.615, z + 1.985
+    C(bm, (sx_r, 1.123, sz_r), (sx_r, 1.134, sz_r), 0.017, 3, segs=12)
+    B(bm, sx_r - 0.005, sx_r + 0.005, 1.134, 1.154, sz_r - 0.014, sz_r + 0.014, 2, bevel=0.002)
+    ax_p, az_p = px - 0.485, z + 1.985
+    C(bm, (ax_p, 1.123, az_p), (ax_p, 1.133, az_p), 0.015, 3, segs=12)
+    C(bm, (ax_p, 1.133, az_p), (ax_p, 1.144, az_p), 0.011, 5, segs=12)
+
+    # 6. Crisp engraved phenolic RUN / E-STOP legend plates on top deck (+y) and BOTH front (+z) and rear (-z) console faces!
+    _uv_quad((x0 + 0.06, 1.1255, z + 2.168), (x1 - 0.06, 1.1255, z + 2.168),
+             (x1 - 0.06, 1.1255, z + 2.128), (x0 + 0.06, 1.1255, z + 2.128),
+             4, 0.0, 0.50, 1.0, 1.0)
+    _uv_quad((x1 - 0.06, 1.1255, z + 1.930), (x0 + 0.06, 1.1255, z + 1.930),
+             (x0 + 0.06, 1.1255, z + 1.968), (x1 - 0.06, 1.1255, z + 1.968),
+             4, 0.0, 0.50, 1.0, 1.0)
+    _uv_quad((x0 + 0.08, 0.995, z1 + 0.002), (x1 - 0.08, 0.995, z1 + 0.002),
+             (x1 - 0.08, 1.078, z1 + 0.002), (x0 + 0.08, 1.078, z1 + 0.002),
+             4, 0.0, 0.0, 1.0, 0.50)
+    _uv_quad((x1 - 0.08, 0.995, z0 - 0.002), (x0 + 0.08, 0.995, z0 - 0.002),
+             (x0 + 0.08, 1.078, z0 - 0.002), (x1 - 0.08, 1.078, z0 - 0.002),
+             4, 0.0, 0.0, 1.0, 0.50)
+
+
 def coil(bm, cx, cy, cz, r_in, r_out, width, axis="z", mat_body=0, mat_band=1, mat_end=None):
     """A steel coil, eye horizontal, with smooth beveled wrap walls, non-faceted planar-UV annular end faces,
     and three steel bands through the eye."""

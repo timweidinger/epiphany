@@ -33,7 +33,7 @@
       decalLayers: { plant_lot_main_sign_face: 1, plant_lot_main_sign_logo: 2, plant_lot_main_sign_text: 2,
         plant_lot_main_sign_text_sub: 2, plant_lot_main_sign_logo_h: 3, plant_lot_main_sign_logo_strip: 4 },
       // The drive home: with the morning lot, the road east to the red light loads too, and the view reaches further.
-      road: Object.freeze({ glb: "assets/plant_road.glb", contract: "assets/plant_road.json", far: 700, keepSeparate: ["plant_road_signal"] })
+      road: Object.freeze({ glb: "assets/plant_road.glb", contract: "assets/plant_road.json", far: 700, keepSeparate: ["plant_road_signal", "plant_road_car_shadows"] })
     }),
     plant_entrance: Object.freeze({
       glb: "assets/plant_entrance.glb",
@@ -331,6 +331,42 @@
           owned.mats.add(c);
           o.material = c;
         }
+        // Broom-finished outdoor residential driveways, sidewalks, and curbs: keep concrete albedo/grain/vertex-color
+        // weathering but remove indoor troweled-floor specular shine so low morning sun never blows out white glare.
+        if (o.name === "plant_road_curbs_walks" && !Array.isArray(o.material) && o.material && o.material.name === "pl_concrete") {
+          const bc = o.material.clone();
+          bc.name = "pr_broom_concrete";
+          bc.roughness = 0.94;
+          bc.roughnessMap = null;
+          bc.metalness = 0.0;
+          bc.metalnessMap = null;
+          bc.envMapIntensity = 0.22;
+          if ("specularIntensity" in bc) bc.specularIntensity = 0.18;
+          owned.mats.add(bc);
+          o.material = bc;
+        }
+        // Guaranteed unlit matte contact shadow for parked road/driveway cars (zero grazing Fresnel glare).
+        if (o.name === "plant_road_car_shadows" && !Array.isArray(o.material) && o.material && o.material.name === "pr_car_shadow") {
+          const sm = new THREE.MeshBasicMaterial({
+            name: "pr_car_shadow_unlit",
+            map: o.material.map,
+            color: 0x000000,
+            transparent: true,
+            opacity: 1.0,
+            depthWrite: false,
+            side: THREE.DoubleSide,
+            polygonOffset: true,
+            polygonOffsetFactor: -4,
+            polygonOffsetUnits: -8
+          });
+          owned.mats.add(sm);
+          o.material = sm;
+          o.renderOrder = 4;
+          o.frustumCulled = false;
+          o.castShadow = false;
+          o.receiveShadow = false;
+          return;
+        }
         o.receiveShadow = true;
         const mats = Array.isArray(o.material) ? o.material : [o.material];
         mats.forEach(function (m) {
@@ -345,12 +381,18 @@
             m.polygonOffset = true;
             m.polygonOffsetFactor = -1;
             m.polygonOffsetUnits = -2;
-          } else if (n === "pl_oil_stain" || n === "pl_grime_decal" || n === "pi_scuff_decal") {
+          } else if (n === "pl_oil_stain" || n === "pl_grime_decal" || n === "pi_scuff_decal" || n === "pr_car_shadow") {
             m.transparent = true;
             m.depthWrite = false;
             m.polygonOffset = true;
             m.polygonOffsetFactor = -2;
             m.polygonOffsetUnits = -4;
+            if (n === "pr_car_shadow" || n === "pl_grime_decal") {
+              m.roughness = 1.0;
+              m.metalness = 0.0;
+              m.envMapIntensity = 0.0;
+              if ("specularIntensity" in m) m.specularIntensity = 0.0;
+            }
           } else if (n === "pl_wireglass") {
             m.transparent = true;
             m.depthWrite = false;
@@ -2022,15 +2064,16 @@
             m.needsUpdate = true;
             return;
           }
-          // Commuter fleet lamp optics (headlamps, tail lamps, amber corners).
+          // Commuter fleet lamp optics (headlamps, tail lamps, amber corners): calm reflection on parked cars so unlit lenses never glow.
           if (m.name === "pc_glass") {
-            m.roughness = 0.04;
-            m.metalness = 0.12;
-            m.envMapIntensity = 1.15;
+            m.roughness = 0.10;
+            m.metalness = 0.08;
+            m.envMapIntensity = 0.45;
             if ("clearcoat" in m) {
-              m.clearcoat = 0.85;
-              m.clearcoatRoughness = 0.04;
+              m.clearcoat = 0.45;
+              m.clearcoatRoughness = 0.10;
             }
+            if (m.emissive) m.emissiveIntensity = 0;
             m.needsUpdate = true;
             return;
           }
@@ -2137,8 +2180,8 @@
       car.traverse(function (o) {
         if (!o.isMesh || !o.material || o.material.name !== "pc_glass") return;
         const m = o.material.clone();
-        m.emissive = new THREE.Color(1, 1, 1);
-        m.emissiveIntensity = 3.0;
+        m.emissive = new THREE.Color(1.0, 0.90, 0.72);
+        m.emissiveIntensity = 4.2;
         m.onBeforeCompile = function (sh) {
           sh.fragmentShader = sh.fragmentShader.replace("vec3 totalEmissiveRadiance = emissive;",
             "vec3 totalEmissiveRadiance = emissive * vColor.rgb * step(0.15, max(vColor.r, max(vColor.g, vColor.b)));");
@@ -2280,7 +2323,7 @@
           car = variantCar(variantsScene, c);
         }
         if (!car) return;
-        car.position.set(c.pos[0], 0, c.pos[2]);
+        car.position.set(c.pos[0], c.pos[1] || 0, c.pos[2]);
         car.rotation.y = THREE.MathUtils.degToRad(c.yawDeg);
         parked.add(car);
       });
@@ -2727,8 +2770,8 @@
           if (!sharedLampMat) {
             sharedLampMat = o.material.clone();
             sharedLampMat.name = "pc_glass_traffic_lamps";
-            sharedLampMat.emissive = new THREE.Color(1, 1, 1);
-            sharedLampMat.emissiveIntensity = 3.2;
+            sharedLampMat.emissive = new THREE.Color(1.0, 0.90, 0.72);
+            sharedLampMat.emissiveIntensity = 4.5;
             sharedLampMat.onBeforeCompile = function (sh) {
               sh.fragmentShader = sh.fragmentShader.replace("vec3 totalEmissiveRadiance = emissive;",
                 "vec3 totalEmissiveRadiance = emissive * vColor.rgb * step(0.15, max(vColor.r, max(vColor.g, vColor.b)));");
@@ -2965,7 +3008,24 @@
         if (horizonTraffic && !disposed) updateHorizonTraffic(dt);
         if (lotExhaust && !disposed) updateLotExhaust(dt);
         if (roadTraffic && !disposed) updateRoadTraffic(dt);
-        if (!disposed) updateFloor(dt);
+        if (!disposed) {
+          // If act1_prologue attached its legacy thick BoxGeometry severance overlay onto plant_floor_envelope,
+          // hide the coarse runtime blocks and restore true 1:1 scale so the sculpted 4.2 mm kraft envelope + brass clasp shows cleanly.
+          const envNode = nodes.plant_floor_envelope;
+          if (envNode && !envNode.userData._thinEnvelopeCleaned) {
+            const coarse = envNode.getObjectByName("prologue_severance_folder");
+            if (coarse) {
+              envNode.children.forEach(function (ch) {
+                if (!ch.isMesh) return;
+                const gType = ch.geometry && ch.geometry.type;
+                if (ch === coarse || gType === "BoxGeometry" || gType === "CylinderGeometry") ch.visible = false;
+              });
+              envNode.scale.set(1.0, 1.0, 1.0);
+              envNode.userData._thinEnvelopeCleaned = true;
+            }
+          }
+          updateFloor(dt);
+        }
         if (!flicker || disposed) return;
         // A failing T8: steady for a few seconds, then a short burst of dips.
         flicker.t += dt;

@@ -142,6 +142,8 @@
    "plant_floor_exhaust_fan_2_rotor",
    "plant_floor_exhaust_fan_3_rotor",
    "plant_floor_exhaust_fan_4_rotor",
+   "plant_floor_mezzanine_rack",
+   "plant_floor_mezz_bulkhead_lamp",
    "plant_floor_office_door",
    "plant_floor_entrance_door_l",
    "plant_floor_entrance_door_r"
@@ -198,6 +200,7 @@
    "plant_floor_office_walls",
    "plant_floor_office_desk",
    "plant_floor_press_hardware",
+   "plant_floor_press_pedestals",
    "plant_floor_full_tubs",
    "plant_floor_bay_gear"
   ]

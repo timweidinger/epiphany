@@ -130,7 +130,6 @@
     5.225
    ],
    "yawDeg": 0.87,
-   "panelPaint": "#5a1e22",
    "arrive": 16,
    "sets": [
     "night",
@@ -283,12 +282,12 @@
    "class": "pickup",
    "paint": "#4b5a66",
    "pos": [
-    -42.535,
+    -37.135,
     0.0,
     17.385
    ],
    "yawDeg": 181.68,
-   "arrive": 4,
+   "arrive": 5,
    "sets": [
     "night",
     "morning"
@@ -646,7 +645,7 @@
     35.935
    ],
    "yawDeg": 175.4,
-   "arrive": 5,
+   "arrive": 4,
    "sets": [
     "night",
     "morning"
@@ -1111,7 +1110,7 @@
    {
     "name": "col_plant_lot_parked_15",
     "center": [
-     -42.535,
+     -37.135,
      0.92,
      17.385
     ],

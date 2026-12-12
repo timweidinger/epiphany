@@ -690,10 +690,14 @@ def bulletin_atlas_image():
 PROP_ATLAS_N = (1024, 1024)
 PROP_RECTS = {
     "osha_ppe": (0, 0, 512, 384),
-    "card_0": (512, 0, 640, 384),
-    "card_1": (640, 0, 768, 384),
-    "card_2": (768, 0, 896, 384),
-    "card_3": (896, 0, 1024, 384),
+    "card_0": (512, 0, 640, 192),
+    "card_1": (640, 0, 768, 192),
+    "card_2": (768, 0, 896, 192),
+    "card_3": (896, 0, 1024, 192),
+    "card_4": (512, 192, 640, 384),
+    "card_5": (640, 192, 768, 384),
+    "card_6": (768, 192, 896, 384),
+    "card_7": (896, 192, 1024, 384),
     "break_sched": (0, 384, 512, 768),
     "wet_floor": (512, 384, 768, 768),
     "glasses_lbl": (768, 384, 1024, 480),
@@ -768,12 +772,16 @@ def prop_atlas_image():
     for (rx, ry) in ((26, 26), (sw - 26, 26), (26, sh - 26), (sw - 26, sh - 26)):
         draw_circle(s, rx, ry, 5, _srgb("#5e6166"))
 
-    # 2. Four staggered Manila Weekly Timecards (visible tops with printed worker names)
+    # 2. Eight distinct Manila Weekly Timecards matching the Shift 1 roster (zero duplicate surnames!)
     card_workers = [
-        ("card_0", "114", "HALVORSEN", "L-4"),
-        ("card_1", "118", "NOWAK", "L-4"),
-        ("card_2", "122", "PRICE", "L-2"),
-        ("card_3", "127", "KOWALSKI", "L-1"),
+        ("card_0", "114", "DOMBROWSKI", "L-4"),
+        ("card_1", "118", "KOWALSKI", "L-4"),
+        ("card_2", "122", "PRUITT", "L-3"),
+        ("card_3", "127", "HERNANDEZ", "L-2"),
+        ("card_4", "131", "PATEL", "L-1"),
+        ("card_5", "136", "NOVAK", "L-4"),
+        ("card_6", "142", "HENDERSON", "L-3"),
+        ("card_7", "148", "GARCIA", "L-2"),
     ]
     for ci, (key, num, name, dept) in enumerate(card_workers):
         s, sw, sh = sub_rect(key)
@@ -784,22 +792,20 @@ def prop_atlas_image():
         # Top printed header band (visible sticking out of steel pocket slots!).
         s[12:15, 8:sw - 8] = ink_green
         gc.draw(s, f"NO. {num}   {dept}", sw // 2, 32, 13, ink_green, bold=True, align="center", max_w=sw - 14)
-        gc.draw(s, name, sw // 2, 58, 17, ink, bold=True, align="center", max_w=sw - 12)
-        s[68:71, 8:sw - 8] = ink_green
-        gc.draw(s, "WEEK END 10/25", sw // 2, 92, 11, ink_green, bold=True, align="center", max_w=sw - 14)
-        gc.draw(s, "IN        OUT", sw // 2, 118, 11, ink_blue, bold=True, align="center", max_w=sw - 16)
-        s[126:128, 8:sw - 8] = ink_green
-        # Ruled daily punch rows with stamped blue time punches.
-        days = ["M", "T", "W", "T", "F", "S"]
-        for di, dch in enumerate(days):
-            ry = 132 + di * 36
-            s[ry + 34:ry + 36, 8:sw - 8] = _srgb("#6d8c74")
-            s[ry:ry + 36, 26:28] = _srgb("#6d8c74")
-            s[ry:ry + 36, sw // 2 + 8:sw // 2 + 10] = _srgb("#6d8c74")
-            gc.draw(s, dch, 17, ry + 24, 13, ink_green, bold=True, align="center")
-            if di < 4:
-                gc.draw(s, "5:56", 50, ry + 24, 12, ink_blue, bold=True, align="center")
-                gc.draw(s, "2:31", 98, ry + 24, 12, ink_blue, bold=True, align="center")
+        gc.draw(s, name, sw // 2, 60, 16, ink, bold=True, align="center", max_w=sw - 10)
+        s[72:75, 8:sw - 8] = ink_green
+        gc.draw(s, "WEEK END 10/25", sw // 2, 96, 11, ink_green, bold=True, align="center", max_w=sw - 14)
+        gc.draw(s, "IN        OUT", sw // 2, 122, 11, ink_blue, bold=True, align="center", max_w=sw - 16)
+        s[130:132, 8:sw - 8] = ink_green
+        # First two ruled punch rows visible right above the steel pocket lip.
+        for di, dch in enumerate(("M", "T")):
+            ry = 134 + di * 27
+            s[min(ry + 25, sh - 2):min(ry + 27, sh), 8:sw - 8] = _srgb("#6d8c74")
+            s[ry:min(ry + 27, sh), 26:28] = _srgb("#6d8c74")
+            s[ry:min(ry + 27, sh), sw // 2 + 8:sw // 2 + 10] = _srgb("#6d8c74")
+            gc.draw(s, dch, 17, ry + 19, 12, ink_green, bold=True, align="center")
+            gc.draw(s, "5:56", 50, ry + 19, 11, ink_blue, bold=True, align="center")
+            gc.draw(s, "2:31", 98, ry + 19, 11, ink_blue, bold=True, align="center")
 
     # 3. Laminated Break Room Schedule Flyer
     s, sw, sh = sub_rect("break_sched")
@@ -2558,8 +2564,9 @@ def build_corridor(m, root):
         gw.bm_box(bm, (xw - 0.018, y_rc + rh * 0.5 - 0.028, z_rc), (0.032, 0.056, rw + 0.004), mat=0, bevel=0.002, segs=1, uv_scale=1.0)
         wall_atlas_quad(bm, (xw - 0.034, y_rc + rh * 0.5 - 0.028, z_rc - 0.064), (-1, 0), 0.112, 0.044, "rack_in", mat=1, off=0.0012)
         wall_atlas_quad(bm, (xw - 0.034, y_rc + rh * 0.5 - 0.028, z_rc + 0.064), (-1, 0), 0.112, 0.044, "rack_out", mat=1, off=0.0012)
-        # Two columns of 6 stepped steel pockets (generous 7.8 cm vertical pitch so every manila card name header shows!)
-        card_keys = ("card_0", "card_1", "card_2", "card_3")
+        # Two columns of 6 stepped steel pockets populated with 8 unique Shift 1 roster timecards (zero repeats!).
+        card_keys = ("card_0", "card_1", "card_2", "card_3", "card_4", "card_5", "card_6", "card_7")
+        card_cursor = 0
         rng_tc = np.random.default_rng(1994)
         for col_i, dz_col in enumerate((-0.064, 0.064)):
             zc_p = z_rc + dz_col
@@ -2568,22 +2575,23 @@ def build_corridor(m, root):
                 # Compact sheet-metal pocket front lip (2.6 cm tall) leaving ~4.8 cm of manila card exposed above!
                 gw.bm_box(bm, (xw - 0.030, yp, zc_p), (0.005, 0.026, 0.116), mat=0, bevel=0.001, segs=1, uv_scale=1.0)
                 gw.bm_box(bm, (xw - 0.020, yp - 0.012, zc_p), (0.024, 0.004, 0.116), mat=0, uv_scale=1.0)
-                occupied = (slot_i in (0, 1, 3, 4, 5)) if col_i == 0 else (slot_i in (0, 2, 3, 4))
-                if occupied:
-                    ckey = card_keys[(slot_i + col_i * 2) % 4]
+                occupied = (slot_i in (0, 1, 3, 5)) if col_i == 0 else (slot_i in (0, 2, 3, 4))
+                if occupied and card_cursor < len(card_keys):
+                    ckey = card_keys[card_cursor]
+                    card_cursor += 1
                     jz = float(rng_tc.uniform(-0.004, 0.004))
                     jy = float(rng_tc.uniform(-0.003, 0.005))
-                    # Exposed upper portion of manila card with printed worker name header (HALVORSEN, NOWAK, PRICE, KOWALSKI)
+                    # Exposed upper portion of unique manila timecard (8 distinct shift-roster surnames).
                     cw, ch = 0.092, 0.068
                     xc = xw - 0.022 - 0.0012 * (slot_i % 2)
                     yc_c = yp + 0.032 + jy
                     zc_c = zc_p + jz
-                    # Map top 42% of the card texture (containing NO., NAME, WEEK END, and punch columns) onto visible card face!
+                    # Map top 86% of the 128x192 card tile (NO., SURNAME, WEEK END, IN/OUT, punch rows) onto visible face!
                     x0_r, y0_r, x1_r, y1_r = PROP_RECTS[ckey]
                     W_a, H_a = PROP_ATLAS_N
                     u0, u1 = (x0_r + 1.5) / W_a, (x1_r - 1.5) / W_a
                     v1 = 1.0 - (y0_r + 1.5) / H_a
-                    v0 = 1.0 - (y0_r + (y1_r - y0_r) * 0.44) / H_a
+                    v0 = 1.0 - (y0_r + (y1_r - y0_r) * 0.86) / H_a
                     xf_c = xc - 0.0018
                     f_c = pc.bm_quad(bm, (xf_c, yc_c - ch * 0.5, zc_c - cw * 0.5), (xf_c, yc_c - ch * 0.5, zc_c + cw * 0.5),
                                      (xf_c, yc_c + ch * 0.5, zc_c + cw * 0.5), (xf_c, yc_c + ch * 0.5, zc_c - cw * 0.5), mat=1)
@@ -2841,27 +2849,59 @@ def build_break_room(m, root):
                     coil_pts.append((cx_s + 0.022 * math.cos(ang), sy + 0.032 + 0.022 * math.sin(ang), z0 - 0.62 - t * 0.185))
                 gw.bm_tube(bm, coil_pts, 0.0026, mat=1, segs=4)
 
-        # Cold drinks soda machine (-5.80): full cabinet + recessed coin panel + lower dispense chute + trim
+        # Cold drinks soda machine (-5.80): full cabinet + room-facing (+x) recessed coin/bill/selection bezel
+        # + deep recessed bottom dispenser chute with angled push flap and brushed stainless trim!
         vx_dk = -5.80
         gw.bm_box(bm, (vx_dk, 0.915, z0 - 0.45), (0.92, 1.83, 0.86), mat=0, bevel=0.012, segs=1, uv_scale=1.0)
-        gw.bm_box(bm, (vx_dk - 0.35, 1.12, z0 - 0.888), (0.14, 0.68, 0.022), mat=2, bevel=0.004, segs=1, uv_scale=1.0)
-        gw.bm_box(bm, (vx_dk + 0.06, 0.29, z0 - 0.884), (0.64, 0.22, 0.026), mat=2, bevel=0.005, segs=1, uv_scale=1.0)
-        gw.bm_box(bm, (vx_dk + 0.06, 0.39, z0 - 0.892), (0.64, 0.016, 0.012), mat=1, uv_scale=1.0)
-        # 8 drink selection buttons down the right column
-        for bi in range(8):
-            gw.bm_box(bm, (vx_dk - 0.35, 1.38 - bi * 0.056, z0 - 0.902), (0.092, 0.034, 0.012), mat=1, bevel=0.002, segs=1, uv_scale=1.0)
+        # Room-facing (+x = -5.46) recessed control bezel housing framed in brushed chrome rails.
+        bx_c = vx_dk + 0.34
+        gw.bm_box(bm, (bx_c, 1.14, z0 - 0.888), (0.175, 1.18, 0.028), mat=2, bevel=0.004, segs=1, uv_scale=1.0)
+        for dx_r in (-0.088, 0.088):
+            gw.bm_box(bm, (bx_c + dx_r, 1.14, z0 - 0.902), (0.012, 1.19, 0.012), mat=1, uv_scale=1.0)
+        for dy_r in (0.55, 1.73):
+            gw.bm_box(bm, (bx_c, dy_r, z0 - 0.902), (0.188, 0.012, 0.012), mat=1, uv_scale=1.0)
+        # Recessed dollar bill acceptor slot (y = 1.54) with brushed steel insertion lip & coin-return scoop (y = 0.67).
+        gw.bm_box(bm, (bx_c, 1.54, z0 - 0.904), (0.120, 0.095, 0.014), mat=0, bevel=0.002, segs=1, uv_scale=1.0)
+        gw.bm_box(bm, (bx_c, 1.535, z0 - 0.912), (0.092, 0.018, 0.008), mat=1, uv_scale=1.0)
+        gw.bm_box(bm, (bx_c, 1.535, z0 - 0.915), (0.072, 0.007, 0.006), mat=2, uv_scale=1.0)
+        # Vertical chrome coin insertion slot + red/chrome coin-return push button (y = 1.40).
+        gw.bm_box(bm, (bx_c - 0.025, 1.40, z0 - 0.904), (0.042, 0.082, 0.014), mat=1, bevel=0.002, segs=1, uv_scale=1.0)
+        gw.bm_box(bm, (bx_c - 0.025, 1.40, z0 - 0.912), (0.008, 0.042, 0.006), mat=2, uv_scale=1.0)
+        gw.bm_box(bm, (bx_c + 0.036, 1.40, z0 - 0.906), (0.032, 0.032, 0.016), mat=1, bevel=0.003, segs=1, uv_scale=1.0)
+        # Recessed coin-return scoop pocket at bottom of control strip (y = 0.67).
+        gw.bm_box(bm, (bx_c, 0.67, z0 - 0.896), (0.118, 0.115, 0.022), mat=0, bevel=0.003, segs=1, uv_scale=1.0)
+        gw.bm_box(bm, (bx_c, 0.615, z0 - 0.906), (0.118, 0.016, 0.018), mat=1, uv_scale=1.0)
+        # 6 sculpted tactile selection push-buttons down the room-facing column with chrome divider bars (y = 1.27..0.84).
+        for bi in range(6):
+            by_b = 1.275 - bi * 0.082
+            gw.bm_box(bm, (bx_c, by_b, z0 - 0.906), (0.128, 0.056, 0.018), mat=1, bevel=0.003, segs=1, uv_scale=1.0)
+            gw.bm_box(bm, (bx_c + 0.038, by_b, z0 - 0.916), (0.036, 0.036, 0.008), mat=2, bevel=0.002, segs=1, uv_scale=1.0)
+        # Deep recessed bottom can-dispenser chute bay (x = -6.18..-5.58, y = 0.14..0.44) with chrome hood & tilted delivery flap.
+        cx_ch = vx_dk - 0.08
+        gw.bm_box(bm, (cx_ch, 0.29, z0 - 0.880), (0.62, 0.30, 0.044), mat=2, bevel=0.004, segs=1, uv_scale=1.0)
+        gw.bm_box(bm, (cx_ch, 0.442, z0 - 0.896), (0.64, 0.022, 0.032), mat=1, bevel=0.003, segs=1, uv_scale=1.0)
+        gw.bm_box(bm, (cx_ch, 0.140, z0 - 0.896), (0.64, 0.022, 0.032), mat=1, bevel=0.003, segs=1, uv_scale=1.0)
+        gw.bm_box(bm, (cx_ch, 0.29, z0 - 0.894), (0.56, 0.20, 0.014), mat=0,
+                  rot=Matrix.Rotation(math.radians(12.0), 3, "X"), bevel=0.003, segs=1, uv_scale=1.0)
+        gw.bm_box(bm, (cx_ch, 0.22, z0 - 0.904), (0.46, 0.016, 0.010), mat=1, uv_scale=1.0)
 
     v = pc.bm_obj("plant_brk_vending", vend, [m["paint"], m["chrome"], m["rubber_black"]], parent=root, smooth_angle=None)
     pc.tint(v, pc.hexc("#24272b"))
 
     def vend_faces(bm):
-        # mat 0: subtle warm recessed interior light strip & coin bezel glow, mat 1: glossy clear glass pane, mat 2: retro COLD DRINKS marquee
+        # mat 0: subtle warm recessed interior light strip & backlit price/selection accents, mat 1: glossy glass, mat 2: COLD DRINKS marquee
         uv = bm.loops.layers.uv.verify()
         gw.bm_box(bm, (-6.79, 1.695, z0 - 0.77), (0.58, 0.022, 0.04), mat=0, uv_scale=1.0)
         gw.bm_box(bm, (-7.21, 1.30, z0 - 0.883), (0.088, 0.036, 0.006), mat=0, uv_scale=1.0)
         gw.bm_box(bm, (-6.79, 1.105, z0 - 0.866), (0.64, 1.21, 0.006), mat=1, uv_scale=1.0)
-        # Backlit COLD DRINKS soda machine front graphic mapped cleanly to right half of vending_atlas_image()
-        sx0, sx1, sy0, sy1, sz_f = -6.05, -5.39, 0.50, 1.78, z0 - 0.886
+        # Backlit digital price window & subtle backlit drink-flavor button strips on room-facing soda control column.
+        bx_c = -5.80 + 0.34
+        gw.bm_box(bm, (bx_c, 1.645, z0 - 0.905), (0.096, 0.034, 0.006), mat=0, uv_scale=1.0)
+        for bi in range(6):
+            by_b = 1.275 - bi * 0.082
+            gw.bm_box(bm, (bx_c - 0.022, by_b, z0 - 0.916), (0.068, 0.034, 0.005), mat=0, uv_scale=1.0)
+        # Backlit COLD DRINKS soda machine front graphic cleanly left of the room-facing control bezel!
+        sx0, sx1, sy0, sy1, sz_f = -6.20, -5.58, 0.49, 1.77, z0 - 0.888
         f = pc.bm_quad(bm, (sx1, sy0, sz_f), (sx0, sy0, sz_f), (sx0, sy1, sz_f), (sx1, sy1, sz_f), mat=2)
         for lp, (uu, vv) in zip(f.loops, ((0.505, 0.005), (0.995, 0.005), (0.995, 0.995), (0.505, 0.995))):
             lp[uv].uv = (uu, vv)
@@ -3454,8 +3494,66 @@ def build_break_room(m, root):
                      parent=root, smooth_angle=None)
     pc.tint(wa_o, pc.hexc("#583820"))
 
-    # Mounted 10 lb ABC fire extinguisher cleanly on the south Break Room wall beside the soda machine (clear of north break counter!).
-    ex_bx, ex_bz, ex_by0 = -4.96, z0 - 0.095, 0.94
+    # Lived-in 1995 Break Room south upper cinderblock wall dressing (true inner wall face is z_in = z0 - WALL_T = -4.40,
+    # facing -z into the room; directly visible behind the South table in 23b and across the back wall in 20b; zero collision!):
+    # 1. Framed Union/Safety cork bulletin board above the South table (-3.65, 1.72) with schedule & OSHA postings,
+    # 2. Wall-mounted oak & chrome 5-hook coat rack strip (-1.98, 1.72) beside the Break Room doorway,
+    # 3. Wall-mounted brushed-steel paper towel dispenser (-4.52, 1.62) with protruding folded white paper towel sheet.
+    z_south_in = z0 - WALL_T
+
+    def brk_south_wall_props(bm):
+        # mat 0: warm oak wood frame & coat rail, mat 1: warm corkboard backing, mat 2: prop_atlas (schedule/OSHA),
+        # mat 3: wall_art (Michigan OSHA poster), mat 4: brushed steel/chrome hooks & towel dispenser,
+        # mat 5: white folded paper towel & memo sheet, mat 6: red/blue pushpins.
+        uv = bm.loops.layers.uv.verify()
+        # 1. Framed cork union/safety bulletin board centered above the South table (x = -3.65, y = 1.72, w = 1.24, h = 0.78).
+        bx_b, by_b, bw_b, bh_b = -3.65, 1.72, 1.24, 0.78
+        gw.bm_box(bm, (bx_b, by_b, z_south_in - 0.010), (bw_b, bh_b, 0.014), mat=1, uv_scale=2.0)
+        for dy_f in (-bh_b * 0.5, bh_b * 0.5):
+            gw.bm_box(bm, (bx_b, by_b + dy_f, z_south_in - 0.014), (bw_b + 0.056, 0.032, 0.028), mat=0, bevel=0.003, segs=1, uv_scale=1.0)
+        for dx_f in (-bw_b * 0.5, bw_b * 0.5):
+            gw.bm_box(bm, (bx_b + dx_f, by_b, z_south_in - 0.014), (0.032, bh_b + 0.056, 0.028), mat=0, bevel=0.003, segs=1, uv_scale=1.0)
+        # Pinned Break Room Schedule (left) & OSHA/Union Notice (center-right) & Shift Memo (far-right).
+        wall_atlas_quad(bm, (bx_b - 0.34, by_b + 0.02, z_south_in - 0.018), (0, -1), 0.34, 0.42, "break_sched", mat=2, off=0.0018)
+        # Michigan OSHA poster pinned cleanly right of center (panel 0 of wall_art).
+        ox0, ox1, oy0, oy1, oz_f = bx_b - 0.06, bx_b + 0.32, by_b - 0.24, by_b + 0.24, z_south_in - 0.020
+        fo = pc.bm_quad(bm, (ox1, oy0, oz_f), (ox0, oy0, oz_f), (ox0, oy1, oz_f), (ox1, oy1, oz_f), mat=3)
+        for lp, (uu, vv) in zip(fo.loops, ((0.003, 0.004), (1.0 / 3.0 - 0.003, 0.004), (1.0 / 3.0 - 0.003, 0.996), (0.003, 0.996))):
+            lp[uv].uv = (uu, vv)
+        # Small pinned union memo note cards on the far-right of the corkboard.
+        gw.bm_box(bm, (bx_b + 0.46, by_b + 0.06, z_south_in - 0.019), (0.18, 0.24, 0.002), mat=5, uv_scale=1.0)
+        gw.bm_box(bm, (bx_b + 0.46, by_b - 0.16, z_south_in - 0.019), (0.16, 0.14, 0.002), mat=5, uv_scale=1.0)
+        for (px_p, py_p) in ((bx_b - 0.34, by_b + 0.21), (bx_b + 0.13, by_b + 0.22), (bx_b + 0.46, by_b + 0.16), (bx_b + 0.46, by_b - 0.10)):
+            gw.bm_cyl(bm, (px_p, py_p, z_south_in - 0.020), (px_p, py_p, z_south_in - 0.030), 0.006, mat=6, segs=8)
+
+        # 2. Wall-mounted oak & chrome 5-hook industrial coat rack strip (x = -1.98, y = 1.72, clear of doorway!).
+        cx_r, cy_r = -1.98, 1.72
+        gw.bm_box(bm, (cx_r, cy_r, z_south_in - 0.014), (0.86, 0.11, 0.024), mat=0, bevel=0.004, segs=1, uv_scale=1.0)
+        for hk in range(5):
+            hx = cx_r - 0.34 + hk * 0.17
+            gw.bm_box(bm, (hx, cy_r, z_south_in - 0.028), (0.024, 0.044, 0.008), mat=4, uv_scale=1.0)
+            gw.bm_tube(bm, [(hx, cy_r + 0.006, z_south_in - 0.030), (hx, cy_r + 0.016, z_south_in - 0.072), (hx, cy_r + 0.042, z_south_in - 0.082)], 0.0055, mat=4, segs=6)
+            gw.bm_tube(bm, [(hx, cy_r - 0.012, z_south_in - 0.030), (hx, cy_r - 0.026, z_south_in - 0.056), (hx, cy_r - 0.010, z_south_in - 0.068)], 0.0048, mat=4, segs=6)
+
+        # 3. Wall-mounted brushed stainless paper towel dispenser (x = -4.52, y = 1.62, clear of extinguisher at -4.96!).
+        dx_t, dy_t = -4.52, 1.62
+        gw.bm_box(bm, (dx_t, dy_t, z_south_in - 0.052), (0.28, 0.34, 0.104), mat=4, bevel=0.008, segs=2, uv_scale=1.0)
+        gw.bm_box(bm, (dx_t, dy_t + 0.03, z_south_in - 0.106), (0.22, 0.018, 0.004), mat=0, uv_scale=1.0)
+        gw.bm_box(bm, (dx_t, dy_t - 0.205, z_south_in - 0.054), (0.20, 0.075, 0.004), mat=5, uv_scale=1.0)
+
+    swp = pc.bm_obj("plant_brk_south_wall_props", brk_south_wall_props,
+                    [m["oak_wood"], m["cork"], m["prop_atlas"], m["wall_art"], m["chrome"], m["porcelain"], m["exit"]],
+                    parent=root, smooth_angle=35)
+    swp_me = swp.data
+    swp_c = np.ones((len(swp_me.vertices), 3), dtype=np.float32)
+    swp_pal = {0: pc.hexc("#5a3b22"), 1: pc.hexc("#8f6a46"), 5: pc.hexc("#ece8dc")}
+    for p_ in swp_me.polygons:
+        if p_.material_index in swp_pal:
+            swp_c[list(p_.vertices)] = swp_pal[p_.material_index]
+    gw.set_vertex_colors(swp_me, swp_c)
+
+    # Mounted 10 lb ABC fire extinguisher cleanly on the true inner south Break Room wall (z_south_in = -4.40) beside the soda machine.
+    ex_bx, ex_bz, ex_by0 = -4.96, z_south_in - 0.095, 0.94
 
     def brk_ext(bm):
         # mat 0: glossy fire red tank, mat 1: brass valve/handles, mat 2: black hose/bracket/horn
@@ -3476,11 +3574,11 @@ def build_break_room(m, root):
         gw.bm_lathe(bm, (ex_bx + 0.092, ex_by0 + 0.165, ex_bz - 0.014), (0, -1, 0), [
             (0.0, 0.0), (0.010, 0.0), (0.014, 0.045), (0.024, 0.115), (0.020, 0.115), (0.0, 0.045),
         ], mat=2, segs=14)
-        gw.bm_box(bm, (ex_bx, ex_by0 + 0.32, z0 - 0.008), (0.064, 0.28, 0.014), mat=2, uv_scale=1.0)
+        gw.bm_box(bm, (ex_bx, ex_by0 + 0.32, z_south_in - 0.008), (0.064, 0.28, 0.014), mat=2, uv_scale=1.0)
         gw.bm_box(bm, (ex_bx, ex_by0 + 0.34, ex_bz + 0.074), (0.036, 0.026, 0.024), mat=2, uv_scale=1.0)
 
     pc.bm_obj("plant_brk_extinguisher", brk_ext, [m["ext_red"], m["brass"], m["rubber_black"]], parent=root, smooth_angle=40)
-    sign_plate(m, "plant_brk_extinguisher_sign", (ex_bx, 1.94, z0 - 0.003), (0, -1), 0.22, 0.28, C["red"], ["FIRE", "EXTINGUISHER"], C["white"], root,
+    sign_plate(m, "plant_brk_extinguisher_sign", (ex_bx, 1.94, z_south_in - 0.004), (0, -1), 0.22, 0.28, C["red"], ["FIRE", "EXTINGUISHER"], C["white"], root,
                sizes=[0.038, 0.024])
 
     # Single prominent numbered 1-12 quartz wall clock above the west notice board reading 9:00 (duplicate north clock removed!).
@@ -3652,38 +3750,39 @@ def build_locker_corridor(m, root):
 
 def locker_work_shirt(bm, x, zw, y_top):
     """Roger's naturally draped navy cotton coveralls hanging on a galvanized wire clothes hanger inside locker 1147.
-    Slim flat-hanging cloth drape with visible wire hanger hook/shoulders, crisp shirt collar, vertical pleats,
-    zipper placket, stitched chest pockets, waist seam, and bifurcated hanging trouser legs.
-    mat 0: work_twill, mat 1: shirt_button, mat 2: chrome wire hanger."""
+    Sculpted open V-collar with folded spread lapels, pinched cloth drape over sloped wire hanger shoulders,
+    deeper gravity-hanging vertical cloth folds, brushed-brass center zipper track, stitched chest pocket flaps,
+    and organic creased hanging trouser legs.
+    mat 0: work_twill, mat 1: shirt_button, mat 2: chrome/brass hanger & zipper, mat 3: white collar neck label."""
     uv = bm.loops.layers.uv.verify()
     uv_s = 5.5
-    n_ring = 28
+    n_ring = 32
 
     # 1. Locker back wall coat peg + visible galvanized steel wire clothes hanger (mat 2).
     gw.bm_cyl(bm, (x, y_top + 0.044, zw - 0.004), (x, y_top + 0.044, zw + 0.036), 0.0045, mat=2, segs=8)
     gw.bm_cyl(bm, (x, y_top + 0.044, zw + 0.036), (x, y_top + 0.056, zw + 0.040), 0.0045, mat=2, segs=8)
     z_h = zw + 0.028
-    # Curved top wire hook + twisted neck + triangular sloped wire hanger shoulders.
+    # Curved top wire hook + twisted neck + triangular sloped wire hanger shoulders visible through open V-collar.
     hook_pts = [
         (x - 0.012, y_top + 0.040, z_h),
         (x - 0.014, y_top + 0.054, z_h),
         (x, y_top + 0.062, z_h),
         (x + 0.013, y_top + 0.053, z_h),
         (x + 0.005, y_top + 0.036, z_h),
+        (x, y_top + 0.014, z_h),
+    ]
+    gw.bm_tube(bm, hook_pts, 0.0024, mat=2, segs=6)
+    arm_pts = [
+        (x, y_top + 0.016, z_h),
+        (x - 0.058, y_top - 0.012, z_h),
+        (x - 0.116, y_top - 0.038, z_h),
+        (x - 0.118, y_top - 0.048, z_h),
+        (x + 0.118, y_top - 0.048, z_h),
+        (x + 0.116, y_top - 0.038, z_h),
+        (x + 0.058, y_top - 0.012, z_h),
         (x, y_top + 0.016, z_h),
     ]
-    gw.bm_tube(bm, hook_pts, 0.0022, mat=2, segs=6)
-    arm_pts = [
-        (x, y_top + 0.018, z_h),
-        (x - 0.058, y_top - 0.008, z_h),
-        (x - 0.112, y_top - 0.034, z_h),
-        (x - 0.114, y_top - 0.044, z_h),
-        (x + 0.114, y_top - 0.044, z_h),
-        (x + 0.112, y_top - 0.034, z_h),
-        (x + 0.058, y_top - 0.008, z_h),
-        (x, y_top + 0.018, z_h),
-    ]
-    gw.bm_tube(bm, arm_pts, 0.0021, mat=2, segs=6)
+    gw.bm_tube(bm, arm_pts, 0.0022, mat=2, segs=6)
 
     def add_uv_loft(rlist, mat_i=0, cap_bot=False, wrap=True):
         n = len(rlist[0])
@@ -3707,74 +3806,80 @@ def locker_work_shirt(bm, x, zw, y_top):
             except ValueError:
                 pass
 
-    # 2. Natural gravity-draped navy cotton coverall torso with continuous vertical cloth pleats & zero stiff waist bar.
+    # 2. Natural gravity-draped navy cotton coverall torso with pinched wire-hanger shoulder peaks,
+    # deep open front V-neck cutout, and pronounced continuous vertical cloth pleats.
     def torso_pt(a, d, hw, zf, zb, fold_amp):
         ca, sa = math.cos(a), math.sin(a)
         front_w = max(0.0, sa)
         back_w = max(0.0, -sa)
-        # Continuous vertical gravity folds hanging cleanly from wire hanger shoulder tips down through the waist.
-        hang_k = min(1.0, max(0.0, (d - 0.025) / 0.14))
+        # Pronounced continuous vertical gravity drapery pleats cascading from hanger shoulder tips down the body.
+        hang_k = min(1.0, max(0.0, (d - 0.020) / 0.12))
         vert_pleat = fold_amp * (
-            0.54 * math.sin(3.0 * a + 0.35 + d * 0.6)
-            + 0.28 * math.cos(5.0 * a - 0.60 - d * 0.4)
-            + 0.18 * math.sin(7.0 * a + 0.15)
-        ) * (0.18 + 0.82 * front_w) * hang_k
-        soft_drape = 0.0042 * math.sin(a * 2.0 + d * 5.2 + 0.5) * front_w * hang_k
+            0.52 * math.sin(3.0 * a + 0.42 + d * 0.45)
+            + 0.30 * math.cos(5.0 * a - 0.55 - d * 0.35)
+            + 0.18 * math.sin(7.0 * a + 0.25)
+        ) * (0.20 + 0.80 * front_w) * hang_k
+        soft_drape = 0.0055 * math.sin(a * 2.0 + d * 4.8 + 0.5) * front_w * hang_k
         pleat = vert_pleat + soft_drape
-        sway_x = 0.0040 * math.sin(d * 5.0 + 0.3)
-        xx = x + sway_x + ca * (hw + pleat * 0.28)
+        # Subtle cloth peak drape over the sloped wire hanger ends near d = 0.02..0.07.
+        sh_peak = 0.0065 * math.exp(-((d - 0.044) / 0.028) ** 2) * (abs(ca) ** 2.2)
+        sway_x = 0.0045 * math.sin(d * 4.8 + 0.3)
+        xx = x + sway_x + ca * (hw + pleat * 0.30)
         z_mid = zw + 0.5 * (zf + zb)
         z_half = 0.5 * (zf - zb)
-        shape_z = sa * z_half * (1.0 - 0.28 * ca * ca) if sa >= 0 else sa * z_half * 0.55
-        zz = max(z_mid + shape_z + pleat * (1.05 * front_w - 0.12 * back_w), zw + 0.006)
+        shape_z = sa * z_half * (1.0 - 0.24 * ca * ca) if sa >= 0 else sa * z_half * 0.52
+        zz = max(z_mid + shape_z + pleat * (1.15 * front_w - 0.12 * back_w), zw + 0.006)
+        # Crisp open front V-collar plunge (drops 8.4 cm at front center down to top zipper pull!).
         v_dip = 0.0
-        if d < 0.072 and front_w > 0.35:
-            neck_w = math.exp(-((ca / 0.30) ** 2))
-            v_dip = 0.044 * neck_w * max(0.0, 1.0 - d / 0.072)
-        return (xx, y_top - d - v_dip, zz)
+        if d < 0.105 and front_w > 0.25:
+            neck_w = math.exp(-((ca / 0.36) ** 2))
+            v_dip = 0.084 * neck_w * max(0.0, 1.0 - d / 0.105)
+        return (xx, y_top - d - v_dip + sh_peak, zz)
 
     prof = [
-        # (d, hw, zf, zb, fold_amp) - smooth continuous gravity-draped profile with soft waist gather, no horizontal ledge.
-        (0.002, 0.036, 0.036, 0.014, 0.000),   # collar neckband around hanger neck
-        (0.020, 0.078, 0.044, 0.013, 0.004),   # sloped hanger shoulder line
-        (0.046, 0.111, 0.049, 0.012, 0.009),   # outer wire-hanger shoulder tips
-        (0.105, 0.104, 0.055, 0.012, 0.016),   # upper chest drape pleats
-        (0.185, 0.100, 0.057, 0.012, 0.020),   # chest / pocket level vertical folds
-        (0.270, 0.097, 0.056, 0.012, 0.022),   # mid torso hanging gathers
-        (0.355, 0.094, 0.054, 0.012, 0.021),   # lower torso smooth vertical pleats
-        (0.425, 0.092, 0.051, 0.013, 0.018),   # soft natural waist taper (continuous, zero protruding bar)
-        (0.465, 0.095, 0.052, 0.013, 0.018),   # smooth upper hip continuation
-        (0.500, 0.097, 0.053, 0.013, 0.017),   # crotch saddle transition into hanging trouser legs
+        # (d, hw, zf, zb, fold_amp) - draped hanger shoulder tents + natural vertical gravity folds.
+        (0.002, 0.042, 0.038, 0.014, 0.000),   # open collar neckband around hanger neck
+        (0.022, 0.088, 0.046, 0.013, 0.006),   # sloped hanger shoulder drape
+        (0.048, 0.118, 0.053, 0.012, 0.013),   # pinched cloth tents over wire hanger shoulder tips
+        (0.108, 0.108, 0.060, 0.012, 0.023),   # upper chest drape folds below V-neck
+        (0.188, 0.103, 0.063, 0.012, 0.028),   # chest / pocket level deep vertical pleats
+        (0.272, 0.099, 0.061, 0.012, 0.030),   # mid torso hanging gathers
+        (0.356, 0.095, 0.059, 0.012, 0.028),   # lower torso smooth vertical folds
+        (0.425, 0.091, 0.055, 0.013, 0.024),   # softly cinched natural waist gather
+        (0.468, 0.096, 0.057, 0.013, 0.024),   # upper hip flare
+        (0.502, 0.098, 0.058, 0.013, 0.022),   # crotch saddle transition into hanging trouser legs
     ]
     rings = []
     for (d, hw, zf, zb, fold_amp) in prof:
         rings.append([bm.verts.new(gw.g2b(*torso_pt(2.0 * math.pi * k / n_ring, d, hw, zf, zb, fold_amp))) for k in range(n_ring)])
     add_uv_loft(rings, mat_i=0, cap_bot=True, wrap=True)
 
-    # Dark inner neck recess so open collar never reveals hollow geometry.
+    # Deep shadowed inner collar/yoke lining + crisp white stitched inner collar tag visible inside the open V-neck!
     in_r = [[bm.verts.new(gw.g2b(*torso_pt(2.0 * math.pi * k / n_ring, d_n, hw_n, zf_n, zb_n, 0.0)))
-             for k in range(n_ring)] for (d_n, hw_n, zf_n, zb_n) in ((0.008, 0.032, 0.032, 0.016), (0.068, 0.036, 0.035, 0.016))]
+             for k in range(n_ring)] for (d_n, hw_n, zf_n, zb_n) in ((0.008, 0.038, 0.028, 0.014), (0.092, 0.044, 0.032, 0.015))]
     add_uv_loft([rings[0], in_r[0], in_r[1]], mat_i=0, cap_bot=True, wrap=True)
+    # Crisp stitched white woven size label inside the back neckband (instantly reads "open hanging shirt collar!").
+    gw.bm_box(bm, (x, y_top - 0.030, zw + 0.017), (0.026, 0.014, 0.002), mat=3, uv_scale=1.0)
 
-    # 3. Neat small folded shirt-collar tabs (flat tailored workwear collar, NOT puffy hood flaps).
+    # 3. Sculpted open spread workwear collar lapels flanking the open V-neck with clear folded crease edges.
     for sgn in (-1.0, 1.0):
-        c_steps = 8
+        c_steps = 10
         ot, ob, it, ib = [], [], [], []
         for k in range(c_steps + 1):
             t = k / c_steps
-            ang = -0.5 * math.pi + sgn * t * (0.86 * math.pi)
+            ang = -0.5 * math.pi + sgn * t * (0.82 * math.pi)
             ca, sa = math.cos(ang), math.sin(ang)
-            col_drop = 0.022 + 0.026 * (t ** 1.5)
-            y_f = y_top - 0.002 - 0.014 * (t ** 1.6)
-            rx_t = 0.038 + 0.006 * max(0.0, sa)
-            rx_b = 0.048 + 0.012 * math.sin(t * math.pi * 0.72)
-            z_t = zw + 0.025 + 0.014 * sa
-            z_b = zw + 0.027 + 0.022 * sa + 0.008 * (t ** 1.6)
-            tip_x = x + ca * rx_b * (1.0 - 0.25 * (t ** 4))
-            ot.append(bm.verts.new(gw.g2b(x + ca * rx_t, y_f, max(z_t + 0.0025, zw + 0.014))))
-            ob.append(bm.verts.new(gw.g2b(tip_x, y_f - col_drop, max(z_b + 0.0035, zw + 0.013))))
-            it.append(bm.verts.new(gw.g2b(x + ca * (rx_t - 0.003), y_f - 0.001, max(z_t - 0.0015, zw + 0.012))))
-            ib.append(bm.verts.new(gw.g2b(tip_x - sgn * 0.002, y_f - col_drop + 0.001, max(z_b - 0.002, zw + 0.011))))
+            col_drop = 0.028 + 0.038 * (t ** 1.35)
+            y_f = y_top - 0.002 - 0.024 * (t ** 1.45)
+            rx_t = 0.042 + 0.008 * max(0.0, sa)
+            rx_b = 0.056 + 0.022 * math.sin(t * math.pi * 0.78)
+            z_t = zw + 0.026 + 0.016 * sa
+            z_b = zw + 0.032 + 0.030 * sa + 0.012 * (t ** 1.4)
+            tip_x = x + ca * rx_b * (1.0 - 0.12 * (t ** 3))
+            ot.append(bm.verts.new(gw.g2b(x + ca * rx_t, y_f, max(z_t + 0.003, zw + 0.014))))
+            ob.append(bm.verts.new(gw.g2b(tip_x, y_f - col_drop, max(z_b + 0.0045, zw + 0.013))))
+            it.append(bm.verts.new(gw.g2b(x + ca * (rx_t - 0.0035), y_f - 0.001, max(z_t - 0.0018, zw + 0.012))))
+            ib.append(bm.verts.new(gw.g2b(tip_x - sgn * 0.0025, y_f - col_drop + 0.0015, max(z_b - 0.0025, zw + 0.011))))
         for k in range(c_steps):
             quads = [
                 (ot[k], ot[k + 1], ob[k + 1], ob[k]) if sgn > 0 else (ot[k + 1], ot[k], ob[k], ob[k + 1]),
@@ -3793,15 +3898,15 @@ def locker_work_shirt(bm, x, zw, y_top):
                 except ValueError:
                     pass
 
-    # 4. Slender flat-draped hanging coverall sleeves tucked cleanly inside the locker walls.
-    n_sl = 12
+    # 4. Naturally draped, softly creased hanging coverall sleeves cascading smoothly from the wire hanger tips.
+    n_sl = 14
     sl_prof = [
-        (0.094, 0.048, 0.028, 0.016, 0.015, 0.000),
-        (0.110, 0.110, 0.029, 0.017, 0.018, 0.002),
-        (0.114, 0.220, 0.030, 0.016, 0.018, 0.003),
-        (0.110, 0.340, 0.031, 0.015, 0.017, 0.003),
-        (0.104, 0.445, 0.031, 0.014, 0.015, 0.002),
-        (0.104, 0.432, 0.031, 0.009, 0.010, 0.001),
+        (0.098, 0.044, 0.030, 0.020, 0.018, 0.001),
+        (0.118, 0.115, 0.032, 0.022, 0.020, 0.004),
+        (0.120, 0.225, 0.034, 0.020, 0.020, 0.005),
+        (0.114, 0.345, 0.034, 0.018, 0.018, 0.005),
+        (0.106, 0.452, 0.033, 0.016, 0.016, 0.003),
+        (0.106, 0.438, 0.033, 0.010, 0.011, 0.001),
     ]
     for sgn in (-1.0, 1.0):
         s_rings = []
@@ -3810,22 +3915,22 @@ def locker_work_shirt(bm, x, zw, y_top):
             for k in range(n_sl):
                 a = 2.0 * math.pi * k / n_sl
                 ca, sa = math.cos(a), math.sin(a)
-                pl = famp * math.sin(3.0 * a + sgn * 0.6)
-                sx = x + sgn * xo + ca * (rx_s + pl * 0.35)
-                sz = max(zw + zc_s + sa * (rz_s + pl * 0.5), zw + 0.008)
+                pl = famp * (0.65 * math.sin(3.0 * a + sgn * 0.6) + 0.35 * math.cos(5.0 * a - do * 8.0))
+                sx = x + sgn * xo + ca * (rx_s + pl * 0.40) + sgn * 0.004 * math.sin(do * 9.0)
+                sz = max(zw + zc_s + sa * (rz_s + pl * 0.70), zw + 0.008)
                 sr.append(bm.verts.new(gw.g2b(sx, y_top - do, sz)))
             s_rings.append(sr)
         add_uv_loft(s_rings, mat_i=0, cap_bot=True, wrap=True)
 
     # 5. Bifurcated creased navy trouser legs hanging naturally below the waist seam (cleanly above Roger's boots).
-    n_lg = 16
+    n_lg = 18
     leg_prof = [
-        (0.475, 0.049, 0.034, 0.044, 0.020, 0.0080),
-        (0.580, 0.052, 0.035, 0.042, 0.019, 0.0120),
-        (0.710, 0.054, 0.035, 0.039, 0.018, 0.0145),
-        (0.840, 0.055, 0.034, 0.037, 0.017, 0.0155),
-        (0.915, 0.055, 0.034, 0.036, 0.017, 0.0125),
-        (0.900, 0.055, 0.034, 0.026, 0.010, 0.0050),
+        (0.475, 0.050, 0.036, 0.046, 0.022, 0.0100),
+        (0.580, 0.053, 0.037, 0.044, 0.021, 0.0155),
+        (0.710, 0.055, 0.037, 0.041, 0.020, 0.0185),
+        (0.840, 0.056, 0.036, 0.038, 0.019, 0.0190),
+        (0.915, 0.056, 0.036, 0.037, 0.018, 0.0150),
+        (0.900, 0.056, 0.036, 0.026, 0.011, 0.0060),
     ]
     for sgn in (-1.0, 1.0):
         l_rings = []
@@ -3834,16 +3939,15 @@ def locker_work_shirt(bm, x, zw, y_top):
             for k in range(n_lg):
                 a = 2.0 * math.pi * k / n_lg
                 ca, sa = math.cos(a), math.sin(a)
-                # Natural vertical trouser drape folds + center crease + subtle knee fold wave down each hanging leg.
-                knee_wave = 0.004 * math.sin((do - 0.50) * 14.0 + sgn * 0.7) * max(0.0, sa)
-                crease = 0.0070 * max(0.0, sa) ** 3 + famp * (0.62 * math.sin(3.0 * a + sgn * 0.65) + 0.38 * math.cos(5.0 * a - 0.5)) + knee_wave
-                lx = x + sgn * xo + ca * rx_l + sgn * 0.006 * math.sin(do * 8.5 + (0.4 if sgn > 0 else 0.0))
+                knee_wave = 0.0055 * math.sin((do - 0.50) * 14.0 + sgn * 0.7) * max(0.0, sa)
+                crease = 0.0090 * max(0.0, sa) ** 3 + famp * (0.62 * math.sin(3.0 * a + sgn * 0.65) + 0.38 * math.cos(5.0 * a - 0.5)) + knee_wave
+                lx = x + sgn * xo + ca * rx_l + sgn * 0.007 * math.sin(do * 8.5 + (0.4 if sgn > 0 else 0.0))
                 lz = max(zw + zc_l + sa * rz_l + crease, zw + 0.008)
-                lr.append(bm.verts.new(gw.g2b(lx, y_top - do - (0.008 if sgn > 0 else 0.0) * (do / 0.9), lz)))
+                lr.append(bm.verts.new(gw.g2b(lx, y_top - do - (0.010 if sgn > 0 else 0.0) * (do / 0.9), lz)))
             l_rings.append(lr)
         add_uv_loft(l_rings, mat_i=0, cap_bot=True, wrap=True)
 
-    # 6. Center front placket, elastic waist band strip, metal snaps, and two flat stitched chest pockets.
+    # 6. Center front placket, exposed brushed-metal zipper track & pull below the V-neck, and stitched chest pocket flaps.
     def front_z_at(lx, d):
         for (d0, hw0, zf0, zb0, fa0), (d1, hw1, zf1, zb1, fa1) in zip(prof[:-1], prof[1:]):
             if d0 <= d <= d1:
@@ -3855,34 +3959,34 @@ def locker_work_shirt(bm, x, zw, y_top):
                 ca = max(-0.95, min(0.95, lx / max(hw, 0.03)))
                 sa = math.sqrt(max(0.0, 1.0 - ca * ca))
                 return torso_pt(math.atan2(sa, ca), d, hw, zf, zb, fa)[2]
-        return zw + 0.047
+        return zw + 0.052
 
-    pl_ds = [0.064, 0.130, 0.215, 0.310, 0.405, 0.475]
-    pl_w = 0.011
+    pl_ds = [0.092, 0.145, 0.225, 0.315, 0.405, 0.478]
+    pl_w = 0.012
     pl_out_l, pl_out_r = [], []
     for d in pl_ds:
-        pl_out_l.append(bm.verts.new(gw.g2b(x - pl_w, y_top - d, front_z_at(-pl_w, d) + 0.0028)))
-        pl_out_r.append(bm.verts.new(gw.g2b(x + pl_w, y_top - d, front_z_at(pl_w, d) + 0.0028)))
+        pl_out_l.append(bm.verts.new(gw.g2b(x - pl_w, y_top - d, front_z_at(-pl_w, d) + 0.0030)))
+        pl_out_r.append(bm.verts.new(gw.g2b(x + pl_w, y_top - d, front_z_at(pl_w, d) + 0.0030)))
     for k in range(len(pl_ds) - 1):
         try:
             f = bm.faces.new((pl_out_l[k], pl_out_l[k + 1], pl_out_r[k + 1], pl_out_r[k]))
             f.material_index = 0
         except ValueError:
             pass
+    # Fine metallic zipper track & slider pull right at the bottom apex of the open V-collar (mat=2).
+    zip_pts = [(x, y_top - dd, front_z_at(0.0, dd) + 0.0038) for dd in np.linspace(0.095, 0.465, 10)]
+    gw.bm_tube(bm, zip_pts, 0.0018, mat=2, segs=5)
+    gw.bm_box(bm, (x, y_top - 0.104, front_z_at(0.0, 0.104) + 0.0052), (0.007, 0.015, 0.0032), mat=2, uv_scale=1.0)
+    for d_btn in (0.165, 0.260, 0.355, 0.438):
+        zb_p = front_z_at(0.0, d_btn) + 0.0032
+        gw.bm_cyl(bm, (x, y_top - d_btn, zb_p), (x, y_top - d_btn, zb_p + 0.0020), 0.0042, mat=1, segs=10)
 
-    # Concealed coverall snaps / zipper pull down the front placket (mat 1 dark button, mat 2 brass/chrome zipper pull).
-    # Note: protruding horizontal waist bar removed so vertical gravity cloth folds flow naturally from shoulders to legs.
-    for d_btn in (0.105, 0.200, 0.295, 0.390, 0.440):
-        zb_p = front_z_at(0.0, d_btn) + 0.0026
-        gw.bm_cyl(bm, (x, y_top - d_btn, zb_p), (x, y_top - d_btn, zb_p + 0.0018), 0.0040, mat=1, segs=10)
-    gw.bm_box(bm, (x, y_top - 0.088, front_z_at(0.0, 0.088) + 0.0040), (0.006, 0.013, 0.0026), mat=2, uv_scale=1.0)
-
-    # Two surface-conformed flat stitched chest pockets hugging the curved cloth drape (zero flat protruding slabs).
+    # Two surface-conformed stitched chest pockets with distinct raised top flaps & metal snap studs.
     for sgn in (-1.0, 1.0):
-        pcx = sgn * 0.050
-        p_xs = [pcx - 0.026, pcx - 0.009, pcx + 0.009, pcx + 0.026]
-        p_ds = [0.172, 0.194, 0.236]
-        pk_g = [[bm.verts.new(gw.g2b(x + lx_, y_top - dd_, front_z_at(lx_, dd_) + 0.0022)) for lx_ in p_xs] for dd_ in p_ds]
+        pcx = sgn * 0.052
+        p_xs = [pcx - 0.027, pcx - 0.009, pcx + 0.009, pcx + 0.027]
+        p_ds = [0.168, 0.194, 0.240]
+        pk_g = [[bm.verts.new(gw.g2b(x + lx_, y_top - dd_, front_z_at(lx_, dd_) + 0.0030)) for lx_ in p_xs] for dd_ in p_ds]
         for r_i in range(len(p_ds) - 1):
             for c_i in range(len(p_xs) - 1):
                 try:
@@ -3891,8 +3995,8 @@ def locker_work_shirt(bm, x, zw, y_top):
                     f.smooth = True
                 except ValueError:
                     pass
-        zf_btn = front_z_at(pcx, 0.184) + 0.0028
-        gw.bm_cyl(bm, (x + pcx, y_top - 0.184, zf_btn), (x + pcx, y_top - 0.184, zf_btn + 0.0018), 0.0036, mat=1, segs=10)
+        zf_btn = front_z_at(pcx, 0.184) + 0.0038
+        gw.bm_cyl(bm, (x + pcx, y_top - 0.184, zf_btn), (x + pcx, y_top - 0.184, zf_btn + 0.0024), 0.0040, mat=2, segs=10)
 
 
 def garments(bm, items, zw, y_top, sw=1.0):
@@ -4434,20 +4538,28 @@ def build_locker_room(m, root):
     pc.bm_obj("plant_entrance_locker_photo", locker_photo_with_tape, [m["locker_photo"], m["masking_tape"]], parent=root, smooth_angle=None)
 
     sh = pc.bm_obj("plant_entrance_locker_clothes", lambda bm: locker_work_shirt(bm, rx, rzf - LK_D + 0.022, SHELF_Y - 0.116),
-                   [m["work_twill"], m["shirt_button"], m["chrome"]], parent=root, smooth_angle=55)
+                   [m["work_twill"], m["shirt_button"], m["chrome"], m["porcelain"]], parent=root, smooth_angle=55)
     sq = pc.world_verts(sh)
     zw_lkr = rzf - LK_D + 0.022
     y_sh_top = SHELF_Y - 0.116
-    # Rich dark-navy shop cotton-twill coveralls with crisp vertical fold AO & soft natural drape shading.
+    # Rich dark-navy shop cotton-twill coveralls with crisp vertical fold AO & open V-neck depth,
+    # while keeping wire hanger/zipper (mat 2) & white collar label (mat 3) cleanly untinted!
     twill_base = np.array(pc.hexc("#2a3e58"), dtype=np.float32)
-    z_depth = np.clip((sq[:, 2] - zw_lkr) / 0.056, 0.0, 1.0)
-    fold_ao = 0.66 + 0.34 * z_depth
-    neck_ao = 1.0 - 0.36 * np.exp(-((sq[:, 0] - rx) / 0.024) ** 2 - ((sq[:, 1] - (y_sh_top - 0.028)) / 0.030) ** 2) * (sq[:, 2] < zw_lkr + 0.044)
-    waist_ao = 1.0 - 0.07 * np.exp(-((sq[:, 1] - (y_sh_top - 0.430)) / 0.022) ** 2)
-    placket_seam = 1.0 - 0.14 * np.exp(-((np.abs(sq[:, 0] - rx) - 0.012) / 0.003) ** 2) * (sq[:, 1] < y_sh_top - 0.06) * (sq[:, 1] > y_sh_top - 0.48)
-    leg_gap_ao = 1.0 - 0.24 * np.exp(-((sq[:, 0] - rx) / 0.014) ** 2) * (sq[:, 1] < y_sh_top - 0.48)
-    side_ao = 0.84 + 0.16 * (1.0 - np.clip(np.abs(sq[:, 0] - rx) / 0.13, 0.0, 1.0) ** 2)
-    pc.tint(sh, twill_base[None, :] * (fold_ao * neck_ao * waist_ao * placket_seam * leg_gap_ao * side_ao)[:, None])
+    z_depth = np.clip((sq[:, 2] - zw_lkr) / 0.062, 0.0, 1.0)
+    fold_ao = 0.56 + 0.54 * (z_depth ** 0.85)
+    neck_ao = 1.0 - 0.52 * np.exp(-((sq[:, 0] - rx) / 0.032) ** 2 - ((sq[:, 1] - (y_sh_top - 0.042)) / 0.044) ** 2) * (sq[:, 2] < zw_lkr + 0.048)
+    waist_ao = 1.0 - 0.12 * np.exp(-((sq[:, 1] - (y_sh_top - 0.425)) / 0.026) ** 2)
+    placket_seam = 1.0 - 0.18 * np.exp(-((np.abs(sq[:, 0] - rx) - 0.013) / 0.0035) ** 2) * (sq[:, 1] < y_sh_top - 0.09) * (sq[:, 1] > y_sh_top - 0.48)
+    leg_gap_ao = 1.0 - 0.30 * np.exp(-((sq[:, 0] - rx) / 0.016) ** 2) * (sq[:, 1] < y_sh_top - 0.48)
+    side_ao = 0.82 + 0.18 * (1.0 - np.clip(np.abs(sq[:, 0] - rx) / 0.14, 0.0, 1.0) ** 2)
+    sh_cols = np.clip(twill_base[None, :] * (fold_ao * neck_ao * waist_ao * placket_seam * leg_gap_ao * side_ao)[:, None], 0.0, 1.0)
+    sh_me = sh.data
+    for p_ in sh_me.polygons:
+        if p_.material_index == 2:
+            sh_cols[list(p_.vertices)] = (0.86, 0.84, 0.78)
+        elif p_.material_index == 3:
+            sh_cols[list(p_.vertices)] = (0.92, 0.90, 0.85)
+    gw.set_vertex_colors(sh_me, sh_cols)
 
     # Sculpted muddy steel-toe leather work boots resting on the floor of Locker 1147 (casually angled toe-out toward door).
     def boots(bm):
@@ -5317,7 +5429,7 @@ def write_contract(spots):
             "cell": 0.08,
             "skipNodes": ["plant_int_floor", "plant_int_ceiling", "plant_int_ceiling_trim", "plant_int_exhaust_grilles", "plant_int_troffer_lenses", "plant_int_troffer_frames", "plant_entrance_floor_mat", "plant_int_wear",
                           "plant_entrance_threshold_tape", "plant_entrance_threshold_tape_b", "plant_int_cove_base", "plant_lkr_cove_base",
-                          "plant_lkr_floor_drain", "plant_lkr_bench_props", "plant_brk_wall_art", "plant_brk_extinguisher", "plant_entrance_quality_sign"],
+                          "plant_lkr_floor_drain", "plant_lkr_bench_props", "plant_brk_wall_art", "plant_brk_south_wall_props", "plant_brk_extinguisher", "plant_entrance_quality_sign"],
             "boxes": [
                 {"name": "col_floor_doors_closed", "center": [0.0, 1.1, FLOOR_DOORS_Z - 0.1], "half": [0.92, 1.1, 0.03], "dynamic": "plant_entrance_door_floor_l"},
             ],

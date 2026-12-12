@@ -95,9 +95,9 @@ PATTERNED = (W_COVER, W_STEEL, W_ALLOY, GRILLE, PLATE)
 # Linear vertex colors for everything but paint. Dark tinted automotive glass stays dark under night sodium poles
 # while catching crisp sky/lamp sheen (and stays strictly below the 0.15 runtime headlamp glow threshold).
 # REVERSE stays low unlit smoked-clear (0.095) so parked pickups never show glowing white backup lamps!
-KIND_RGB = {GLASS: (0.012, 0.020, 0.028), HEAD: (0.34, 0.32, 0.26), TAIL: (0.34, 0.018, 0.012), AMBER: (0.48, 0.16, 0.012),
+KIND_RGB = {GLASS: (0.012, 0.020, 0.028), HEAD: (0.21, 0.22, 0.23), TAIL: (0.34, 0.018, 0.012), AMBER: (0.48, 0.16, 0.012),
             REVERSE: (0.095, 0.100, 0.106), LINER: (0.014, 0.014, 0.015), BLACK: (0.018, 0.018, 0.020), GRAY: (0.075, 0.075, 0.078),
-            CHROME: (0.80, 0.80, 0.80), TIRE: (0.028, 0.028, 0.028), W_COVER: (0.80, 0.80, 0.80), W_STEEL: (0.50, 0.50, 0.50),
+            CHROME: (0.58, 0.59, 0.60), TIRE: (0.028, 0.028, 0.028), W_COVER: (0.80, 0.80, 0.80), W_STEEL: (0.50, 0.50, 0.50),
             W_ALLOY: (0.75, 0.75, 0.76), GRILLE: (0.20, 0.20, 0.22), PLATE: (1.0, 1.0, 1.0), BED: (0.040, 0.040, 0.042),
             MIRROR: (0.60, 0.62, 0.65)}
 # Section point indices: 0 under center, 1..7 the side from the rocker up, 8 the belt (shoulder), 9..13 the
@@ -237,7 +237,7 @@ def atlas_images(size=512):
     col = np.ones((size, size, 3), np.float32)
     orm = np.zeros((size, size, 3), np.float32)
     orm[..., 0] = 1.0
-    cell_rm = {0: (0.84, 0.0), 1: (0.94, 0.0), 2: (0.14, 1.0), 3: (0.35, 0.8), 4: (0.35, 0.65), 5: (0.5, 0.35),
+    cell_rm = {0: (0.84, 0.0), 1: (0.94, 0.0), 2: (0.28, 0.86), 3: (0.35, 0.8), 4: (0.35, 0.65), 5: (0.5, 0.35),
                6: (0.32, 0.8), 7: (0.76, 0.12), 8: (0.4, 0.0)}
     yy, xx = np.mgrid[0:n, 0:n].astype(np.float32)
     u, v = (xx + 0.5) / n, (yy + 0.5) / n
@@ -1231,11 +1231,12 @@ def color_object(obj, car):
         r_hi = np.hypot((u - 0.24) / 0.22, (v_coord - 0.50) / 0.42)
         r_lo = np.hypot((u - 0.76) / 0.22, (v_coord - 0.50) / 0.42)
         r_bowl = np.minimum(r_hi, r_lo)
-        # Outer dark smoked rim & inter-chamber valley stay below 0.14; reflector cores peak at warm halogen ~0.42.
+        # Outer dark smoked rim & inter-chamber valley stay below 0.14; unlit silvered reflector cores sit at neutral
+        # 0.22 (clearly OFF on parked cars in daylight, yet above the 0.15 runtime threshold for lit moving traffic!).
         core = np.exp(-(r_bowl / 0.52) ** 2)
         flute = 0.90 + 0.10 * np.cos(u * math.pi * 16.0)
-        rim_col = np.array([0.072, 0.078, 0.088], np.float32)
-        halo_col = np.array([0.42, 0.365, 0.265], np.float32)
+        rim_col = np.array([0.055, 0.060, 0.068], np.float32)
+        halo_col = np.array([0.215, 0.220, 0.225], np.float32)
         rgba[head_m, :3] = (rim_col * (1.0 - core[:, None]) + halo_col * core[:, None]) * flute[:, None]
     amber_m = lk == AMBER
     if amber_m.any():
