@@ -68,7 +68,7 @@ FRAME_TINT = [
 CROWN_TOP = 7.1
 
 
-def press_frame(bm, px, z, crown_mat=7):
+def press_frame(bm, px, z, crown_mat=7, discharge_notch=False):
     # Bed on its plinth, stiffening ribs down the front, the bolster with T-slots.
     B(bm, px - 1.65, px + 1.65, 0.0, 0.2, z - 1.35, z + 1.35, 0)
     B(bm, px - 1.55, px + 1.55, 0.2, 1.0, z - 1.25, z + 1.25, 0, bevel=0.02)
@@ -83,7 +83,13 @@ def press_frame(bm, px, z, crown_mat=7):
         x0, x1 = px + dx - 0.3, px + dx + 0.3
         B(bm, x0, x1, 1.0, 5.6, z + 0.5, z + 1.15, 0, bevel=0.015)
         B(bm, x0, x1, 1.0, 5.6, z - 1.15, z - 0.5, 0, bevel=0.015)
-        B(bm, x0, x1, 1.0, 1.1, z - 0.5, z + 0.5, 0)
+        if discharge_notch and dx > 0:
+            # Recessed discharge chute notch through the +x window sill so the chute clears the blue sill cleanly.
+            B(bm, x0, x1, 1.0, 1.1, z - 0.5, z - 0.34, 0)
+            B(bm, x0, x1, 1.0, 1.1, z + 0.34, z + 0.5, 0)
+            B(bm, x0, x1, 1.0, 1.02, z - 0.34, z + 0.34, 0)
+        else:
+            B(bm, x0, x1, 1.0, 1.1, z - 0.5, z + 0.5, 0)
         B(bm, x0, x1, 2.05, 5.6, z - 0.5, z + 0.5, 0)
         # Gibs on the inner faces that guide the slide.
         s = 1 if dx < 0 else -1
@@ -244,26 +250,110 @@ def press_cabinet(bm, px, z):
     C(bm, (x0 + 0.2, 2.05, z0 + 0.2), (x0 + 0.2, 2.6, z0 + 0.2), 0.02, 1, segs=8)
 
 
-def coil(bm, cx, cy, cz, r_in, r_out, width, axis="z"):
-    """A steel coil, eye horizontal, with three steel bands through the eye. 0 coil steel, 1 bands."""
-    ax = (0, 0, 1) if axis == "z" else (1, 0, 0)
+def coil(bm, cx, cy, cz, r_in, r_out, width, axis="z", mat_body=0, mat_band=1, mat_end=None):
+    """A steel coil, eye horizontal, with smooth beveled wrap walls, non-faceted planar-UV annular end faces,
+    and three steel bands through the eye."""
+    from mathutils import Vector
+
+    if mat_end is None:
+        mat_end = mat_body
+    ax_g = (0, 0, 1) if axis == "z" else (1, 0, 0)
     h = width / 2
-    prof = [(r_in, -h), (r_out - 0.01, -h), (r_out, -h + 0.01), (r_out, h - 0.01), (r_out - 0.01, h), (r_in, h), (r_in, -h)]
-    gw.bm_lathe(bm, (cx, cy, cz), ax, prof, mat=0, segs=48)
+    bev = min(0.014, width * 0.05, (r_out - r_in) * 0.08)
+    segs = 48
+    o = Vector(gw.g2b(cx, cy, cz))
+    ax = Vector(gw.g2b(*ax_g)).normalized()
+
+    # Smooth outer wrap cylinder with rounded 2-step shoulder bevels (separate from flat end faces so normals never bleed).
+    outer_prof = [
+        (r_out - bev, h),
+        (r_out - bev * 0.3, h - bev * 0.3),
+        (r_out, h - bev),
+        (r_out, -h + bev),
+        (r_out - bev * 0.3, -h + bev * 0.3),
+        (r_out - bev, -h),
+    ]
+    outer_faces = gw.bm_lathe(bm, (cx, cy, cz), ax_g, outer_prof, mat=mat_body, segs=segs)
+    for f in outer_faces:
+        f.normal_update()
+        fc = f.calc_center_median() - o
+        radial_out = fc - ax * fc.dot(ax)
+        if radial_out.length_squared > 1e-8 and f.normal.dot(radial_out) < 0:
+            f.normal_flip()
+
+    # Smooth inner eye bore cylinder (normals guaranteed to point INWARD toward the coil axis).
+    inner_prof = [
+        (r_in + bev * 0.45, -h),
+        (r_in, -h + bev * 0.45),
+        (r_in, h - bev * 0.45),
+        (r_in + bev * 0.45, h),
+    ]
+    inner_faces = gw.bm_lathe(bm, (cx, cy, cz), ax_g, inner_prof, mat=mat_body, segs=segs)
+    for f in inner_faces:
+        f.normal_update()
+        fc = f.calc_center_median() - o
+        radial_out = fc - ax * fc.dot(ax)
+        if radial_out.length_squared > 1e-8 and f.normal.dot(radial_out) > 0:
+            f.normal_flip()
+
+    all_coil_faces = list(outer_faces) + list(inner_faces)
+    # Flat annular end faces built as dedicated rings with planar circular UVs (0.5 +/- 0.48 * r/r_out)
+    # and guaranteed outward axial normals (+sgn_end * ax), eliminating radial pie-slice faceting.
+    ref = ax.cross(Vector((0, 0, 1)) if abs(ax.z) < 0.9 else Vector((1, 0, 0))).normalized()
+    ref2 = ax.cross(ref)
+    uv = bm.loops.layers.uv.verify()
+    r_inner_cap = r_in + bev * 0.45
+    r_outer_cap = r_out - bev
+    for sgn_end in (-1.0, 1.0):
+        t_pos = sgn_end * h
+        want_n = ax * sgn_end
+        ring_in = []
+        ring_out = []
+        for k in range(segs):
+            a = 2.0 * math.pi * k / segs
+            ca, sa = math.cos(a), math.sin(a)
+            radial = ref * ca + ref2 * sa
+            ring_in.append((bm.verts.new(o + ax * t_pos + radial * r_inner_cap), ca, sa))
+            ring_out.append((bm.verts.new(o + ax * t_pos + radial * r_outer_cap), ca, sa))
+        for k in range(segs):
+            k1 = (k + 1) % segs
+            v_i0, ci0, si0 = ring_in[k]
+            v_i1, ci1, si1 = ring_in[k1]
+            v_o0, co0, so0 = ring_out[k]
+            v_o1, co1, so1 = ring_out[k1]
+            vs = (v_i0, v_i1, v_o1, v_o0)
+            uvs = (
+                (0.5 + 0.48 * ci0 * (r_inner_cap / r_out), 0.5 + 0.48 * si0 * (r_inner_cap / r_out)),
+                (0.5 + 0.48 * ci1 * (r_inner_cap / r_out), 0.5 + 0.48 * si1 * (r_inner_cap / r_out)),
+                (0.5 + 0.48 * co1 * (r_outer_cap / r_out), 0.5 + 0.48 * so1 * (r_outer_cap / r_out)),
+                (0.5 + 0.48 * co0 * (r_outer_cap / r_out), 0.5 + 0.48 * so0 * (r_outer_cap / r_out)),
+            )
+            f = bm.faces.new(vs)
+            f.material_index = mat_end
+            f.smooth = False
+            for lp, uv_pt in zip(f.loops, uvs):
+                lp[uv].uv = uv_pt
+            f.normal_update()
+            if f.normal.dot(want_n) < 0:
+                f.normal_flip()
+            all_coil_faces.append(f)
+    # Mark all coil shell faces keep_winding so obj_from_bm's recalc_face_normals never flips open shells inside-out.
+    gw.keep_winding(bm, all_coil_faces)
+
     # Bands: thin straps around the wall of the coil at three angles.
     for a in (0.3, 2.4, 4.5):
         ca, sa = math.cos(a), math.sin(a)
         for mid in (r_out + 0.002, r_in - 0.002):
             gw.bm_box(bm, (cx + ca * mid, cy + sa * mid, cz) if axis == "z" else (cx, cy + sa * mid, cz + ca * mid),
-                      (0.004, 0.032, width + 0.008) if axis == "z" else (width + 0.008, 0.032, 0.004), mat=1,
+                      (0.004, 0.032, width + 0.008) if axis == "z" else (width + 0.008, 0.032, 0.004), mat=mat_band,
                       rot=_rot_about(axis, a), uv_scale=1.0)
         for s in (-1, 1):
             mid = (r_in + r_out) / 2
             L = r_out - r_in + 0.008
             if axis == "z":
-                gw.bm_box(bm, (cx + ca * mid, cy + sa * mid, cz + s * (h + 0.002)), (L, 0.032, 0.004), mat=1, rot=_rot_about(axis, a), uv_scale=1.0)
+                gw.bm_box(bm, (cx + ca * mid, cy + sa * mid, cz + s * (h + 0.002)), (L, 0.032, 0.004), mat=mat_band, rot=_rot_about(axis, a), uv_scale=1.0)
             else:
-                gw.bm_box(bm, (cx + s * (h + 0.002), cy + sa * mid, cz + ca * mid), (0.004, 0.032, L), mat=1, rot=_rot_about(axis, a), uv_scale=1.0)
+                gw.bm_box(bm, (cx + s * (h + 0.002), cy + sa * mid, cz + ca * mid), (0.004, 0.032, L), mat=mat_band, rot=_rot_about(axis, a), uv_scale=1.0)
 
 
 def _rot_about(axis, a):
@@ -358,13 +448,14 @@ def forklift(bm, x, z, yaw):
     F.box(bm, -0.64, -0.54, 1.02, 1.45, -0.24, 0.24, 2, bevel=0.03, segs=2)
     for s in (-1, 1):
         F.box(bm, -0.5, -0.2, 1.04, 1.16, s * 0.24, s * 0.28, 2)
-    # Steering column and wheel, the hydraulic levers.
+    # Steering column and wheel, the hydraulic levers (angled ergonomically back beside the wheel rim).
     F.cyl(bm, (0.42, 1.06, 0.0), (0.2, 1.36, 0.0), 0.03, 2, segs=10)
     ax = (-0.56, 0.83, 0.0)
     F.lathe(bm, (0.2, 1.36, 0.0), ax, [(0.15, -0.016), (0.18, -0.016), (0.18, 0.016), (0.15, 0.016), (0.15, -0.016)], mat=2, segs=24)
     for k in range(3):
-        F.cyl(bm, (0.5, 1.06, 0.12 + k * 0.06), (0.4, 1.28, 0.12 + k * 0.06), 0.008, 2, segs=6)
-        F.cyl(bm, (0.4, 1.28, 0.12 + k * 0.06), (0.39, 1.31, 0.12 + k * 0.06), 0.02, 2, segs=8)
+        lz = 0.13 + k * 0.055
+        F.cyl(bm, (0.46, 1.05, lz), (0.25, 1.28, lz), 0.009, 2, segs=6)
+        F.cyl(bm, (0.25, 1.28, lz), (0.23, 1.32, lz), 0.022, 2, segs=10)
     # Wheels: cushion tires on steel rims.
     for (wx, r, w, tz) in ((0.55, 0.265, 0.18, 0.42), (-0.82, 0.205, 0.13, 0.38)):
         for s in (-1, 1):
@@ -383,8 +474,11 @@ def forklift(bm, x, z, yaw):
         xx = -0.78 + k * 0.165
         F.box(bm, xx - 0.025, xx + 0.025, 2.1, 2.14, -0.47, 0.47, 2)
     F.cyl(bm, (-0.72, 2.14, 0.36), (-0.72, 2.22, 0.36), 0.05, 4, segs=14)
+    # Work headlights mounted outboard on the front ROPS pillars, well clear of the center mast.
     for s in (-1, 1):
-        F.cyl(bm, (0.6, 1.62, s * 0.45), (0.66, 1.62, s * 0.45), 0.05, 5, segs=12)
+        F.box(bm, 0.55, 0.61, 1.63, 1.69, s * 0.45, s * 0.50, 2)
+        F.cyl(bm, (0.56, 1.66, s * 0.50), (0.65, 1.66, s * 0.50), 0.052, 2, segs=14)
+        F.cyl(bm, (0.65, 1.66, s * 0.50), (0.665, 1.66, s * 0.50), 0.044, 5, segs=14)
     # Mast: outer and inner channels, crossheads, lift cylinder and chains, tilt cylinders.
     for s in (-1, 1):
         F.box(bm, 0.84, 0.95, 0.08, 2.08, s * 0.28, s * 0.4, 1)

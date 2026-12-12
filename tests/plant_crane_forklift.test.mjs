@@ -54,8 +54,9 @@ function makeMockFloorScene(opts = {}) {
       new THREE.MeshStandardMaterial({ name: "pf_guard_paint" })
     );
     glbPendant.name = "plant_floor_crane_pendant";
-    glbPendant.position.set(-6.4, 1.5, -50.75);
-    root.add(glbPendant);
+    glbPendant.position.set(-4.5, 1.4, -50.62);
+    if (opts.pendantUnderCrane) crane.add(glbPendant);
+    else root.add(glbPendant);
   }
 
   const fk = new THREE.Group();
@@ -224,21 +225,37 @@ test("crane stays parked with beacon off when line is stopped and runs full dwel
   });
 });
 
-test("crane does not double-render procedural load when plant_floor_crane_pendant exists in GLB", async () => {
-  await mockFetch(async () => {
-    const scene = new THREE.Scene();
-    const floorScene = makeMockFloorScene({ withGlbPendant: true });
-    const loader = { load: (_url, onLoad) => onLoad({ scene: floorScene }) };
-    const handle = await PLANT_3D.mount("plant_floor", { THREE, scene, renderer: null, loader });
+test("crane does not double-render procedural load when plant_floor_crane_pendant exists in GLB (top-level or child of crane)", async () => {
+  for (const pendantUnderCrane of [false, true]) {
+    await mockFetch(async () => {
+      const scene = new THREE.Scene();
+      const floorScene = makeMockFloorScene({ withGlbPendant: true, pendantUnderCrane });
+      const loader = { load: (_url, onLoad) => onLoad({ scene: floorScene }) };
+      const handle = await PLANT_3D.mount("plant_floor", { THREE, scene, renderer: null, loader });
 
-    const bridge = handle.root.getObjectByName("plant_floor_crane_bridge");
-    assert.ok(bridge, "bridge exists");
-    assert.ok(bridge.getObjectByName("plant_floor_crane_pendant"), "GLB pendant attached to moving bridge");
-    assert.equal(bridge.getObjectByName("plant_floor_crane_procedural_rig"), undefined, "procedural rig skipped when GLB pendant exists");
-    assert.equal(handle.floorState.craneOperator.usingCrewGlb, false, "falls back cleanly to procedural operator when crew GLB absent");
+      const bridge = handle.root.getObjectByName("plant_floor_crane_bridge");
+      assert.ok(bridge, "bridge exists");
+      assert.ok(bridge.getObjectByName("plant_floor_crane_pendant"), "GLB pendant attached to moving bridge (child=" + pendantUnderCrane + ")");
+      assert.equal(bridge.getObjectByName("plant_floor_crane_procedural_rig"), undefined, "procedural rig skipped when GLB pendant exists (child=" + pendantUnderCrane + ")");
+      assert.equal(handle.floorState.craneOperator.usingCrewGlb, false, "falls back cleanly to procedural operator when crew GLB absent");
 
-    handle.dispose();
-  });
+      // Crane operator must stay safely clear of the suspended die X footprint (east edge x = -5.74) at all times.
+      const op0 = handle.root.getObjectByName("plant_floor_crane_operator");
+      assert.ok(op0.position.x > -5.0, "operator standby X stays clear of suspended die (got " + op0.position.x.toFixed(2) + ")");
+      handle.setLineRunning(true);
+      for (let i = 0; i < 200; i++) {
+        handle.update(0.1);
+        assert.ok(op0.position.x > -5.0, "operator active X stays clear of suspended die (got " + op0.position.x.toFixed(2) + ")");
+      }
+
+      // Forklift SpotLight must sit ahead of the mast (-1.12) so it never blasts the mast center lift cylinder.
+      const fkPivot = handle.root.getObjectByName("plant_floor_forklift_pivot");
+      const spot = fkPivot.children.find((c) => c.isSpotLight);
+      assert.ok(spot && spot.position.x < -1.0, "forklift SpotLight mounted forward of mast (got x=" + (spot ? spot.position.x : null) + ")");
+
+      handle.dispose();
+    });
+  }
 });
 
 test("forklift mounts seated driver, executes 4-6s loading pauses at both ends, and halts cleanly", async () => {

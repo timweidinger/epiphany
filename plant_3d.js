@@ -790,34 +790,34 @@
         if (b["foot_" + sd]) b["foot_" + sd].rotation.set(0.22, 0, 0);
       });
       if (b.hips) b.hips.rotation.set(0, 0, 0);
-      if (b.spine03) b.spine03.rotation.set(0.14 + breath * 0.012, lookYaw * 0.14, 0);
-      if (b.spine02) b.spine02.rotation.set(0.06, lookYaw * 0.08, 0);
+      if (b.spine03) b.spine03.rotation.set(0.18 + breath * 0.012, lookYaw * 0.14, 0);
+      if (b.spine02) b.spine02.rotation.set(0.08, lookYaw * 0.08, 0);
       if (b.spine01) b.spine01.rotation.set(0, 0, 0);
       if (b.neck01) b.neck01.rotation.set(-0.04, lookYaw * 0.32, 0);
       if (b.head) b.head.rotation.set(-0.04, lookYaw * 0.45, 0);
 
-      // Left hand grips the steering wheel rim (10 o'clock); right hand grips wheel (2 o'clock) or reaches hydraulic levers while paused.
+      // Left hand firmly grips the steering wheel rim (9-10 o'clock); right hand grips the middle hydraulic lever knob.
       const lUpper = b.upperarm01_l, lLower = b.lowerarm01_l;
       const rUpper = b.upperarm01_r, rLower = b.lowerarm01_r;
       if (lUpper) {
         lUpper.rotation.order = "YXZ";
-        lUpper.rotation.set(-0.96 - steerBias * 0.12, -0.06, -0.08);
+        lUpper.rotation.set(-1.02 - steerBias * 0.12, -0.02, -0.06);
       }
       if (lLower) {
         lLower.rotation.order = "YXZ";
-        lLower.rotation.set(-0.46 + steerBias * 0.08, -0.22, 0.06);
+        lLower.rotation.set(-0.62 + steerBias * 0.08, -0.14, 0.05);
       }
       if (rUpper) {
         rUpper.rotation.order = "YXZ";
-        rUpper.rotation.set(-0.96 + steerBias * 0.12 + leverReach * 0.16, 0.06 - leverReach * 0.12, 0.08 + leverReach * 0.08);
+        rUpper.rotation.set(-1.18 - leverReach * 0.10, 0.00, 0.04);
       }
       if (rLower) {
         rLower.rotation.order = "YXZ";
-        rLower.rotation.set(-0.46 - steerBias * 0.08 + leverReach * 0.10, 0.22 - leverReach * 0.20, -0.06);
+        rLower.rotation.set(-0.28 + leverReach * 0.12, 0.06, -0.02);
       }
       if (b.wrist_l) b.wrist_l.rotation.set(0, 0, -0.1);
       if (b.wrist_r) b.wrist_r.rotation.set(0, 0, 0.1);
-      curlWorkerFingers(b, 0.56);
+      curlWorkerFingers(b, 0.62);
     }
 
     // Pose the floor crane rigger: walking stride while holding the pendant, standing & looking up while dwelling,
@@ -842,14 +842,14 @@
         const isHolding = holdSide === sd;
         const uArm = b["upperarm01_" + sd], lArm = b["lowerarm01_" + sd];
         if (isHolding) {
-          // Arm raised straight forward holding the yellow pendant control station at chest height.
+          // Arm raised straight forward holding the yellow pendant control station at chest height (y = 1.40).
           if (uArm) {
             uArm.rotation.order = "YXZ";
-            uArm.rotation.set(-0.84 - breath * 0.012, -sgn * 0.06, -sgn * 0.03);
+            uArm.rotation.set(-0.96 - breath * 0.012, -sgn * 0.06, -sgn * 0.03);
           }
           if (lArm) {
             lArm.rotation.order = "YXZ";
-            lArm.rotation.set(-0.68, -sgn * 0.04, 0);
+            lArm.rotation.set(-0.62, -sgn * 0.04, 0);
           }
           if (b["wrist_" + sd]) b["wrist_" + sd].rotation.set(-0.08, 0, -sgn * 0.06);
         } else {
@@ -903,11 +903,17 @@
       // 1. Overhead bridge crane: separate the moving bridge/hoist/pendant (z around -51) from the static runway rails.
       const craneNode = spaceRoot.getObjectByName("plant_floor_crane");
       if (craneNode) {
+        // Resolve dedicated GLB pendant/load nodes BEFORE splitting craneNode children into the detached bridge group,
+        // so a child plant_floor_crane_pendant is never missed and never double-rendered with the procedural fallback rig.
+        const glbPendant = spaceRoot.getObjectByName("plant_floor_crane_pendant");
+        const glbLoad = spaceRoot.getObjectByName("plant_floor_crane_load");
         const bridge = new THREE.Group();
         bridge.name = "plant_floor_crane_bridge";
         bridge.userData.noMerge = true;
         const craneMeshes = [];
-        craneNode.traverse(function (c) { if (c.isMesh) craneMeshes.push(c); });
+        craneNode.traverse(function (c) {
+          if (c.isMesh && c !== glbPendant && c !== glbLoad) craneMeshes.push(c);
+        });
         craneMeshes.forEach(function (mesh) {
           const origGeo = mesh.geometry;
           const parts = splitGeometryByTriangleZ(origGeo, -52.5, -49.5, 3.0);
@@ -926,14 +932,11 @@
             bridge.add(mv);
           }
         });
-        const glbPendant = spaceRoot.getObjectByName("plant_floor_crane_pendant");
-        const glbLoad = spaceRoot.getObjectByName("plant_floor_crane_load");
         ["plant_floor_crane_rating_n", "plant_floor_crane_rating_s", "plant_floor_crane_pendant", "plant_floor_crane_load"].forEach(function (nm) {
           const part = spaceRoot.getObjectByName(nm);
           if (part) bridge.add(part);
         });
-        // If plant_floor.glb does not yet carry a dedicated crane pendant/load rig, attach a heavy steel stamping die
-        // block + alloy chain slings + yellow coiled pendant detail so the crane is visibly hauling a real load.
+        // If plant_floor.glb does not carry a dedicated crane pendant/load rig, attach the procedural fallback rig.
         let procLoad = null;
         if (!glbPendant) {
           procLoad = buildCraneDieLoad();
@@ -967,7 +970,7 @@
           speedBlend: 0, velocity: 0, isMoving: false
         };
 
-        // Grounded floor crane rigger holding the pendant control beside the crane bay walkway (y = 0).
+        // Grounded floor crane rigger standing safely clear of the suspended die (2.1 m east) holding the offset pendant (-4.50, 1.40, -50.62).
         const opRoot = new THREE.Group();
         opRoot.name = "plant_floor_crane_operator";
         opRoot.userData.noMerge = true;
@@ -979,15 +982,16 @@
           attachHardHat(rigger.bones.skull || rigger.bones.head, rigger.bones.skull ? 0.066 : 0.145, 0.010);
         }
         opRoot.add(rigger.body);
-        opRoot.position.set(-5.52, 0, -50.75);
-        opRoot.rotation.y = -0.75;
+        opRoot.position.set(-3.94, 0, -50.62 + 0.19);
+        opRoot.rotation.y = -Math.PI / 2;
         spaceRoot.add(opRoot);
         floor.craneOperator = {
           root: opRoot, body: rigger.body, bones: rigger.bones, usingCrewGlb: rigger.usingCrewGlb,
           walkPhase: 0, walkAmt: 0, walking: false, lookingUp: false, lookUpAmt: 0,
-          activeX: -6.22, dwellX: -5.94, standbyX: -5.52, curX: -5.52, curZOff: 0, curYaw: -0.75
+          pendantZ: -50.62, activeX: -4.25, dwellX: -3.94, standbyX: -3.94,
+          dwellZOff: 0.19, walkZOff: 0.54, curX: -3.94, curZOff: 0.19, curYaw: -Math.PI / 2
         };
-        poseCraneOperator(floor.craneOperator, 0, 0, null, 0, 0);
+        poseCraneOperator(floor.craneOperator, 0, 0, "r", 0.25, 0);
       }
 
       // 2. Rear-aisle forklift: pivot around its baked origin (-18.4, 0, -22.6) with seated driver, decals, strobe, and headlights.
@@ -1030,11 +1034,11 @@
           }
         });
 
-        // Seated forklift driver inside the cab: cushion top at y = 1.04, center x = +0.34, facing -X toward steering wheel.
+        // Seated forklift driver inside the cab: cushion top at y = 1.04, center x = +0.32, facing -X toward steering wheel & levers.
         const driverRoot = new THREE.Group();
         driverRoot.name = "plant_floor_forklift_driver";
         driverRoot.userData.noMerge = true;
-        driverRoot.position.set(0.36, 0, 0);
+        driverRoot.position.set(0.32, 0, 0);
         driverRoot.rotation.y = -Math.PI / 2;
         const driverSrc = crewScene ? crewScene.getObjectByName("worker_machinist") : null;
         const driverRig = driverSrc
@@ -1062,9 +1066,10 @@
         pivot.add(strobeLight);
         lights.push(strobeLight);
 
-        const headLight = new THREE.SpotLight(0xffe6ba, 0, 14, 0.72, 0.85, 2);
-        headLight.position.set(-0.68, 1.62, 0);
-        headLight.target.position.set(-5.8, 0, 0);
+        // Mount forward headlight cone ahead of the mast (-1.12) so it illuminates the aisle without flaring the mast lift cylinder.
+        const headLight = new THREE.SpotLight(0xffe6ba, 0, 14, 0.68, 0.85, 2);
+        headLight.position.set(-1.12, 1.64, 0);
+        headLight.target.position.set(-7.5, 0.15, 0);
         pivot.add(headLight);
         pivot.add(headLight.target);
         lights.push(headLight);
@@ -1281,30 +1286,30 @@
           C.beaconLight.intensity = 0;
         }
 
-        // Grounded floor crane rigger tracking the crane bridge along Z while operating the pendant.
+        // Grounded floor crane rigger tracking the offset pendant (-4.50, 1.40, -50.62 + dz) safely clear of the slung die.
         if (floor.craneOperator) {
           const op = floor.craneOperator;
           const isDwelling = floor.running && !C.isMoving;
           let targetX = op.standbyX;
-          let targetZOff = 0;
-          let targetYaw = -0.75;
-          let holdSide = null;
+          let targetZOff = op.dwellZOff;
+          let targetYaw = -Math.PI / 2;
+          let holdSide = "r";
           if (C.isMoving) {
-            // Walk just behind/beside the pendant box (-6.40, 1.47, -50.75 + dz) so active hand grips it cleanly.
+            // Walk safely beside the offset pendant box (-4.50, 1.40, -50.62 + dz) so active hand grips it cleanly.
             targetX = op.activeX;
-            targetZOff = vel >= 0 ? -0.49 : 0.49;
+            targetZOff = vel >= 0 ? -op.walkZOff : op.walkZOff;
             targetYaw = vel >= 0 ? -0.10 : -(Math.PI - 0.10);
             holdSide = vel >= 0 ? "r" : "l";
           } else if (isDwelling) {
-            // Planted beside the pendant facing -X toward the pendant and suspended die load.
+            // Planted safely clear of the load facing -X with right hand gripping the yellow pendant box.
             targetX = op.dwellX;
-            targetZOff = 0;
+            targetZOff = op.dwellZOff;
             targetYaw = -Math.PI / 2;
             holdSide = "r";
           }
           op.curX += (targetX - op.curX) * Math.min(1, step * 3.5);
           op.curZOff += (targetZOff - op.curZOff) * Math.min(1, step * 3.5);
-          op.root.position.set(op.curX, 0, -50.75 + dz + op.curZOff);
+          op.root.position.set(op.curX, 0, op.pendantZ + dz + op.curZOff);
 
           const yawDiff = wrapAngle(targetYaw - op.curYaw);
           op.curYaw = wrapAngle(op.curYaw + yawDiff * Math.min(1, step * 5.0));
@@ -1369,8 +1374,8 @@
         if (F.strobeMat) F.strobeMat.emissiveIntensity = 0.12 + 8.0 * strobePower;
         F.strobeLight.intensity = 28 * strobePower;
         const headPower = F.speedBlend * (moveFactor > 0.05 ? 1.0 : 0.38);
-        F.headLight.intensity = 75 * headPower;
-        if (F.headMat) F.headMat.emissiveIntensity = 2.4 * headPower;
+        F.headLight.intensity = 32 * headPower;
+        if (F.headMat) F.headMat.emissiveIntensity = 1.35 * headPower;
 
         if (F.driver) {
           const isPaused = floor.running && F.pauseLeft > 0;
