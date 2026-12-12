@@ -277,7 +277,7 @@ def _bake_tile(name, rng, ss=4):
     elif name == "fly":
         strands = _fly_tile_strands(rng, tw, 9)
     elif name == "fur":
-        strands = _fur_tile_strands(rng, tw, 1050, 34.0, 56.0, 8.0, 1.5)
+        strands = _fur_tile_strands(rng, tw, 1550, 34.0, 56.0, 7.5, 1.75, edge=7.0, top=6.0)
     elif name == "sparse":
         strands = _fur_tile_strands(rng, tw, 170, 38.0, 70.0, 17.0, 1.35)
     elif name == "coil":
@@ -585,8 +585,8 @@ class HeadFit:
         wh = self.surface(_norm(-0.42 * self.F + 1.0 * self.U))
         self.whorl = wh[0] if wh else np.array([self.cx, self.ear_y - self.fy * 0.03, self.top_z])
         rs = np.random.default_rng(seed)
-        # Gentle organic hairline undulation (low degree-space frequencies so temples/ears/nape never form sawtooth scallops).
-        self._noise = [(amp, freq, rs.uniform(0, 6.28)) for amp, freq in ((0.0085, 0.08), (0.0045, 0.17), (0.0022, 0.34))]
+        # Gentle low-frequency organic hairline asymmetry (zero high-frequency scalloped lobes on forehead/temples).
+        self._noise = [(amp, freq, rs.uniform(0, 6.28)) for amp, freq in ((0.0032, 0.055), (0.0014, 0.11))]
         self._face_landmarks()
 
     # -- queries ------------------------------------------------------------
@@ -1003,10 +1003,10 @@ def grow_card(fit, mesh, rng, p0, n0, flow, pal_pair, *, length, width, nseg=4, 
     al = (alpha[0] + (alpha[1] - alpha[0]) * _smoothstep(0.5, 1.0, rt)) * (root_alpha + (1.0 - root_alpha) * _smoothstep(0.0, 0.22, rt))
     al_grid = np.repeat(al[:, None], cols, axis=1)
     if ear_stop:
-        ec = fit.ear_clear(P.reshape(-1, 3), 1.04, soft=0.32).reshape(m, cols)
-        if (ec[0] < 0.18).any() or (ec < 0.30).mean() > 0.52:
+        ec = fit.ear_clear(P.reshape(-1, 3), 1.04, soft=0.26).reshape(m, cols)
+        if (ec[0] < 0.42).any() or (ec < 0.50).mean() > 0.36:
             return False
-        al_grid = al_grid * ec
+        al_grid = al_grid * _smoothstep(0.24, 0.72, ec)
     col = np.concatenate([np.repeat(rgb[:, None, :], cols, axis=1), al_grid[:, :, None]], axis=2)
     mesh.add_grid(P, N, UV, rt, rng.random(), col, tag)
     return True

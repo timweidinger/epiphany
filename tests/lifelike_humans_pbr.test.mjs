@@ -165,11 +165,13 @@ test("assets/crew_workers.glb (<= 6.5 MB) contains CC0 anatomical sculpted human
   assert.ok(glenMaxAbsX <= 0.280, `plant_manager_m half-width (${glenMaxAbsX.toFixed(3)}m) must stay <= 0.280m (no football shoulder pads)`);
   assert.ok(glenMinZ >= -0.160, `plant_manager_m rear body/suit protrusion (${glenMinZ.toFixed(3)}m) must stay flat (>= -0.160m)`);
 
-  // Source guards for Stan volar forearm consistency, Glen flat back tailoring, and vest under-garment clearance.
+  // Source guards for Stan bone-weighted volar forearm mask, overalls drape, Glen tailoring, watertight vest side-rib clearance, and Linda sleeve/hair polish.
   const mpfbPy = fs.readFileSync(path.join(ROOT, "tools", "blender", "mpfb2_humans.py"), "utf8");
-  assert.ok(mpfbPy.includes("deep_ref") && mpfbPy.includes("z_med > 0.92"), "build_skin_atlas must normalize Stan forearm skin strictly above wrist crease");
+  assert.ok(mpfbPy.includes("deep_ref") && mpfbPy.includes("proj_past") && mpfbPy.includes("palm_m") && !mpfbPy.includes("z_med > 0.92"), "build_skin_atlas must use true bone-weight and wrist-crease masking for Stan forearm skin (never z_med > 0.92)");
+  assert.ok(mpfbPy.includes("_loosen_work_overalls") && mpfbPy.includes("loosen_overalls"), "worker_mechanic must relax tight overall hip/thigh drape");
   assert.ok(mpfbPy.includes("upper_back_flat") && mpfbPy.includes("shoulder_slope") && mpfbPy.includes("snug_cuff"), "plant_manager_m must apply flat upper-back, shoulder-slope, and snug-cuff tailoring");
-  assert.ok(mpfbPy.includes("under_parts=under_cloth"), "make_hivis_vest must check BVH clearance against all underlying garments");
+  assert.ok(mpfbPy.includes("under_parts=under_cloth") && mpfbPy.includes("_build_torso_under_bvh") && mpfbPy.includes("_strip_vest_arm_weights") && mpfbPy.includes("body_shell=body_vest_base"), "make_hivis_vest must build a watertight torso shell with torso BVH side-rib clearance and stripped arm weights");
+  assert.ok(mpfbPy.includes("_lift_bob_tip_normals") && mpfbPy.includes('"asset": "toigo_female_suit", "mat": "suit_navy", "weld_seams": 0.002'), "investor_exec_f must weld blazer sleeve seams before subdiv and lift lower jawline bob tip normals");
 });
 
 test("depot_lot_3d.js wires 4x MSAA HDR composer, photographic PBR plates, chiaroscuro shadows, lifelike animations & tracked WebGL disposal", () => {

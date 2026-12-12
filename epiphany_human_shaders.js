@@ -184,7 +184,7 @@
           "float huSpecS=mix(0.16,1.0,smoothstep(0.025,0.16,huAlum));\n" +
           "PhysicalMaterial huM2=material;huM2.roughness=clamp(material.roughness*0.88,0.48,1.0);\n" +
           "vec3 huSp2=saturate(nl)*directLight.color*BRDF_GGX(L,geometryViewDir,geometryNormal,huM2)*material.multiScatteringCompensation;\n" +
-          "vec3 huSd=((reflectedLight.directSpecular-huS0)*0.48+huSp2*0.026*huPore)*huSpecS;\n" +
+          "vec3 huSd=((reflectedLight.directSpecular-huS0)*0.48+huSp2*0.026*huPore)*huSpecS*(1.0-0.55*huThin);\n" +
           "reflectedLight.directSpecular=huS0+huSd/(1.0+huSd*1.35);\n" +
           // Light entering the back of a thin feature leaves warm and saturated toward the viewer.
           "float huTr=pow(saturate(dot(geometryViewDir,-normalize(L+huNg*0.30))),3.0)*huThin;\n" +
@@ -226,7 +226,7 @@
           "float huSpecE=mix(0.14,1.0,smoothstep(0.025,0.16,huAlumE));\n" +
           "vec3 huSpecTint=mix(vec3(1.06,0.88,0.74),vec3(1.0),smoothstep(0.025,0.14,huAlumE));\n" +
           "float huCs=mix(HU_CAV_SPEC,1.0,huCav);reflectedLight.directSpecular*=huCs*huSpecTint;" +
-          "vec3 huIs=reflectedLight.indirectSpecular*huCs*0.24*huSpecE*huSpecTint;reflectedLight.indirectSpecular=huIs/(1.0+huIs*0.90);}"
+          "vec3 huIs=reflectedLight.indirectSpecular*huCs*0.24*huSpecE*huSpecTint*(1.0-0.55*huThin);reflectedLight.indirectSpecular=huIs/(1.0+huIs*0.90);}"
       }),
       defines: "#define HU_CURV_SCALE 5.0\n#define HU_CURV_MAX 0.62\n#define HU_PORE_BUMP 0.00006\n#define HU_BLOTCH 1.0\n#define HU_CT_CURV 2.236\n#define HU_CAV_SPEC 0.20\n"
     }),
@@ -250,7 +250,7 @@
           "diffuseColor*=sampledDiffuseColor;}\n#endif\n" +
           "#ifdef HU_GROOM\n{float huSid=0.5;float huRgh=0.80;\n#ifdef USE_ROUGHNESSMAP\nvec3 huData=texture2D(roughnessMap,vRoughnessMapUv).rgb;huSid=huData.r;huRgh=huData.g;\n#endif\n" +
           "huStrand=huSid;huSpecMask=1.0-smoothstep(0.84,0.96,huRgh);" +
-          "huRoot=mix(0.78,1.0,smoothstep(0.0,0.34,fract(vMapUv.y*2.0)));}\n#endif"
+          "huRoot=mix(0.84,1.0,smoothstep(0.0,0.32,1.0-fract(vMapUv.y*2.0)));}\n#endif"
       }),
       after: Object.freeze({
         lights_physical_pars_fragment:
@@ -377,7 +377,7 @@
           // Painted soft box only as a fallback where the environment offers no bright source to reflect.
           "reflectedLight.indirectSpecular+=vec3(1.0,0.98,0.95)*min(huAmb*HU_CATCHLIGHT,1.4)*huCatch*huLid*HU_CATCH_FALLBACK*(1.0-huKey);}"
       }),
-      defines: "#define HU_IRIS_DEPTH 0.10\n#define HU_CORNEA_BULGE 0.8\n#define HU_IRIS_ROUGHNESS 0.70\n#define HU_TEAR_ROUGHNESS 0.035\n#define HU_TEAR_REFLECTION 0.048\n#define HU_TEAR_KEY 1.0\n#define HU_CATCH_FALLBACK 0.42\n#define HU_PUPIL 0.31\n#define HU_SCLERA_NEUTRAL 0.45\n#define HU_LID_SHADOW 0.68\n#define HU_CATCHLIGHT 3.0\n"
+      defines: "#define HU_IRIS_DEPTH 0.10\n#define HU_CORNEA_BULGE 0.8\n#define HU_IRIS_ROUGHNESS 0.70\n#define HU_TEAR_ROUGHNESS 0.035\n#define HU_TEAR_REFLECTION 0.048\n#define HU_TEAR_KEY 1.0\n#define HU_CATCH_FALLBACK 0.34\n#define HU_PUPIL 0.31\n#define HU_SCLERA_NEUTRAL 0.45\n#define HU_LID_SHADOW 0.74\n#define HU_CATCHLIGHT 3.0\n"
     })
   });
 
@@ -822,7 +822,7 @@
       if (groom) {
         mat.transparent = false;
         mat.depthWrite = true;
-        if (!(mat.alphaTest > 0)) mat.alphaTest = 0.16;
+        if (!(mat.alphaTest > 0)) mat.alphaTest = 0.24;
         mat.alphaToCoverage = true;
       } else if (mat.transparent !== true && mat.alphaToCoverage !== true) {
         // Opaque hair gets alpha-to-coverage edges under MSAA.

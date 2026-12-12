@@ -512,10 +512,15 @@ test("Crew dark-cloth pre-dawn lift patches crew garments once without overridin
   rig.dispose();
 });
 
-test("Skin shader gates pre-dawn lift strictly on incident scene luminance and tempers dark-skin fluorescent specular", () => {
+test("Skin shader gates pre-dawn lift strictly on incident scene luminance, tempers dark-skin fluorescent specular, and damps ear-pinna specular", () => {
   const shader = makeShaderSource();
   assert.equal(HUMAN.patchHumanShader(shader, "skin"), true);
   assert.ok(shader.fragmentShader.includes("float huDirLum=dot(reflectedLight.directDiffuse,vec3(0.2126,0.7152,0.0722))/huAlumE;"), "huDirLum must divide by albedo luminance so indoor dark skin never triggers pre-dawn lift");
   assert.ok(shader.fragmentShader.includes("float huDim=1.0-smoothstep(0.08,0.34,huSceneLum);"), "pre-dawn skin lift must gate cleanly off above 0.34 incident luminance");
   assert.ok(shader.fragmentShader.includes("huSpecTint") && shader.fragmentShader.includes("mix(0.16,1.0,smoothstep(0.025,0.16,huAlum))"), "dark-skin overhead specular must stay restrained and warm-tinted");
+  assert.ok(shader.fragmentShader.includes("*(1.0-0.55*huThin)"), "thin ear-pinna specular must be damped to prevent bright pinpoint dots");
+
+  const groom = makeShaderSource();
+  assert.equal(HUMAN.patchHumanShader(groom, "hair", null, "#define HU_GROOM\n"), true);
+  assert.ok(groom.fragmentShader.includes("1.0-fract(vMapUv.y*2.0)"), "groom hair root darkening must apply at roots (v=0 -> uv.y near 1.0), never darkening tips");
 });
