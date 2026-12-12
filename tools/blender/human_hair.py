@@ -311,9 +311,11 @@ def _bake_tile(name, rng, ss=4):
     alpha = down(cover)
     xs_px = np.arange(tw) + 0.5
     alpha = alpha * (_smoothstep(0.5, 5.0, xs_px) * _smoothstep(0.5, 5.0, tw - xs_px))[None, :].astype(np.float32)
+    base_r = 0.84 if name in ("fur", "sparse", "coil", "brow") else 0.72
+    span_r = 0.10 if name in ("fur", "sparse", "coil", "brow") else 0.16
     res = {"alpha": alpha, "gray": down(gray, cover), "nx": down(nx, cover) * np.minimum(1.0, alpha * 2.0),
            "ny": down(ny, cover) * np.minimum(1.0, alpha * 2.0), "id": down(sid_rand[zbuf], cover),
-           "rough": down((0.80 if name in ("fur", "sparse", "coil", "brow") else 0.50) + 0.2 * sid_rand[zbuf], cover)}
+           "rough": down(base_r + span_r * sid_rand[zbuf], cover)}
     # Bleed strand color into empty texels so bilinear filtering never pulls in black fringes.
     g = res["gray"]; filled = alpha > 0.02
     for _ in range(6):
@@ -323,7 +325,7 @@ def _bake_tile(name, rng, ss=4):
         grow = (~filled) & (cnt > 0)
         g = np.where(grow, acc / np.maximum(cnt, 1.0), g); filled = filled | grow
     res["gray"] = np.where(filled, g, 0.8)
-    res["rough"] = np.where(alpha > 0.02, res["rough"], 0.6)
+    res["rough"] = np.where(alpha > 0.02, res["rough"], 0.80)
     res["id"] = np.where(alpha > 0.02, res["id"], 0.5)
     return res
 
@@ -339,7 +341,7 @@ def bake_atlas(seed=1207):
     size = ATLAS_SIZE
     color = np.zeros((size, size, 4), dtype=np.float32); color[:, :, :3] = 0.8
     normal = np.zeros((size, size, 3), dtype=np.float32); normal[:, :, 0:2] = 0.5; normal[:, :, 2] = 1.0
-    data = np.zeros((size, size, 3), dtype=np.float32); data[:, :, 0] = 0.5; data[:, :, 1] = 0.6
+    data = np.zeros((size, size, 3), dtype=np.float32); data[:, :, 0] = 0.5; data[:, :, 1] = 0.80
     for i, name in enumerate(TILES):
         x0, y0, tw, th = TILES[name]
         t = _bake_tile(name, np.random.default_rng(seed + 17 * i))
@@ -443,7 +445,7 @@ def get_hair_material(archetype_name, base_color=(1.0, 1.0, 1.0)):
     out = nt.nodes.new("ShaderNodeOutputMaterial")
     bsdf = nt.nodes.new("ShaderNodeBsdfPrincipled")
     nt.links.new(bsdf.outputs["BSDF"], out.inputs["Surface"])
-    bsdf.inputs["Specular IOR Level"].default_value = 0.04
+    bsdf.inputs["Specular IOR Level"].default_value = 0.025
     tex = nt.nodes.new("ShaderNodeTexImage"); tex.image = img_c
     vcol = nt.nodes.new("ShaderNodeVertexColor"); vcol.layer_name = "Color"
     mix = nt.nodes.new("ShaderNodeMix"); mix.data_type = "RGBA"; mix.blend_type = "MULTIPLY"
@@ -465,7 +467,7 @@ def get_hair_material(archetype_name, base_color=(1.0, 1.0, 1.0)):
     nt.links.new(sep.outputs["Green"], bsdf.inputs["Roughness"])
     nt.links.new(sep.outputs["Blue"], bsdf.inputs["Metallic"])
     ntex = nt.nodes.new("ShaderNodeTexImage"); ntex.image = img_n
-    nmap = nt.nodes.new("ShaderNodeNormalMap"); nmap.inputs["Strength"].default_value = 0.45
+    nmap = nt.nodes.new("ShaderNodeNormalMap"); nmap.inputs["Strength"].default_value = 0.26
     nt.links.new(ntex.outputs["Color"], nmap.inputs["Color"])
     nt.links.new(nmap.outputs["Normal"], bsdf.inputs["Normal"])
     if hasattr(mat, "blend_method"):

@@ -130,6 +130,15 @@ test("assets/crew_workers.glb (<= 6.5 MB) contains CC0 anatomical sculpted human
   const withMR = mats.filter((m) => m.pbrMetallicRoughness && m.pbrMetallicRoughness.metallicRoughnessTexture).length;
   assert.ok(withNormal >= 20, `Expected >= 20 normal-mapped PBR materials in crew_workers.glb, found ${withNormal}`);
   assert.ok(withMR >= 8, `Expected >= 8 roughness-mapped PBR materials (one per face) in crew_workers.glb, found ${withMR}`);
+
+  // Layered 3D ANSI Class-2 hi-vis vest (perforated mesh PBR + black grosgrain binding trim) and sealed mouth interior
+  const vestMat = matByName.get("mat_hivis_vest_3d");
+  assert.ok(vestMat, "Missing 3D ANSI hi-vis vest material: mat_hivis_vest_3d");
+  assert.ok(vestMat.pbrMetallicRoughness && vestMat.pbrMetallicRoughness.baseColorTexture, "mat_hivis_vest_3d must embed mesh albedo texture");
+  assert.ok(vestMat.pbrMetallicRoughness && vestMat.pbrMetallicRoughness.metallicRoughnessTexture, "mat_hivis_vest_3d must embed mesh ORM texture");
+  assert.ok(vestMat.normalTexture, "mat_hivis_vest_3d must embed perforated mesh + stitched band normal texture");
+  assert.ok(matByName.get("mat_vest_trim"), "Missing 3D vest binding trim material: mat_vest_trim");
+  assert.ok(matByName.get("mat_mouth_interior"), "Missing sealed oral cavity material: mat_mouth_interior");
 });
 
 test("depot_lot_3d.js wires 4x MSAA HDR composer, photographic PBR plates, chiaroscuro shadows, lifelike animations & tracked WebGL disposal", () => {

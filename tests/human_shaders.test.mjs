@@ -147,8 +147,8 @@ test("Human materials classify by name: every crew skin, hair and eye material, 
 
 test("Each human shader patches the physical shader once and leaves an incomplete shader untouched", () => {
   const expectations = {
-    skin: ["uniform sampler2D uHumanSkinLut", "#define RE_Direct RE_Direct_HumanSkin", "huThin", "huSp2"],
-    hair: ["#define RE_Direct RE_Direct_HumanHair", "huKK(huT1", "huKK(huT2", "huRim", "if(diffuseColor.a<alphaTest*0.5)discard;", "normal*=faceDirection", "uHumanStrandAxis"],
+    skin: ["uniform sampler2D uHumanSkinLut", "#define RE_Direct RE_Direct_HumanSkin", "huThin", "huSp2", "huSd/(1.0+huSd*1.35)", "huIs/(1.0+huIs*0.90)"],
+    hair: ["#define RE_Direct RE_Direct_HumanHair", "huKK(huT1", "huKK(huT2", "huRim", "huDry", "if(diffuseColor.a<alphaTest*0.5)discard;", "normal*=faceDirection", "uHumanStrandAxis"],
     eye: ["uniform vec3 uHumanIris", "uniform vec3 uHumanIris2", "uHumanIrisColor", "huPar", "huCatch", "huKey", "uHumanEyeBaked", "HU_LID_SHADOW", "HU_PUPIL", "clearcoatNormal=huNg"]
   };
   for (const kind of Object.keys(expectations)) {
@@ -376,8 +376,8 @@ test("Eyes are baked into a standard texture and hair gets standard properties, 
     const lash = makeMat("mat_hair_card_lash_01", { roughness: 0.42 });
     rig2.apply(hair);
     rig2.apply(lash);
-    assert.equal(hair.roughness, 0.62);
-    assert.equal(hair.specularIntensity, 0.35);
+    assert.equal(hair.roughness, 0.74);
+    assert.equal(hair.specularIntensity, 0.20);
     assert.equal(hair.castShadow, undefined, "head hair still casts shadows");
     assert.equal(lash.castShadow, false, "brow and lash cards must not black out the eye sockets");
     rig2.dispose();

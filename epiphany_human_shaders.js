@@ -164,7 +164,7 @@
           "if(huPoreFade>0.0&&uHumanDetail>0.5){vec2 huC=huCell(vHuObj*1300.0);\n" +
           "huPoreH=smoothstep(0.0,0.24,huC.y-huC.x)*0.70-smoothstep(0.16,0.0,huC.x)*0.30+huN3(vHuObj*3100.0)*0.30;}\n" +
           "huPore=mix(1.0,0.40+0.85*huPoreH,huPoreFade);diffuseColor.rgb*=1.0-(0.62-huPoreH)*0.05*huPoreFade;" +
-          "roughnessFactor=clamp(roughnessFactor+(huM-0.5)*0.08+(0.5-huPoreH)*0.12*huPoreFade,0.48,0.94);}",
+          "roughnessFactor=clamp(roughnessFactor+(huM-0.5)*0.08+(0.5-huPoreH)*0.12*huPoreFade,0.58,0.95);}",
         lights_physical_pars_fragment:
           "void RE_Direct_HumanSkin(" + RE_ARGS + "){\n" +
           "vec3 huD0=reflectedLight.directDiffuse;vec3 huS0=reflectedLight.directSpecular;\n" +
@@ -178,10 +178,11 @@
           "vec3 F=F_Schlick(material.specularColor,material.specularF90,saturate(dot(geometryViewDir,normalize(L+geometryViewDir))));\n" +
           "vec3 huBase=directLight.color*BRDF_Lambert(material.diffuseContribution);\n" +
           "reflectedLight.directDiffuse=huD0+huBase*lut*(1.0-F);\n" +
-          // Second, restrained satin specular lobe so overhead fluorescent lights never produce waxy cheek/nose shine.
-          "PhysicalMaterial huM2=material;huM2.roughness=clamp(material.roughness*0.74,0.28,1.0);\n" +
+          // Second, restrained satin specular lobe with a soft roll-off so overhead fluorescents never blow out foreheads or forearms.
+          "PhysicalMaterial huM2=material;huM2.roughness=clamp(material.roughness*0.84,0.40,1.0);\n" +
           "vec3 huSp2=saturate(nl)*directLight.color*BRDF_GGX(L,geometryViewDir,geometryNormal,huM2)*material.multiScatteringCompensation;\n" +
-          "reflectedLight.directSpecular=huS0+(reflectedLight.directSpecular-huS0)*0.72+huSp2*0.07*huPore;\n" +
+          "vec3 huSd=(reflectedLight.directSpecular-huS0)*0.56+huSp2*0.038*huPore;\n" +
+          "reflectedLight.directSpecular=huS0+huSd/(1.0+huSd*1.35);\n" +
           // Light entering the back of a thin feature leaves warm and saturated toward the viewer.
           "float huTr=pow(saturate(dot(geometryViewDir,-normalize(L+huNg*0.30))),3.0)*huThin;\n" +
           "reflectedLight.directDiffuse+=huBase*vec3(1.0,0.24,0.11)*huTr*1.4;\n" +
@@ -209,8 +210,9 @@
           "{float huNdv=saturate(dot(geometryNormal,geometryViewDir));\n" +
           "reflectedLight.indirectDiffuse+=material.diffuseContribution*vec3(1.0,0.48,0.32)*" +
           "(reflectedLight.indirectDiffuse+reflectedLight.directDiffuse*0.42)*(0.11*(1.0-huNdv)+0.055);\n" +
-          // Creases and pores hide both specular lobes and the room reflection.
-          "float huCs=mix(HU_CAV_SPEC,1.0,huCav);reflectedLight.directSpecular*=huCs;reflectedLight.indirectSpecular*=huCs*0.78;}"
+          // Creases and pores hide both specular lobes and the room reflection; compress env sheen on smooth skin.
+          "float huCs=mix(HU_CAV_SPEC,1.0,huCav);reflectedLight.directSpecular*=huCs;" +
+          "vec3 huIs=reflectedLight.indirectSpecular*huCs*0.42;reflectedLight.indirectSpecular=huIs/(1.0+huIs*0.90);}"
       }),
       defines: "#define HU_CURV_SCALE 5.0\n#define HU_CURV_MAX 0.62\n#define HU_PORE_BUMP 0.00006\n#define HU_BLOTCH 1.0\n#define HU_CT_CURV 2.236\n#define HU_CAV_SPEC 0.20\n"
     }),
@@ -232,8 +234,9 @@
           "huStrand=clamp(0.5+(huL-huLl)/max(huLl,0.04)*0.9,0.0,1.0);\n" +
           "#endif\n" +
           "diffuseColor*=sampledDiffuseColor;}\n#endif\n" +
-          "#ifdef HU_GROOM\n{float huSid=0.5;float huRgh=0.6;\n#ifdef USE_ROUGHNESSMAP\nvec3 huData=texture2D(roughnessMap,vRoughnessMapUv).rgb;huSid=huData.r;huRgh=huData.g;\n#endif\n" +
-          "huStrand=huSid;huSpecMask=1.0-smoothstep(0.72,0.94,huRgh);}\n#endif"
+          "#ifdef HU_GROOM\n{float huSid=0.5;float huRgh=0.80;\n#ifdef USE_ROUGHNESSMAP\nvec3 huData=texture2D(roughnessMap,vRoughnessMapUv).rgb;huSid=huData.r;huRgh=huData.g;\n#endif\n" +
+          "huStrand=huSid;huSpecMask=1.0-smoothstep(0.84,0.96,huRgh);" +
+          "huRoot=mix(0.78,1.0,smoothstep(0.0,0.34,fract(vMapUv.y*2.0)));}\n#endif"
       }),
       after: Object.freeze({
         lights_physical_pars_fragment:
@@ -243,12 +246,15 @@
           "reflectedLight.directDiffuse+=huBase*saturate((nl+0.30)/1.30);\n" +
           "float huOcc=saturate(nl*1.4+0.45);\n" +
           // Two highlights shifted in opposite directions along the strand, each shifted again per strand.
-          "vec3 huT1=normalize(huT+geometryNormal*(-0.12+(huStrand-0.5)*0.34));\n" +
-          "vec3 huT2=normalize(huT+geometryNormal*(0.14+(huStrand-0.5)*0.48));\n" +
-          "vec3 huTint=clamp(material.diffuseContribution*2.4+0.03,0.0,1.0);\n" +
-          // Primary cuticle highlight is narrow and takes the light color; the secondary one passes through the fiber and takes its color.
+          "vec3 huT1=normalize(huT+geometryNormal*(-0.10+(huStrand-0.5)*0.30));\n" +
+          "vec3 huT2=normalize(huT+geometryNormal*(0.14+(huStrand-0.5)*0.44));\n" +
+          "vec3 huTint=clamp(material.diffuseContribution*2.2+0.025,0.0,1.0);\n" +
+          "float huAlum=dot(material.diffuseContribution,vec3(0.2126,0.7152,0.0722));\n" +
+          "float huDry=mix(0.42,1.0,smoothstep(0.008,0.14,huAlum));\n" +
+          // Primary cuticle highlight is soft and dry so dark hair never reads as wet tar under fluorescents.
           "vec3 huLc=mix(directLight.color,vec3(dot(directLight.color,vec3(0.3333))),0.5);\n" +
-          "reflectedLight.directSpecular+=huLc*huOcc*huSpecMask*(vec3(HU_SPEC_R)*huKK(huT1,H,150.0)+huTint*HU_SPEC_TRT*huKK(huT2,H,26.0));\n" +
+          "vec3 huRcol=mix(vec3(1.0),huTint,0.38)*HU_SPEC_R*huDry;\n" +
+          "reflectedLight.directSpecular+=huLc*huOcc*huSpecMask*(huRcol*huKK(huT1,H,72.0)+huTint*HU_SPEC_TRT*huKK(huT2,H,22.0));\n" +
           // Light from behind the head scatters forward through the outer strands.
           "float huRim=pow(saturate(dot(geometryViewDir,-L)*0.5+0.5),5.0)*pow(1.0-saturate(abs(dot(geometryNormal,geometryViewDir))),2.0);\n" +
           "reflectedLight.directDiffuse+=directLight.color*huTint*huRim*HU_RIM;\n" +
@@ -271,15 +277,16 @@
           // Soft overhead light still draws highlight bands across hair: run both lobes once more for the
           // ambient light, treated as a broad source above and slightly in front of the viewer.
           "{vec3 huLe=normalize(normalize((viewMatrix*vec4(0.0,1.0,0.0,0.0)).xyz)*0.85+geometryViewDir*0.40);vec3 huHe=normalize(huLe+geometryViewDir);\n" +
-          "vec3 huAmb=(irradiance+iblIrradiance)*RECIPROCAL_PI;vec3 huTintE=clamp(material.diffuseContribution*2.4+0.03,0.0,1.0);\n" +
-          "vec3 huT1e=normalize(huT+geometryNormal*(-0.12+(huStrand-0.5)*0.34));vec3 huT2e=normalize(huT+geometryNormal*(0.14+(huStrand-0.5)*0.48));\n" +
-          "reflectedLight.directSpecular+=huAmb*HU_ENV_SPEC*huSpecMask*saturate(dot(geometryNormal,huLe)*1.4+0.45)*(vec3(HU_SPEC_R)*huKK(huT1e,huHe,90.0)+huTintE*HU_SPEC_TRT*huKK(huT2e,huHe,20.0));\n" +
+          "vec3 huAmb=(irradiance+iblIrradiance)*RECIPROCAL_PI;vec3 huTintE=clamp(material.diffuseContribution*2.2+0.025,0.0,1.0);\n" +
+          "float huDryE=mix(0.42,1.0,smoothstep(0.008,0.14,dot(material.diffuseContribution,vec3(0.2126,0.7152,0.0722))));\n" +
+          "vec3 huT1e=normalize(huT+geometryNormal*(-0.10+(huStrand-0.5)*0.30));vec3 huT2e=normalize(huT+geometryNormal*(0.14+(huStrand-0.5)*0.44));\n" +
+          "reflectedLight.directSpecular+=huAmb*HU_ENV_SPEC*huSpecMask*saturate(dot(geometryNormal,huLe)*1.4+0.45)*(mix(vec3(1.0),huTintE,0.38)*HU_SPEC_R*huDryE*huKK(huT1e,huHe,52.0)+huTintE*HU_SPEC_TRT*huKK(huT2e,huHe,18.0));\n" +
           // Thin outer strands let ambient light through, so silhouettes lighten instead of outlining dark.
           "reflectedLight.directDiffuse+=huAmb*huTintE*pow(1.0-abs(dot(geometryNormal,geometryViewDir)),3.0)*HU_ENV_RIM;\n" +
           "reflectedLight.directDiffuse*=huAo;reflectedLight.indirectDiffuse*=huAo;reflectedLight.directSpecular*=huAo;" +
-          "reflectedLight.indirectSpecular*=huAo*0.30;}"
+          "reflectedLight.indirectSpecular*=huAo*0.06;}"
       }),
-      defines: "#define HU_SPEC_R 0.026\n#define HU_SPEC_TRT 0.045\n#define HU_RIM 0.11\n#define HU_DOME 0.30\n#define HU_ENV_SPEC 0.85\n#define HU_ENV_RIM 0.24\n"
+      defines: "#define HU_SPEC_R 0.011\n#define HU_SPEC_TRT 0.024\n#define HU_RIM 0.08\n#define HU_DOME 0.30\n#define HU_ENV_SPEC 0.30\n#define HU_ENV_RIM 0.16\n"
     }),
     eye: Object.freeze({
       globals: "uniform vec3 uHumanIris;uniform vec3 uHumanIris2;uniform vec4 uHumanIrisColor;uniform float uHumanEyeBaked;\nvec3 huNg;vec3 huRadV=vec3(0.0);float huIris=0.0;float huRad=0.0;float huCatch=0.0;\n",
@@ -763,8 +770,8 @@
       }
       // Standard properties, for renderers that ignore this shader (the GPU path tracer): a smooth dielectric
       // turns hair into white plastic at grazing angles, and brow and lash cards black out the eye sockets.
-      if (typeof mat.roughness === "number" && mat.roughness < 0.62) mat.roughness = 0.62;
-      if (typeof mat.specularIntensity === "number" && mat.specularIntensity > 0.35) mat.specularIntensity = 0.35;
+      if (typeof mat.roughness === "number" && mat.roughness < 0.74) mat.roughness = 0.74;
+      if (typeof mat.specularIntensity === "number" && mat.specularIntensity > 0.20) mat.specularIntensity = 0.20;
       if (/brow|lash/i.test(mat.name || "")) mat.castShadow = false;
     }
     mat.needsUpdate = true;
