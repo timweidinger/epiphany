@@ -475,8 +475,8 @@ test("sunlit dust motes, window exterior backplate, and clean dispose teardown w
     assert.equal(sharedMirror.envMap, null, "shared prologue gw_car_mirror_glass must stay untouched (envMap=null)");
     assert.notEqual(gMirrorMesh.material, sharedMirror, "garage car gets its own cloned mirror material");
     assert.equal(gMirrorMesh.material.envMap, fakeProbeTex, "garage car clone receives the garage room probe");
-    assert.equal(gMirrorMesh.material.metalness, 0.96, "garage car mirror clone keeps silvered metalness 0.96");
-    assert.equal(gMirrorMesh.material.roughness, 0.04, "garage car mirror clone keeps glossy roughness 0.04");
+    assert.ok(gMirrorMesh.material.metalness >= 0.96, "garage car mirror clone keeps silvered metalness >= 0.96");
+    assert.ok(gMirrorMesh.material.roughness <= 0.04, "garage car mirror clone keeps glossy roughness <= 0.04");
     assert.equal(gMirrorMesh.material.emissiveIntensity, 0, "garage car mirror clone has zero fake emission");
     carRefl.dispose();
   } finally {
@@ -611,4 +611,102 @@ test("night and dawn shop-beam dust motes, workbench lamp cone toggle, ballast w
   // Clean disposal removes shop_beam_dust_motes and leaves zero dangling scene children
   rig.dispose();
   assert.equal(scene.getObjectByName("shop_beam_dust_motes"), undefined, "shop_beam_dust_motes removed cleanly on dispose");
+});
+
+test("under-car floor-bounce fill and outdoor wing-mirror sky PMREM sync work cleanly and dispose with zero WebGL leaks", async () => {
+  const vm = await import("node:vm");
+  const fs = await import("node:fs");
+  const fakeDoc = {
+    createElement: () => ({ width: 0, height: 0, getContext: () => ({ createLinearGradient: () => ({ addColorStop() {} }), createRadialGradient: () => ({ addColorStop() {} }), clearRect() {}, fillRect() {}, beginPath() {}, closePath() {}, moveTo() {}, lineTo() {}, ellipse() {}, fill() {} }) }),
+    createElementNS: () => ({})
+  };
+  const ctx = { console, performance: { now: () => 0 }, document: fakeDoc, URL, Image: class { set src(_) {} } };
+  ctx.globalThis = ctx; ctx.window = ctx; ctx.self = ctx;
+  vm.runInNewContext(fs.readFileSync(new URL("../dist/vendor/three-bundle.js", import.meta.url), "utf8"), ctx);
+  const T = ctx.THREE;
+
+  let pmremDisposed = 0;
+  let rtDisposed = 0;
+  const fakeSkyEnvTex = { isTexture: true, isPMREMTexture: true, mapping: T.CubeReflectionMapping };
+  const fakeThree = Object.assign({}, T, {
+    PMREMGenerator: class {
+      compileEquirectangularShader() {}
+      fromEquirectangular() {
+        return { texture: fakeSkyEnvTex, dispose() { rtDisposed++; } };
+      }
+      dispose() { pmremDisposed++; }
+    }
+  });
+
+  const scene = new T.Scene();
+  const rig = GL.install({ THREE: fakeThree, scene, lookdev: { applyCleanShadowBias: (l) => { l.castShadow = true; } } });
+
+  // Under-car warm concrete floor-bounce fill exists, is raster-only, and modulates night vs dawn
+  const underBounce = scene.getObjectByName("under_car_floor_bounce");
+  assert.ok(underBounce && underBounce.isSpotLight, "under_car_floor_bounce SpotLight added to scene");
+  assert.equal(underBounce.castShadow, false, "under_car_floor_bounce does not cast shadows");
+  assert.equal(underBounce.userData.ptIgnore, true, "under_car_floor_bounce is raster-only");
+  const nightIntensity = underBounce.intensity;
+  rig.apply(true);
+  assert.ok(underBounce.intensity > nightIntensity, "under_car_floor_bounce brightens gently at dawn");
+
+  // Outdoor equirectangular sky triggers hardware-safe U8 PMREM sync onto visible prologue wing mirror glass
+  const skyData = new Float32Array(16 * 8 * 4);
+  for (let i = 0; i < skyData.length; i += 4) {
+    skyData[i] = 0.75; skyData[i + 1] = 0.82; skyData[i + 2] = 0.94; skyData[i + 3] = 1.0;
+  }
+  const skyBg = new T.DataTexture(skyData, 16, 8, T.RGBAFormat, T.FloatType);
+  skyBg.mapping = T.EquirectangularReflectionMapping;
+  scene.background = skyBg;
+
+  const prologueMirrorMat = new T.MeshStandardMaterial({ name: "gw_car_mirror_glass", metalness: 0.96, roughness: 0.04 });
+  const garageOwnedMirrorMat = new T.MeshStandardMaterial({ name: "gw_car_mirror_glass", metalness: 0.96, roughness: 0.04 });
+  garageOwnedMirrorMat.userData.garageCarProbeOwned = true;
+  const prologueMirror = new T.Mesh(new T.BoxGeometry(0.1, 0.05, 0.01), prologueMirrorMat);
+  prologueMirror.name = "car_mirror_glass_l";
+  const garageMirror = new T.Mesh(new T.BoxGeometry(0.1, 0.05, 0.01), garageOwnedMirrorMat);
+  garageMirror.name = "car_mirror_glass_l";
+  scene.add(prologueMirror);
+  scene.add(garageMirror);
+
+  const fakeRenderer = {
+    toneMapping: 4,
+    outputColorSpace: "srgb",
+    autoClear: true,
+    getRenderTarget: () => null,
+    setRenderTarget: () => {}
+  };
+  const prevTimeout = globalThis.setTimeout;
+  globalThis.setTimeout = (fn) => { fn(); return 0; };
+  try {
+    scene.onBeforeRender(fakeRenderer, scene, null, null);
+  } finally {
+    globalThis.setTimeout = prevTimeout;
+  }
+
+  assert.equal(prologueMirror.material.envMap, fakeSkyEnvTex, "visible prologue wing mirror receives outdoor sky PMREM envMap");
+  assert.ok(prologueMirror.material.metalness >= 0.96 && prologueMirror.material.roughness <= 0.04, "outdoor wing mirror preserves metallic mirror polish");
+  assert.equal(garageMirror.material, garageOwnedMirrorMat, "garage-probe-owned mirror material is never overwritten by outdoor sky sync");
+  assert.equal(garageOwnedMirrorMat.envMap, null, "garage-probe-owned mirror envMap stays untouched");
+  assert.equal(pmremDisposed, 1, "PMREMGenerator disposed immediately after generation");
+
+  // Depth/override pre-pass (which temporarily clears scene.background while overrideMaterial is active) must NOT wipe the mirror envMap
+  const prevBg = scene.background;
+  scene.overrideMaterial = new T.MeshBasicMaterial();
+  scene.background = null;
+  scene.onBeforeRender(fakeRenderer, scene, null, null);
+  scene.overrideMaterial = null;
+  scene.background = prevBg;
+  assert.equal(prologueMirror.material.envMap, fakeSkyEnvTex, "depth pre-pass must preserve outdoor sky PMREM envMap on wing mirror");
+  assert.equal(rtDisposed, 0, "depth pre-pass must not dispose outdoor sky PMREM render target");
+
+  // Returning indoors (non-equirectangular background) restores original material and disposes RT cleanly
+  scene.background = new T.Color(0x0b1224);
+  scene.onBeforeRender(fakeRenderer, scene, null, null);
+  assert.equal(prologueMirror.material, prologueMirrorMat, "leaving outdoor sky restores original prologue mirror material");
+  assert.equal(rtDisposed, 1, "outdoor sky PMREM render target disposed on background change");
+
+  // Full rig teardown removes under_car_floor_bounce and leaves zero leaks
+  rig.dispose();
+  assert.equal(scene.getObjectByName("under_car_floor_bounce"), undefined, "under_car_floor_bounce cleanly removed on dispose");
 });

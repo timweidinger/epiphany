@@ -140,6 +140,9 @@
     // cans, and cartons retain cozy depth without washing out shelf contact shadows. Raster-only (ptIgnore).
     let shelfCornerBounce = null;
     let shelfBayBounce = null;
+    // Subtle warm concrete floor-bounce fill under the car nose so the ribbed cast-aluminum oil pan, hex drain plug,
+    // exhaust downpipe, heat shield, sway bar, and lower control arms stay readable above the coolant cardboard. Raster-only (ptIgnore).
+    let underCarFloorBounce = null;
     if (THREE && typeof THREE.PointLight === "function" && scene) {
       underHoodBounce = new THREE.PointLight(0xfff1dc, 0.55, 1.85, 2.0);
       underHoodBounce.name = "under_hood_shop_bounce";
@@ -211,6 +214,18 @@
         shelfBayBounce.castShadow = false;
         shelfBayBounce.userData = { ptIgnore: true };
         scene.add(shelfBayBounce);
+
+        underCarFloorBounce = new THREE.SpotLight(0xffdfb8, 0.50, 1.35, 62 * Math.PI / 180, 1.0, 1.6);
+        underCarFloorBounce.name = "under_car_floor_bounce";
+        underCarFloorBounce.position.set(-1.68, 0.068, -1.52);
+        if (underCarFloorBounce.target && underCarFloorBounce.target.position) {
+          underCarFloorBounce.target.position.set(-1.68, 0.42, -1.44);
+          scene.add(underCarFloorBounce.target);
+          underCarFloorBounce.target.updateMatrixWorld();
+        }
+        underCarFloorBounce.castShadow = false;
+        underCarFloorBounce.userData = { ptIgnore: true };
+        scene.add(underCarFloorBounce);
       }
     }
 
@@ -804,6 +819,197 @@
       }
     }
 
+    let rigDisposed = false;
+    let outdoorMirrorBg = null;
+    let outdoorMirrorRT = null;
+    let outdoorMirrorPending = false;
+    let outdoorMirrorScanAt = -1;
+    const outdoorMirrorSwaps = new Map();
+
+    function isNodeEffectivelyVisible(node) {
+      let cur = node;
+      while (cur) {
+        if (cur.visible === false) return false;
+        cur = cur.parent;
+      }
+      return true;
+    }
+
+    function applyOutdoorMirrorEnv(targetScene, envTex) {
+      if (!targetScene || typeof targetScene.traverse !== "function" || !envTex || !THREE) return;
+      const canConstruct = typeof THREE.MeshStandardMaterial === "function";
+      targetScene.traverse(function (o) {
+        if (!o || !o.isMesh || !o.material || !isNodeEffectivelyVisible(o)) return;
+        const applyOne = function (m) {
+          if (!m || !/^gw_(car_mirror_glass|int_mirror)$/i.test(m.name || "")) return m;
+          if (m.userData && m.userData.garageCarProbeOwned) return m;
+          const prevSwap = outdoorMirrorSwaps.get(o);
+          if (prevSwap && prevSwap.swapMat === m) {
+            if (m.envMap !== envTex) {
+              m.envMap = envTex;
+              m.needsUpdate = true;
+            }
+            return m;
+          }
+          if (canConstruct && !Array.isArray(o.material)) {
+            const swap = new THREE.MeshStandardMaterial({
+              name: m.name,
+              color: 0xe6eff7,
+              metalness: 0.98,
+              roughness: 0.025,
+              envMap: envTex,
+              envMapIntensity: 1.32,
+              side: m.side !== undefined ? m.side : THREE.FrontSide
+            });
+            swap.userData = { outdoorMirrorOwned: true };
+            outdoorMirrorSwaps.set(o, { mesh: o, origMat: m, swapMat: swap });
+            return swap;
+          }
+          if (m.envMap !== envTex) {
+            m.envMap = envTex;
+            m.needsUpdate = true;
+          }
+          m.metalness = 0.98;
+          m.roughness = 0.025;
+          m.envMapIntensity = 1.32;
+          if (m.color && typeof m.color.setRGB === "function") {
+            m.color.setRGB(0.88, 0.92, 0.96);
+          }
+          outdoorMirrorSwaps.set(o, { mesh: o, origMat: m, swapMat: null });
+          return m;
+        };
+        if (Array.isArray(o.material)) {
+          o.material = o.material.map(applyOne);
+        } else {
+          o.material = applyOne(o.material);
+        }
+      });
+    }
+
+    function clearOutdoorMirrorEnv() {
+      outdoorMirrorSwaps.forEach(function (rec) {
+        if (!rec) return;
+        if (rec.swapMat) {
+          if (rec.mesh && rec.mesh.material === rec.swapMat) {
+            rec.mesh.material = rec.origMat;
+          }
+          if (typeof rec.swapMat.dispose === "function") rec.swapMat.dispose();
+        } else if (rec.origMat && rec.origMat.envMap === (outdoorMirrorRT && outdoorMirrorRT.texture)) {
+          rec.origMat.envMap = null;
+          rec.origMat.needsUpdate = true;
+        }
+      });
+      outdoorMirrorSwaps.clear();
+      if (outdoorMirrorRT && typeof outdoorMirrorRT.dispose === "function") {
+        outdoorMirrorRT.dispose();
+      }
+      outdoorMirrorRT = null;
+      outdoorMirrorBg = null;
+      outdoorMirrorPending = false;
+      outdoorMirrorScanAt = -1;
+    }
+
+    // Preserve outdoor overcast sky reflections on the prologue sedan's wing and rearview mirrors even when
+    // lookdev's indoor garage IBL reasserts scene.environment during Drive Home or Walkout.
+    function syncOutdoorCarMirrors(renderer, targetScene) {
+      if (rigDisposed || !targetScene || !THREE) return;
+      // Ignore depth/override pre-passes where lookdev temporarily clears scene.background while overrideMaterial is active.
+      if (targetScene.overrideMaterial) return;
+      const bg = targetScene.background;
+      const isOutdoorSky = !!(bg && bg.isTexture && bg.mapping === THREE.EquirectangularReflectionMapping);
+      if (!isOutdoorSky) {
+        if (outdoorMirrorRT || outdoorMirrorSwaps.size > 0) clearOutdoorMirrorEnv();
+        return;
+      }
+      if (bg === outdoorMirrorBg && outdoorMirrorRT) {
+        if (outdoorMirrorSwaps.size === 0 || (animElapsed - outdoorMirrorScanAt) >= 0.35) {
+          outdoorMirrorScanAt = animElapsed;
+          applyOutdoorMirrorEnv(targetScene, outdoorMirrorRT.texture);
+        }
+        return;
+      }
+      if (outdoorMirrorPending || !renderer || typeof THREE.PMREMGenerator !== "function") return;
+      outdoorMirrorPending = true;
+      const buildEnv = function () {
+        outdoorMirrorPending = false;
+        if (rigDisposed || targetScene.background !== bg) return;
+        const prevTarget = typeof renderer.getRenderTarget === "function" ? renderer.getRenderTarget() : null;
+        const prevToneMapping = renderer.toneMapping;
+        const prevColorSpace = renderer.outputColorSpace;
+        const prevAutoClear = renderer.autoClear;
+        let pm = null;
+        let u8Tex = null;
+        try {
+          pm = new THREE.PMREMGenerator(renderer);
+          let rt = null;
+          // Convert FloatType equirectangular HDR sky data into an 8-bit sRGB DataTexture so PMREMGenerator
+          // produces crisp hardware-universal cubemap reflections on Vulkan/ANGLE drivers.
+          const img = bg.image;
+          if (img && img.data && img.width > 0 && img.height > 0 &&
+              typeof THREE.DataTexture === "function" && typeof pm.fromEquirectangular === "function") {
+            const src = img.data;
+            const sw = img.width;
+            const sh = img.height;
+            const cw = Math.min(256, sw);
+            const ch = Math.min(128, sh);
+            const u8 = new Uint8Array(cw * ch * 4);
+            const scale = typeof targetScene.backgroundIntensity === "number" ? targetScene.backgroundIntensity * 0.85 : 0.85;
+            for (let y = 0; y < ch; y++) {
+              const sy = Math.min(sh - 1, Math.floor(((y + 0.5) / ch) * sh));
+              for (let x = 0; x < cw; x++) {
+                const sx = Math.min(sw - 1, Math.floor(((x + 0.5) / cw) * sw));
+                const si = (sy * sw + sx) * 4;
+                const di = (y * cw + x) * 4;
+                for (let c = 0; c < 3; c++) {
+                  const lin = Math.max(0, Math.min(1, (src[si + c] || 0) * scale));
+                  const srgb = lin <= 0.0031308 ? lin * 12.92 : 1.055 * Math.pow(lin, 1 / 2.4) - 0.055;
+                  u8[di + c] = Math.round(Math.max(0, Math.min(255, srgb * 255)));
+                }
+                u8[di + 3] = 255;
+              }
+            }
+            u8Tex = new THREE.DataTexture(u8, cw, ch, THREE.RGBAFormat, THREE.UnsignedByteType);
+            u8Tex.mapping = THREE.EquirectangularReflectionMapping;
+            if (THREE.SRGBColorSpace !== undefined) u8Tex.colorSpace = THREE.SRGBColorSpace;
+            u8Tex.minFilter = THREE.LinearFilter;
+            u8Tex.magFilter = THREE.LinearFilter;
+            u8Tex.flipY = !!bg.flipY;
+            u8Tex.needsUpdate = true;
+            rt = pm.fromEquirectangular(u8Tex);
+            u8Tex.dispose();
+            u8Tex = null;
+          } else if (typeof pm.fromEquirectangular === "function") {
+            rt = pm.fromEquirectangular(bg);
+          }
+          pm.dispose();
+          pm = null;
+          if (typeof renderer.setRenderTarget === "function") renderer.setRenderTarget(prevTarget);
+          renderer.toneMapping = prevToneMapping;
+          if (prevColorSpace !== undefined) renderer.outputColorSpace = prevColorSpace;
+          renderer.autoClear = prevAutoClear;
+          if (!rt) return;
+          if (rigDisposed || targetScene.background !== bg) {
+            if (typeof rt.dispose === "function") rt.dispose();
+            return;
+          }
+          if (outdoorMirrorRT && typeof outdoorMirrorRT.dispose === "function") outdoorMirrorRT.dispose();
+          outdoorMirrorRT = rt;
+          outdoorMirrorBg = bg;
+          outdoorMirrorScanAt = animElapsed;
+          applyOutdoorMirrorEnv(targetScene, rt.texture);
+        } catch (_) {
+          if (u8Tex && typeof u8Tex.dispose === "function") u8Tex.dispose();
+          if (pm && typeof pm.dispose === "function") pm.dispose();
+          if (typeof renderer.setRenderTarget === "function") renderer.setRenderTarget(prevTarget);
+          renderer.toneMapping = prevToneMapping;
+          if (prevColorSpace !== undefined) renderer.outputColorSpace = prevColorSpace;
+          renderer.autoClear = prevAutoClear;
+        }
+      };
+      if (typeof setTimeout === "function") setTimeout(buildEnv, 0);
+      else buildEnv();
+    }
+
     let prevSceneBeforeRender = null;
     let sceneHookInstalled = false;
     if (scene && typeof scene === "object") {
@@ -815,6 +1021,7 @@
         const dt = lastRenderMs > 0 ? Math.min(0.1, Math.max(0, (now - lastRenderMs) * 0.001)) : 0;
         lastRenderMs = now;
         update(dt);
+        syncOutdoorCarMirrors(renderer, sc || scene);
       };
     }
 
@@ -832,6 +1039,7 @@
       if (upperWallBounceBench) upperWallBounceBench.intensity = lastMorning ? 0.68 : 0.46;
       if (shelfCornerBounce) shelfCornerBounce.intensity = lastMorning ? 0.78 : 0.56;
       if (shelfBayBounce) shelfBayBounce.intensity = lastMorning ? 0.66 : 0.48;
+      if (underCarFloorBounce) underCarFloorBounce.intensity = lastMorning ? 0.68 : 0.50;
       if (scene) scene.environmentIntensity = ENVIRONMENT[lastMorning ? "dawn" : "night"];
       doorPanelMats.forEach(function (m) {
         if (scene && scene.environment) m.envMap = scene.environment;
@@ -1174,6 +1382,8 @@
     }
 
     function dispose() {
+      rigDisposed = true;
+      clearOutdoorMirrorEnv();
       if (sceneHookInstalled && scene) {
         scene.onBeforeRender = prevSceneBeforeRender;
         sceneHookInstalled = false;
@@ -1252,6 +1462,10 @@
       if (shelfBayBounce) {
         if (shelfBayBounce.target && shelfBayBounce.target.parent) shelfBayBounce.target.parent.remove(shelfBayBounce.target);
         if (shelfBayBounce.parent) shelfBayBounce.parent.remove(shelfBayBounce);
+      }
+      if (underCarFloorBounce) {
+        if (underCarFloorBounce.target && underCarFloorBounce.target.parent) underCarFloorBounce.target.parent.remove(underCarFloorBounce.target);
+        if (underCarFloorBounce.parent) underCarFloorBounce.parent.remove(underCarFloorBounce);
       }
       shellBake.dispose();
       propsBake.dispose();
@@ -3604,9 +3818,9 @@
           const own = cloneForGarageCar(m);
           if (own.envMap !== tex) { own.envMap = tex; own.needsUpdate = true; }
           if (/^gw_car_mirror_glass$/i.test(own.name || "")) {
-            own.metalness = 0.96;
-            own.roughness = 0.04;
-            own.envMapIntensity = 2.2;
+            own.metalness = 0.98;
+            own.roughness = 0.025;
+            own.envMapIntensity = 2.4;
             if (typeof own.emissiveIntensity === "number") own.emissiveIntensity = 0.0;
             own.needsUpdate = true;
           }

@@ -424,8 +424,8 @@ def _front_uv(bm, tile):
 
 def build_materials():
     m = {}
-    m["paint"] = gw.pbr_material("_car_paint_placeholder", base=(0.020, 0.072, 0.050))  # replaced by car_paint's bake
-    m["paint_inner"] = gw.pbr_material("gw_car_paint_inner", base=(0.022, 0.070, 0.050), roughness=0.5, metallic=0.4)
+    m["paint"] = gw.pbr_material("_car_paint_placeholder", base=(0.012, 0.048, 0.029))  # replaced by car_paint's bake
+    m["paint_inner"] = gw.pbr_material("gw_car_paint_inner", base=(0.013, 0.048, 0.030), roughness=0.48, metallic=0.45)
     m["paint_inner_vc"] = gw.pbr_material("gw_car_paint_inner_dirty", base=(1, 1, 1), roughness=0.52, metallic=0.38,
                                           vertex_color=True, double_sided=True)
     m["paint_inner_vc_2s"] = gw.pbr_material("gw_car_paint_inner_dirty_2s", base=(1, 1, 1), roughness=0.55, metallic=0.35,
@@ -441,7 +441,7 @@ def build_materials():
                                 roughness=0.62)
     m["trim_skin"] = gw.pbr_material("gw_car_trim_black_skin", normal=_grain_normal(256, 75, 19, 0.00035),
                                      base=(0.016, 0.016, 0.018), roughness=0.52)
-    m["jamb"] = gw.pbr_material("gw_car_door_jamb", base=(0.022, 0.070, 0.050), roughness=0.5, metallic=0.4, double_sided=True)
+    m["jamb"] = gw.pbr_material("gw_car_door_jamb", base=(0.013, 0.048, 0.030), roughness=0.48, metallic=0.45, double_sided=True)
     m["rubber_2s"] = gw.pbr_material("gw_car_weatherstrip", base=(0.013, 0.013, 0.015), roughness=0.78, double_sided=True)
     m["rubber"] = gw.pbr_material("gw_car_rubber_seal", base=(0.014, 0.014, 0.016), roughness=0.82)
     # Fluted clear automotive headlamp lens and beveled SAE amber corner marker lens (gentle broad flutes prevent Nyquist moire)
@@ -474,9 +474,9 @@ def build_materials():
     m["bulb"] = gw.pbr_material("gw_car_bulb_glass", base=(0.95, 0.95, 0.9), roughness=0.05, transmission=0.9)
     m["chrome"] = gw.pbr_material("gw_car_chrome", base=(0.90, 0.90, 0.92), roughness=0.10, metallic=1.0)
     m["exhaust_tip"] = gw.pbr_material("gw_car_exhaust_tip", base=(0.78, 0.75, 0.71), roughness=0.22, metallic=0.94)
-    # Optically pure silvered automotive mirror glass: cool silver-chrome reflectance with zero painted road/sky
-    # sticker and zero fake emission, so it reflects the real garage room probe indoors and the Michigan sky outdoors.
-    m["mirror"] = gw.pbr_material("gw_car_mirror_glass", base=(0.84, 0.89, 0.94), roughness=0.04, metallic=0.96)
+    # Optically pure silvered automotive mirror glass: crisp high-metalness cool silver-chrome reflectance with zero
+    # painted road/sky sticker and zero fake emission, reflecting the real Michigan sky outdoors and garage probe indoors.
+    m["mirror"] = gw.pbr_material("gw_car_mirror_glass", base=(0.88, 0.92, 0.96), roughness=0.025, metallic=0.98)
     m["coolant_weep"] = gw.pbr_material("gw_eng_coolant_weep_crust", normal=_coolant_weep_normal(),
                                         base=(0.56, 0.64, 0.48), roughness=0.93, metallic=0.0, normal_strength=1.2)
     m["coolant_weep_wet"] = gw.pbr_material("gw_eng_coolant_weep_wet", normal=_coolant_weep_normal(),
@@ -720,7 +720,7 @@ def build_windshield_grime(bm, push, shrink, root):
     gw.obj_from_bm("car_glass_windshield_grime", bm, [mat], parent=root, smooth_angle=60.0, recalc=False)
 
 
-PAINT_BASE = np.array([0.020, 0.072, 0.050])  # linear; dark green metallic
+PAINT_BASE = np.array([0.012, 0.048, 0.029])  # linear; deep dark forest-emerald metallic parity with car_paint.py
 PRIMER = np.array([0.105, 0.105, 0.100])  # linear; gray primer
 
 
@@ -1183,7 +1183,8 @@ def build_mirror(mats, parent, side):
     # with generous clearance in front of the recessed dark cup (-0.725) and behind the bezel lip (-0.686).
     gl = gw.new_bm()
     uvl = gl.loops.layers.uv.verify()
-    aim_rot = car_interior.rot_y(-sx * 10.0) @ car_interior.rot_x(-9.0)
+    # Aimed so the driver eye catches bright overcast Michigan sky across the upper two-thirds and road/treeline horizon below
+    aim_rot = car_interior.rot_y(-sx * 10.5) @ car_interior.rot_x(-7.6)
     center_g = Vector((cx, cy, -0.698))
     hw_m, hh_m = 0.062, 0.0315
     nx_m, ny_m = 10, 6
@@ -1206,9 +1207,9 @@ def build_mirror(mats, parent, side):
                 ly_c = ly
             out_m = max(0.0, (lx / hw_m) * sx)
             ly_t = ly_c * (1.0 - 0.13 * out_m) + 0.0025 * out_m
-            # True subtle automotive micro-convexity (0.6 mm crown) for natural scene-probe reflection
+            # True subtle automotive convex crown (1.1 mm) sweeping smoothly across sky and horizon treeline
             rn2 = (lx / hw_m) ** 2 + (ly_c / hh_m) ** 2
-            lz = 0.0006 * max(0.0, 1.0 - 0.45 * rn2) + 0.005 * (out_m ** 1.4)
+            lz = 0.0011 * max(0.0, 1.0 - 0.55 * rn2) + 0.005 * (out_m ** 1.4)
             w_pt = center_g + aim_rot @ Vector((lx, ly_t, lz))
             row.append((gl.verts.new(V(tuple(w_pt))), u_t, v_t))
         grid_v.append(row)
@@ -1608,7 +1609,7 @@ def build_wheels(mats, root):
             v_ordered = v_ordered[::-1]
 
         tb = gw.new_bm()
-        segs_t = 72
+        segs_t = 128
         gw.bm_lathe(tb, (0, 0, 0), (1, 0, 0), prof, segs=segs_t, uv_scale=1.0)
         # Tag each lathed vertex with its exact profile v coordinate before flattening contact patch
         v_layer = tb.verts.layers.float.new("prof_v")
@@ -1616,29 +1617,36 @@ def build_wheels(mats, root):
         for idx_v, vert in enumerate(all_verts):
             ring_i = min(len(v_ordered) - 1, idx_v // segs_t)
             vert[v_layer] = v_ordered[ring_i]
-        # Physically weighted radial tire contact patch: squash BOTH tread ribs AND rain-groove bottoms uniformly
-        # onto the floor (z = -y - 0.0018, zero hover gap and zero jagged rain-groove arch gaps along the front edge),
-        # with a subtle realistic lower-sidewall load bulge right above the footprint.
+        # C1-continuous weighted radial tire contact patch: smoothly blends both tread ribs and recessed rain grooves
+        # tangent to the concrete floor (z_floor = -y - 0.0018, zero hover gap, zero polygonal flat-step kink, and
+        # zero scalloped rain-groove notches along the bottom contact line), with a gentle smooth sidewall bulge.
         z_floor = -y - 0.0018
+        h_fillet = 0.030
         for v in tb.verts:
-            if v.co.z < -y + 0.035:
-                # Angle-based squash across the full bottom footprint (abs(v.co.y) <= 0.088 m) so groove recesses
-                # never arch above the ground next to flattened ribs.
-                fy = abs(v.co.y)
-                if fy <= 0.074 and v.co.z < -y + 0.016:
-                    v.co.z = z_floor
-                elif v.co.z < -y + 0.018:
-                    # Smooth progressive deflection shoulder into the flat contact footprint
-                    t_sq = max(0.0, min(1.0, ((-y + 0.018) - v.co.z) / 0.018))
-                    t_y = max(0.0, min(1.0, (0.115 - fy) / 0.045))
-                    blend = (t_sq * t_sq) * (t_y * t_y * (3.0 - 2.0 * t_y))
-                    v.co.z = v.co.z * (1.0 - blend) + z_floor * blend
-                # Subtle weighted lower-sidewall outward bulge right above the grounded contact patch
-                if v.co.z < -y + 0.032 and abs(v.co.x) > hw * 0.72:
-                    t_b = max(0.0, 1.0 - (v.co.z - z_floor) / 0.034) * max(0.0, 1.0 - fy / 0.13)
-                    v.co.x += math.copysign(0.0022 * t_b, v.co.x)
-            if v.co.z < z_floor:
+            # Inside the bottom contact footprint, smoothly lift recessed rain-groove bottoms onto the outer tread
+            # radius before applying the C1 floor fillet so grooves never leave small arched notches on the floor.
+            if v.co.z < -y + 0.038 and abs(v.co.x) < hw - 0.016:
+                r_cur = math.hypot(v.co.y, v.co.z)
+                if r_cur > R - 0.008 and r_cur < R - 0.0005:
+                    tg = max(0.0, min(1.0, ((-y + 0.038) - v.co.z) / 0.032))
+                    tg_s = tg * tg * (3.0 - 2.0 * tg)
+                    scale_r = (r_cur * (1.0 - tg_s) + R * tg_s) / max(1e-6, r_cur)
+                    v.co.y *= scale_r
+                    v.co.z *= scale_r
+            dz = v.co.z - z_floor
+            if dz <= 0.0:
                 v.co.z = z_floor
+            elif dz < h_fillet:
+                t = dz / h_fillet
+                # Hermite C1 fillet: p(0)=0, p'(0)=0, p(1)=1, p'(1)=1 so the arc meets the floor seamlessly
+                v.co.z = z_floor + h_fillet * (t * t * (2.0 - t))
+            if v.co.z < -y + 0.036 and abs(v.co.x) > hw * 0.72:
+                fy = abs(v.co.y)
+                tz = max(0.0, min(1.0, 1.0 - (v.co.z - z_floor) / 0.036))
+                ty = max(0.0, min(1.0, 1.0 - fy / 0.145))
+                tz_s = tz * tz * (3.0 - 2.0 * tz)
+                ty_s = ty * ty * (3.0 - 2.0 * ty)
+                v.co.x += math.copysign(0.0018 * tz_s * ty_s, v.co.x)
         uvl = tb.loops.layers.uv.verify()
         for f in tb.faces:
             angs = [math.atan2(lp.vert.co.z, -lp.vert.co.y) for lp in f.loops]
@@ -1796,7 +1804,8 @@ def build_wheelhouses(mats, root):
 
 def build_underbody(mats, root):
     bm = gw.new_bm()
-    gw.bm_box(bm, (0, 0.195, 0.10), (1.42, 0.018, 3.70))
+    # Cabin floorpan begins behind the engine firewall (z = -0.96 .. +1.95) so the under-engine cavity stays open
+    gw.bm_box(bm, (0, 0.195, 0.495), (1.42, 0.018, 2.91))
     gw.bm_box(bm, (0, 0.21, cf.REAR_AXLE_Z), (1.10, 0.09, 0.10), bevel=0.01)
     gw.obj_from_bm("car_underbody", bm, [mats["under"]], parent=root)
     ex = gw.new_bm()
@@ -1826,18 +1835,55 @@ def build_underbody(mats, root):
             dy_rel = v.co.z - 0.208
             v.co.y -= dy_rel * 0.22 * t_cut
     gw.obj_from_bm("car_exhaust_tip", tip, [mats["exhaust_tip"], mats["gap"]], parent=root, smooth_angle=45.0)
-    # Seen from a crouch: the front subframe crossmember with its lower control arms, the fuel tank and its strap
+    # Seen from a crouch: sculpted front subframe crossmember, stamped lower control arms (LCAs), anti-roll sway bar
+    # with rubber D-bushing brackets and vertical sway-bar end-links, plus the rear fuel tank and its mounting strap.
+    # All vertices stay strictly below cabin FLOOR_Y (0.270 m).
     sf = gw.new_bm()
     fz = cf.FRONT_AXLE_Z
-    gw.bm_box(sf, (0, 0.215, fz + 0.12), (1.06, 0.07, 0.11), bevel=0.012)
+    # Main stamped-steel front subframe crossmember + bolted stiffening bosses
+    gw.bm_box(sf, (0, 0.198, fz + 0.13), (1.04, 0.056, 0.105), bevel=0.012, mat=0)
+    gw.bm_box(sf, (0, 0.168, fz + 0.13), (0.92, 0.010, 0.070), bevel=0.003, mat=0)
+    for sx_b in (-0.42, -0.22, 0.22, 0.42):
+        gw.bm_cyl(sf, (sx_b, 0.156, fz + 0.13), (sx_b, 0.168, fz + 0.13), 0.011, mat=2, segs=6)
     for s in (-1, 1):
-        gw.bm_box(sf, (s * 0.42, 0.22, fz - 0.10), (0.08, 0.06, 0.55), bevel=0.01)
-        gw.bm_tube(sf, [(s * 0.50, 0.215, fz + 0.12), (s * 0.66, 0.245, fz + 0.02), (s * 0.70, 0.25, fz)], 0.018, segs=10)
-        gw.bm_tube(sf, [(s * 0.50, 0.215, fz - 0.14), (s * 0.66, 0.245, fz - 0.03), (s * 0.70, 0.25, fz)], 0.016, segs=10)
+        # Longitudinal subframe side rails running forward toward the radiator support
+        gw.bm_box(sf, (s * 0.43, 0.198, fz - 0.12), (0.072, 0.052, 0.56), bevel=0.010, mat=0)
+        gw.bm_cyl(sf, (s * 0.43, 0.162, fz - 0.36), (s * 0.43, 0.174, fz - 0.36), 0.012, mat=2, segs=6)
+        # Sculpted A-frame lower control arm (front & rear forged wishbone legs + gusseted web + ball-joint knuckle)
+        gw.bm_tube(sf, [(s * 0.44, 0.184, fz + 0.12), (s * 0.56, 0.196, fz + 0.05), (s * 0.67, 0.214, fz)], 0.019, mat=0, segs=12)
+        gw.bm_tube(sf, [(s * 0.44, 0.184, fz - 0.14), (s * 0.56, 0.196, fz - 0.06), (s * 0.67, 0.214, fz)], 0.017, mat=0, segs=12)
+        gw.bm_box(sf, (s * 0.555, 0.198, fz - 0.005), (0.135, 0.014, 0.115), bevel=0.004, mat=0)
+        # Cylindrical pivot bushing barrels at subframe mounts & forged lower ball joint + rubber dust boot
+        gw.bm_cyl(sf, (s * 0.44, 0.184, fz - 0.175), (s * 0.44, 0.184, fz - 0.105), 0.022, mat=1, segs=14)
+        gw.bm_cyl(sf, (s * 0.44, 0.184, fz + 0.088), (s * 0.44, 0.184, fz + 0.152), 0.022, mat=1, segs=14)
+        gw.bm_cyl(sf, (s * 0.675, 0.198, fz), (s * 0.675, 0.228, fz), 0.020, mat=2, segs=14)
+        gw.bm_cyl(sf, (s * 0.675, 0.226, fz), (s * 0.675, 0.244, fz), 0.018, mat=1, segs=14, radius2=0.012)
+        # Sway-bar D-bushing clamp bracket under each subframe rail + vertical articulated sway-bar end-link
+        gw.bm_box(sf, (s * 0.43, 0.162, fz - 0.22), (0.036, 0.028, 0.044), bevel=0.004, mat=2)
+        gw.bm_cyl(sf, (s * 0.43, 0.156, fz - 0.22), (s * 0.43, 0.170, fz - 0.22), 0.014, mat=1, segs=12)
+        # Articulated vertical sway-bar end-link (zinc rod + rubber bushing washers + hex end nuts) tying sway bar to LCA
+        el_x, el_z = s * 0.565, fz - 0.095
+        gw.bm_cyl(sf, (el_x, 0.156, el_z), (el_x, 0.214, el_z), 0.0065, mat=2, segs=10)
+        for by_w in (0.160, 0.174, 0.196, 0.210):
+            gw.bm_cyl(sf, (el_x, by_w - 0.004, el_z), (el_x, by_w + 0.004, el_z), 0.013, mat=1, segs=12)
+        gw.bm_cyl(sf, (el_x, 0.148, el_z), (el_x, 0.156, el_z), 0.0085, mat=2, segs=6)
+    # Transverse front anti-roll / sway bar (22 mm powder-coated spring steel) clearly silhouetted in front of the crossmember
+    sway_pts = [
+        (-0.565, 0.166, fz - 0.095),
+        (-0.545, 0.160, fz - 0.175),
+        (-0.460, 0.156, fz - 0.220),
+        (-0.220, 0.156, fz - 0.225),
+        (0.0, 0.156, fz - 0.225),
+        (0.220, 0.156, fz - 0.225),
+        (0.460, 0.156, fz - 0.220),
+        (0.545, 0.160, fz - 0.175),
+        (0.565, 0.166, fz - 0.095),
+    ]
+    gw.bm_tube(sf, sway_pts, 0.011, mat=0, segs=12)
     # Keep fuel tank cleanly recessed beneath the rear seat pan (below cabin FLOOR_Y = 0.27) so nothing pokes through carpet
-    gw.bm_box(sf, (0.05, 0.205, cf.REAR_AXLE_Z - 0.30), (0.86, 0.092, 0.42), bevel=0.025, segs=2)
-    gw.bm_box(sf, (0.05, 0.156, cf.REAR_AXLE_Z - 0.30), (0.90, 0.004, 0.04))
-    gw.obj_from_bm("car_subframe", sf, [mats["steel"]], parent=root, smooth_angle=50.0)
+    gw.bm_box(sf, (0.05, 0.205, cf.REAR_AXLE_Z - 0.30), (0.86, 0.092, 0.42), bevel=0.025, segs=2, mat=0)
+    gw.bm_box(sf, (0.05, 0.156, cf.REAR_AXLE_Z - 0.30), (0.90, 0.004, 0.04), mat=2)
+    gw.obj_from_bm("car_subframe", sf, [mats["steel"], mats["rubber"], mats["exhaust_tip"]], parent=root, smooth_angle=50.0)
 
     # Contact shadow on the floor: soft under the body, dark where the tires meet the floor
     w, h = 128, 304

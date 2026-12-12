@@ -28,7 +28,7 @@ import car_frame as F  # noqa: E402
 import gw_common as gw  # noqa: E402
 
 ENGINE_NODES = [
-    "car_engine_bay", "splash_shield", "radiator", "radiator_cap", "radiator_drain_cock", "upper_radiator_hose",
+    "car_engine_bay", "splash_shield", "car_oil_pan", "radiator", "radiator_cap", "radiator_drain_cock", "upper_radiator_hose",
     "lower_radiator_hose", "stock_valve", "stock_valve_hose_inlet", "stock_valve_hose_bypass", "stock_valve_hose_radiator",
     "stock_valve_clamp_0", "stock_valve_clamp_1", "stock_valve_clamp_2",
     "stock_valve_clamp_screw_0", "stock_valve_clamp_screw_1", "stock_valve_clamp_screw_2",
@@ -169,9 +169,9 @@ def _stripes_h(size, cells, depth, axis=0):
 
 def build_materials():
     m = {}
-    # Bay sheet metal is body color on a 1990s car (body green, linear 0.020, 0.072, 0.050)
-    m["paint"] = _grimy("gw_eng_body_paint", (0.155, 0.298, 0.248), 0.50, seed=3, grime=0.38, grain=0.0002, grain_cells=200,
-                        grime_srgb=(0.11, 0.12, 0.09))
+    # Bay sheet metal matches the deep dark forest-emerald exterior clearcoat (car_paint PAINT_BASE linear 0.012, 0.048, 0.029)
+    m["paint"] = _grimy("gw_eng_body_paint", (0.112, 0.218, 0.166), 0.46, seed=3, grime=0.38, grain=0.0002, grain_cells=200,
+                        grime_srgb=(0.078, 0.088, 0.066))
     m["black_paint"] = _grimy("gw_eng_black_paint", (0.035, 0.035, 0.038), 0.42, seed=4, grime=0.3, grain=0.0003, headroom=4.0)
     m["black_pp"] = _grimy("gw_eng_black_plastic", (0.045, 0.045, 0.048), 0.62, seed=5, grime=0.25, grain=0.0006, grain_cells=260,
                            grime_srgb=(0.16, 0.14, 0.12), headroom=4.0)
@@ -513,11 +513,13 @@ def build_structure(mats, parent):
     for k in range(2):
         tube(g, "steel", [(p[0], p[1] - 0.008 * k, p[2] + 0.006 * k) for p in pts], 0.0024, segs=6)
     obj = g.done("car_bay_structure", parent)
-    # Splash shield under the engine: molded black polypropylene pan with stamped ribs and a real factory service
-    # cutout framing the radiator drain petcock at (rx = 0.482, z = -1.99)
+    # Front under-bumper splash apron under the radiator core support: molded black polypropylene pan with stamped ribs
+    # and a factory service cutout framing the radiator drain petcock at (rx = 0.482, z = -1.99). Stops at z = -1.66
+    # like a real 1995 compact sedan so the ribbed aluminum oil pan, drain plug, exhaust downpipe, and lower suspension
+    # remain exposed and serviceable from underneath.
     s = Group(mats)
     us = list(np.linspace(-0.60, 0.60, 56))
-    vs = list(np.linspace(-2.015, -1.10, 42))
+    vs = list(np.linspace(-2.015, -1.66, 22))
     faces_sh = gw.bm_sheet(
         s.bm, (0, 0.196, 0), (1, 0, 0), (0, 0, 1), us, vs,
         lambda u, v: 0.006 * (1 if (abs((u * 6) % 1 - 0.5) < 0.06) else 0) + 0.02 * max(0.0, abs(u) - 0.5) * 8,
@@ -574,7 +576,39 @@ def build_engine(mats, parent):
         lathe(g, "alu", (x, 0.632, -1.540), (0, 0, -1), [(0.016, 0.0), (0.012, 0.003), (0.010, 0.006), (0.0, 0.006)], segs=20)
         cyl(g, "steel", (x, 0.632, -1.546), (x, 0.632, -1.556), 0.0045, segs=6)
     box(g, "alu", (-0.01, 0.612, -1.5405), (0.54, 0.0016, 0.002), bevel=0.0006, segs=1)  # head parting line
-    box(g, "alu", (-0.01, 0.19, -1.40), (0.50, 0.04, 0.24), bevel=0.01)
+    # Ribbed cast-aluminum oil pan & lower transaxle sump built as dedicated under-car mechanical hero node (car_oil_pan)
+    pan = Group(mats)
+    # Bolted upper perimeter oil-pan mounting flange meeting the iron block skirt at y = 0.218
+    box(pan, "alu", (-0.01, 0.214, -1.405), (0.555, 0.014, 0.285), bevel=0.003, segs=2)
+    for bx in np.linspace(-0.26, 0.24, 6):
+        hexbolt(pan, "steel", (bx, 0.205, -1.540), (0, -1, 0), af=0.010, h=0.006)
+        hexbolt(pan, "steel", (bx, 0.205, -1.270), (0, -1, 0), af=0.010, h=0.006)
+    # Stepped cast-aluminum main sump body tapering down cleanly below front valance for under-car readability
+    box(pan, "alu", (-0.01, 0.184, -1.408), (0.505, 0.052, 0.256), bevel=0.014, segs=3)
+    box(pan, "alu", (-0.02, 0.151, -1.418), (0.455, 0.030, 0.228), bevel=0.010, segs=3)
+    # 8 crisp longitudinal cast-aluminum cooling fins under the oil pan sump floor (catching floor-bounce light!)
+    for rx in np.linspace(-0.215, 0.175, 8):
+        box(pan, "alu", (rx, 0.133, -1.418), (0.010, 0.013, 0.218), bevel=0.0025, segs=2)
+    # Transverse structural stiffening boss webs tying the sump side walls to the mounting flange
+    for rx in (-0.21, -0.07, 0.07, 0.20):
+        box(pan, "alu", (rx, 0.178, -1.535), (0.011, 0.058, 0.012), bevel=0.002, segs=1)
+    # Cast angled drain-plug boss on front-left lower corner + copper crush washer + 17 mm machined zinc hex drain plug
+    dp_c = (-0.155, 0.147, -1.532)
+    dp_ax = (0.0, -0.26, -0.966)
+    lathe(pan, "alu", dp_c, dp_ax, [(0.0, 0.0), (0.022, 0.0), (0.019, 0.014), (0.016, 0.018), (0.0, 0.018)], segs=24)
+    # Copper crush washer seated flush against the machined boss face
+    lathe(pan, "copper", tuple(Vector(dp_c) + Vector(dp_ax) * 0.018), dp_ax,
+          [(0.010, 0.0), (0.0155, 0.0), (0.0155, 0.0024), (0.010, 0.0024)], segs=24)
+    # 17 mm hex flange drain plug protruding forward-downward toward the under-car camera
+    hexbolt(pan, "steel", tuple(Vector(dp_c) + Vector(dp_ax) * 0.030), dp_ax, af=0.018, h=0.010, washer=True)
+    # Lower cast-aluminum transaxle bellhousing sump & diagonal cooling ribs on driver side above coolant drip
+    box(pan, "alu", (-0.42, 0.178, -1.385), (0.255, 0.068, 0.235), bevel=0.018, segs=3)
+    for rx in (-0.50, -0.44, -0.38, -0.32):
+        box(pan, "alu", (rx, 0.142, -1.390), (0.009, 0.011, 0.195), bevel=0.002, segs=1)
+    for bx in (-0.50, -0.35):
+        hexbolt(pan, "steel", (bx, 0.140, -1.495), (0, -0.35, -0.937), af=0.012, h=0.007)
+    pan.done("car_oil_pan", parent, smooth_angle=38.0)
+
     box(g, "alu", (-0.47, 0.37, -1.34), (0.34, 0.33, 0.30), bevel=0.06, segs=3)
     lathe(g, "alu", (-0.62, 0.30, -1.31), (1, 0, 0), [(0.0, 0.0), (0.09, 0.0), (0.11, 0.05), (0.10, 0.12), (0.0, 0.12)], segs=32)
     # Valve cover: sand-cast ribbed aluminum casting with center coil channel, perimeter bolt bosses,
@@ -639,14 +673,44 @@ def build_engine(mats, parent):
     loop = ring_pts((-0.06, 0.766, -1.606), (0, 0.92, 0.39), 0.019, n=24)
     tube(g, "yellow", loop, 0.0035, segs=8)
     cyl(g, "yellow", (-0.06, 0.752, -1.612), (-0.06, 0.764, -1.612), 0.007, segs=12)
-    # Exhaust heat shield (embossed aluminized steel) and the downpipe flange below it
+    # Exhaust heat shield (embossed aluminized steel), 3-bolt collector flange, curved aluminized downpipe,
+    # braided stainless flex coupling, and curved lower under-car downpipe heat shield
     us = list(np.linspace(-0.24, 0.10, 70))
     vs = list(np.linspace(0.40, 0.64, 48))
     hs = lambda u, v: 0.0012 * (math.sin(u * 420) * math.sin(v * 420)) + 0.01 * math.sin((v - 0.40) / 0.24 * math.pi)
     gw.bm_sheet(g.bm, (0, 0, -1.585), (1, 0, 0), (0, 1, 0), us, vs, hs, mat=g.i("shield"), uv_scale=4.0, flip=True)
     for x, y in ((-0.22, 0.62), (0.08, 0.62), (-0.08, 0.42)):
         hexbolt(g, "steel", (x, y, -1.60), (0, 0, -1), af=0.010, h=0.006)
-    cyl(g, "iron", (-0.08, 0.38, -1.60), (-0.06, 0.22, -1.66), 0.028, segs=16)
+    # Curved aluminized-steel exhaust downpipe sweeping from the manifold under the front oil pan to the center tunnel
+    dp_pts = spline([
+        (-0.08, 0.40, -1.595),
+        (-0.07, 0.28, -1.628),
+        (-0.04, 0.172, -1.622),
+        (0.01, 0.140, -1.560),
+        (0.055, 0.138, -1.390),
+        (0.060, 0.148, -1.160),
+        (0.052, 0.184, -0.820),
+    ], per_m=120, min_n=6)
+    tube(g, "shield", dp_pts, 0.0255, segs=18)
+    # Cast collector flange & twin spring-loaded flange bolts at the upper downpipe joint
+    lathe(g, "iron", (-0.072, 0.32, -1.616), (0.0, 0.96, 0.28),
+          [(0.026, 0.0), (0.048, 0.0), (0.048, 0.011), (0.026, 0.011)], segs=18)
+    # Braided stainless steel exhaust flex-pipe section visible beneath the oil pan with welded end collars
+    flex_pts = spline([(0.048, 0.138, -1.455), (0.058, 0.138, -1.370), (0.060, 0.141, -1.285)], per_m=100, min_n=6)
+    tube(g, "braid", flex_pts, 0.0325, segs=18, uv=12.0)
+    for fz in (-1.458, -1.282):
+        cyl(g, "stainless", (0.054, 0.139, fz - 0.012), (0.054, 0.139, fz + 0.012), 0.0335, segs=18)
+    # Curved embossed aluminized-steel lower exhaust heat shield tucked snugly around the downpipe bend (no hanging lip)
+    hs_pts = spline([
+        (-0.068, 0.255, -1.628),
+        (-0.044, 0.175, -1.622),
+        (0.005, 0.145, -1.568),
+        (0.042, 0.142, -1.495),
+    ], per_m=120, min_n=6)
+    tube(g, "shield", hs_pts, 0.0305, segs=18)
+    # Dual stainless band clamps securing the lower heat shield sleeve to the downpipe bend
+    for cf_p, cf_t in (((-0.056, 0.214, -1.626), (0.28, -0.95, 0.10)), ((0.022, 0.143, -1.535), (0.48, -0.08, 0.87))):
+        band(g, "stainless", cf_p, cf_t, 0.0310, 0.011, 0.0018, n=20)
     # Intake: four runners from the head's rear to a plenum, throttle body on its right end
     for x in cyl_x:
         tube(g, "alu", spline([(x, 0.64, -1.27), (x, 0.70, -1.22), (x, 0.70, -1.16), (x, 0.66, -1.12)]), 0.021, segs=14)
@@ -1683,9 +1747,18 @@ def bake_vertex_colors(root, max_dist=0.14):
         x, y, z = P[:, 0], P[:, 1], P[:, 2]
         n1, n2 = _noise3(P, 18.0), _noise3(P + 3.1, 60.0)
         shade = 0.22 + 0.78 * np.clip(ao, 0, 1) ** 1.5
+        # Keep sculpted under-car cast aluminum (oil pan ribs, drain plug, exhaust bend) readable under concrete floor bounce
+        if o.name == "car_oil_pan":
+            shade = np.maximum(shade, 0.52)
         # oil film: lower block, pan and transaxle; around the filler cap; a gasket seep under the valve cover
-        lower = ((x > -0.64) & (x < 0.30) & (y > 0.15) & (y < 0.52) & (z > -1.58) & (z < -1.16)).astype(np.float32)
+        lower = ((x > -0.64) & (x < 0.30) & (y > 0.18) & (y < 0.52) & (z > -1.58) & (z < -1.16)).astype(np.float32)
         oil = lower * (0.35 + 0.45 * n1) * np.clip((0.52 - y) / 0.2, 0.3, 1.0)
+        # Localized oil-seep weathering around the oil pan drain plug boss and trailing along rear cooling fin valleys
+        if o.name == "car_oil_pan":
+            d_plug = np.hypot(x + 0.155, (z + 1.532) * 0.75)
+            plug_seep = np.clip(1.0 - (d_plug - 0.024) / 0.095, 0, 1) * (y < 0.195) * (0.55 + 0.35 * n2)
+            fin_groove = np.clip((y - 0.134) / 0.012, 0, 1) * (y < 0.155) * (0.20 + 0.25 * n1)
+            oil = np.maximum(plug_seep, fin_groove)
         d_cap = np.hypot(x - 0.13, z + 1.315)
         oil = np.maximum(oil, np.clip(1.0 - (d_cap - 0.032) / 0.058, 0, 1) * (y > 0.70) * (0.62 + 0.35 * n2))
         # Darkened oil-film patina rings around each valve cover perimeter fastener boss, PCV grommet, and coil base
@@ -1712,6 +1785,8 @@ def bake_vertex_colors(root, max_dist=0.14):
         bd = np.maximum(bd, (x > 0.50) * np.clip(1.0 - np.hypot(y - 0.50, z + 1.42) / 0.25, 0, 1) * 0.6)
         # road grime low down, and the dark gap between the radiator and the fan
         road = np.clip((0.34 - y) / 0.14, 0, 1) * (0.5 + 0.5 * n1)
+        if o.name == "car_oil_pan":
+            road *= 0.28
         gap = ((z > -1.88) & (z < -1.74) & (y < 0.66)).astype(np.float32) * 0.5
         # dust on surfaces that face up, more where sheltered from hands (the far corners) and less on the valve
         up = np.clip((N[:, 1] - 0.45) / 0.45, 0, 1)

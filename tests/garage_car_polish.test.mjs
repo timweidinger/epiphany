@@ -285,3 +285,53 @@ test("open hood exterior preserves glossy clearcoat and stamped longitudinal pow
   assert.doesNotMatch(lightingSrc, /material\.clearcoat \*= 1\.0 - 0\.88 \* paintUp/, "must not strip 88% of open-hood clearcoat");
   assert.doesNotMatch(lightingSrc, /\u2014/, "zero em dashes in garage_lighting.js");
 });
+
+test("wing mirror uses silvered metallic glass, under-car exposes ribbed oil pan/drain plug/sway bar, tires are smooth, and inner bay matches forest-emerald paint", () => {
+  const { gltf, nodeByName, matByName } = parseCarGlb();
+
+  // 1. Exterior driver wing mirror glass stays crisp silvered metallic glass (metalness >= 0.96, roughness <= 0.04)
+  const mirrorMat = matByName.get("gw_car_mirror_glass");
+  assert.ok(mirrorMat, "gw_car_mirror_glass material must exist");
+  assert.ok((mirrorMat.pbrMetallicRoughness.metallicFactor ?? 0) >= 0.96, "wing mirror glass must have metalness >= 0.96");
+  assert.ok((mirrorMat.pbrMetallicRoughness.roughnessFactor ?? 1) <= 0.04, "wing mirror glass must have roughness <= 0.04");
+  const mc = mirrorMat.pbrMetallicRoughness.baseColorFactor;
+  assert.ok(mc[2] >= mc[1] && mc[1] >= mc[0] && mc[0] >= 0.84, `wing mirror must carry bright cool silver tint, got ${JSON.stringify(mc)}`);
+
+  // 2. Sculpted ribbed cast-aluminum oil pan with hex drain plug sits cleanly exposed under the engine
+  const oilPan = nodeByName.get("car_oil_pan");
+  assert.ok(oilPan, "car_oil_pan node must exist");
+  assert.ok(meshVertexCount(gltf, oilPan) >= 1200, "car_oil_pan must include sculpted cooling ribs, flange bolts, and drain plug boss");
+  const opBounds = meshBoundsLocal(gltf, oilPan);
+  assert.ok(opBounds.min[1] <= 0.145 && opBounds.min[1] >= 0.115,
+    `car_oil_pan lower ribs (${opBounds.min[1].toFixed(3)} m) must hang cleanly visible under the front bumper`);
+
+  // Splash apron stops ahead of the oil pan and cabin floorpan starts behind firewall so under-engine cavity is open
+  const splash = nodeByName.get("splash_shield");
+  const underbody = nodeByName.get("car_underbody");
+  assert.ok(splash && underbody, "splash_shield and car_underbody must exist");
+  assert.ok(meshBoundsLocal(gltf, splash).max[2] <= -1.62, "front splash apron must stop ahead of oil pan sump");
+  assert.ok(meshBoundsLocal(gltf, underbody).min[2] >= -1.00, "cabin underbody floorpan must start behind firewall");
+
+  // Front subframe includes sculpted lower control arms and transverse sway bar + end-links below cabin FLOOR_Y
+  const subframe = nodeByName.get("car_subframe");
+  assert.ok(subframe && meshVertexCount(gltf, subframe) >= 1800, "car_subframe must include lower control arms, sway bar, and end-links");
+  assert.ok(meshBoundsLocal(gltf, subframe).max[1] < 0.270, "car_subframe must stay strictly below cabin FLOOR_Y");
+
+  // 3. Front tires use high-segment circumference (segs_t >= 128) with C1-smooth contact patch
+  for (const tag of ["fl", "fr"]) {
+    const tire = nodeByName.get(`car_tire_${tag}`);
+    assert.ok(tire && meshVertexCount(gltf, tire) >= 3400, `car_tire_${tag} must use smooth high-segment circumference`);
+  }
+
+  // 4. Engine-bay inner fender paint and hood inner paint match the deepened forest-emerald exterior clearcoat
+  const engineSrc = fs.readFileSync(path.join(ROOT, "tools", "blender", "car_engine.py"), "utf8");
+  const engPaintMatch = engineSrc.match(/"gw_eng_body_paint",\s*\(\s*([\d.]+),\s*([\d.]+),\s*([\d.]+)\s*\)/);
+  assert.ok(engPaintMatch, "car_engine.py must define gw_eng_body_paint base sRGB");
+  const [er, eg, eb] = [Number(engPaintMatch[1]), Number(engPaintMatch[2]), Number(engPaintMatch[3])];
+  assert.ok(eg <= 0.25 && eb < eg * 0.82 && er < eg * 0.60,
+    `gw_eng_body_paint (${er}, ${eg}, ${eb}) must stay darkened deep forest-emerald matching exterior clearcoat`);
+
+  const carSrc = fs.readFileSync(path.join(ROOT, "tools", "blender", "garage_car.py"), "utf8");
+  assert.match(carSrc, /PAINT_BASE\s*=\s*np\.array\(\[0\.012,\s*0\.048,\s*0\.029\]\)/,
+    "garage_car.py inner hood PAINT_BASE must match car_paint.py deep forest-emerald");
+});
