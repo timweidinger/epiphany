@@ -414,6 +414,77 @@ def stamped_steel_images(size=256, seed=67):
     return col, orm, nrm
 
 
+def chute_steel_images(size=512, seed=71):
+    """Brushed dark-galvanized Press 4 chute bed: roughness 0.48-0.56 with longitudinal wear and center stamping-oil track."""
+    yy, xx = np.mgrid[0:size, 0:size].astype(np.float32) / size
+    # Fine brushed streaks running longitudinally along U (slide axis from die to conveyor).
+    long_grain = np.repeat(gw.fbm((size, 16), 96, seed, 3, periodic=True)[:, :1], size, axis=1)
+    fine_brush = gw.fbm((size, size), 64, seed + 1, 2, periodic=True)
+    spangle = gw.fbm((size, size), 22, seed + 2, 3, periodic=True)
+    # Center stamping-oil slide track darkened smoothly along the middle 42% of chute width (V ~ 0.5).
+    dist_c = np.abs(yy - 0.5)
+    oil_track = np.exp(-((dist_c / 0.21) ** 2.4)) * (0.72 + 0.28 * gw.fbm((size, size), 10, seed + 3, 2, periodic=True))
+    scratch = np.clip((long_grain - 0.52) * 2.4, 0.0, 1.0) * np.exp(-((dist_c / 0.28) ** 2.0))
+    # Dark-galvanized steel tone that never clips to #FFFFFF under highbay lighting, with dark oiled center wear.
+    base_v = 0.44 + 0.05 * (spangle - 0.5) + 0.04 * (long_grain - 0.5) + 0.02 * (fine_brush - 0.5)
+    base_v = base_v * (1.0 - 0.30 * oil_track) + 0.045 * scratch
+    col = np.empty((size, size, 3), dtype=np.float32)
+    col[:, :, 0] = np.clip(base_v * (0.94 - 0.04 * oil_track), 0.14, 0.62)
+    col[:, :, 1] = np.clip(base_v * (0.96 - 0.05 * oil_track), 0.14, 0.63)
+    col[:, :, 2] = np.clip(base_v * (1.00 - 0.11 * oil_track), 0.13, 0.65)
+    orm = np.ones((size, size, 3), dtype=np.float32)
+    # Strictly keep roughness in [0.48, 0.56] so overhead highbays yield controlled brushed highlights, zero mirror blowout.
+    orm[:, :, 1] = np.clip(0.525 + 0.030 * (spangle - 0.5) + 0.022 * oil_track - 0.028 * scratch, 0.48, 0.56)
+    orm[:, :, 2] = np.clip(0.56 - 0.14 * oil_track + 0.08 * scratch, 0.38, 0.66)
+    nrm = gw.height_to_normal(long_grain * 0.00018 + fine_brush * 0.00008 + spangle * 0.00006, 1.0)
+    return col, orm, nrm
+
+
+def crt_dos_image(w=512, h=384):
+    """Crisp 1995 amber/green DOS personnel terminal screen: HALVORSEN PERSONNEL - SHIFT 1 ROSTER."""
+    canvas = np.zeros((h, w, 3), dtype=np.float32)
+    # Deep phosphor-tinted CRT glass background with soft tube vignette.
+    yy, xx = np.mgrid[0:h, 0:w].astype(np.float32)
+    vx = (xx / w - 0.5) * 2.0
+    vy = (yy / h - 0.5) * 2.0
+    vig = np.clip(1.0 - 0.24 * (vx * vx + vy * vy), 0.55, 1.0)
+    bg = np.array([0.028, 0.064, 0.036], dtype=np.float32)
+    canvas[:, :] = bg * vig[:, :, None]
+    grn = (0.34, 0.88, 0.48)
+    grn_dim = (0.20, 0.58, 0.30)
+    amb = (0.94, 0.72, 0.24)
+    # Outer CRT terminal border and top header banner.
+    _px_frame(canvas, 14, 14, w - 14, h - 14, grn_dim, thick=2)
+    _px_rect(canvas, 18, 18, w - 18, 56, (0.09, 0.28, 0.14))
+    _px_text(canvas, "HALVORSEN PERSONNEL - SHIFT 1 ROSTER", w * 0.5, 29, 8.6, 16, amb, rad=1.4, gap=0.22, align="center")
+    _px_text(canvas, "PLANT 1  LINE 4 STAMPING", 28, 68, 7.6, 14, grn, rad=1.2, gap=0.22)
+    _px_text(canvas, "10/17/95  09:05", 358, 68, 7.6, 14, amb, rad=1.2, gap=0.22)
+    _px_rect(canvas, 22, 92, w - 22, 95, grn_dim)
+    # Column header line.
+    _px_text(canvas, "BADGE   EMPLOYEE          STATION   STAT", 28, 104, 7.4, 14, grn_dim, rad=1.1, gap=0.20)
+    _px_rect(canvas, 22, 124, w - 22, 126, (0.12, 0.34, 0.18))
+    # Highlighted active record row for Roger Kowalski.
+    _px_rect(canvas, 22, 134, w - 22, 166, (0.12, 0.26, 0.14))
+    _px_text(canvas, "1047    KOWALSKI, R.      PRESS 4   REVW", 28, 143, 7.6, 14, amb, rad=1.3, gap=0.20)
+    rows = [
+        ("1052    DOMBROWSKI, S.    PRESS 3   ACTV", grn),
+        ("1061    BROOKS, D.        PRESS 2   ACTV", grn),
+        ("1074    MERCER, T.        QC BENCH  ACTV", grn),
+        ("1081    VASQUEZ, M.       PRESS 1   ACTV", grn),
+        ("1088    WHITLOCK, G.      FOREMAN   ACTV", grn_dim),
+    ]
+    for idx, (line, col) in enumerate(rows):
+        _px_text(canvas, line, 28, 178 + idx * 30, 7.4, 14, col, rad=1.1, gap=0.20)
+    # Bottom DOS function key bar.
+    _px_rect(canvas, 22, 336, w - 22, 339, grn_dim)
+    _px_text(canvas, "F1 HELP   F3 SAVE   F8 PRINT   TERM-04", 28, 348, 7.2, 13, amb, rad=1.1, gap=0.20)
+    # Subtle horizontal CRT raster scanlines.
+    canvas[::2, :] *= 0.86
+    rgba = np.ones((h, w, 4), dtype=np.float32)
+    rgba[:, :, :3] = np.clip(canvas[::-1], 0.0, 1.0)
+    return rgba
+
+
 def calendar_image(w=512, h=704):
     """Office OCTOBER wall calendar with full numbered grid (Oct 1 = Wed) and Friday Oct 17 circled in red."""
     rng = np.random.default_rng(10170)
@@ -983,9 +1054,9 @@ def build_materials():
     tex = next(n for n in nt.nodes if n.type == "TEX_IMAGE")
     nt.links.new(tex.outputs["Color"], next(n for n in nt.nodes if n.type == "BSDF_PRINCIPLED").inputs["Emission Color"])
     m["amber"] = gw.pbr_material("pf_strobe_amber", base=(0.8, 0.45, 0.05), roughness=0.3, emission=(1.0, 0.55, 0.08), emission_strength=0.4)
-    # Higher roughness machine enamel + matte crown enamel so overhead highbays do not blow out specular hotspots.
-    m["press"] = kit.chipped_paint("pf_press_paint", (0.25, 0.34, 0.42), seed=41, roughness=0.78, metal_chip=0.12)
-    m["press_crown"] = kit.chipped_paint("pf_press_crown_paint", (0.21, 0.29, 0.37), seed=45, coverage=0.995, oil=0.20, roughness=0.95, metal_chip=0.0)
+    # Machine enamel lifted out of crushed black shadows with worn machined edge highlights, while keeping matte crown anti-glare.
+    m["press"] = kit.chipped_paint("pf_press_paint", (0.37, 0.47, 0.56), seed=41, roughness=0.72, metal_chip=0.14)
+    m["press_crown"] = kit.chipped_paint("pf_press_crown_paint", (0.33, 0.42, 0.51), seed=45, coverage=0.992, oil=0.16, roughness=0.88, metal_chip=0.02)
     m["guardy"] = kit.chipped_paint("pf_guard_paint", (0.85, 0.64, 0.09), seed=43, coverage=0.975, roughness=0.80, metal_chip=0.06)
     m["die"] = kit.chipped_paint("pf_die_paint", (0.52, 0.2, 0.14), seed=47, coverage=0.97, oil=0.6, roughness=0.68, metal_chip=0.15)
     m["highbay"] = gw.pbr_material("pf_highbay_lens", base=(0.95, 0.93, 0.88), roughness=0.3, emission=(1.0, 0.95, 0.86), emission_strength=6.0)
@@ -1077,7 +1148,17 @@ def build_materials():
     m["shrink_wrap"] = gw.pbr_material("pf_shrink_wrap", color=gw.np_image("pf_shrink_wrap_color", sw_col),
                                        normal=gw.np_image("pf_shrink_wrap_normal", sw_nrm, "Non-Color"),
                                        orm=gw.np_image("pf_shrink_wrap_orm", sw_orm[::2, ::2], "Non-Color"), vertex_color=True)
-    m["chute_steel"] = gw.pbr_material("pf_chute_steel", base=(0.68, 0.70, 0.73), roughness=0.36, metallic=0.58, normal=flat_nrm, vertex_color=True)
+    cs_col, cs_orm, cs_nrm = chute_steel_images(512)
+    m["chute_steel"] = gw.pbr_material("pf_chute_steel", color=gw.np_image("pf_chute_steel_color", cs_col),
+                                       normal=gw.np_image("pf_chute_steel_normal", cs_nrm, "Non-Color"),
+                                       orm=gw.np_image("pf_chute_steel_orm", cs_orm[::2, ::2], "Non-Color"), vertex_color=True)
+    crt_img = gw.np_image("pf_crt_dos_color", crt_dos_image())
+    crt_orm = gw.np_image("pf_crt_dos_orm", _matte_orm(0.24, 32), "Non-Color")
+    m["crt_dos"] = gw.pbr_material("pf_crt_dos", color=crt_img, normal=flat_nrm, orm=crt_orm,
+                                   emission=(1.0, 1.0, 1.0), emission_strength=0.68)
+    nt_crt = m["crt_dos"].node_tree
+    tex_crt = next(n for n in nt_crt.nodes if n.type == "TEX_IMAGE" and n.image == crt_img)
+    nt_crt.links.new(tex_crt.outputs["Color"], next(n for n in nt_crt.nodes if n.type == "BSDF_PRINCIPLED").inputs["Emission Color"])
     ce_col, ce_orm, ce_nrm = coil_end_images(512)
     m["coil_end"] = gw.pbr_material("pf_coil_end", color=gw.np_image("pf_coil_end_color", ce_col),
                                     normal=gw.np_image("pf_coil_end_normal", ce_nrm, "Non-Color"),
@@ -1297,6 +1378,57 @@ def build_shell(m, root):
     for k, (x, z) in enumerate(LIGHTS):
         pc.marker(f"plant_floor_light_{k}", (x, EAVE - 1.35, z), 0.0, parent=root, extras={"kind": "highbay"})
 
+    # Four high-bay wall exhaust fans mounted high near the north/south clerestory lines (static shrouds + spinning rotors).
+    exhaust_specs = [
+        (1, -10.0, 6.95, BZ1 + 0.10, 1.0),
+        (2, 10.0, 6.95, BZ1 + 0.10, 1.0),
+        (3, -10.0, 6.95, BZ0 - 0.10, -1.0),
+        (4, 10.0, 6.95, BZ0 - 0.10, -1.0),
+    ]
+
+    def exhaust_shrouds(bm):
+        for _, fx, fy, fz, dir_z in exhaust_specs:
+            # Square galvanized wall housing + circular venturi ring + dark plenum backing + safety crossbars.
+            kit.B(bm, fx - 0.78, fx + 0.78, fy - 0.78, fy + 0.78, fz - dir_z * 0.10, fz + dir_z * 0.02, 1)
+            kit.B(bm, fx - 0.76, fx + 0.76, fy - 0.76, fy + 0.76, fz - dir_z * 0.02, fz + dir_z * 0.12, 0)
+            kit.B(bm, fx - 0.66, fx + 0.66, fy - 0.66, fy + 0.66, fz - dir_z * 0.06, fz + dir_z * 0.03, 1)
+            gw.bm_lathe(bm, (fx, fy, fz + dir_z * 0.02), (0, 0, dir_z), [
+                (0.60, 0.0), (0.67, 0.0), (0.67, 0.22), (0.60, 0.22), (0.60, 0.0)
+            ], mat=0, segs=28)
+            # Four radial motor-mount struts behind the impeller.
+            for ang in (0.0, math.pi * 0.5, math.pi, math.pi * 1.5):
+                ca, sa = math.cos(ang), math.sin(ang)
+                kit.C(bm, (fx + ca * 0.12, fy + sa * 0.12, fz + dir_z * 0.04),
+                      (fx + ca * 0.62, fy + sa * 0.62, fz + dir_z * 0.04), 0.014, 0, segs=6)
+            # Outer protective wire guard rings in front of the blades.
+            for r_g in (0.24, 0.44, 0.60):
+                gw.bm_lathe(bm, (fx, fy, fz + dir_z * 0.215), (0, 0, dir_z), [
+                    (r_g - 0.008, -0.008), (r_g + 0.008, -0.008), (r_g + 0.008, 0.008), (r_g - 0.008, 0.008), (r_g - 0.008, -0.008)
+                ], mat=0, segs=28)
+
+    ef = pc.bm_obj("plant_floor_exhaust_fans", exhaust_shrouds, [m["steel"], m["plastic"]], parent=root, smooth_angle=35)
+    kit.tint_mats(ef, [(0.44, 0.46, 0.48), (0.04, 0.045, 0.05)])
+
+    for idx, fx, fy, fz, dir_z in exhaust_specs:
+        def exhaust_rotor(bm, fx=fx, fy=fy, fz=fz, dir_z=dir_z):
+            # Centered steel hub + 5 pitched aluminum impeller blades.
+            z_hub = fz + dir_z * 0.13
+            kit.C(bm, (fx, fy, z_hub - dir_z * 0.05), (fx, fy, z_hub + dir_z * 0.055), 0.11, 1, segs=16)
+            for bi in range(5):
+                a = bi * (2.0 * math.pi / 5.0)
+                ca, sa = math.cos(a), math.sin(a)
+                tx, ty = -sa, ca
+                # Pitch each blade slightly around its radial axis so it reads clearly from the floor below.
+                p0 = (fx + ca * 0.10 - tx * 0.055, fy + sa * 0.10 - ty * 0.055, z_hub - dir_z * 0.018)
+                p1 = (fx + ca * 0.56 - tx * 0.105, fy + sa * 0.56 - ty * 0.105, z_hub - dir_z * 0.026)
+                p2 = (fx + ca * 0.56 + tx * 0.105, fy + sa * 0.56 + ty * 0.105, z_hub + dir_z * 0.026)
+                p3 = (fx + ca * 0.10 + tx * 0.055, fy + sa * 0.10 + ty * 0.055, z_hub + dir_z * 0.018)
+                pc.bm_quad(bm, p0, p1, p2, p3, mat=0)
+                pc.bm_quad(bm, p3, p2, p1, p0, mat=0)
+
+        rot_obj = pc.bm_obj(f"plant_floor_exhaust_fan_{idx}_rotor", exhaust_rotor, [m["steel"], m["plastic"]], parent=root, smooth_angle=35)
+        kit.tint_mats(rot_obj, [(0.62, 0.65, 0.68), (0.14, 0.15, 0.16)])
+
     # The floor side of the entrance doors, closed, and the zone in front of them.
     pe.door_leaf(m, "plant_floor_entrance_door_l", (-0.92, 0.0, BZ0 + 0.1), 0.915, 2.134, 0.0, 0.0, root, lite=(0.2, 0.4, 1.1, 1.85),
                  color=pe.C["door"], swing=-90.0)
@@ -1371,10 +1503,10 @@ def build_line(m, root):
     for k, px in enumerate(PRESS_X, start=1):
         f = pc.bm_obj(f"plant_floor_press_{k}", lambda bm, px=px, k=k: kit.press_frame(bm, px, z, discharge_notch=(k == 4)),
                       frame_mats, parent=root, smooth_angle=30)
-        kit.tint_mats(f, kit.FRAME_TINT, grime=lambda q: 1.0 - 0.3 * np.clip(1.0 - q[:, 1] / 1.1, 0, 1))
+        kit.tint_mats(f, kit.FRAME_TINT, grime=lambda q: 1.0 - 0.18 * np.clip(1.0 - q[:, 1] / 1.1, 0, 1))
         r = pc.bm_obj(f"plant_floor_press_{k}_ram", lambda bm, px=px: kit.press_ram(bm, px, z), [m["press"]], parent=root, smooth_angle=None)
-        pc.tint(r, (0.9, 0.9, 0.9))
-        for suffix, fn, mat, col in (("_ram_steel", kit.press_ram_steel, m["steel"], (0.5, 0.51, 0.52)), ("_ram_die", kit.press_ram_die, m["die"], (1, 1, 1))):
+        pc.tint(r, (0.94, 0.94, 0.94))
+        for suffix, fn, mat, col in (("_ram_steel", kit.press_ram_steel, m["steel"], (0.58, 0.59, 0.60)), ("_ram_die", kit.press_ram_die, m["die"], (1, 1, 1))):
             o = pc.bm_obj(f"plant_floor_press_{k}{suffix}", lambda bm, px=px, fn=fn: fn(bm, px, z), [mat], parent=root, smooth_angle=30)
             pc.tint(o, col)
             reparent(o, r)
@@ -1382,13 +1514,13 @@ def build_line(m, root):
         pc.tint(ld, (1, 1, 1))
         ds = pc.bm_obj(f"plant_floor_press_{k}_die_steel", lambda bm, px=px: kit.press_die_steel(bm, px, z), [m["steel"], m["paint"]], parent=root,
                        smooth_angle=30)
-        kit.tint_mats(ds, [(0.5, 0.51, 0.52), pc.hexc("#a8261c")])
+        kit.tint_mats(ds, [(0.58, 0.59, 0.60), pc.hexc("#a8261c")])
         brand = pc.text_object(f"plant_floor_press_{k}_brand", "KRAMER-VOSS", 0.24, m["plastic"], (px, 6.3, z + 1.305), (1, 0, 0), (0, 1, 0),
-                               depth=0.006, parent=root, max_width=2.9)
-        pc.tint(brand, (0.78, 0.76, 0.68))
+                               depth=0.008, parent=root, max_width=2.9)
+        pc.tint(brand, (0.90, 0.88, 0.78))
         plate = pc.text_object(f"plant_floor_press_{k}_plate", f"400 TON     No. {k}", 0.085, m["plastic"], (px, 5.92, z + 1.305), (1, 0, 0), (0, 1, 0),
-                               depth=0.002, parent=root, max_width=2.6)
-        pc.tint(plate, (0.78, 0.76, 0.68))
+                               depth=0.003, parent=root, max_width=2.6)
+        pc.tint(plate, (0.90, 0.88, 0.78))
         tag = pc.text_object(f"plant_floor_press_{k}_die_tag", f"DIE 31-{k}07   SH 18.250", 0.02, m["plastic"], (px, 1.36, z + 0.552), (1, 0, 0),
                              (0, 1, 0), depth=0.0, parent=root)
         pc.tint(tag, (0.85, 0.85, 0.82))
@@ -1429,8 +1561,8 @@ def build_line(m, root):
         dx_c, dy_c = x1 - x0, y1 - y0
         ln_c = math.hypot(dx_c, dy_c)
         nx_c, ny_c = -dy_c / ln_c, dx_c / ln_c   # outward top normal
-        # Top sliding surface (+up normal) & bottom surface (-down normal).
-        pc.bm_quad(bm, (x0, y0, z + w0), (x1, y1, z + w1), (x1, y1, z - w1), (x0, y0, z - w0), mat=0)
+        # Top sliding surface (+up normal) with explicit 0..1 UVs so longitudinal brush & center oil track align along X.
+        _uv_quad(bm, (x0, y0, z + w0), (x1, y1, z + w1), (x1, y1, z - w1), (x0, y0, z - w0), mat=0, u0=0.0, v0=0.0, u1=1.0, v1=1.0)
         bx0, by0 = x0 - nx_c * thick, y0 - ny_c * thick
         bx1, by1 = x1 - nx_c * thick, y1 - ny_c * thick
         pc.bm_quad(bm, (bx0, by0, z - w0), (bx1, by1, z - w1), (bx1, by1, z + w1), (bx0, by0, z + w0), mat=0)
@@ -1442,15 +1574,15 @@ def build_line(m, root):
             zo0, zo1 = z + s * (w0 + rail_t), z + s * (w1 + rail_t)
             tx0, ty0 = x0 + nx_c * rail_h, y0 + ny_c * rail_h
             tx1, ty1 = x1 + nx_c * rail_h, y1 + ny_c * rail_h
-            # Inner face (toward chute center), outer face (away), and top cap (+up).
+            # Inner face (toward chute center), outer face (away), and top cap (+up) mapped to outer galvanized bands.
             if s > 0:
-                pc.bm_quad(bm, (x1, y1, zi1), (x0, y0, zi0), (tx0, ty0, zi0), (tx1, ty1, zi1), mat=0)
-                pc.bm_quad(bm, (bx0, by0, zo0), (bx1, by1, zo1), (tx1, ty1, zo1), (tx0, ty0, zo0), mat=0)
-                pc.bm_quad(bm, (tx0, ty0, zo0), (tx1, ty1, zo1), (tx1, ty1, zi1), (tx0, ty0, zi0), mat=0)
+                _uv_quad(bm, (x1, y1, zi1), (x0, y0, zi0), (tx0, ty0, zi0), (tx1, ty1, zi1), mat=0, u0=1.0, v0=0.04, u1=0.0, v1=0.18)
+                _uv_quad(bm, (bx0, by0, zo0), (bx1, by1, zo1), (tx1, ty1, zo1), (tx0, ty0, zo0), mat=0, u0=0.0, v0=0.04, u1=1.0, v1=0.18)
+                _uv_quad(bm, (tx0, ty0, zo0), (tx1, ty1, zo1), (tx1, ty1, zi1), (tx0, ty0, zi0), mat=0, u0=0.0, v0=0.04, u1=1.0, v1=0.10)
             else:
-                pc.bm_quad(bm, (x0, y0, zi0), (x1, y1, zi1), (tx1, ty1, zi1), (tx0, ty0, zi0), mat=0)
-                pc.bm_quad(bm, (bx1, by1, zo1), (bx0, by0, zo0), (tx0, ty0, zo0), (tx1, ty1, zo1), mat=0)
-                pc.bm_quad(bm, (tx0, ty0, zi0), (tx1, ty1, zi1), (tx1, ty1, zo1), (tx0, ty0, zo0), mat=0)
+                _uv_quad(bm, (x0, y0, zi0), (x1, y1, zi1), (tx1, ty1, zi1), (tx0, ty0, zi0), mat=0, u0=0.0, v0=0.82, u1=1.0, v1=0.96)
+                _uv_quad(bm, (bx1, by1, zo1), (bx0, by0, zo0), (tx0, ty0, zo0), (tx1, ty1, zo1), mat=0, u0=1.0, v0=0.82, u1=0.0, v1=0.96)
+                _uv_quad(bm, (tx0, ty0, zi0), (tx1, ty1, zi1), (tx1, ty1, zo1), (tx0, ty0, zo0), mat=0, u0=0.0, v0=0.88, u1=1.0, v1=0.96)
             # End caps of side rails.
             pc.bm_quad(bm, (bx0, by0, zi0), (bx0, by0, zo0), (tx0, ty0, zo0), (tx0, ty0, zi0), mat=0)
             pc.bm_quad(bm, (bx1, by1, zo1), (bx1, by1, zi1), (tx1, ty1, zi1), (tx1, ty1, zo1), mat=0)
@@ -1464,7 +1596,7 @@ def build_line(m, root):
         kit.B(bm, 13.45, 13.53, 0.92, 0.962, z - 0.29, z + 0.29, 1)
 
     p4c = pc.bm_obj("plant_floor_press_4_chute", press4_chute, [m["chute_steel"], m["steel"]], parent=root, smooth_angle=None)
-    kit.tint_mats(p4c, [(0.94, 0.96, 0.98), (0.34, 0.36, 0.38)])
+    kit.tint_mats(p4c, [(0.86, 0.88, 0.90), (0.34, 0.36, 0.38)])
 
     pc.marker("plant_floor_part_spawn", (CONV[0] + 0.4, 0.87, z), 90.0, parent=root, extras={"note": "brackets ride +x to the conveyor end"})
     pc.marker("plant_floor_conveyor_end", (CONV[1], 0.87, z), 90.0, parent=root)
@@ -1902,9 +2034,19 @@ def build_office(m, root):
     kit.tint_mats(cr, [pc.hexc("#cfc5ac"), pc.hexc("#96907e"), (1, 1, 1), (0.04, 0.04, 0.05)])
 
     def screen(bm):
-        F.box(bm, 0.055, 0.064, y + 0.105, y + 0.37, -0.158, 0.158, 0, bevel=0.004)
+        # Dark recessed CRT glass rim (mat 0) + crisp UV-mapped 1995 DOS terminal display face (mat 1).
+        F.box(bm, 0.054, 0.062, y + 0.105, y + 0.37, -0.158, 0.158, 0, bevel=0.004)
+        _uv_quad(
+            bm,
+            F.p(0.0645, y + 0.114, 0.148),
+            F.p(0.0645, y + 0.114, -0.148),
+            F.p(0.0645, y + 0.360, -0.148),
+            F.p(0.0645, y + 0.360, 0.148),
+            mat=1, u0=0.0, v0=0.0, u1=1.0, v1=1.0
+        )
 
-    pc.bm_obj("plant_floor_office_crt_screen", screen, [m["lcd"]], parent=root, smooth_angle=None)
+    scr = pc.bm_obj("plant_floor_office_crt_screen", screen, [m["abs_plastic"], m["crt_dos"]], parent=root, smooth_angle=None)
+    kit.tint_mats(scr, [(0.035, 0.042, 0.038), (1.0, 1.0, 1.0)])
 
     # Push-button 1990s business desk phone on the front-right corner of the desk (visible from Roger's chair,
     # well clear of the envelope corridor and badge drop spot).
@@ -1919,8 +2061,25 @@ def build_office(m, root):
         P.box(bm, 0.0, 0.07, y + 0.072, y + 0.102, -0.10, 0.06, 0, bevel=0.012, segs=2)
         for zz in (-0.10, 0.06):
             P.box(bm, -0.005, 0.075, y + 0.062, y + 0.112, zz - 0.02, zz + 0.02, 0, bevel=0.01)
-        pts = [P.p(0.03 + 0.012 * math.cos(t), y + 0.02 + 0.012 * math.sin(t), -0.13 - 0.004 * t) for t in np.linspace(0, 14 * math.pi, 90)]
-        gw.bm_tube(bm, [P.p(0.03, y + 0.07, -0.1)] + pts + [P.p(0.0, y + 0.03, -0.12)], 0.0025, mat=0, segs=4)
+        # Coiled handset cord routed cleanly along the rear/desk-interior side (+dz -> back edge of desk),
+        # staying strictly on the desktop and behind the desk instead of shooting sideways into the filing cabinet.
+        handset_pts = [P.p(0.035, y + 0.072, 0.080), P.p(0.068, y + 0.044, 0.118)]
+        for t in np.linspace(0.0, 10.0 * math.pi, 72):
+            u = t / (10.0 * math.pi)
+            cx_c = 0.078 + 0.032 * math.sin(u * math.pi) + 0.009 * math.cos(t)
+            cy_c = y + 0.014 + 0.009 * math.sin(t)
+            cz_c = 0.122 - u * 0.185
+            handset_pts.append(P.p(cx_c, cy_c, cz_c))
+        handset_pts.append(P.p(0.095, y + 0.020, -0.065))
+        gw.bm_tube(bm, handset_pts, 0.0024, mat=0, segs=4)
+        # Wall line cord running neatly off the rear of the phone base straight to the rear (+x) edge of the desk and dropping behind it.
+        gw.bm_tube(bm, [
+            P.p(0.098, y + 0.018, 0.020),
+            (dx + 0.06, y + 0.005, dz + 0.68),
+            (dx + 0.34, y + 0.005, dz + 0.56),
+            (dx + 0.415, y - 0.018, dz + 0.54),
+            (dx + 0.425, y - 0.28, dz + 0.54),
+        ], 0.0026, mat=0, segs=4)
 
     ph = pc.bm_obj("plant_floor_office_phone", phone, [m["abs_plastic"], m["abs_plastic"]], parent=root, smooth_angle=30)
     kit.tint_mats(ph, [(0.045, 0.048, 0.052), (0.32, 0.33, 0.34)])
@@ -3529,10 +3688,18 @@ def build_industrial_density(m, root):
         kit.B(bm, rx_ - 0.19, rx_ + 0.19, 0.05, 0.34, rz_ - 0.22, rz_ + 0.22, 4)
         for j_r in range(10):
             bracket(bm, (rx_ + ((j_r % 3) - 1) * 0.09, 0.36 + (j_r // 3) * 0.05, rz_ + ((j_r % 2) - 0.5) * 0.16), (0.3, 0.5, j_r * 1.1))
-        # Overhead QC work-lamp gantry with realistic trapezoidal sheet-metal reflector hood & twin softly lit T12 tubes.
+        # Overhead QC work-lamp gantry with bolted steel base mounting flanges & trapezoidal sheet-metal reflector hood.
         for sx in (x0 + 0.12, x1 - 0.12):
-            kit.B(bm, sx - 0.022, sx + 0.022, yt, 2.28, z0 + 0.02, z0 + 0.06, 0)
+            # Heavy bolted steel mounting flange baseplate + welded collar + 4 hex lag bolts anchoring post to hardwood top.
+            kit.B(bm, sx - 0.058, sx + 0.058, yt, yt + 0.012, z0 - 0.012, z0 + 0.092, 0, bevel=0.002)
+            kit.B(bm, sx - 0.034, sx + 0.034, yt + 0.012, yt + 0.046, z0 + 0.008, z0 + 0.072, 0, bevel=0.002)
+            for bx_f in (-0.040, 0.040):
+                for bz_f in (-0.034, 0.034):
+                    kit.C(bm, (sx + bx_f, yt + 0.012, z0 + 0.040 + bz_f), (sx + bx_f, yt + 0.020, z0 + 0.040 + bz_f), 0.0075, 3, segs=6)
+            kit.B(bm, sx - 0.022, sx + 0.022, yt + 0.012, 2.28, z0 + 0.02, z0 + 0.06, 0)
             kit.B(bm, sx - 0.022, sx + 0.022, 2.24, 2.28, z0 + 0.04, qz + 0.12, 0)
+            # Corner gusset brace at the upper gantry elbow.
+            kit.B(bm, sx - 0.014, sx + 0.014, 2.185, 2.24, z0 + 0.06, z0 + 0.12, 0)
         # Sheet-metal reflector hood: top spine housing + flared angled front/rear baffle skirts + end caps + matte white interior.
         lx0, lx1 = x0 + 0.20, x1 - 0.20
         kit.B(bm, lx0, lx1, 2.22, 2.275, qz - 0.08, qz + 0.12, 0, bevel=0.005)
@@ -3942,7 +4109,9 @@ def write_contract():
                           "plant_floor_line_sign_board", "plant_floor_scrap_chutes", "plant_floor_crane", "plant_floor_crane_pendant",
                           "plant_floor_bus_duct", "plant_floor_rack_decks", "plant_floor_rack_decks_extra",
                           "plant_floor_column_utilities", "plant_floor_osha_signs", "plant_floor_floor_weathering",
-                          "plant_floor_wall_clock", "plant_floor_wall_clock_hands"]
+                          "plant_floor_wall_clock", "plant_floor_wall_clock_hands",
+                          "plant_floor_exhaust_fans", "plant_floor_exhaust_fan_1_rotor", "plant_floor_exhaust_fan_2_rotor",
+                          "plant_floor_exhaust_fan_3_rotor", "plant_floor_exhaust_fan_4_rotor"]
                          # Door pivots (their leaves report the pivot's name): the runtime blocks doorways with the doors'
                          # dynamic boxes.
                          + ["plant_floor_office_door", "plant_floor_entrance_door_l", "plant_floor_entrance_door_r"],
@@ -3979,7 +4148,8 @@ def main():
     build_bay(m, root)
     build_industrial_density(m, root)
     build_allhands(m, root)
-    pc.center_origins(["plant_floor_tub"])  # the story drops finished brackets into it
+    pc.center_origins(["plant_floor_tub", "plant_floor_exhaust_fan_1_rotor", "plant_floor_exhaust_fan_2_rotor",
+                       "plant_floor_exhaust_fan_3_rotor", "plant_floor_exhaust_fan_4_rotor"])  # centered origins for tub & spinning fans
     missing = [n for n in REQUIRED_NODES if n not in bpy.data.objects]
     assert not missing, f"missing nodes: {missing}"
     tris = sum(len(p.vertices) - 2 for o in bpy.data.objects if o.type == "MESH" for p in o.data.polygons)

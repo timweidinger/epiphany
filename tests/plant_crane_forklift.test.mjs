@@ -66,6 +66,16 @@ function makeMockFloorScene(opts = {}) {
   fk.add(fkBody, fkStrobe);
   root.add(fk);
 
+  const p4Ram = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshStandardMaterial({ name: "pf_press_paint" }));
+  p4Ram.name = "plant_floor_press_4_ram";
+  p4Ram.position.set(11.5, 3.5, -36);
+  root.add(p4Ram);
+
+  const ef1 = new THREE.Mesh(new THREE.BoxGeometry(1.1, 1.1, 0.08), new THREE.MeshStandardMaterial({ name: "pi_steel" }));
+  ef1.name = "plant_floor_exhaust_fan_1_rotor";
+  ef1.position.set(-10, 6.95, -60.3);
+  root.add(ef1);
+
   return root;
 }
 
@@ -308,13 +318,17 @@ test("forklift mounts seated driver, executes 4-6s loading pauses at both ends, 
     });
     assert.ok(maxSpeed > 1.2 && maxSpeed <= 1.6, "forklift reaches smooth patrol speed");
 
-    // Stop line: forklift must halt and turn off strobe & headlights
+    // Stop line: forklift must halt and turn off strobe, beacon rotation & headlights
     handle.setLineRunning(false);
     for (let i = 0; i < 40; i++) handle.update(0.1);
     const fkStop = handle.floorState.forklift;
     assert.equal(fkStop.speed, 0, "forklift halts when line stops");
     assert.ok(fkStop.strobe < 0.05, "forklift strobe turns off when line stops");
+    assert.ok(fkStop.beaconGlow < 0.05, "forklift roof beacon glow dims off when line stops");
     assert.ok(fkStop.headLight < 0.05, "forklift headlights turn off when line stops");
+    const angleStopped = fkStop.beaconAngle;
+    for (let i = 0; i < 10; i++) handle.update(0.1);
+    assert.equal(handle.floorState.forklift.beaconAngle, angleStopped, "forklift beacon stops rotating when line stops");
 
     handle.dispose();
   });

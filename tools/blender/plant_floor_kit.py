@@ -61,7 +61,7 @@ def chipped_paint(name, base_srgb, seed, size=1024, under=(0.42, 0.42, 0.40), co
 # 8 E-stop red, 9 status LED amber.
 # ---------------------------------------------------------------------------
 FRAME_TINT = [
-    (1.0, 1.0, 1.0), (0.55, 0.56, 0.57), (0.13, 0.14, 0.15), (1.0, 1.0, 1.0),
+    (1.0, 1.0, 1.0), (0.64, 0.66, 0.68), (0.18, 0.19, 0.21), (1.0, 1.0, 1.0),
     (1.0, 1.0, 1.0), (1.0, 1.0, 1.0), (0.32, 0.04, 0.03), (1.0, 1.0, 1.0),
     pc.hexc("#d6241b"), (1.0, 1.0, 1.0),
 ]
@@ -83,6 +83,9 @@ def press_frame(bm, px, z, crown_mat=7, discharge_notch=False):
         x0, x1 = px + dx - 0.3, px + dx + 0.3
         B(bm, x0, x1, 1.0, 5.6, z + 0.5, z + 1.15, 0, bevel=0.015)
         B(bm, x0, x1, 1.0, 5.6, z - 1.15, z - 0.5, 0, bevel=0.015)
+        # Worn machined steel corner bevel strips on the operator-facing upright edges so press silhouettes read cleanly.
+        for cx_e in (x0, x1):
+            B(bm, cx_e - 0.012, cx_e + 0.012, 1.06, 5.56, z + 1.138, z + 1.162, 1)
         if discharge_notch and dx > 0:
             # Recessed discharge chute notch through the +x window sill so the chute clears the blue sill cleanly.
             B(bm, x0, x1, 1.0, 1.1, z - 0.5, z - 0.34, 0)

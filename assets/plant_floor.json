@@ -137,6 +137,11 @@
    "plant_floor_floor_weathering",
    "plant_floor_wall_clock",
    "plant_floor_wall_clock_hands",
+   "plant_floor_exhaust_fans",
+   "plant_floor_exhaust_fan_1_rotor",
+   "plant_floor_exhaust_fan_2_rotor",
+   "plant_floor_exhaust_fan_3_rotor",
+   "plant_floor_exhaust_fan_4_rotor",
    "plant_floor_office_door",
    "plant_floor_entrance_door_l",
    "plant_floor_entrance_door_r"

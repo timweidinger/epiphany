@@ -63,7 +63,9 @@
         "plant_floor_crane_pendant", "plant_floor_crane_load",
         "plant_floor_forklift", "plant_floor_forklift_brand_back", "plant_floor_forklift_brand_l",
         "plant_floor_forklift_brand_r", "plant_floor_forklift_capacity",
-        "plant_floor_belts", "plant_floor_office_clock_hands"
+        "plant_floor_belts", "plant_floor_office_clock_hands",
+        "plant_floor_exhaust_fan_1_rotor", "plant_floor_exhaust_fan_2_rotor",
+        "plant_floor_exhaust_fan_3_rotor", "plant_floor_exhaust_fan_4_rotor"
       ]
     })
   });
@@ -117,8 +119,8 @@
     // The press bay: metal-halide high bays, the office's troffer, and the clerestory windows, which go from dark
     // (5:47) to overcast day (9:15) through handle.setDaylight(0..1).
     floor: Object.freeze({
-      sky: { url: "assets/ibl/ibl_factory_floor.hdr", hdrExposure: 0.28, background: 0x0c111b, environmentIntensity: 0.18 },
-      hemi: { sky: 0xdfe6ea, ground: 0x55524c, intensity: 0.12 },
+      sky: { url: "assets/ibl/ibl_factory_floor.hdr", hdrExposure: 0.28, background: 0x0c111b, environmentIntensity: 0.22 },
+      hemi: { sky: 0xdfe6ea, ground: 0x64615a, intensity: 0.17 },
       highbay: { color: 0xfff1e0, intensity: 300, distance: 30, angle: 1.15, penumbra: 0.7, decay: 2 },
       officeLamp: { color: 0xe9f1ff, intensity: 22, distance: 9, decay: 2 },
       daylight: { hemi: 0.6, environment: 0.45, window: [0.03, 1.15], fog: 0x8e9396 },
@@ -167,7 +169,8 @@
     // Floor controls: the windows' daylight, the andon stack, the press rams, and living bay machinery.
     const floor = {
       windowMat: null, andon: {}, rams: [], running: false, t: 0, stroke: 0.9, period: 3.0, daylight: 0,
-      crane: null, craneOperator: null, forklift: null, belt: null, strobes: [], clock: null
+      crane: null, craneOperator: null, forklift: null, belt: null, strobes: [], clock: null,
+      airPuff: null, exhaustFans: [], exhaustBlend: 0
     };
     let envTarget = null;
     let playerCarObj = null;
@@ -277,6 +280,14 @@
             m.transparent = true;
             m.opacity = 0.18;
             m.depthWrite = false;
+          } else if (n === "pi_mirror") {
+            // Reflective brushed stainless locker-room mirror: keep water-spot ORM maps and boost env reflections.
+            if (!m.metalnessMap) m.metalness = 0.90;
+            if (!m.roughnessMap) m.roughness = 0.14;
+            m.envMapIntensity = 2.6;
+          } else if (n === "pf_chute_steel") {
+            // Controlled brushed dark-galvanized Press 4 chute bed: never blow out to #FFFFFF under highbay fixtures.
+            m.envMapIntensity = 0.55;
           } else if (n === "pl_puddle") {
             // A thin film of water: the asphalt shows through, the sky and the lamps reflect at a glance.
             m.transparent = true;
@@ -884,6 +895,31 @@
       return a;
     }
 
+    function createSoftRadialTexture(size, innerAlpha, power) {
+      const n = size || 64;
+      const data = new Uint8Array(n * n * 4);
+      const half = (n - 1) * 0.5;
+      const pow = power || 2.1;
+      const gain = innerAlpha || 1.0;
+      for (let y = 0; y < n; y++) {
+        for (let x = 0; x < n; x++) {
+          const dx = (x - half) / half;
+          const dy = (y - half) / half;
+          const r = Math.min(1, Math.hypot(dx, dy));
+          const a = Math.pow(Math.max(0, 1 - r), pow) * gain;
+          const idx = (y * n + x) * 4;
+          data[idx] = 255;
+          data[idx + 1] = 255;
+          data[idx + 2] = 255;
+          data[idx + 3] = Math.round(Math.max(0, Math.min(1, a)) * 255);
+        }
+      }
+      const tex = new THREE.DataTexture(data, n, n, THREE.RGBAFormat);
+      tex.needsUpdate = true;
+      owned.texs.add(tex);
+      return tex;
+    }
+
     function prepareFloor(spaceRoot, crewScene) {
       const pressRamByIndex = {};
       spaceRoot.traverse(function (o) {
@@ -1066,6 +1102,56 @@
         pivot.add(strobeLight);
         lights.push(strobeLight);
 
+        // Visible rotating amber roof beacon rotor + soft dual-lobe light sweep mounted on the ROPS roof beacon.
+        const beaconGroup = new THREE.Group();
+        beaconGroup.name = "plant_floor_forklift_beacon_rotor";
+        beaconGroup.position.set(0.72, 2.21, -0.36);
+        const beaconGlowTex = createSoftRadialTexture(64, 1.0, 1.85);
+        const reflectorGeo = new THREE.BoxGeometry(0.032, 0.056, 0.018);
+        const reflectorMat = new THREE.MeshStandardMaterial({
+          name: "pf_forklift_beacon_reflector", color: 0xffc648, emissive: 0xff9a14,
+          emissiveIntensity: 0.15, roughness: 0.22, metalness: 0.65
+        });
+        const sweepGeo = new THREE.PlaneGeometry(0.42, 0.18);
+        sweepGeo.translate(0.21, 0, 0);
+        const sweepMat = new THREE.MeshBasicMaterial({
+          name: "pf_forklift_beacon_sweep", color: 0xffa624, map: beaconGlowTex,
+          transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide
+        });
+        const haloGeo = new THREE.PlaneGeometry(0.32, 0.32);
+        const haloMat = new THREE.MeshBasicMaterial({
+          name: "pf_forklift_beacon_halo", color: 0xffb236, map: beaconGlowTex,
+          transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide
+        });
+        owned.geos.add(reflectorGeo);
+        owned.geos.add(sweepGeo);
+        owned.geos.add(haloGeo);
+        owned.mats.add(reflectorMat);
+        owned.mats.add(sweepMat);
+        owned.mats.add(haloMat);
+
+        const rotorSpin = new THREE.Group();
+        rotorSpin.name = "plant_floor_forklift_beacon_spin";
+        const reflMesh = new THREE.Mesh(reflectorGeo, reflectorMat);
+        reflMesh.position.set(0, 0.01, 0);
+        rotorSpin.add(reflMesh);
+        for (let bi = 0; bi < 2; bi++) {
+          const beam = new THREE.Mesh(sweepGeo, sweepMat);
+          beam.position.set(0, 0.015, 0);
+          beam.rotation.y = bi * Math.PI;
+          rotorSpin.add(beam);
+          const beamCross = new THREE.Mesh(sweepGeo, sweepMat);
+          beamCross.position.set(0, 0.015, 0);
+          beamCross.rotation.y = bi * Math.PI;
+          beamCross.rotation.x = Math.PI * 0.5;
+          rotorSpin.add(beamCross);
+        }
+        beaconGroup.add(rotorSpin);
+        const haloMesh = new THREE.Mesh(haloGeo, haloMat);
+        haloMesh.position.set(0, 0.03, 0);
+        beaconGroup.add(haloMesh);
+        pivot.add(beaconGroup);
+
         // Mount forward headlight cone ahead of the mast (-1.12) so it illuminates the aisle without flaring the mast lift cylinder.
         const headLight = new THREE.SpotLight(0xffe6ba, 0, 14, 0.68, 0.85, 2);
         headLight.position.set(-1.12, 1.64, 0);
@@ -1082,6 +1168,9 @@
         floor.forklift = {
           pivot: pivot, strobeMat: strobeMat, headMat: headMat,
           strobeLight: strobeLight, headLight: headLight, driver: driver,
+          beaconRotor: rotorSpin, beaconHalo: haloMesh,
+          beaconReflectorMat: reflectorMat, beaconSweepMat: sweepMat, beaconHaloMat: haloMat,
+          beaconAngle: 0, beaconGlow: 0,
           s: startS, speed: 1.55, curveSpeed: 1.15, currentSpeed: 0, speedBlend: 0,
           stops: [{ s: FORKLIFT_L, pause: 4.8 }, { s: 2 * FORKLIFT_L + FORKLIFT_ARC, pause: 5.2 }],
           nextStopIdx: 0, pauseLeft: 0
@@ -1164,6 +1253,49 @@
         spaceRoot.add(handPivot);
         floor.clock = { pivot: handPivot, secondHand: secHand, t: 0 };
       }
+
+      // 6. Press 4 compressed-air blow-off mist/dust puff pool synced to Press 4's stamping ejection stroke.
+      const press4Ram = pressRamByIndex[4] || null;
+      if (press4Ram) {
+        const puffGroup = new THREE.Group();
+        puffGroup.name = "plant_floor_press4_air_puffs";
+        const puffGeo = new THREE.PlaneGeometry(0.42, 0.42);
+        const puffTex = createSoftRadialTexture(64, 0.92, 2.3);
+        owned.geos.add(puffGeo);
+        const pool = [];
+        for (let pi = 0; pi < 10; pi++) {
+          const pMat = new THREE.MeshBasicMaterial({
+            name: "pf_press4_air_puff_" + pi, color: 0xdce4ec, map: puffTex,
+            transparent: true, opacity: 0, depthWrite: false, side: THREE.DoubleSide
+          });
+          owned.mats.add(pMat);
+          const pMesh = new THREE.Mesh(puffGeo, pMat);
+          pMesh.visible = false;
+          puffGroup.add(pMesh);
+          pool.push({
+            mesh: pMesh, mat: pMat, age: 0, life: 0,
+            vx: 0, vy: 0, vz: 0, baseScale: 0.25, peakOpacity: 0.22
+          });
+        }
+        spaceRoot.add(puffGroup);
+        floor.airPuff = {
+          ram: press4Ram, group: puffGroup, pool: pool,
+          prevCyc: 0, burstCount: 0, activeCount: 0, maxOpacity: 0, nextIdx: 0
+        };
+      }
+
+      // 7. Slowly spinning high-bay exhaust fans mounted near the north/south clerestory lines.
+      for (let fi = 1; fi <= 4; fi++) {
+        const rotor = spaceRoot.getObjectByName("plant_floor_exhaust_fan_" + fi + "_rotor");
+        if (rotor) {
+          floor.exhaustFans.push({
+            name: rotor.name,
+            obj: rotor,
+            speed: (fi % 2 === 0 ? -1 : 1) * (1.75 + fi * 0.14),
+            angle: fi * 0.9
+          });
+        }
+      }
     }
 
     // 0 = dark before dawn, 1 = overcast day through the clerestory windows.
@@ -1205,7 +1337,7 @@
     // The rams stroke while the line runs (20 strokes a minute, each press a little behind the one before) and
     // settle at the top when it stops. Crane, forklift, belts, press strobes, and office clock all tick here.
     function updateFloor(dt) {
-      const hasFloorWork = floor.rams.length || floor.crane || floor.forklift || floor.belt || floor.clock;
+      const hasFloorWork = floor.rams.length || floor.crane || floor.forklift || floor.belt || floor.clock || floor.airPuff || floor.exhaustFans.length;
       if (!hasFloorWork) return;
       const step = Math.min(Math.max(dt || 0, 0), 0.15);
       floor.t += step;
@@ -1368,10 +1500,20 @@
 
         // Rotating-beacon double-flash waveform while driving; low idle during loading pauses; off during all-hands halt.
         const moveFactor = Math.min(1, F.currentSpeed / 0.25);
+        const spinRate = F.speedBlend * (moveFactor > 0.05 ? 11.5 * moveFactor : 0);
+        if (spinRate > 0) {
+          F.beaconAngle = (F.beaconAngle + step * spinRate) % (Math.PI * 2);
+          if (F.beaconRotor) F.beaconRotor.rotation.y = F.beaconAngle;
+        }
         const rot = (floor.t * 2.2) % 1;
         const flash = Math.pow(Math.max(0, Math.sin(rot * Math.PI * 2)), 4) + 0.55 * Math.pow(Math.max(0, Math.sin((rot + 0.35) * Math.PI * 2)), 6);
         const strobePower = F.speedBlend * (moveFactor > 0.05 ? moveFactor * Math.min(1, flash) : 0.14);
-        if (F.strobeMat) F.strobeMat.emissiveIntensity = 0.12 + 8.0 * strobePower;
+        F.beaconGlow = strobePower;
+        if (F.strobeMat) F.strobeMat.emissiveIntensity = 0.12 + 8.5 * strobePower;
+        if (F.beaconReflectorMat) F.beaconReflectorMat.emissiveIntensity = 0.12 + 6.5 * strobePower;
+        if (F.beaconSweepMat) F.beaconSweepMat.opacity = moveFactor > 0.05 ? Math.min(0.62, 0.24 + 0.42 * strobePower) * F.speedBlend : 0;
+        if (F.beaconHaloMat) F.beaconHaloMat.opacity = Math.min(0.75, 0.68 * strobePower);
+        if (F.beaconHalo && camera) F.beaconHalo.quaternion.copy(camera.quaternion);
         F.strobeLight.intensity = 28 * strobePower;
         const headPower = F.speedBlend * (moveFactor > 0.05 ? 1.0 : 0.38);
         F.headLight.intensity = 32 * headPower;
@@ -1414,6 +1556,71 @@
         const tick = sec + Math.min(1, frac / 0.12);
         floor.clock.secondHand.rotation.z = -(tick % 60) * (Math.PI * 2 / 60);
         floor.clock.pivot.rotation.z = -(floor.clock.t / 3600) * Math.PI * 2;
+      }
+
+      // Compressed-air blow-off dust/mist puffs synced to Press 4's stamping stroke.
+      if (floor.airPuff) {
+        const AP = floor.airPuff;
+        const cyc = AP.ram.cyc || 0;
+        if (floor.running && AP.prevCyc < 0.88 && cyc >= 0.88) {
+          AP.burstCount += 1;
+          for (let k = 0; k < 5; k++) {
+            const p = AP.pool[AP.nextIdx % AP.pool.length];
+            AP.nextIdx += 1;
+            const spread = (k - 2) * 0.085;
+            p.age = 0;
+            p.life = 0.72 + (k % 3) * 0.14;
+            p.vx = 1.15 + (k % 3) * 0.28;
+            p.vy = 0.24 + (k % 2) * 0.16;
+            p.vz = spread * 1.45;
+            p.baseScale = 0.26 + (k % 3) * 0.06;
+            p.peakOpacity = 0.22 + (k === 2 ? 0.05 : 0);
+            p.mesh.position.set(12.26 + k * 0.05, 1.31 + (k % 2) * 0.03, -36.0 + spread);
+            p.mesh.scale.setScalar(p.baseScale);
+            p.mesh.visible = true;
+            p.mat.opacity = p.peakOpacity * 0.6;
+          }
+        }
+        AP.prevCyc = cyc;
+        let activeCount = 0;
+        let maxOpacity = 0;
+        AP.pool.forEach(function (p) {
+          if (p.life <= 0) return;
+          p.age += step;
+          if (p.age >= p.life) {
+            p.life = 0;
+            p.mesh.visible = false;
+            p.mat.opacity = 0;
+            return;
+          }
+          const u = p.age / p.life;
+          const damp = Math.exp(-u * 1.7);
+          p.mesh.position.x += p.vx * damp * step;
+          p.mesh.position.y += (p.vy * damp + 0.08) * step;
+          p.mesh.position.z += p.vz * damp * step;
+          const sc = p.baseScale * (1.0 + u * 2.15);
+          p.mesh.scale.setScalar(sc);
+          const env = u < 0.18 ? (u / 0.18) : Math.pow(1.0 - (u - 0.18) / 0.82, 1.6);
+          const op = p.peakOpacity * env;
+          p.mat.opacity = op;
+          if (camera) p.mesh.quaternion.copy(camera.quaternion);
+          activeCount += 1;
+          if (op > maxOpacity) maxOpacity = op;
+        });
+        AP.activeCount = activeCount;
+        AP.maxOpacity = maxOpacity;
+      }
+
+      // Slowly spinning high-bay exhaust fans near north/south clerestories.
+      if (floor.exhaustFans.length) {
+        floor.exhaustBlend += (runTarget - floor.exhaustBlend) * Math.min(1, step * 1.4);
+        if (!floor.running && floor.exhaustBlend < 0.001) floor.exhaustBlend = 0;
+        if (floor.exhaustBlend > 0) {
+          floor.exhaustFans.forEach(function (ef) {
+            ef.angle = (ef.angle + step * ef.speed * floor.exhaustBlend) % (Math.PI * 2);
+            ef.obj.rotation.z = ef.angle;
+          });
+        }
       }
     }
 
@@ -1468,9 +1675,12 @@
         }
         if (/^plant_floor_light_\d+$/.test(n) && L.highbay) {
           group.worldToLocal(o.getWorldPosition(v));
-          // Reflector high bays throw down and out; the deck above stays dark.
-          const hb = addLight(new THREE.SpotLight(L.highbay.color, L.highbay.intensity, L.highbay.distance, L.highbay.angle, L.highbay.penumbra, L.highbay.decay), v.x, v.y, v.z);
-          hb.target.position.set(v.x, 0, v.z);
+          // Tune Press 4 / conveyor overhead fixture (light_7 at x=18, z=-36) angle & intensity so the chute never blows out to #FFFFFF.
+          const isPress4Bay = n === "plant_floor_light_7";
+          const hbIntensity = isPress4Bay ? 205 : L.highbay.intensity;
+          const hbPenumbra = isPress4Bay ? 0.86 : L.highbay.penumbra;
+          const hb = addLight(new THREE.SpotLight(L.highbay.color, hbIntensity, L.highbay.distance, L.highbay.angle, hbPenumbra, L.highbay.decay), v.x, v.y, v.z);
+          hb.target.position.set(isPress4Bay ? v.x + 1.35 : v.x, 0, v.z);
         }
         if (n === "plant_floor_office_light" && L.officeLamp) {
           group.worldToLocal(o.getWorldPosition(v));
@@ -1481,6 +1691,16 @@
           addLight(new THREE.PointLight(L.troffer.color, L.troffer.intensity, L.troffer.distance, L.troffer.decay), v.x, v.y - 0.15, v.z);
         }
       });
+      if (spaceId === "plant_floor") {
+        // Subtle grazed press-aisle fill lifting Kramer-Voss press columns & nameplates out of near-black shadow.
+        [-7.2, 0.5, 8.0].forEach(function (px) {
+          const fill = addLight(new THREE.SpotLight(0xe4edf7, 52, 20, 1.18, 0.96, 2), px, 4.9, -29.8);
+          fill.target.position.set(px, 3.1, -35.2);
+        });
+        // Subtle warm task-light falloff across the QC bench granite surface plate beneath the overhead T12 hood.
+        const qcTask = addLight(new THREE.SpotLight(0xfff0d2, 16, 4.8, 0.98, 0.88, 2), 15.35, 2.12, -45.98);
+        qcTask.target.position.set(15.10, 0.96, -46.0);
+      }
       // The corridor's failing tube: the troffer light nearest the flicker marker.
       const fm = spaceRoot.getObjectByName("plant_int_light_flicker");
       if (fm) {
@@ -1976,6 +2196,8 @@
             z: floor.forklift.pivot.position.z,
             yaw: floor.forklift.pivot.rotation.y,
             strobe: floor.forklift.strobeLight.intensity,
+            beaconAngle: floor.forklift.beaconAngle,
+            beaconGlow: floor.forklift.beaconGlow,
             headLight: floor.forklift.headLight.intensity,
             speed: floor.forklift.currentSpeed,
             paused: floor.forklift.pauseLeft > 0,
@@ -1983,7 +2205,13 @@
             driverUsingCrewGlb: !!(floor.forklift.driver && floor.forklift.driver.usingCrewGlb)
           } : null,
           beltOffsetX: floor.belt ? floor.belt.tex.offset.x : null,
-          clockSecAngle: floor.clock ? floor.clock.secondHand.rotation.z : null
+          clockSecAngle: floor.clock ? floor.clock.secondHand.rotation.z : null,
+          press4AirPuff: floor.airPuff ? {
+            activeCount: floor.airPuff.activeCount,
+            burstCount: floor.airPuff.burstCount,
+            maxOpacity: floor.airPuff.maxOpacity
+          } : null,
+          exhaustFans: floor.exhaustFans.map(function (ef) { return { name: ef.name, angle: ef.angle }; })
         };
       },
       // Morning road traffic telemetry (morning lot only).

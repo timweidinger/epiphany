@@ -81,6 +81,14 @@ function makeMockFloorScene() {
     root.add(ram);
   }
 
+  // 4 high-bay exhaust fan rotors
+  for (let i = 1; i <= 4; i++) {
+    const rotor = new THREE.Mesh(new THREE.BoxGeometry(1.1, 1.1, 0.08), new THREE.MeshStandardMaterial({ name: "pi_steel" }));
+    rotor.name = "plant_floor_exhaust_fan_" + i + "_rotor";
+    rotor.position.set(i % 2 === 0 ? 10 : -10, 6.95, i <= 2 ? -60.3 : -16.5);
+    root.add(rotor);
+  }
+
   // Office clock hands
   const hands = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.1, 0.01), new THREE.MeshStandardMaterial({ name: "pi_plastic" }));
   hands.name = "plant_floor_office_clock_hands";
@@ -127,7 +135,9 @@ test("SPACES.plant_floor.keepSeparate protects crane, forklift, belts, and clock
     "plant_floor_crane", "plant_floor_crane_rating_n", "plant_floor_crane_rating_s",
     "plant_floor_forklift", "plant_floor_forklift_brand_back", "plant_floor_forklift_brand_l",
     "plant_floor_forklift_brand_r", "plant_floor_forklift_capacity",
-    "plant_floor_belts", "plant_floor_office_clock_hands"
+    "plant_floor_belts", "plant_floor_office_clock_hands",
+    "plant_floor_exhaust_fan_1_rotor", "plant_floor_exhaust_fan_2_rotor",
+    "plant_floor_exhaust_fan_3_rotor", "plant_floor_exhaust_fan_4_rotor"
   ]) {
     assert.ok(keep.has(name), "Missing keepSeparate node: " + name);
   }
@@ -163,7 +173,16 @@ test("plant_floor animates crane, forklift, belts, press strobes, clock hands an
 
     // Run for 6 seconds with line active
     handle.setLineRunning(true);
-    for (let i = 0; i < 60; i++) handle.update(0.1);
+    let sawAirPuffBurst = false;
+    let sawBeaconSpin = false;
+    let prevBeaconAngle = s0.forklift.beaconAngle;
+    for (let i = 0; i < 60; i++) {
+      handle.update(0.1);
+      const st = handle.floorState;
+      if (st.press4AirPuff && st.press4AirPuff.burstCount > 0 && st.press4AirPuff.activeCount > 0) sawAirPuffBurst = true;
+      if (st.forklift && Math.abs(st.forklift.beaconAngle - prevBeaconAngle) > 0.05) sawBeaconSpin = true;
+      if (st.forklift) prevBeaconAngle = st.forklift.beaconAngle;
+    }
     const s6 = handle.floorState;
     assert.ok(Math.abs(s6.craneZ - s0.craneZ) > 1.5, "crane traversed visibly over 6s");
     assert.ok(Math.hypot(s6.forklift.x - s0.forklift.x, s6.forklift.z - s0.forklift.z) > 2.0, "forklift patrolled over 6s");
@@ -171,15 +190,22 @@ test("plant_floor animates crane, forklift, belts, press strobes, clock hands an
     assert.ok(s6.forklift.z < -18.0 && s6.forklift.z > -29.0, "forklift stays inside west aisle Z bounds");
     assert.notEqual(s6.beltOffsetX, s0.beltOffsetX, "conveyor belt UV offset scrolled");
     assert.notEqual(s6.clockSecAngle, s0.clockSecAngle, "office clock second hand ticked");
+    assert.equal(sawAirPuffBurst, true, "Press 4 compressed-air blow-off puffs fired in sync with stamping stroke");
+    assert.equal(sawBeaconSpin, true, "forklift amber roof beacon rotated while driving");
+    assert.equal(s6.exhaustFans.length, 4, "all four high-bay exhaust fan rotors tracked");
+    assert.notEqual(s6.exhaustFans[0].angle, s0.exhaustFans[0].angle, "high-bay exhaust fans spun while plant active");
 
-    // Halt line (all-hands) and verify crane and forklift settle to a stop
+    // Halt line (all-hands) and verify crane, forklift, beacon, air puffs, and fans settle cleanly
     handle.setLineRunning(false);
-    for (let i = 0; i < 40; i++) handle.update(0.1);
+    for (let i = 0; i < 60; i++) handle.update(0.1);
     const sPause1 = handle.floorState;
-    for (let i = 0; i < 10; i++) handle.update(0.1);
+    for (let i = 0; i < 15; i++) handle.update(0.1);
     const sPause2 = handle.floorState;
     assert.ok(Math.abs(sPause2.craneZ - sPause1.craneZ) < 0.05, "crane pauses when line stops");
     assert.ok(Math.hypot(sPause2.forklift.x - sPause1.forklift.x, sPause2.forklift.z - sPause1.forklift.z) < 0.05, "forklift halts when line stops");
+    assert.equal(sPause2.forklift.beaconAngle, sPause1.forklift.beaconAngle, "forklift roof beacon stops rotating when line stops");
+    assert.equal(sPause2.press4AirPuff.activeCount, 0, "Press 4 air puffs clear cleanly when line stops");
+    assert.ok(Math.abs(sPause2.exhaustFans[0].angle - sPause1.exhaustFans[0].angle) < 0.01, "exhaust fans coast to a stop when line stops");
 
     handle.dispose();
     assert.equal(scene.children.length, 0, "scene cleaned on dispose");
