@@ -140,6 +140,36 @@ test("assets/crew_workers.glb (<= 6.5 MB) contains CC0 anatomical sculpted human
   assert.ok(vestMat.normalTexture, "mat_hivis_vest_3d must embed perforated mesh + stitched band normal texture");
   assert.ok(matByName.get("mat_vest_trim"), "Missing 3D vest binding trim material: mat_vest_trim");
   assert.ok(matByName.get("mat_mouth_interior"), "Missing sealed oral cavity material: mat_mouth_interior");
+
+  // Stan (worker_mechanic) deep skin uses matte-satin roughness and restrained specular so forearms never chalk pale.
+  const deepSkin = matByName.get("mat_skin_deep");
+  assert.ok(deepSkin, "Missing Stan deep skin material: mat_skin_deep");
+  assert.ok((deepSkin.pbrMetallicRoughness && deepSkin.pbrMetallicRoughness.roughnessFactor) >= 0.85, "mat_skin_deep roughness must be >= 0.85");
+  const deepSpec = deepSkin.extensions && deepSkin.extensions.KHR_materials_specular && deepSkin.extensions.KHR_materials_specular.specularFactor;
+  assert.ok(deepSpec !== undefined && deepSpec <= 0.25, `mat_skin_deep specularFactor (${deepSpec}) must stay <= 0.25`);
+
+  // Glen (plant_manager_m) tailored suit shoulder width and upper-back bounds (zero football-pad width or back hunch).
+  const glenMesh = (gltf.meshes || []).find((m) => (m.name || "").includes("plant_manager_m_body"));
+  assert.ok(glenMesh, "Missing plant_manager_m_body mesh");
+  let glenMaxAbsX = 0;
+  let glenMinZ = Infinity;
+  let glenMaxZ = -Infinity;
+  for (const prim of glenMesh.primitives || []) {
+    const acc = gltf.accessors[prim.attributes.POSITION];
+    if (acc && acc.min && acc.max) {
+      glenMaxAbsX = Math.max(glenMaxAbsX, Math.abs(acc.min[0]), Math.abs(acc.max[0]));
+      glenMinZ = Math.min(glenMinZ, acc.min[2]);
+      glenMaxZ = Math.max(glenMaxZ, acc.max[2]);
+    }
+  }
+  assert.ok(glenMaxAbsX <= 0.280, `plant_manager_m half-width (${glenMaxAbsX.toFixed(3)}m) must stay <= 0.280m (no football shoulder pads)`);
+  assert.ok(glenMinZ >= -0.160, `plant_manager_m rear body/suit protrusion (${glenMinZ.toFixed(3)}m) must stay flat (>= -0.160m)`);
+
+  // Source guards for Stan volar forearm consistency, Glen flat back tailoring, and vest under-garment clearance.
+  const mpfbPy = fs.readFileSync(path.join(ROOT, "tools", "blender", "mpfb2_humans.py"), "utf8");
+  assert.ok(mpfbPy.includes("deep_ref") && mpfbPy.includes("z_med > 0.92"), "build_skin_atlas must normalize Stan forearm skin strictly above wrist crease");
+  assert.ok(mpfbPy.includes("upper_back_flat") && mpfbPy.includes("shoulder_slope") && mpfbPy.includes("snug_cuff"), "plant_manager_m must apply flat upper-back, shoulder-slope, and snug-cuff tailoring");
+  assert.ok(mpfbPy.includes("under_parts=under_cloth"), "make_hivis_vest must check BVH clearance against all underlying garments");
 });
 
 test("depot_lot_3d.js wires 4x MSAA HDR composer, photographic PBR plates, chiaroscuro shadows, lifelike animations & tracked WebGL disposal", () => {

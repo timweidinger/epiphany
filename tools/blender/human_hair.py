@@ -1003,8 +1003,8 @@ def grow_card(fit, mesh, rng, p0, n0, flow, pal_pair, *, length, width, nseg=4, 
     al = (alpha[0] + (alpha[1] - alpha[0]) * _smoothstep(0.5, 1.0, rt)) * (root_alpha + (1.0 - root_alpha) * _smoothstep(0.0, 0.22, rt))
     al_grid = np.repeat(al[:, None], cols, axis=1)
     if ear_stop:
-        ec = fit.ear_clear(P.reshape(-1, 3), 1.06, soft=0.28).reshape(m, cols)
-        if (ec[0] < 0.25).any() or (ec < 0.35).mean() > 0.30:
+        ec = fit.ear_clear(P.reshape(-1, 3), 1.04, soft=0.32).reshape(m, cols)
+        if (ec[0] < 0.18).any() or (ec < 0.30).mean() > 0.52:
             return False
         al_grid = al_grid * ec
     col = np.concatenate([np.repeat(rgb[:, None, :], cols, axis=1), al_grid[:, :, None]], axis=2)
@@ -1351,8 +1351,8 @@ def beard_density(fit, P, parts, sb=-0.12, cheek=0.0, neck=0.022):
     lip_h = max(0.006, (snz - mz) * 0.42)
     rho = np.zeros(len(lat))
     # Smooth feathered lip opening instead of a hard staircase cut.
-    lip_d = np.sqrt((lat / (mw + 0.0025)) ** 2 + ((z - (mz - 0.0015)) / (lip_h + 0.0038)) ** 2)
-    lip_clear = _smoothstep(0.86, 1.18, lip_d)
+    lip_d = np.sqrt((lat / (mw + 0.0035)) ** 2 + ((z - (mz - 0.0020)) / (lip_h + 0.0052)) ** 2)
+    lip_clear = _smoothstep(0.84, 1.28, lip_d)
     if "mustache" in parts:
         # Gently arched upper-lip mustache tapering organically past the mouth corners.
         arch_drop = 0.0045 * np.clip(lat / (mw + 0.008), 0.0, 1.2) ** 1.8
@@ -1388,10 +1388,10 @@ def beard_density(fit, P, parts, sb=-0.12, cheek=0.0, neck=0.022):
         x1 = fit.W * 0.93
         tline = np.clip((lat - (mw + 0.004)) / (x1 - mw - 0.004), 0.0, 1.0)
         z_top = (mz + 0.005 + cheek) * (1.0 - tline ** 1.55) + sb_z * tline ** 1.55
-        # Soft 1.5 cm cheek feather and smooth jawline fade under the mandible.
-        j = (1.0 - _smoothstep(z_top - 0.011, z_top + 0.005, z)) * _smoothstep(cz - neck - 0.006, cz - neck + 0.014, z + 0.34 * np.maximum(0.0, lat - mw))
-        j *= _smoothstep(-0.004, 0.014, fwd)
-        j *= 1.0 - _smoothstep(0.005, -0.002, lat - (mw + 0.002)) * (z > mz - lip_h - 0.005) * (z < snz)
+        # Soft 2.2 cm cheek feather and smooth jawline fade under the mandible (no painted hard cheek line).
+        j = (1.0 - _smoothstep(z_top - 0.018, z_top + 0.008, z)) * _smoothstep(cz - neck - 0.006, cz - neck + 0.016, z + 0.34 * np.maximum(0.0, lat - mw))
+        j *= _smoothstep(-0.004, 0.016, fwd)
+        j *= 1.0 - _smoothstep(0.006, -0.002, lat - (mw + 0.002)) * (z > mz - lip_h - 0.005) * (z < snz)
         rho = np.maximum(rho, j)
     rho = rho * lip_clear
     rho[fit.ear_mask(P, 1.08)] = 0.0
@@ -1429,7 +1429,7 @@ def _beard_shell(fit, mesh, rng, pal, *, parts, sb, cheek, neck, density, offset
                     ok[i, j] = True
     flat = P.reshape(-1, 3)
     rho = beard_density(fit, flat, parts, sb, cheek, neck)
-    al = np.clip(density * (rho ** 1.12), 0.0, 1.0) * ok.reshape(-1)
+    al = np.clip(density * (rho ** 1.48), 0.0, 1.0) * ok.reshape(-1)
     al = al.reshape(R, Cn)
     # Build indexed mesh with tiled "fur" UVs flowing downward along the face.
     used = {}
@@ -1492,52 +1492,52 @@ def build_beard(fit, mesh, rng, pal, *, parts, kind="stubble", sb=-0.12, cheek=0
                           off=(0.0014, 0.0019), rows=3, cols=3, ao=(0.94, 1.0), alpha=0.58 * density, alpha_edge=alpha_edge, tag="beard")
         return
     if kind == "stranded":
-        # Crisp layered stranded goatee/mustache: individual directional strand cards with zero muddy sheet blur.
-        core = rho > 0.16
+        # Crisp layered stranded goatee/mustache: fine directional strand cards with soft skin blend.
+        core = rho > 0.14
         Pc, rho_c, idx_c = P[core], rho[core], np.where(core)[0]
         if len(Pc):
-            # Inner denser strand layer hugging the chin/mustache contour cleanly without skin gaps.
-            pick_base = idx_c[poisson_pick(Pc, 0.0048 * fit.k, rng, weight=rho_c)]
+            # Inner fine strand layer hugging the chin/mustache contour with feathered edge alpha.
+            pick_base = idx_c[poisson_pick(Pc, 0.0044 * fit.k, rng, weight=rho_c)]
             for i in pick_base:
                 d = direction(i)
-                ang = math.radians(rng.normal(0.0, 7.0))
+                ang = math.radians(rng.normal(0.0, 8.0))
                 n_i = N[i]
                 d_j = _rot_about(_proj(d, n_i), n_i, ang)
                 is_stache = P[i, 2] > fit.mouth_z
-                ln = (0.0125 if is_stache else 0.0160) * rng.uniform(0.88, 1.14)
-                wd = (0.0086 if is_stache else 0.0102) * rng.uniform(0.90, 1.12)
+                ln = (0.0115 if is_stache else 0.0145) * rng.uniform(0.86, 1.12)
+                wd = (0.0074 if is_stache else 0.0086) * rng.uniform(0.88, 1.12)
                 surface_patch(fit, mesh, rng, P[i], d_j, pal.card(rng), length=ln, width=wd, tile="brow",
-                              off=(0.0008, 0.0018), rows=3, cols=2, ao=(0.82, 1.0),
-                              alpha=float(np.clip(0.96 * density, 0.0, 1.0)), alpha_edge=alpha_edge, tag="beard",
+                              off=(0.0007, 0.0016), rows=3, cols=2, ao=(0.86, 1.0),
+                              alpha=float(np.clip(0.82 * density, 0.0, 1.0)), alpha_edge=alpha_edge, tag="beard",
                               u_rng=(0.08, 0.92), v_rng=(0.06, 0.92))
-            # Outer crisp fine strand tufts for dimensional chin/mustache hair texture.
-            hi = rho > 0.34
+            # Outer fine tapered strand tufts for dimensional groomed goatee hair texture.
+            hi = rho > 0.30
             Ph, rho_h, idx_h = P[hi], rho[hi], np.where(hi)[0]
             if len(Ph):
-                pick_top = idx_h[poisson_pick(Ph, 0.0064 * fit.k, rng, weight=rho_h)]
+                pick_top = idx_h[poisson_pick(Ph, 0.0062 * fit.k, rng, weight=rho_h)]
                 for i in pick_top:
                     d = direction(i)
-                    ang = math.radians(rng.normal(0.0, 10.0))
+                    ang = math.radians(rng.normal(0.0, 11.0))
                     n_i = N[i]
                     d_j = _rot_about(_proj(d, n_i), n_i, ang)
                     is_stache = P[i, 2] > fit.mouth_z
-                    ln = (0.0110 if is_stache else 0.0165) * rng.uniform(0.86, 1.14)
-                    wd = (0.0072 if is_stache else 0.0090) * rng.uniform(0.86, 1.12)
-                    surface_patch(fit, mesh, rng, P[i], d_j, pal.card(rng), length=ln, width=wd, tile="dense",
-                                  off=(0.0014, 0.0026 + length * 0.24), rows=3, cols=2, ao=(0.86, 1.0),
-                                  alpha=float(np.clip(0.90 * density, 0.0, 1.0)), alpha_edge=alpha_edge, tag="beard",
-                                  u_rng=(0.12, 0.88), v_rng=(0.05, 0.90))
+                    ln = (0.0105 if is_stache else 0.0148) * rng.uniform(0.84, 1.14)
+                    wd = (0.0062 if is_stache else 0.0076) * rng.uniform(0.86, 1.12)
+                    surface_patch(fit, mesh, rng, P[i], d_j, pal.card(rng), length=ln, width=wd, tile="sparse",
+                                  off=(0.0012, 0.0022 + length * 0.22), rows=3, cols=2, ao=(0.88, 1.0),
+                                  alpha=float(np.clip(0.76 * density, 0.0, 1.0)), alpha_edge=alpha_edge, tag="beard",
+                                  u_rng=(0.10, 0.90), v_rng=(0.06, 0.90))
         return
-    # Short beard: cohesive conforming base shell + fine overlapping directional strand layer (zero mottling or gaps).
-    _beard_shell(fit, mesh, rng, pal, parts=parts, sb=sb, cheek=cheek, neck=neck, density=density * 0.90, offset=0.0015)
-    core = rho > 0.28
+    # Short beard: softly feathered conforming base shell + fine overlapping directional strand layer.
+    _beard_shell(fit, mesh, rng, pal, parts=parts, sb=sb, cheek=cheek, neck=neck, density=density * 0.72, offset=0.0014)
+    core = rho > 0.24
     Pc, rho_c, idx_c = P[core], rho[core], np.where(core)[0]
     if len(Pc):
-        pick = idx_c[poisson_pick(Pc, 0.0115 * fit.k, rng, weight=rho_c)]
+        pick = idx_c[poisson_pick(Pc, 0.0105 * fit.k, rng, weight=rho_c)]
         for i in pick:
-            surface_patch(fit, mesh, rng, P[i], direction(i), pal.card(rng), length=0.020, width=0.016, tile="fur",
-                          off=(0.0020, 0.0024 + length * 0.24), rows=3, cols=3, ao=(0.82, 0.98),
-                          alpha=0.76 * density, alpha_edge=alpha_edge, tag="beard",
+            surface_patch(fit, mesh, rng, P[i], direction(i), pal.card(rng), length=0.018, width=0.014, tile="fur",
+                          off=(0.0018, 0.0022 + length * 0.22), rows=3, cols=3, ao=(0.84, 0.98),
+                          alpha=0.68 * density, alpha_edge=alpha_edge, tag="beard",
                           u_rng=(0.14, 0.86), v_rng=(0.08, 0.84))
 
 

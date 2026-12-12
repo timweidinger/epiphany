@@ -181,10 +181,10 @@
           "reflectedLight.directDiffuse=huD0+huBase*lut*(1.0-F);\n" +
           // Second, restrained satin specular lobe with a soft roll-off so overhead fluorescents never blow out foreheads or forearms.
           "float huAlum=dot(material.diffuseContribution,vec3(0.2126,0.7152,0.0722));\n" +
-          "float huSpecS=mix(0.42,1.0,smoothstep(0.03,0.18,huAlum));\n" +
+          "float huSpecS=mix(0.16,1.0,smoothstep(0.025,0.16,huAlum));\n" +
           "PhysicalMaterial huM2=material;huM2.roughness=clamp(material.roughness*0.88,0.48,1.0);\n" +
           "vec3 huSp2=saturate(nl)*directLight.color*BRDF_GGX(L,geometryViewDir,geometryNormal,huM2)*material.multiScatteringCompensation;\n" +
-          "vec3 huSd=((reflectedLight.directSpecular-huS0)*0.50+huSp2*0.030*huPore)*huSpecS;\n" +
+          "vec3 huSd=((reflectedLight.directSpecular-huS0)*0.48+huSp2*0.026*huPore)*huSpecS;\n" +
           "reflectedLight.directSpecular=huS0+huSd/(1.0+huSd*1.35);\n" +
           // Light entering the back of a thin feature leaves warm and saturated toward the viewer.
           "float huTr=pow(saturate(dot(geometryViewDir,-normalize(L+huNg*0.30))),3.0)*huThin;\n" +
@@ -218,14 +218,15 @@
           "float huAmbLum=dot((irradiance+iblIrradiance)*RECIPROCAL_PI,vec3(0.2126,0.7152,0.0722));\n" +
           "float huDirLum=dot(reflectedLight.directDiffuse,vec3(0.2126,0.7152,0.0722))/huAlumE;\n" +
           "float huSceneLum=huAmbLum+huDirLum*0.42;\n" +
-          "float huDim=1.0-smoothstep(0.06,0.22,huSceneLum);\n" +
-          "float huDawnRim=pow(1.0-huNdv,2.2);\n" +
-          "vec3 huDawnTint=mix(vec3(0.28,0.195,0.125),max((irradiance+iblIrradiance)*RECIPROCAL_PI,vec3(0.11,0.082,0.062)),0.40);\n" +
-          "reflectedLight.indirectDiffuse+=huDim*(max(material.diffuseContribution,vec3(0.065,0.042,0.028))*huDawnTint*(0.52+0.92*huDawnRim)+vec3(0.064,0.046,0.029)*huDawnRim);\n" +
+          "float huDim=1.0-smoothstep(0.08,0.34,huSceneLum);\n" +
+          "float huDawnRim=pow(1.0-huNdv,2.0);\n" +
+          "vec3 huDawnTint=mix(vec3(0.44,0.295,0.170),max((irradiance+iblIrradiance)*RECIPROCAL_PI,vec3(0.16,0.115,0.078)),0.36);\n" +
+          "reflectedLight.indirectDiffuse+=huDim*(max(material.diffuseContribution,vec3(0.090,0.058,0.038))*huDawnTint*(0.82+1.30*huDawnRim)+vec3(0.098,0.068,0.040)*huDawnRim);\n" +
           // Creases and pores hide both specular lobes and the room reflection; temper env sheen on dark skin so fluorescents never turn forearms pale.
-          "float huSpecE=mix(0.42,1.0,smoothstep(0.03,0.18,huAlumE));\n" +
-          "float huCs=mix(HU_CAV_SPEC,1.0,huCav);reflectedLight.directSpecular*=huCs;" +
-          "vec3 huIs=reflectedLight.indirectSpecular*huCs*0.28*huSpecE;reflectedLight.indirectSpecular=huIs/(1.0+huIs*0.90);}"
+          "float huSpecE=mix(0.14,1.0,smoothstep(0.025,0.16,huAlumE));\n" +
+          "vec3 huSpecTint=mix(vec3(1.06,0.88,0.74),vec3(1.0),smoothstep(0.025,0.14,huAlumE));\n" +
+          "float huCs=mix(HU_CAV_SPEC,1.0,huCav);reflectedLight.directSpecular*=huCs*huSpecTint;" +
+          "vec3 huIs=reflectedLight.indirectSpecular*huCs*0.24*huSpecE*huSpecTint;reflectedLight.indirectSpecular=huIs/(1.0+huIs*0.90);}"
       }),
       defines: "#define HU_CURV_SCALE 5.0\n#define HU_CURV_MAX 0.62\n#define HU_PORE_BUMP 0.00006\n#define HU_BLOTCH 1.0\n#define HU_CT_CURV 2.236\n#define HU_CAV_SPEC 0.20\n"
     }),
@@ -376,7 +377,7 @@
           // Painted soft box only as a fallback where the environment offers no bright source to reflect.
           "reflectedLight.indirectSpecular+=vec3(1.0,0.98,0.95)*min(huAmb*HU_CATCHLIGHT,1.4)*huCatch*huLid*HU_CATCH_FALLBACK*(1.0-huKey);}"
       }),
-      defines: "#define HU_IRIS_DEPTH 0.10\n#define HU_CORNEA_BULGE 0.8\n#define HU_IRIS_ROUGHNESS 0.70\n#define HU_TEAR_ROUGHNESS 0.035\n#define HU_TEAR_REFLECTION 0.048\n#define HU_TEAR_KEY 1.0\n#define HU_CATCH_FALLBACK 0.42\n#define HU_PUPIL 0.31\n#define HU_SCLERA_NEUTRAL 0.45\n#define HU_LID_SHADOW 0.62\n#define HU_CATCHLIGHT 3.0\n"
+      defines: "#define HU_IRIS_DEPTH 0.10\n#define HU_CORNEA_BULGE 0.8\n#define HU_IRIS_ROUGHNESS 0.70\n#define HU_TEAR_ROUGHNESS 0.035\n#define HU_TEAR_REFLECTION 0.048\n#define HU_TEAR_KEY 1.0\n#define HU_CATCH_FALLBACK 0.42\n#define HU_PUPIL 0.31\n#define HU_SCLERA_NEUTRAL 0.45\n#define HU_LID_SHADOW 0.68\n#define HU_CATCHLIGHT 3.0\n"
     })
   });
 
@@ -432,11 +433,11 @@
     "{float huClothAmb=dot((irradiance+iblIrradiance)*RECIPROCAL_PI,vec3(0.2126,0.7152,0.0722));\n" +
     "float huClothAlb=max(dot(material.diffuseColor,vec3(0.2126,0.7152,0.0722)),0.014);\n" +
     "float huClothDir=dot(reflectedLight.directDiffuse,vec3(0.2126,0.7152,0.0722))/huClothAlb;\n" +
-    "float huClothDim=1.0-smoothstep(0.06,0.22,huClothAmb+huClothDir*0.40);\n" +
+    "float huClothDim=1.0-smoothstep(0.08,0.34,huClothAmb+huClothDir*0.40);\n" +
     "if(huClothDim>0.001){float huCNdv=saturate(dot(geometryNormal,geometryViewDir));\n" +
-    "float huCRim=pow(1.0-huCNdv,2.2);\n" +
-    "vec3 huCBase=max(material.diffuseColor,vec3(0.036,0.032,0.028));\n" +
-    "reflectedLight.indirectDiffuse+=huClothDim*(huCBase*vec3(0.44,0.32,0.21)*(0.56+1.15*huCRim)+vec3(0.058,0.042,0.026)*huCRim);}}";
+    "float huCRim=pow(1.0-huCNdv,2.1);\n" +
+    "vec3 huCBase=max(material.diffuseColor,vec3(0.036,0.034,0.034));\n" +
+    "reflectedLight.indirectDiffuse+=huClothDim*(huCBase*vec3(0.46,0.34,0.23)*(0.56+1.15*huCRim)+vec3(0.064,0.046,0.029)*huCRim);}}";
 
   function patchCrewClothDawnShader(shader) {
     if (!shader || typeof shader.fragmentShader !== "string") return false;

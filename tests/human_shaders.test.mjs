@@ -507,6 +507,15 @@ test("Crew dark-cloth pre-dawn lift patches crew garments once without overridin
   overalls.onBeforeCompile(shader, null);
   assert.ok(shader.fragmentShader.includes("huClothDim"));
   assert.ok(shader.fragmentShader.includes("huCRim"));
+  assert.ok(shader.fragmentShader.includes("huClothAlb") && shader.fragmentShader.includes("smoothstep(0.08,0.34"), "cloth pre-dawn lift must gate on albedo-independent incident scene luminance");
   assert.equal(HUMAN.patchCrewClothDawnShader(shader), false, "second cloth dawn patch must be a no-op");
   rig.dispose();
+});
+
+test("Skin shader gates pre-dawn lift strictly on incident scene luminance and tempers dark-skin fluorescent specular", () => {
+  const shader = makeShaderSource();
+  assert.equal(HUMAN.patchHumanShader(shader, "skin"), true);
+  assert.ok(shader.fragmentShader.includes("float huDirLum=dot(reflectedLight.directDiffuse,vec3(0.2126,0.7152,0.0722))/huAlumE;"), "huDirLum must divide by albedo luminance so indoor dark skin never triggers pre-dawn lift");
+  assert.ok(shader.fragmentShader.includes("float huDim=1.0-smoothstep(0.08,0.34,huSceneLum);"), "pre-dawn skin lift must gate cleanly off above 0.34 incident luminance");
+  assert.ok(shader.fragmentShader.includes("huSpecTint") && shader.fragmentShader.includes("mix(0.16,1.0,smoothstep(0.025,0.16,huAlum))"), "dark-skin overhead specular must stay restrained and warm-tinted");
 });
