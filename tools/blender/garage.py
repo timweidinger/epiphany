@@ -1957,7 +1957,8 @@ def build_materials():
     eb = np.stack([0.20 + 0.52 * solid, 0.14 + 0.48 * solid, 0.09 + 0.36 * solid], axis=-1)
     eo = np.stack([0.55 + 0.45 * solid, np.full_like(solid, 0.95), np.zeros_like(solid)], axis=-1)
     mats["kraft_edge"] = make_pbr_mat("Mat_Kraft_Board_Edge", eb, eo, _height_to_normal(solid, 1.2), normal_strength=0.5)
-    mats["packing_tape"] = make_simple_mat("Mat_Packing_Tape", (0.45, 0.25, 0.085), roughness=0.16, metallic=0.0, alpha=0.62)
+    mats["packing_tape"] = make_simple_mat("Mat_Packing_Tape", (0.42, 0.22, 0.075), roughness=0.14, metallic=0.0,
+                                           alpha=0.82, clearcoat=0.45, coat_roughness=0.08)
     sheet_n = _height_to_normal(_fbm(64, [4, 12], 305), 0.3)
     for key, art_name, rough in (("ship_label", "ship_label", 0.55), ("ship_card", "ship_card", 0.78)):
         mat_name = "Mat_" + "".join(w.capitalize() for w in key.split("_"))
@@ -7292,12 +7293,24 @@ def build_ship_box(mats):
         flap["hingeAxis"] = axis.lower()
         out.append(_child(flap, lid))
 
-    # Sealing tape over the closed long flaps' seam and 60 mm down each end, 48 mm wide, a hair off the board
-    lift, drop, hw = 0.0003, 0.060, 0.024
-    path = [(-L / 2 - lift, H - drop)]
-    for cx, angles in ((-L / 2 + 0.004, (180, 135, 90)), (L / 2 - 0.004, (90, 45, 0))):
-        path += [(cx + (0.004 + lift) * math.cos(math.radians(d)), H - 0.004 + (0.004 + lift) * math.sin(math.radians(d))) for d in angles]
-    path.append((L / 2 + lift, H - drop))
+    # Sealing tape over the closed long flaps' seam and 55 mm cleanly down both vertical end walls, 48 mm wide,
+    # contoured 0.9 mm proud of the bulging corrugated end walls so the vertical wraps never clip inside the board.
+    lift_top, lift_side, drop, hw = 0.0008, 0.0009, 0.055, 0.024
+    wall_h = H - 1.5 * t
+    def _end_x(py):
+        r = max(0.0, min(1.0, py / wall_h))
+        return L / 2 + bulge(0.5, r) + lift_side
+
+    rad_c = 0.0045
+    y_bend = H - rad_c
+    x_end_top = _end_x(y_bend)
+    left_leg = [(-_end_x(H - drop + (drop - rad_c) * k / 5), H - drop + (drop - rad_c) * k / 5) for k in range(5)]
+    left_arc = [(-(x_end_top - rad_c) + rad_c * math.cos(math.radians(d)),
+                 y_bend + (rad_c + lift_top) * math.sin(math.radians(d))) for d in (180, 150, 120, 90)]
+    right_arc = [((x_end_top - rad_c) + rad_c * math.cos(math.radians(d)),
+                  y_bend + (rad_c + lift_top) * math.sin(math.radians(d))) for d in (90, 60, 30, 0)]
+    right_leg = [(_end_x(y_bend - (drop - rad_c) * k / 5), y_bend - (drop - rad_c) * k / 5) for k in range(1, 6)]
+    path = left_leg + left_arc + right_arc + right_leg
     seg = [0.0] + [math.dist(path[i], path[i + 1]) for i in range(len(path) - 1)]
     cum = np.cumsum(seg) / sum(seg)
     # Origin at tape_start, so epi-assembly can grow the strip by scaling local x from 0 to 1 as the gun runs
@@ -7312,7 +7325,7 @@ def build_ship_box(mats):
         nx, ny = by - ay, ax - bx
         if nx * px + ny * (py - H / 2) < 0:
             nx, ny = -nx, -ny
-        k = 0.00012 / math.hypot(nx, ny)  # the tape's back face, toward the board
+        k = 0.00018 / math.hypot(nx, ny)  # the tape's back face, toward the board
         outer, inner = [], []
         for j, z in enumerate(zs):
             # The dispenser's serrated blade leaves a zigzag at both cut ends
@@ -7349,8 +7362,8 @@ def build_ship_box(mats):
     _empty("valve_seat", root, valve_seat)
     _empty("card_seat", root, (0.0, card_y, -0.105), _gltf_rot("X", 90.0))
     _empty("label_seat", root, (0.06, H + 0.0004, 0.0), _gltf_rot("Y", 3.0))
-    _empty("tape_start", root, (-L / 2 - lift, H - drop, 0.0))
-    _empty("tape_end", root, (L / 2 + lift, H - drop, 0.0))
+    _empty("tape_start", root, (path[0][0], path[0][1], 0.0))
+    _empty("tape_end", root, (path[-1][0], path[-1][1], 0.0))
 
     # Rest spots on the bench (garage space, before LAYOUT): foam laid lengthwise at back right with generous
     # clearance from the open box flaps, card and label neatly spaced at front right, tape gun back mid-right

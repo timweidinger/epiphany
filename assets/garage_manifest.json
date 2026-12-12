@@ -229,7 +229,7 @@
     "displaced3dBackWall": true,
     "displaced3dReliefMm": 10.0
   },
-  "totalTriangles": 320471,
+  "totalTriangles": 320991,
   "objectCount": 66,
   "objects": {
     "garage_floor": {
@@ -477,11 +477,11 @@
     },
     "tape_strip": {
       "positionGltf": [
-        -0.1528,
-        0.092,
+        -0.1546,
+        0.097,
         0.0
       ],
-      "triangles": 412,
+      "triangles": 932,
       "materials": 1
     },
     "foam_insert": {

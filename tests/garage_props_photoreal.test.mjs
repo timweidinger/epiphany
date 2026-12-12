@@ -216,4 +216,18 @@ test("garage.glb hangs the American flag on the back wall above the pegboard, wi
   const fly = box[3] - box[0], hoist = box[4] - box[1];
   // 0.985 x 0.50 m of cloth, plus the slack and sag of its drape
   assert.ok(fly > 0.95 && fly < 1.05 && hoist > 0.48 && hoist < 0.56, `flag size must stay about 0.985 x 0.50 m (got ${fly.toFixed(3)} x ${hoist.toFixed(3)})`);
+
+  // Shipping box sealing tape wraps >= 5 cm cleanly down both vertical end walls, proud of the bulging box wall
+  const boxNode = json.nodes.find((n) => n.name === "prop_ship_box");
+  const tapeNode = json.nodes.find((n) => n.name === "tape_strip");
+  assert.ok(boxNode && tapeNode, "prop_ship_box and tape_strip must exist in garage.glb");
+  const boxAcc = json.accessors[json.meshes[boxNode.mesh].primitives[0].attributes.POSITION];
+  const tapeAcc = json.accessors[json.meshes[tapeNode.mesh].primitives[0].attributes.POSITION];
+  const tx = (tapeNode.translation || [0, 0, 0])[0];
+  const tapeMinX = tx + tapeAcc.min[0];
+  const tapeMaxX = tx + tapeAcc.max[0];
+  const tapeDrop = tapeAcc.max[1] - tapeAcc.min[1];
+  assert.ok(tapeMinX < boxAcc.min[0] && tapeMaxX > boxAcc.max[0],
+    `tape_strip X [${tapeMinX.toFixed(4)}, ${tapeMaxX.toFixed(4)}] must sit proud outside bulging box walls [${boxAcc.min[0].toFixed(4)}, ${boxAcc.max[0].toFixed(4)}]`);
+  assert.ok(tapeDrop >= 0.050, `tape_strip vertical wrap drop (${tapeDrop.toFixed(4)} m) must wrap >= 5 cm down the vertical ends`);
 });

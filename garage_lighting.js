@@ -285,11 +285,17 @@
     const windowTrimMats = [];
     const ownedMaterials = [];
     const ownedGeometries = [];
+    const ownedTextures = [];
+    const ownedObjects = [];
     let shadowCapGroup = null;
     let shadowCapMat = null;
     let lockerBoxRestenciled = false;
     let assemblyVisePolished = false;
     let redundantTowelCleared = false;
+    let coolantPuddleUpgraded = false;
+    let fenderToolsGrounded = false;
+    let valveWeepCrustAdded = false;
+    let tireCardboardShadowAdded = false;
 
     const sunFixture = FIXTURE_LIST.filter(function (f) { return f.kind === "sun"; })[0];
     const dustMotes = createWindowDustMotes(THREE, sunFixture ? sunFixture.aim : [0.942, -0.334, 0.020]);
@@ -411,6 +417,165 @@
           }
           foundRoll.userData.relocatedToWallShopRoll = true;
           redundantTowelCleared = true;
+        }
+      }
+      // Upgrade under-car cardboard coolant stain from flat matte grey into a glistening wet emerald-green
+      // ethylene-glycol antifreeze puddle with darker saturated damp cardboard soak halo and wet meniscus specular.
+      if (!coolantPuddleUpgraded && THREE && typeof THREE.PlaneGeometry === "function" &&
+          typeof THREE.Mesh === "function" && typeof THREE.CanvasTexture === "function" &&
+          typeof document !== "undefined") {
+        let foundCardboard = null;
+        let foundStain = null;
+        targetScene.traverse(function (o) {
+          if (foundCardboard || !o || !o.children || o.children.length < 2) return;
+          let hasCard = false;
+          let stainMesh = null;
+          for (let i = 0; i < o.children.length; i++) {
+            const c = o.children[i];
+            if (!c || !c.isMesh || !c.geometry) continue;
+            const gt = c.geometry.type || "";
+            if (gt === "BoxGeometry" && c.material && c.material.map && c.material.map.isCanvasTexture &&
+                c.material.map.image && c.material.map.image.width === 1024 && c.material.map.image.height === 704) {
+              hasCard = true;
+            } else if (gt === "PlaneGeometry" && c.material && c.material.map && c.material.map.isCanvasTexture &&
+                c.material.map.image && c.material.map.image.width === 512 && c.material.map.image.height === 512) {
+              stainMesh = c;
+            }
+          }
+          if (hasCard && stainMesh) {
+            foundCardboard = o;
+            foundStain = stainMesh;
+          }
+        });
+        if (foundCardboard && foundStain) {
+          upgradeUnderCarCoolantPuddle(THREE, targetScene, foundCardboard, foundStain, ownedGeometries, ownedMaterials, ownedTextures, ownedObjects);
+          coolantPuddleUpgraded = true;
+        }
+      }
+      // Ground front-left tire weight onto the cardboard (car_contact_shadow sits at y=0.003 below the y=0.0065 cardboard).
+      if (!tireCardboardShadowAdded && THREE && typeof THREE.PlaneGeometry === "function" &&
+          typeof THREE.Mesh === "function" && typeof THREE.DataTexture === "function") {
+        const tireFl = typeof targetScene.getObjectByName === "function" ? targetScene.getObjectByName("car_tire_fl") : null;
+        if (tireFl && typeof THREE.Box3 === "function") {
+          const tb = new THREE.Box3().setFromObject(tireFl);
+          if (!tb.isEmpty()) {
+            const tc = tb.getCenter(new THREE.Vector3());
+            const ts = tb.getSize(new THREE.Vector3());
+            const N = 64;
+            const px = new Uint8Array(N * N * 4);
+            for (let yi = 0; yi < N; yi++) {
+              for (let xi = 0; xi < N; xi++) {
+                const u = (xi + 0.5) / N * 2 - 1;
+                const v = (yi + 0.5) / N * 2 - 1;
+                const r2 = u * u + v * v;
+                const falloff = r2 >= 1 ? 0 : Math.pow(1 - r2, 1.45);
+                px[(yi * N + xi) * 4 + 3] = Math.round(255 * falloff);
+              }
+            }
+            const tTex = new THREE.DataTexture(px, N, N, THREE.RGBAFormat);
+            tTex.magFilter = THREE.LinearFilter;
+            tTex.minFilter = THREE.LinearFilter;
+            tTex.needsUpdate = true;
+            const tMat = new THREE.MeshBasicMaterial({
+              name: "tire_fl_cardboard_contact_shadow",
+              color: 0x000000,
+              map: tTex,
+              transparent: true,
+              opacity: 0.86,
+              depthWrite: false,
+              polygonOffset: true,
+              polygonOffsetFactor: -3,
+              polygonOffsetUnits: -3,
+              fog: false
+            });
+            const tGeo = new THREE.PlaneGeometry(ts.x * 1.48, ts.z * 0.72);
+            tGeo.rotateX(-Math.PI / 2);
+            const tMesh = new THREE.Mesh(tGeo, tMat);
+            tMesh.name = "car_tire_fl_cardboard_shadow";
+            tMesh.position.set(tc.x, 0.0074, tc.z);
+            tMesh.renderOrder = 2;
+            tMesh.castShadow = false;
+            tMesh.receiveShadow = false;
+            tMesh.userData.ptIgnore = true;
+            targetScene.add(tMesh);
+            ownedTextures.push(tTex);
+            ownedMaterials.push(tMat);
+            ownedGeometries.push(tGeo);
+            ownedObjects.push(tMesh);
+            tireCardboardShadowAdded = true;
+          }
+        }
+      }
+      // Relocate the sunken left-fender nut driver & floor-dropped ratchet cleanly up onto the left front fender
+      // ledge once prop_car is present (act1_stage2's surfaceY raycast only hits garage.glb, dropping them to y=0
+      // where the driver's black tip poked through the cardboard as a stray speck beside the front-left tire).
+      if (!fenderToolsGrounded) {
+        const fenderObj = typeof targetScene.getObjectByName === "function" ? targetScene.getObjectByName("car_fender_l") : null;
+        if (fenderObj) {
+          let driverGrp = null;
+          let ratchetGrp = null;
+          targetScene.traverse(function (o) {
+            if (!o || !o.children || o.children.length !== 4 || !o.position) return;
+            if (o.position.y > 0.08 || o.position.x < -2.85 || o.position.x > -2.20 || o.position.z < -1.80 || o.position.z > -1.00) return;
+            let cyls = 0, boxes = 0;
+            for (let i = 0; i < o.children.length; i++) {
+              const c = o.children[i];
+              if (!c || !c.isMesh || !c.geometry) continue;
+              if (c.geometry.type === "CylinderGeometry") cyls++;
+              else if (c.geometry.type === "BoxGeometry") boxes++;
+            }
+            if (!driverGrp && cyls === 4 && boxes === 0) driverGrp = o;
+            else if (!ratchetGrp && cyls === 2 && boxes === 2) ratchetGrp = o;
+          });
+          if (driverGrp || ratchetGrp) {
+            let yFront = 0.855, yBack = 0.875;
+            const fx = -2.40;
+            if (THREE && typeof THREE.Raycaster === "function" && typeof THREE.Vector3 === "function") {
+              const rc = new THREE.Raycaster();
+              rc.set(new THREE.Vector3(fx, 1.4, -1.38), new THREE.Vector3(0, -1, 0));
+              const hF = rc.intersectObject(fenderObj, true);
+              if (hF && hF.length) yFront = hF[0].point.y;
+              rc.set(new THREE.Vector3(fx, 1.4, -1.14), new THREE.Vector3(0, -1, 0));
+              const hB = rc.intersectObject(fenderObj, true);
+              if (hB && hB.length) yBack = hB[0].point.y;
+            }
+            const slopePitch = Math.atan2(yBack - yFront, 0.24);
+            if (driverGrp) {
+              // Nut driver extends along local +z (0..0.22): align neatly along the flat fender crown, pitched to match fender slope!
+              driverGrp.position.set(fx, yFront + 0.009, -1.38);
+              if (driverGrp.rotation) driverGrp.rotation.set(-slopePitch, 0.05, 0);
+              driverGrp.userData.liftedToFender = true;
+            }
+            if (ratchetGrp) {
+              ratchetGrp.position.set(fx - 0.03, yBack + 0.008, -1.16);
+              if (ratchetGrp.rotation) ratchetGrp.rotation.set(0, -1.45, slopePitch * 0.5);
+              ratchetGrp.userData.liftedToFender = true;
+            }
+            fenderToolsGrounded = true;
+          }
+        }
+      }
+      // Add crusty pale green-white dried ethylene-glycol weep residue around the working discovery thermostat
+      // valve housing neck & hose clamp collars so engine-bay closeups show an authentic coolant leak trail.
+      if (!valveWeepCrustAdded && THREE && typeof THREE.IcosahedronGeometry === "function" &&
+          typeof THREE.Mesh === "function" && typeof THREE.MeshStandardMaterial === "function") {
+        let workingValve = null;
+        targetScene.traverse(function (o) {
+          if (workingValve || !o || !o.children || o.children.length < 10 || !o.position) return;
+          if (o.position.x < -2.35 || o.position.x > -1.80 || o.position.y < 0.62 || o.position.y > 0.85 ||
+              o.position.z < -1.85 || o.position.z > -1.35) return;
+          let hasSph = false, cyls = 0;
+          for (let i = 0; i < o.children.length; i++) {
+            const c = o.children[i];
+            if (!c || !c.isMesh || !c.geometry) continue;
+            if (c.geometry.type === "SphereGeometry") hasSph = true;
+            else if (c.geometry.type === "CylinderGeometry") cyls++;
+          }
+          if (hasSph && cyls >= 6) workingValve = o;
+        });
+        if (workingValve) {
+          addWorkingValveCoolantWeepCrust(THREE, workingValve, ownedGeometries, ownedMaterials, ownedObjects);
+          valveWeepCrustAdded = true;
         }
       }
     }
@@ -859,6 +1024,14 @@
         exterior.dispose();
         exterior = null;
       }
+      while (ownedObjects.length) {
+        const obj = ownedObjects.pop();
+        if (obj && obj.parent) obj.parent.remove(obj);
+      }
+      while (ownedTextures.length) {
+        const tx = ownedTextures.pop();
+        if (tx && typeof tx.dispose === "function") tx.dispose();
+      }
       while (ownedGeometries.length) {
         const g = ownedGeometries.pop();
         if (g && typeof g.dispose === "function") g.dispose();
@@ -1133,13 +1306,53 @@
     glass.userData.skipLightmap = true;
     glass.castShadow = false;
     glass.receiveShadow = false;
+    let glassCondTex = null;
     if (glass.material && !Array.isArray(glass.material)) {
+      // Subtle October morning glass condensation mist along lower sill & pane corners + clean specular reflection sheen.
+      if (typeof document !== "undefined" && typeof THREE.CanvasTexture === "function") {
+        const gcv = document.createElement("canvas");
+        gcv.width = 512; gcv.height = 256;
+        const gg = gcv.getContext("2d");
+        if (gg) {
+          gg.fillStyle = "#121212";
+          gg.fillRect(0, 0, 512, 256);
+          // Cool morning dew fog hugging the lower window sash and outer perimeter frame
+          const botDew = gg.createLinearGradient(0, 150, 0, 256);
+          botDew.addColorStop(0.0, "rgba(215,222,226,0.0)");
+          botDew.addColorStop(0.62, "rgba(215,222,226,0.16)");
+          botDew.addColorStop(1.0, "rgba(232,238,242,0.44)");
+          gg.fillStyle = botDew; gg.fillRect(0, 150, 512, 106);
+          const edgeL = gg.createLinearGradient(0, 0, 74, 0);
+          edgeL.addColorStop(0.0, "rgba(224,230,234,0.34)");
+          edgeL.addColorStop(1.0, "rgba(224,230,234,0.0)");
+          gg.fillStyle = edgeL; gg.fillRect(0, 0, 74, 256);
+          const edgeR = gg.createLinearGradient(512, 0, 438, 0);
+          edgeR.addColorStop(0.0, "rgba(224,230,234,0.34)");
+          edgeR.addColorStop(1.0, "rgba(224,230,234,0.0)");
+          gg.fillStyle = edgeR; gg.fillRect(438, 0, 74, 256);
+          // Subtle diagonal sunrise specular sheen & faint aged garage glass dust streaks
+          const sheen = gg.createLinearGradient(60, 0, 260, 256);
+          sheen.addColorStop(0.0, "rgba(255,240,212,0.0)");
+          sheen.addColorStop(0.48, "rgba(255,240,212,0.14)");
+          sheen.addColorStop(0.56, "rgba(255,240,212,0.0)");
+          sheen.addColorStop(1.0, "rgba(255,240,212,0.0)");
+          gg.fillStyle = sheen; gg.fillRect(0, 0, 512, 256);
+          glassCondTex = new THREE.CanvasTexture(gcv);
+          if (THREE.SRGBColorSpace) glassCondTex.colorSpace = THREE.SRGBColorSpace;
+          glassCondTex.needsUpdate = true;
+        }
+      }
       glass.material.transparent = true;
-      glass.material.opacity = 0.14;
+      glass.material.opacity = 0.17;
       glass.material.transmission = 0.0;
-      glass.material.roughness = 0.08;
+      glass.material.roughness = 0.09;
+      glass.material.metalness = 0.08;
+      if (glassCondTex) {
+        glass.material.map = glassCondTex;
+        glass.material.roughnessMap = glassCondTex;
+      }
       glass.material.depthWrite = false;
-      glass.material.envMapIntensity = 0.42;
+      glass.material.envMapIntensity = 0.68;
       glass.material.lightMap = null;
       glass.material.userData.act1NoDim = true;
       glass.material.needsUpdate = true;
@@ -1163,255 +1376,287 @@
         if ("filter" in g) g.filter = px > 0 ? "blur(" + px + "px)" : "none";
       };
 
-      // 1. Atmospheric October 1995 Michigan dawn sky: crisp steel-blue upper sky grading softly into golden-apricot sunrise haze.
-      const sky = g.createLinearGradient(0, 0, 0, H * 0.62);
-      sky.addColorStop(0.00, "#3b5675");
-      sky.addColorStop(0.28, "#5c7a98");
-      sky.addColorStop(0.52, "#87a0b6");
-      sky.addColorStop(0.72, "#bcc4c7");
-      sky.addColorStop(0.86, "#dfbe95");
-      sky.addColorStop(0.95, "#e6a76c");
-      sky.addColorStop(1.00, "#d48d56");
+      // 1. Photographic October 1995 Michigan dawn sky: deep cool slate-blue zenith grading through hazy morning
+      //    pearl-silver into warm low-angle golden-apricot sunrise scattering behind the misty backyard treeline.
+      const sky = g.createLinearGradient(0, 0, 0, H * 0.64);
+      sky.addColorStop(0.00, "#334d6c");
+      sky.addColorStop(0.24, "#547290");
+      sky.addColorStop(0.46, "#859db3");
+      sky.addColorStop(0.66, "#bdc3c4");
+      sky.addColorStop(0.80, "#e1c4a0");
+      sky.addColorStop(0.91, "#eba970");
+      sky.addColorStop(1.00, "#d7905b");
       g.fillStyle = sky; g.fillRect(0, 0, W, H);
 
-      // Low sunrise atmospheric scatter behind the misty backyard treeline.
-      const sunGlow = g.createRadialGradient(W * 0.44, H * 0.515, 18, W * 0.44, H * 0.515, W * 0.30);
-      sunGlow.addColorStop(0.00, "rgba(255,228,176,0.62)");
-      sunGlow.addColorStop(0.28, "rgba(246,192,130,0.30)");
-      sunGlow.addColorStop(0.65, "rgba(222,162,106,0.10)");
-      sunGlow.addColorStop(1.00, "rgba(222,162,106,0)");
-      g.fillStyle = sunGlow; g.fillRect(0, 0, W, H * 0.65);
+      // Soft photographic Mie sunrise atmospheric scatter off-left behind the backyard trees.
+      const sunGlow = g.createRadialGradient(W * 0.43, H * 0.505, 16, W * 0.43, H * 0.505, W * 0.34);
+      sunGlow.addColorStop(0.00, "rgba(255,232,184,0.72)");
+      sunGlow.addColorStop(0.24, "rgba(248,198,138,0.38)");
+      sunGlow.addColorStop(0.58, "rgba(226,170,118,0.14)");
+      sunGlow.addColorStop(1.00, "rgba(226,170,118,0)");
+      g.fillStyle = sunGlow; g.fillRect(0, 0, W, H * 0.66);
 
-      // Soft multi-layered October morning cloud deck (photographic misty wisps, zero hard ovals).
-      setBlur(5);
-      for (let ci = 0; ci < 58; ci++) {
+      // Soft multi-octave October morning stratocumulus wisps (deep optical blur, zero hard ovals).
+      setBlur(11);
+      for (let ci = 0; ci < 74; ci++) {
         const cx = rnd() * W;
-        const cy = H * (0.12 + rnd() * 0.38);
-        const rx = 70 + rnd() * 175;
-        const ry = 8 + rnd() * 24;
-        const warm = cy > H * 0.36;
+        const cy = H * (0.14 + rnd() * 0.38);
+        const rx = 55 + rnd() * 190;
+        const ry = 6 + rnd() * 22;
+        const warm = cy > H * 0.35;
         const cloud = g.createRadialGradient(cx, cy, 4, cx, cy, rx);
-        cloud.addColorStop(0.0, warm ? "rgba(248,208,162,0.28)" : "rgba(176,190,206,0.24)");
-        cloud.addColorStop(0.5, warm ? "rgba(232,182,134,0.12)" : "rgba(148,164,182,0.10)");
+        cloud.addColorStop(0.0, warm ? "rgba(252,216,172,0.32)" : "rgba(182,194,208,0.26)");
+        cloud.addColorStop(0.5, warm ? "rgba(234,186,140,0.14)" : "rgba(148,164,182,0.12)");
         cloud.addColorStop(1.0, "rgba(148,164,182,0)");
         g.fillStyle = cloud;
-        g.beginPath(); g.ellipse(cx, cy, rx, ry, (rnd() - 0.5) * 0.06, 0, Math.PI * 2); g.fill();
+        g.beginPath(); g.ellipse(cx, cy, rx, ry, (rnd() - 0.5) * 0.08, 0, Math.PI * 2); g.fill();
       }
-      // Cooler cloud undersides high in the sky for realistic autumn overcast texture.
-      for (let ci = 0; ci < 28; ci++) {
+      for (let ci = 0; ci < 36; ci++) {
         const cx = rnd() * W;
-        const cy = H * (0.18 + rnd() * 0.26);
-        const rx = 85 + rnd() * 140;
-        const ry = 6 + rnd() * 14;
-        g.fillStyle = "rgba(104,122,142,0.13)";
+        const cy = H * (0.20 + rnd() * 0.25);
+        const rx = 70 + rnd() * 155;
+        const ry = 5 + rnd() * 13;
+        g.fillStyle = "rgba(96,114,136,0.16)";
         g.beginPath(); g.ellipse(cx, cy, rx, ry, (rnd() - 0.5) * 0.05, 0, Math.PI * 2); g.fill();
       }
 
-      // Helper: photographic dappled micro-leaf foliage cluster (hundreds of tiny irregular leaves + shaded core + sunlit rim).
-      function drawLeafCanopy(cx, cy, spanX, spanY, darkPal, midPal, litPal, count, leafSz) {
+      // Helper: painterly dappled autumn foliage with real translucent alpha overlap, organic sky pockets,
+      // and backlit golden sunrise bokeh highlights.
+      function drawPainterlyCanopy(cx, cy, spanX, spanY, darkPal, midPal, litPal, count, leafSz, addBokeh) {
         const sz = leafSz || 1.0;
-        // 1. Soft shaded interior foliage volume
-        for (let k = 0; k < Math.floor(count * 0.35); k++) {
+        // 1. Deep shaded interior autumn leaf wash (soft alpha overlap for natural canopy volume)
+        for (let k = 0; k < Math.floor(count * 0.34); k++) {
           const ang = rnd() * Math.PI * 2;
-          const dist = Math.pow(rnd(), 0.65);
-          const bx = cx + Math.cos(ang) * spanX * dist * 0.88;
-          const by = cy + Math.sin(ang) * spanY * dist * 0.84 + spanY * 0.08;
-          const rx = (3.5 + rnd() * 7.0) * sz;
-          const ry = (2.6 + rnd() * 5.2) * sz;
+          const dist = Math.pow(rnd(), 0.72);
+          const bx = cx + Math.cos(ang) * spanX * dist * 0.90;
+          const by = cy + Math.sin(ang) * spanY * dist * 0.85 + spanY * 0.08;
+          const rx = (2.8 + rnd() * 6.4) * sz;
+          const ry = (2.0 + rnd() * 4.6) * sz;
           g.fillStyle = darkPal[Math.floor(rnd() * darkPal.length)];
           g.beginPath(); g.ellipse(bx, by, rx, ry, rnd() * 3.14, 0, Math.PI * 2); g.fill();
         }
-        // 2. Dense mid-tone autumn leaf stipple
-        for (let k = 0; k < Math.floor(count * 0.55); k++) {
+        // 2. Translucent mid-tone autumn maple/oak leaf clusters leaving delicate sky gaps near crown edges
+        for (let k = 0; k < Math.floor(count * 0.58); k++) {
           const ang = rnd() * Math.PI * 2;
-          const dist = Math.pow(rnd(), 0.72);
-          const bx = cx + Math.cos(ang) * spanX * dist;
-          const by = cy + Math.sin(ang) * spanY * dist * 0.88;
-          const rx = (2.2 + rnd() * 5.4) * sz;
-          const ry = (1.6 + rnd() * 3.8) * sz;
+          const dist = Math.pow(rnd(), 0.68);
+          // Organic scalloped lobe modulation so canopy edges break naturally into boughs, not ellipses
+          const lobe = 0.78 + 0.30 * Math.sin(ang * 5.0 + cx * 0.03) + 0.16 * Math.cos(ang * 3.0);
+          const bx = cx + Math.cos(ang) * spanX * dist * lobe;
+          const by = cy + Math.sin(ang) * spanY * dist * lobe * 0.88;
+          const rx = (1.6 + rnd() * 4.2) * sz;
+          const ry = (1.1 + rnd() * 3.1) * sz;
           g.fillStyle = midPal[Math.floor(rnd() * midPal.length)];
           g.beginPath(); g.ellipse(bx, by, rx, ry, rnd() * 3.14, 0, Math.PI * 2); g.fill();
         }
-        // 3. Backlit golden sunrise leaf tips along upper & sunrise-facing crown edges
-        for (let k = 0; k < Math.floor(count * 0.32); k++) {
+        // 3. Backlit sunrise leaf tips catching warm low-angle October light
+        for (let k = 0; k < Math.floor(count * 0.36); k++) {
           const ang = rnd() * Math.PI * 2;
-          const dist = 0.25 + 0.75 * Math.pow(rnd(), 0.65);
-          const bx = cx + Math.cos(ang) * spanX * dist - spanX * 0.08;
-          const by = cy + Math.sin(ang) * spanY * dist * 0.82 - spanY * 0.14;
-          const rx = (1.8 + rnd() * 4.0) * sz;
-          const ry = (1.3 + rnd() * 3.0) * sz;
+          const dist = 0.22 + 0.82 * Math.pow(rnd(), 0.62);
+          const lobe = 0.80 + 0.28 * Math.sin(ang * 5.0 + cx * 0.03);
+          const bx = cx + Math.cos(ang) * spanX * dist * lobe - spanX * 0.07;
+          const by = cy + Math.sin(ang) * spanY * dist * lobe * 0.82 - spanY * 0.12;
+          const rx = (1.3 + rnd() * 3.2) * sz;
+          const ry = (0.9 + rnd() * 2.4) * sz;
           g.fillStyle = litPal[Math.floor(rnd() * litPal.length)];
           g.beginPath(); g.ellipse(bx, by, rx, ry, rnd() * 3.14, 0, Math.PI * 2); g.fill();
         }
+        // 4. Photographic out-of-focus sunlit bokeh discs glowing softly through open canopy leaf gaps
+        if (addBokeh) {
+          const nBokeh = Math.max(8, Math.floor(count * 0.045));
+          for (let bk = 0; bk < nBokeh; bk++) {
+            const ang = rnd() * Math.PI * 2;
+            const dist = 0.35 + 0.72 * rnd();
+            const bx = cx + Math.cos(ang) * spanX * dist - spanX * 0.05;
+            const by = cy + Math.sin(ang) * spanY * dist * 0.80 - spanY * 0.08;
+            const br = (3.0 + rnd() * 6.5) * sz;
+            const bGrad = g.createRadialGradient(bx, by, br * 0.15, bx, by, br);
+            bGrad.addColorStop(0.0, "rgba(255,234,178,0.34)");
+            bGrad.addColorStop(0.72, "rgba(255,212,138,0.22)");
+            bGrad.addColorStop(1.0, "rgba(255,200,120,0.0)");
+            g.fillStyle = bGrad;
+            g.beginPath(); g.ellipse(bx, by, br, br, 0, 0, Math.PI * 2); g.fill();
+          }
+        }
       }
 
-      // Helper: soft feathered Michigan white-pine / spruce silhouette (irregular needle boughs, zero cartoon triangles).
+      // Helper: heavily softened background Michigan white-pine / spruce silhouette.
       function drawFeatheredPine(cx, topY, baseY, halfW, darkCol, midCol, litCol) {
-        g.fillStyle = "#2b241e";
-        g.fillRect(cx - 3, topY + 24, 6, baseY - topY - 24);
-        const rows = 26;
+        g.fillStyle = "rgba(42,36,30,0.82)";
+        g.fillRect(cx - 2.5, topY + 24, 5, baseY - topY - 24);
+        const rows = 28;
         for (let r = 0; r < rows; r++) {
           const t = r / rows;
           const py = topY + (baseY - topY) * t;
           const spread = halfW * (0.14 + 0.88 * Math.pow(t, 0.78));
-          const tufts = 5 + Math.floor(t * 10);
+          const tufts = 6 + Math.floor(t * 11);
           for (let j = 0; j < tufts; j++) {
             const u = (j / Math.max(1, tufts - 1)) * 2 - 1;
-            const bx = cx + u * spread + (rnd() - 0.5) * 8;
+            const bx = cx + u * spread + (rnd() - 0.5) * 9;
             const by = py + Math.abs(u) * 5 + (rnd() - 0.5) * 6;
             const rx = 4 + rnd() * 9;
-            const ry = 2.5 + rnd() * 4.5;
+            const ry = 2.4 + rnd() * 4.5;
             g.fillStyle = u < -0.15 && rnd() < 0.4 ? litCol : (rnd() < 0.55 ? darkCol : midCol);
             g.beginPath(); g.ellipse(bx, by, rx, ry, u * 0.25, 0, Math.PI * 2); g.fill();
           }
         }
       }
 
-      // Helper: weathered realistic Michigan suburban gable-roof house tucked naturally in morning haze behind the fence.
+      // Helper: softly out-of-focus suburban Michigan clapboard/shingle neighboring house (photographic DoF).
       function drawMichiganHouse(x0, wHouse, eaveY, peakY, wallCol, sidingDark, roofCol, trimCol, chimneyFrac) {
         const x1 = x0 + wHouse;
         const midX = x0 + wHouse * 0.5;
         const baseY = H * 0.62;
-        // Aged red-brown Michigan brick chimney with subtle mortar variation & concrete cap
-        const chW = Math.max(11, Math.round(wHouse * 0.082));
+        // Weathered red-brown Michigan brick chimney
+        const chW = Math.max(10, Math.round(wHouse * 0.075));
         const chX = x0 + Math.round(wHouse * chimneyFrac);
-        const chTop = peakY - Math.round((eaveY - peakY) * 0.14);
-        g.fillStyle = "#5f3c31";
+        const chTop = peakY - Math.round((eaveY - peakY) * 0.16);
+        g.fillStyle = "#67453a";
         g.fillRect(chX, chTop, chW, eaveY - chTop + 14);
-        for (let by = chTop + 2; by < eaveY; by += 4) {
-          g.fillStyle = by % 8 === 0 ? "rgba(148,98,78,0.28)" : "rgba(44,28,22,0.22)";
-          g.fillRect(chX, by, chW, 2);
+        for (let by = chTop + 2; by < eaveY; by += 3) {
+          g.fillStyle = by % 6 === 0 ? "rgba(156,108,88,0.28)" : "rgba(44,28,22,0.24)";
+          g.fillRect(chX, by, chW, 1.5);
         }
-        g.fillStyle = "#a39d94";
-        g.fillRect(chX - 2, chTop - 4, chW + 4, 4);
+        g.fillStyle = "#aca59c";
+        g.fillRect(chX - 2, chTop - 3, chW + 4, 3.5);
 
-        // Weathered horizontal vinyl clapboard siding wall with subtle vertical moisture shading & lap shadows
-        const wallGrad = g.createLinearGradient(x0, eaveY, x0, baseY);
+        // Weathered horizontal clapboard siding with moisture shading, lap shadows, and morning sun falloff
+        const wallGrad = g.createLinearGradient(x0, eaveY, x1, baseY);
         wallGrad.addColorStop(0.0, wallCol);
-        wallGrad.addColorStop(1.0, sidingDark);
+        wallGrad.addColorStop(0.55, sidingDark);
+        wallGrad.addColorStop(1.0, "#7f7b72");
         g.fillStyle = wallGrad;
         g.fillRect(x0, eaveY, wHouse, baseY - eaveY);
-        g.fillStyle = "rgba(46,48,50,0.20)";
-        for (let sy = eaveY + 5; sy < baseY; sy += 5) {
-          g.fillRect(x0, sy, wHouse, 1.2);
+        for (let sy = eaveY + 3.5; sy < baseY; sy += 3.5) {
+          g.fillStyle = "rgba(42,44,46,0.22)";
+          g.fillRect(x0, sy, wHouse, 1.0);
+          g.fillStyle = "rgba(232,226,216,0.10)";
+          g.fillRect(x0, sy + 1.0, wHouse, 0.8);
         }
-        // Deep soffit/eave shadow under roof overhang
+        // Deep soffit overhang shadow under the eaves
         const eaveSh = g.createLinearGradient(x0, eaveY, x0, eaveY + 18);
-        eaveSh.addColorStop(0.0, "rgba(22,26,30,0.52)");
-        eaveSh.addColorStop(1.0, "rgba(22,26,30,0)");
+        eaveSh.addColorStop(0.0, "rgba(24,28,32,0.56)");
+        eaveSh.addColorStop(1.0, "rgba(24,28,32,0)");
         g.fillStyle = eaveSh;
         g.fillRect(x0, eaveY, wHouse, 18);
-        // Corner trim boards
+        // Subtle weathered downspout & corner trim
         g.fillStyle = trimCol;
-        g.fillRect(x0, eaveY, 4, baseY - eaveY);
-        g.fillRect(x1 - 4, eaveY, 4, baseY - eaveY);
+        g.fillRect(x0, eaveY, 3.5, baseY - eaveY);
+        g.fillRect(x1 - 3.5, eaveY, 3.5, baseY - eaveY);
 
-        // Shingled charcoal asphalt gable roof with horizontal tab courses & subtle morning sky sheen
-        g.fillStyle = roofCol;
+        // Weathered architectural asphalt-shingle roof with irregular tab mottle & morning dew sheen
+        const roofGrad = g.createLinearGradient(x0, peakY, x1, eaveY);
+        roofGrad.addColorStop(0.0, "#4e5157");
+        roofGrad.addColorStop(0.45, roofCol);
+        roofGrad.addColorStop(1.0, "#2f3237");
+        g.fillStyle = roofGrad;
         g.beginPath();
         g.moveTo(x0 - 10, eaveY + 3);
         g.lineTo(midX, peakY - 3);
         g.lineTo(x1 + 10, eaveY + 3);
         g.closePath();
         g.fill();
-        // Horizontal asphalt shingle tab texture lines clipped cleanly inside roof slope
-        for (let ry = peakY + 4; ry < eaveY; ry += 5) {
+        for (let ry = peakY + 3; ry < eaveY; ry += 3.5) {
           const frac = (ry - peakY) / Math.max(1, eaveY - peakY);
           const halfSpan = (wHouse * 0.5 + 8) * frac;
-          g.fillStyle = ry % 10 === 0 ? "rgba(22,24,28,0.26)" : "rgba(140,145,152,0.10)";
-          g.fillRect(midX - halfSpan, ry, halfSpan * 2, 1.4);
+          g.fillStyle = ry % 7 < 3.5 ? "rgba(20,22,26,0.26)" : "rgba(164,168,174,0.12)";
+          g.fillRect(midX - halfSpan, ry, halfSpan * 2, 1.2);
         }
-        g.fillStyle = "rgba(224,196,162,0.12)";
+        g.fillStyle = "rgba(232,202,166,0.16)";
         g.beginPath();
         g.moveTo(x0 - 8, eaveY + 2);
         g.lineTo(midX, peakY - 1);
         g.lineTo(midX, eaveY + 2);
         g.closePath();
         g.fill();
+        // Gutter fascia strip
         g.fillStyle = trimCol;
-        g.fillRect(x0 - 10, eaveY + 1, wHouse + 20, 3.5);
+        g.fillRect(x0 - 10, eaveY + 1, wHouse + 20, 3.0);
 
-        // Realistic recessed Michigan double-hung windows with dark glass reflections & weathered shutters
-        const winW = Math.round(wHouse * 0.145);
-        const winH = Math.round((baseY - eaveY) * 0.34);
-        const winY = eaveY + Math.round((baseY - eaveY) * 0.17);
-        const shutW = Math.max(4, Math.round(winW * 0.28));
-        [0.20, 0.64].forEach(function (wf) {
+        // Soft recessed double-hung windows with dark sky-reflecting panes & faint warm kitchen interior light
+        const winW = Math.round(wHouse * 0.135);
+        const winH = Math.round((baseY - eaveY) * 0.32);
+        const winY = eaveY + Math.round((baseY - eaveY) * 0.18);
+        const shutW = Math.max(3.5, Math.round(winW * 0.28));
+        [0.21, 0.64].forEach(function (wf, wi) {
           const wx = x0 + Math.round(wHouse * wf);
-          g.fillStyle = "#36403b";
+          g.fillStyle = "#36403c";
           g.fillRect(wx - shutW - 2, winY, shutW, winH);
           g.fillRect(wx + winW + 2, winY, shutW, winH);
           g.fillStyle = trimCol;
-          g.fillRect(wx - 2, winY - 2, winW + 4, winH + 4);
-          g.fillStyle = "#1f2933";
+          g.fillRect(wx - 1.5, winY - 1.5, winW + 3, winH + 3);
+          g.fillStyle = wi === 0 ? "#242c34" : "#3a352c";
           g.fillRect(wx, winY, winW, winH);
-          g.fillStyle = "rgba(182,196,210,0.22)";
-          g.fillRect(wx + 1, winY + 1, winW - 2, Math.round(winH * 0.44));
+          g.fillStyle = wi === 0 ? "rgba(182,198,214,0.24)" : "rgba(240,198,136,0.28)";
+          g.fillRect(wx + 1, winY + 1, winW - 2, Math.round(winH * 0.46));
           g.fillStyle = trimCol;
-          g.fillRect(wx, winY + Math.round(winH * 0.48), winW, 2);
-          g.fillRect(wx + Math.round(winW * 0.48), winY, 1.6, winH);
+          g.fillRect(wx, winY + Math.round(winH * 0.48), winW, 1.6);
+          g.fillRect(wx + Math.round(winW * 0.48), winY, 1.4, winH);
         });
       }
 
-      // 2. Distant misty October autumn tree ridge & feathered pines (soft photographic optical depth blur).
-      setBlur(2.6);
-      g.fillStyle = "#5c6468";
+      // 2. Distant hazy October ridge & heavily defocused background conifers (true photographic optical depth).
+      setBlur(7.5);
+      g.fillStyle = "#6c7378";
       g.beginPath(); g.moveTo(0, H); g.lineTo(0, H * 0.545);
       for (let x = 0; x <= W; x += 22) {
-        const ry = H * 0.525 + Math.sin(x * 0.009) * 12 + Math.cos(x * 0.023) * 8 + (rnd() - 0.5) * 9;
+        const ry = H * 0.520 + Math.sin(x * 0.009) * 12 + Math.cos(x * 0.023) * 8 + (rnd() - 0.5) * 9;
         g.lineTo(x, ry);
       }
       g.lineTo(W, H); g.fill();
-      for (let fi = 0; fi < 22; fi++) {
-        const fx = 40 + fi * 94 + (rnd() - 0.5) * 38;
-        const fy = H * (0.492 + (rnd() - 0.5) * 0.032);
-        drawLeafCanopy(fx, fy, 46 + rnd() * 24, 24 + rnd() * 14,
-          ["#5a4a3f", "#4f4b44", "#5d4439"],
-          ["#846246", "#8c6d4a", "#6e6856", "#7a533e"],
-          ["#b48a5c", "#bfa06c"], 64, 0.85);
+      for (let fi = 0; fi < 24; fi++) {
+        const fx = 36 + fi * 88 + (rnd() - 0.5) * 34;
+        const fy = H * (0.488 + (rnd() - 0.5) * 0.030);
+        drawPainterlyCanopy(fx, fy, 50 + rnd() * 24, 26 + rnd() * 14,
+          ["rgba(86,70,58,0.52)", "rgba(76,72,66,0.48)"],
+          ["rgba(134,98,70,0.46)", "rgba(142,110,76,0.44)", "rgba(112,104,88,0.42)"],
+          ["rgba(192,150,104,0.40)", "rgba(206,172,120,0.36)"], 68, 0.95, false);
       }
-      drawFeatheredPine(W * 0.355, H * 0.382, H * 0.585, 28, "#26332c", "#334339", "#4b5a46");
-      drawFeatheredPine(W * 0.498, H * 0.408, H * 0.585, 24, "#293730", "#38483d", "#51614c");
-      drawFeatheredPine(W * 0.665, H * 0.378, H * 0.585, 30, "#26332c", "#334339", "#4b5a46");
+      drawFeatheredPine(W * 0.352, H * 0.378, H * 0.585, 28, "rgba(38,52,44,0.72)", "rgba(54,68,58,0.68)", "rgba(78,92,72,0.58)");
+      drawFeatheredPine(W * 0.495, H * 0.402, H * 0.585, 25, "rgba(42,56,48,0.68)", "rgba(58,74,62,0.64)", "rgba(86,98,78,0.54)");
+      drawFeatheredPine(W * 0.665, H * 0.374, H * 0.585, 30, "rgba(38,52,44,0.72)", "rgba(54,68,58,0.68)", "rgba(78,92,72,0.58)");
 
-      // 3. Neighboring suburban Michigan houses tucked softly behind the backyard fence (subtle camera DoF).
-      setBlur(1.5);
-      drawMichiganHouse(W * 0.17, 170, H * 0.506, H * 0.452, "#a8a398", "#8d887e", "#36393f", "#c9c6be", 0.24);
-      drawMichiganHouse(W * 0.402, 162, H * 0.510, H * 0.456, "#b2aca1", "#969085", "#34373c", "#d0cdc5", 0.72);
-      drawMichiganHouse(W * 0.71, 174, H * 0.508, H * 0.452, "#9ea49e", "#858b85", "#383a40", "#c8c6be", 0.28);
+      // 3. Soft-focus neighboring Michigan suburban houses behind morning mist (realistic f/2.8 camera bokeh!).
+      setBlur(4.8);
+      drawMichiganHouse(W * 0.17, 168, H * 0.506, H * 0.452, "#aba69b", "#8d887e", "#3a3d44", "#cbc8c0", 0.24);
+      drawMichiganHouse(W * 0.406, 154, H * 0.512, H * 0.460, "#b4aea3", "#969085", "#383b42", "#d0cdc5", 0.72);
+      drawMichiganHouse(W * 0.71, 174, H * 0.508, H * 0.452, "#a2a8a1", "#858b85", "#3c3f46", "#c8c6be", 0.28);
 
-      // Atmospheric October morning mist band separating neighbor houses from near backyard foliage.
+      // Luminous October morning mist haze veiling the neighbor houses & far trees into photographic depth.
       setBlur(0);
-      const mist = g.createLinearGradient(0, H * 0.41, 0, H * 0.60);
-      mist.addColorStop(0.0, "rgba(222,202,178,0)");
-      mist.addColorStop(0.62, "rgba(228,198,166,0.28)");
-      mist.addColorStop(1.0, "rgba(226,196,164,0.08)");
-      g.fillStyle = mist; g.fillRect(0, H * 0.41, W, H * 0.19);
+      const mist = g.createLinearGradient(0, H * 0.38, 0, H * 0.61);
+      mist.addColorStop(0.0, "rgba(232,212,188,0.0)");
+      mist.addColorStop(0.55, "rgba(236,208,176,0.34)");
+      mist.addColorStop(0.84, "rgba(232,204,174,0.22)");
+      mist.addColorStop(1.0, "rgba(226,198,168,0.06)");
+      g.fillStyle = mist; g.fillRect(0, H * 0.38, W, H * 0.23);
 
-      // 4. Midground Michigan October sugar maples & golden oaks with organic dark-bark limbs & thousands of tiny leaves.
-      setBlur(0.8);
-      const mapleDark = ["#562d1b", "#643a1f", "#4c3220", "#493b25"];
-      const mapleMid = ["#985224", "#ad6a2a", "#843f20", "#a6752f", "#6c552b"];
-      const mapleLit = ["#d49842", "#e2b258", "#c87b34", "#d9a94e"];
-      const oakDark = ["#4a3c22", "#3e4228", "#583721"];
-      const oakMid = ["#8a692c", "#74632c", "#9d7b34", "#605d30"];
-      const oakLit = ["#c7a24a", "#d6b45c", "#b8883c"];
+      // 4. Midground Michigan October sugar maples & golden oaks: dark gnarled bark limbs, fine twigs,
+      //    translucent painterly leaf stipple with sky gaps, and backlit sunrise bokeh circles!
+      setBlur(2.4);
+      const mapleDark = ["rgba(74,34,18,0.72)", "rgba(88,46,22,0.68)", "rgba(66,40,24,0.66)", "rgba(62,50,28,0.64)"];
+      const mapleMid = ["rgba(156,74,30,0.62)", "rgba(176,98,36,0.58)", "rgba(134,54,24,0.60)", "rgba(166,114,42,0.56)", "rgba(104,84,38,0.58)"];
+      const mapleLit = ["rgba(222,154,60,0.58)", "rgba(240,184,84,0.54)", "rgba(208,118,46,0.56)", "rgba(248,202,104,0.50)"];
+      const oakDark = ["rgba(68,52,28,0.70)", "rgba(56,60,34,0.66)", "rgba(82,48,26,0.66)"];
+      const oakMid = ["rgba(138,102,40,0.60)", "rgba(116,96,40,0.58)", "rgba(158,120,48,0.56)", "rgba(92,88,44,0.56)"];
+      const oakLit = ["rgba(206,164,70,0.56)", "rgba(224,186,92,0.52)", "rgba(188,136,56,0.54)"];
 
       function drawYardTree(tx, trunkTopY, trunkBaseY, trunkW, limbs, crowns) {
-        // Organic tapered dark furrowed bark trunk + sunrise rim edge
-        g.fillStyle = "#2d241d";
+        // Organic furrowed bark trunk with subtle taper & warm sunrise rim
+        const tGrad = g.createLinearGradient(tx - trunkW * 0.6, trunkTopY, tx + trunkW * 0.6, trunkTopY);
+        tGrad.addColorStop(0.0, "#624b36");
+        tGrad.addColorStop(0.32, "#352920");
+        tGrad.addColorStop(1.0, "#1f1813");
+        g.fillStyle = tGrad;
         g.beginPath();
-        g.moveTo(tx - trunkW * 0.58, trunkBaseY);
-        g.lineTo(tx - trunkW * 0.36, trunkTopY);
-        g.lineTo(tx + trunkW * 0.36, trunkTopY);
-        g.lineTo(tx + trunkW * 0.58, trunkBaseY);
+        g.moveTo(tx - trunkW * 0.56, trunkBaseY);
+        g.lineTo(tx - trunkW * 0.34, trunkTopY);
+        g.lineTo(tx + trunkW * 0.34, trunkTopY);
+        g.lineTo(tx + trunkW * 0.56, trunkBaseY);
         g.closePath();
         g.fill();
-        g.fillStyle = "rgba(148,116,84,0.34)";
-        g.fillRect(tx - trunkW * 0.42, trunkTopY + 4, Math.max(2, trunkW * 0.22), trunkBaseY - trunkTopY - 8);
-        // Natural crooked primary & secondary branches
+        // Gnarled primary branches & tapering secondary twigs
         limbs.forEach(function (b) {
-          g.fillStyle = "#2f251e";
+          g.fillStyle = "rgba(42,33,26,0.88)";
           g.beginPath();
           g.moveTo(tx + b[0], b[1]);
           g.lineTo(tx + b[2], b[3]);
@@ -1421,93 +1666,116 @@
           g.fill();
         });
         crowns.forEach(function (cs) {
-          drawLeafCanopy(cs[0], cs[1], cs[2], cs[3], cs[4], cs[5], cs[6], cs[7], cs[8]);
+          drawPainterlyCanopy(cs[0], cs[1], cs[2], cs[3], cs[4], cs[5], cs[6], cs[7], cs[8], true);
         });
       }
 
-      // Hero right-pane sugar maple: layered fine golden-amber/russet leaf clusters with natural sky openings.
-      drawYardTree(W * 0.580, H * 0.448, H * 0.588, 16,
+      // Hero right-pane October sugar maple: layered painterly russet/amber/gold boughs with airy sky pockets & bokeh.
+      drawYardTree(W * 0.584, H * 0.448, H * 0.588, 15,
         [
-          [-2, H * 0.502, -68, H * 0.448, 4.5], [2, H * 0.492, 62, H * 0.436, 4.5],
-          [-4, H * 0.470, -44, H * 0.410, 3.5], [3, H * 0.464, 46, H * 0.402, 3.5],
-          [-28, H * 0.468, -82, H * 0.465, 2.5], [26, H * 0.460, 80, H * 0.456, 2.5],
+          [-2, H * 0.502, -74, H * 0.446, 4.2], [2, H * 0.492, 66, H * 0.436, 4.2],
+          [-4, H * 0.470, -48, H * 0.408, 3.2], [3, H * 0.464, 48, H * 0.400, 3.2],
+          [-28, H * 0.468, -90, H * 0.466, 2.2], [26, H * 0.460, 86, H * 0.456, 2.2],
         ],
         [
-          [W * 0.578, H * 0.440, 110, 62, mapleDark, mapleMid, mapleLit, 460, 0.92],
-          [W * 0.526, H * 0.470, 68, 42, oakDark, oakMid, oakLit, 280, 0.84],
-          [W * 0.622, H * 0.462, 78, 48, mapleDark, mapleMid, mapleLit, 320, 0.88],
+          [W * 0.580, H * 0.438, 118, 66, mapleDark, mapleMid, mapleLit, 560, 0.88],
+          [W * 0.524, H * 0.470, 72, 44, oakDark, oakMid, oakLit, 320, 0.82],
+          [W * 0.626, H * 0.462, 82, 50, mapleDark, mapleMid, mapleLit, 360, 0.86],
         ]);
-      // Left backyard russet-gold oak framing the left pane cleanly while keeping neighbor gable & sunrise sky visible.
-      drawYardTree(W * 0.338, H * 0.444, H * 0.588, 15,
+      // Left backyard golden-russet oak framing left pane softly while keeping misty neighbor gable & sunrise visible.
+      drawYardTree(W * 0.336, H * 0.444, H * 0.588, 14,
         [
-          [2, H * 0.496, 62, H * 0.440, 4.2], [-2, H * 0.476, -58, H * 0.422, 4.2],
-          [18, H * 0.466, 74, H * 0.458, 2.4],
+          [2, H * 0.496, 66, H * 0.440, 3.8], [-2, H * 0.476, -60, H * 0.420, 3.8],
+          [18, H * 0.466, 78, H * 0.458, 2.2],
         ],
         [
-          [W * 0.334, H * 0.438, 102, 58, mapleDark, mapleMid, mapleLit, 410, 0.88],
-          [W * 0.378, H * 0.468, 52, 34, oakDark, oakMid, oakLit, 210, 0.80],
+          [W * 0.332, H * 0.436, 108, 60, mapleDark, mapleMid, mapleLit, 460, 0.86],
+          [W * 0.376, H * 0.468, 56, 36, oakDark, oakMid, oakLit, 240, 0.78],
         ]);
-      // Continuous bleed-margin autumn trees left & right for zero edge cutoff at steep angles.
+      // Continuous bleed-margin autumn trees left & right so zero border edge can ever show at steep angles.
       drawYardTree(W * 0.115, H * 0.442, H * 0.588, 16, [],
-        [[W * 0.115, H * 0.440, 145, 76, mapleDark, mapleMid, mapleLit, 320, 1.05]]);
+        [[W * 0.115, H * 0.440, 150, 78, mapleDark, mapleMid, mapleLit, 340, 1.0]]);
       drawYardTree(W * 0.855, H * 0.442, H * 0.588, 16, [],
-        [[W * 0.855, H * 0.440, 148, 78, oakDark, oakMid, oakLit, 320, 1.05]]);
+        [[W * 0.855, H * 0.440, 152, 80, oakDark, oakMid, oakLit, 340, 1.0]]);
 
-      // 5. Weathered silver-cedar Michigan backyard privacy fence spanning the full width along the lower panes.
-      setBlur(0.5);
+      // 5. Weathered silver-cedar Michigan backyard privacy fence: photographic soft-focus wood grain, moss & dew patina.
+      setBlur(1.7);
       const fenceTop = Math.round(H * 0.556);
-      const fenceBot = Math.round(H * 0.616);
+      const fenceBot = Math.round(H * 0.618);
       const fenceH = fenceBot - fenceTop;
-      g.fillStyle = "#221c17";
+      g.fillStyle = "#1e1a15";
       g.fillRect(0, fenceTop + 2, W, fenceH);
-      const picketW = 14;
+      const picketW = 12;
       for (let fx = 0; fx < W; fx += picketW + 2) {
-        const dh = Math.round((rnd() - 0.5) * 4);
-        const tone = 0.76 + rnd() * 0.30;
-        const warmShift = (rnd() - 0.4) * 14;
-        const rC = Math.min(200, Math.round(108 * tone + warmShift));
-        const gC = Math.min(188, Math.round(96 * tone + warmShift * 0.6));
-        const bC = Math.min(176, Math.round(83 * tone));
-        // Vertical weathered patina gradient: silvered sunlit top -> damp darker moss-tinted bottom
+        const dh = Math.round((rnd() - 0.5) * 4.5);
+        const tone = 0.72 + rnd() * 0.34;
+        const silverShift = rnd() < 0.35 ? 10 : 0; // sun-bleached silvered cedar boards mixed with warmer damp planks
+        const warmShift = (rnd() - 0.42) * 16;
+        const rC = Math.min(196, Math.round(104 * tone + warmShift + silverShift * 0.5));
+        const gC = Math.min(186, Math.round(93 * tone + warmShift * 0.55 + silverShift * 0.55));
+        const bC = Math.min(176, Math.round(81 * tone + silverShift * 0.75));
         const pGrad = g.createLinearGradient(fx, fenceTop + dh, fx, fenceBot);
         pGrad.addColorStop(0.0, "rgb(" + rC + "," + gC + "," + bC + ")");
-        pGrad.addColorStop(0.75, "rgb(" + Math.round(rC * 0.86) + "," + Math.round(gC * 0.85) + "," + Math.round(bC * 0.82) + ")");
-        pGrad.addColorStop(1.0, "rgb(" + Math.round(rC * 0.62) + "," + Math.round(gC * 0.64) + "," + Math.round(bC * 0.56) + ")");
+        pGrad.addColorStop(0.58, "rgb(" + Math.round(rC * 0.88) + "," + Math.round(gC * 0.86) + "," + Math.round(bC * 0.82) + ")");
+        pGrad.addColorStop(0.86, "rgb(" + Math.round(rC * 0.68) + "," + Math.round(gC * 0.70) + "," + Math.round(bC * 0.60) + ")");
+        // Damp mossy olive-brown moisture wicking along bottom near dewy lawn
+        pGrad.addColorStop(1.0, "rgb(" + Math.round(rC * 0.48) + "," + Math.round(gC * 0.54) + "," + Math.round(bC * 0.40) + ")");
         g.fillStyle = pGrad;
         g.fillRect(fx, fenceTop + dh, picketW, fenceH - dh);
-        // Fine vertical wood grain streaks & sunlit left rim
-        g.fillStyle = "rgba(235,204,158,0.18)";
-        g.fillRect(fx, fenceTop + dh, 1.8, fenceH - dh);
-        for (let gs = 0; gs < 3; gs++) {
-          g.fillStyle = gs % 2 === 0 ? "rgba(42,34,26,0.16)" : "rgba(186,174,158,0.10)";
-          g.fillRect(fx + 3 + gs * 3.5, fenceTop + dh + 2, 1.2, fenceH - dh - 4);
+        // Grazing warm sunrise highlight on left plank bevel
+        g.fillStyle = "rgba(238,208,162,0.18)";
+        g.fillRect(fx, fenceTop + dh, 1.4, fenceH - dh);
+        // Organic vertical cedar wood-grain fibers & subtle knot/moisture variation
+        for (let gs = 0; gs < 5; gs++) {
+          const gx = fx + 1.5 + gs * 2.1 + (rnd() - 0.5) * 0.8;
+          g.fillStyle = gs % 2 === 0 ? "rgba(38,30,22,0.19)" : "rgba(182,172,158,0.12)";
+          g.fillRect(gx, fenceTop + dh + 1, 0.9 + rnd() * 0.7, fenceH - dh - 2);
+        }
+        if (rnd() < 0.24) {
+          g.fillStyle = "rgba(44,32,22,0.34)";
+          g.beginPath(); g.ellipse(fx + 3 + rnd() * 6, fenceTop + 10 + rnd() * (fenceH - 18), 1.6 + rnd() * 1.4, 3.0 + rnd() * 2.5, 0, 0, Math.PI * 2); g.fill();
+        }
+        // Faint mossy damp patch near plank bottom
+        if (rnd() < 0.42) {
+          g.fillStyle = "rgba(56,70,40,0.28)";
+          g.beginPath(); g.ellipse(fx + 6, fenceBot - 4 - rnd() * 8, 4.5 + rnd() * 3.5, 3.0 + rnd() * 5.0, 0, 0, Math.PI * 2); g.fill();
         }
       }
-      g.fillStyle = "rgba(56,46,36,0.58)";
-      g.fillRect(0, fenceTop + Math.round(fenceH * 0.22), W, 4.5);
-      g.fillRect(0, fenceTop + Math.round(fenceH * 0.76), W, 4.5);
+      // Subtle horizontal backing rail shadow & rusted nail streak bands
+      g.fillStyle = "rgba(48,38,30,0.44)";
+      g.fillRect(0, fenceTop + Math.round(fenceH * 0.22), W, 4.0);
+      g.fillRect(0, fenceTop + Math.round(fenceH * 0.76), W, 4.0);
       for (let postX = 92; postX < W; postX += 210) {
-        g.fillStyle = "#4d4136";
-        g.fillRect(postX, fenceTop - 6, 15, fenceH + 6);
-        g.fillStyle = "#766554";
-        g.fillRect(postX - 2, fenceTop - 10, 19, 4.5);
+        g.fillStyle = "#4a3e33";
+        g.fillRect(postX, fenceTop - 5, 13, fenceH + 5);
+        g.fillStyle = "#766656";
+        g.fillRect(postX - 1.5, fenceTop - 9, 16, 4.0);
+      }
+      // Soft diagonal dappled morning canopy shadow falling across the cedar fence planks
+      setBlur(8);
+      for (let sh = 0; sh < 18; sh++) {
+        const sx = W * (0.28 + rnd() * 0.46);
+        const sy = fenceTop + rnd() * fenceH;
+        g.fillStyle = "rgba(32,28,24,0.22)";
+        g.beginPath(); g.ellipse(sx, sy, 24 + rnd() * 48, 8 + rnd() * 14, -0.22, 0, Math.PI * 2); g.fill();
       }
 
-      // 6. Dewy October Michigan backyard lawn & fallen autumn leaves along bottom margin.
+      // 6. Softly defocused dewy October Michigan backyard lawn & fallen autumn leaves along bottom margin.
+      setBlur(2.2);
       const lawn = g.createLinearGradient(0, fenceBot - 2, 0, H);
       lawn.addColorStop(0.00, "#3b4728");
       lawn.addColorStop(0.14, "#485631");
       lawn.addColorStop(0.48, "#394526");
       lawn.addColorStop(1.00, "#262f1b");
       g.fillStyle = lawn; g.fillRect(0, fenceBot - 2, W, H - fenceBot + 2);
-      const fShadow = g.createLinearGradient(0, fenceBot - 3, 0, fenceBot + 22);
-      fShadow.addColorStop(0.0, "rgba(22,26,16,0.52)");
+      const fShadow = g.createLinearGradient(0, fenceBot - 3, 0, fenceBot + 24);
+      fShadow.addColorStop(0.0, "rgba(22,26,16,0.55)");
       fShadow.addColorStop(1.0, "rgba(22,26,16,0)");
-      g.fillStyle = fShadow; g.fillRect(0, fenceBot - 3, W, 24);
+      g.fillStyle = fShadow; g.fillRect(0, fenceBot - 3, W, 26);
       for (let gi = 0; gi < 110; gi++) {
         const gx = rnd() * W;
         const gy = fenceBot + 4 + rnd() * (H - fenceBot - 14);
-        g.fillStyle = rnd() < 0.5 ? "rgba(168,182,126,0.10)" : "rgba(32,40,20,0.16)";
+        g.fillStyle = rnd() < 0.5 ? "rgba(168,182,126,0.12)" : "rgba(32,40,20,0.18)";
         g.beginPath(); g.ellipse(gx, gy, 28 + rnd() * 75, 3 + rnd() * 9, 0, 0, Math.PI * 2); g.fill();
       }
       const fallenCols = ["#a46424", "#8a3e20", "#b68534", "#6b4c26", "#965424"];
@@ -1518,13 +1786,19 @@
         g.beginPath(); g.ellipse(lx, ly, 2.2 + rnd() * 3.4, 1.0 + rnd() * 1.6, (rnd() - 0.5) * 0.9, 0, Math.PI * 2); g.fill();
       }
 
-      // Soft warm sunrise atmospheric glow across the entire exterior to unify color temperature like 35mm film.
+      // 7. Soft warm sunrise atmospheric bloom & subtle 35mm organic air grain across the window view.
       setBlur(0);
-      const filmGlow = g.createRadialGradient(W * 0.45, H * 0.50, 20, W * 0.45, H * 0.50, W * 0.36);
-      filmGlow.addColorStop(0.0, "rgba(255,216,158,0.14)");
-      filmGlow.addColorStop(0.6, "rgba(244,196,138,0.05)");
-      filmGlow.addColorStop(1.0, "rgba(244,196,138,0)");
+      const filmGlow = g.createRadialGradient(W * 0.44, H * 0.49, 24, W * 0.44, H * 0.49, W * 0.38);
+      filmGlow.addColorStop(0.0, "rgba(255,222,168,0.18)");
+      filmGlow.addColorStop(0.55, "rgba(244,198,142,0.07)");
+      filmGlow.addColorStop(1.0, "rgba(244,198,142,0)");
       g.fillStyle = filmGlow; g.fillRect(0, 0, W, H);
+      for (let gr = 0; gr < 1400; gr++) {
+        const gx = W * (0.24 + rnd() * 0.52);
+        const gy = H * (0.30 + rnd() * 0.36);
+        g.fillStyle = rnd() < 0.5 ? "rgba(255,244,224,0.032)" : "rgba(28,24,20,0.028)";
+        g.fillRect(gx, gy, 2, 2);
+      }
 
       const t = new THREE.CanvasTexture(cv);
       if (THREE.SRGBColorSpace) t.colorSpace = THREE.SRGBColorSpace;
@@ -1701,6 +1975,7 @@
         mat.dispose();
         dayTex.dispose();
         nightTex.dispose();
+        if (glassCondTex && typeof glassCondTex.dispose === "function") glassCondTex.dispose();
       }
     };
   }
@@ -1779,6 +2054,289 @@
         mat.dispose();
       }
     };
+  }
+
+  // Upgrades the under-car discovery cardboard's flat matte-grey stain into a realistic glistening wet
+  // emerald-green ethylene-glycol antifreeze puddle surrounded by a darker saturated damp cardboard soak halo
+  // and subtle surface-tension meniscus normal map catching overhead garage lamp reflections.
+  function upgradeUnderCarCoolantPuddle(THREE, targetScene, cardboard, stainMesh, ownedGeos, ownedMats, ownedTexs, ownedObjs) {
+    if (cardboard.userData.coolantPuddleUpgraded) return;
+    cardboard.userData.coolantPuddleUpgraded = true;
+    const trackGeo = function (g) { ownedGeos.push(g); return g; };
+    const trackMat = function (m) { ownedMats.push(m); return m; };
+    const trackTex = function (t) { ownedTexs.push(t); return t; };
+
+    // Center the wet puddle directly at the drip landing point (stainMesh sits at dripLocal0 + (0.05, 0, -0.03)).
+    const px = stainMesh.position ? stainMesh.position.x - 0.05 : 0;
+    const pz = stainMesh.position ? stainMesh.position.z + 0.03 : 0;
+
+    // Soften the original flat grey dry-stain mesh underneath so it never obscures the wet emerald pool while
+    // preserving full act1_discovery drop-growth and UV glow compatibility.
+    if (stainMesh.position) stainMesh.position.y = 0.0029;
+    if (stainMesh.material) {
+      stainMesh.material.opacity = 0.32;
+      stainMesh.material.needsUpdate = true;
+    }
+
+    // Deterministic organic multi-lobe heightfield for the wet ethylene-glycol pool & capillary soak halo.
+    const poolHeight = function (nx, ny) {
+      // Primary kidney/teardrop puddle + secondary seep lobe + small satellite droplets
+      const lobes = [
+        { cx: 0.00, cy: 0.00, rx: 0.44, ry: 0.34, w: 1.00 },
+        { cx: 0.20, cy: -0.11, rx: 0.27, ry: 0.22, w: 0.88 },
+        { cx: -0.22, cy: 0.14, rx: 0.24, ry: 0.19, w: 0.82 },
+        { cx: 0.08, cy: 0.22, rx: 0.19, ry: 0.14, w: 0.74 },
+        { cx: -0.34, cy: -0.18, rx: 0.075, ry: 0.065, w: 0.72 },
+        { cx: 0.42, cy: 0.12, rx: 0.055, ry: 0.048, w: 0.68 },
+      ];
+      const warp = 0.045 * Math.sin(nx * 9.3 + ny * 4.1) + 0.030 * Math.cos(ny * 11.7 - nx * 6.2);
+      let h = 0;
+      for (let i = 0; i < lobes.length; i++) {
+        const l = lobes[i];
+        const dx = (nx - l.cx) / l.rx;
+        const dy = (ny - l.cy) / l.ry;
+        const d = Math.sqrt(dx * dx + dy * dy) + warp;
+        if (d < 1.0) {
+          const v = (1.0 - d * d) * l.w;
+          if (v > h) h = v;
+        }
+      }
+      return h;
+    };
+
+    // 1. Darker saturated damp cardboard capillary soak halo (wicks outward along corrugation flutes).
+    const soakCv = document.createElement("canvas");
+    soakCv.width = 512; soakCv.height = 512;
+    const sg = soakCv.getContext("2d");
+    if (sg) {
+      if (typeof sg.clearRect === "function") sg.clearRect(0, 0, 512, 512);
+      let seed = 411;
+      const rnd = function () { seed = (seed * 16807) % 2147483647; return (seed - 1) / 2147483646; };
+      // Multi-layered damp kraft capillary wicking blobs stretched subtly along the cardboard flute direction
+      for (let i = 0; i < 24; i++) {
+        const ang = rnd() * Math.PI * 2;
+        const dist = (i < 6 ? 0.04 : 0.12) + rnd() * (i < 6 ? 0.14 : 0.24);
+        const cx = 256 + Math.cos(ang) * dist * 220;
+        const cy = 256 + Math.sin(ang) * dist * 185;
+        const rx = (i < 6 ? 96 : 44) + rnd() * 58;
+        const ry = rx * (0.72 + rnd() * 0.28);
+        const gr = sg.createRadialGradient(cx, cy, rx * 0.12, cx, cy, rx);
+        gr.addColorStop(0.00, "rgba(22,19,10,0.68)");
+        gr.addColorStop(0.55, "rgba(24,30,13,0.56)");
+        gr.addColorStop(0.84, "rgba(34,28,15,0.40)");
+        // Subtle tide-mark darkening right at the damp cardboard capillary soak front
+        gr.addColorStop(0.94, "rgba(18,15,8,0.48)");
+        gr.addColorStop(1.00, "rgba(18,15,8,0.0)");
+        sg.fillStyle = gr;
+        sg.beginPath();
+        sg.ellipse(cx, cy, rx, ry, (rnd() - 0.5) * 0.4, 0, Math.PI * 2);
+        sg.fill();
+      }
+      // Subtle capillary flute wicking streaks across the wet soak zone
+      for (let fx = 76; fx < 436; fx += 6) {
+        const d = Math.abs(fx - 256) / 180;
+        if (d > 1) continue;
+        const len = (1 - d * d) * 172;
+        sg.fillStyle = "rgba(18,22,10," + (0.18 * (1 - d * d)).toFixed(3) + ")";
+        sg.fillRect(fx, 256 - len, 2, len * 2);
+      }
+    }
+    const soakTex = trackTex(new THREE.CanvasTexture(soakCv));
+    if (THREE.SRGBColorSpace) soakTex.colorSpace = THREE.SRGBColorSpace;
+    soakTex.needsUpdate = true;
+
+    const soakMat = trackMat(new THREE.MeshStandardMaterial({
+      name: "coolant_cardboard_soak_halo",
+      map: soakTex,
+      roughness: 0.72,
+      metalness: 0.0,
+      transparent: true,
+      depthWrite: false,
+      polygonOffset: true,
+      polygonOffsetFactor: -1,
+      polygonOffsetUnits: -1
+    }));
+    const soakGeo = trackGeo(new THREE.PlaneGeometry(0.48, 0.48));
+    const soakMesh = new THREE.Mesh(soakGeo, soakMat);
+    soakMesh.name = "coolant_soak_halo";
+    soakMesh.rotation.x = -Math.PI / 2;
+    soakMesh.position.set(px, 0.0033, pz);
+    soakMesh.receiveShadow = true;
+    soakMesh.castShadow = false;
+    soakMesh.renderOrder = 2;
+    cardboard.add(soakMesh);
+    ownedObjs.push(soakMesh);
+
+    // 2. Glistening wet emerald-green ethylene-glycol antifreeze liquid puddle (color/alpha + meniscus normal map).
+    const S = 256;
+    const colData = new Uint8Array(S * S * 4);
+    const nrmData = new Uint8Array(S * S * 4);
+    const hBuf = new Float32Array(S * S);
+    for (let y = 0; y < S; y++) {
+      const ny = (y + 0.5) / S * 2.0 - 1.0;
+      for (let x = 0; x < S; x++) {
+        const nx = (x + 0.5) / S * 2.0 - 1.0;
+        const h = poolHeight(nx, ny);
+        hBuf[y * S + x] = h;
+        const idx = (y * S + x) * 4;
+        if (h <= 0.015) {
+          colData[idx] = 10; colData[idx + 1] = 56; colData[idx + 2] = 22; colData[idx + 3] = 0;
+        } else {
+          // Smooth steep surface-tension liquid edge (0.015 -> 0.14) into deep glossy emerald-green core
+          const edge = Math.min(1.0, (h - 0.015) / 0.125);
+          const smoothEdge = edge * edge * (3.0 - 2.0 * edge);
+          const depth = Math.min(1.0, h / 0.78);
+          // Rich authentic emerald-green ethylene glycol: translucent olive-emerald rim deepening to glossy dark-emerald pool
+          // plus subtle wet specular highlight streak catching overhead garage fluorescent tube reflection on the meniscus
+          const glint = Math.exp(-(((nx + 0.06) / 0.20) * ((nx + 0.06) / 0.20) + ((ny + 0.08) / 0.07) * ((ny + 0.08) / 0.07))) * 0.42
+                      + Math.exp(-(((nx - 0.16) / 0.11) * ((nx - 0.16) / 0.11) + ((ny - 0.06) / 0.05) * ((ny - 0.06) / 0.05))) * 0.22;
+          const rBase = 44 * (1.0 - depth * 0.78) + 8 * depth;
+          const gBase = 136 * (1.0 - depth * 0.44) + 58 * depth;
+          const bBase = 46 * (1.0 - depth * 0.50) + 20 * depth;
+          colData[idx] = Math.min(245, Math.round(rBase + 165 * glint));
+          colData[idx + 1] = Math.min(252, Math.round(gBase + 145 * glint));
+          colData[idx + 2] = Math.min(238, Math.round(bBase + 150 * glint));
+          colData[idx + 3] = Math.round(255 * smoothEdge * (0.82 + 0.14 * depth));
+        }
+      }
+    }
+    // Compute tangent-space domed meniscus normal map from smooth-stepped liquid thickness profile
+    const meniscusProfile = function (h) {
+      if (h <= 0.015) return 0;
+      const e = Math.min(1.0, (h - 0.015) / 0.24);
+      return Math.sqrt(e * (2.0 - e)); // curved dome meniscus right at the liquid boundary, flat glossy center
+    };
+    for (let y = 0; y < S; y++) {
+      const ym = Math.max(0, y - 1), yp = Math.min(S - 1, y + 1);
+      for (let x = 0; x < S; x++) {
+        const xm = Math.max(0, x - 1), xp = Math.min(S - 1, x + 1);
+        const dhx = (meniscusProfile(hBuf[y * S + xp]) - meniscusProfile(hBuf[y * S + xm])) * 4.5;
+        const dhy = (meniscusProfile(hBuf[yp * S + x]) - meniscusProfile(hBuf[ym * S + x])) * 4.5;
+        const inv = 1.0 / Math.sqrt(dhx * dhx + dhy * dhy + 1.0);
+        const idx = (y * S + x) * 4;
+        nrmData[idx] = Math.round((-dhx * inv * 0.5 + 0.5) * 255);
+        nrmData[idx + 1] = Math.round((dhy * inv * 0.5 + 0.5) * 255);
+        nrmData[idx + 2] = Math.round((inv * 0.5 + 0.5) * 255);
+        nrmData[idx + 3] = 255;
+      }
+    }
+    const puddleTex = trackTex(new THREE.DataTexture(colData, S, S, THREE.RGBAFormat));
+    if (THREE.SRGBColorSpace) puddleTex.colorSpace = THREE.SRGBColorSpace;
+    puddleTex.magFilter = THREE.LinearFilter;
+    puddleTex.minFilter = THREE.LinearFilter;
+    puddleTex.needsUpdate = true;
+
+    const meniscusNrm = trackTex(new THREE.DataTexture(nrmData, S, S, THREE.RGBAFormat));
+    meniscusNrm.magFilter = THREE.LinearFilter;
+    meniscusNrm.minFilter = THREE.LinearFilter;
+    meniscusNrm.needsUpdate = true;
+
+    const MatCtor = typeof THREE.MeshPhysicalMaterial === "function" ? THREE.MeshPhysicalMaterial : THREE.MeshStandardMaterial;
+    const puddleMat = trackMat(new MatCtor({
+      name: "coolant_wet_emerald_puddle",
+      color: 0xffffff,
+      map: puddleTex,
+      normalMap: meniscusNrm,
+      normalScale: typeof THREE.Vector2 === "function" ? new THREE.Vector2(0.65, 0.65) : undefined,
+      roughness: 0.05,
+      metalness: 0.04,
+      clearcoat: 1.0,
+      clearcoatRoughness: 0.02,
+      ior: 1.43,
+      reflectivity: 0.98,
+      envMapIntensity: 3.0,
+      emissive: 0x09240d,
+      emissiveIntensity: 0.08,
+      transparent: true,
+      depthWrite: false,
+      polygonOffset: true,
+      polygonOffsetFactor: -2,
+      polygonOffsetUnits: -2
+    }));
+    const puddleGeo = trackGeo(new THREE.PlaneGeometry(0.30, 0.30));
+    const puddleMesh = new THREE.Mesh(puddleGeo, puddleMat);
+    puddleMesh.name = "coolant_wet_puddle";
+    puddleMesh.rotation.x = -Math.PI / 2;
+    puddleMesh.position.set(px, 0.0040, pz);
+    puddleMesh.castShadow = false;
+    puddleMesh.receiveShadow = true;
+    puddleMesh.renderOrder = 3;
+    cardboard.add(puddleMesh);
+    ownedObjs.push(puddleMesh);
+  }
+
+  // Attaches organic asymmetrical crusty chalky pale green-white dried ethylene-glycol mineral scale and fresh
+  // damp emerald weep beads onto act1_discovery's working thermostat valve housing crack seam & hose barb neck.
+  function addWorkingValveCoolantWeepCrust(THREE, valveGrp, ownedGeos, ownedMats, ownedObjs) {
+    if (valveGrp.userData.coolantWeepCrustAdded) return;
+    valveGrp.userData.coolantWeepCrustAdded = true;
+    const trackGeo = function (g) { ownedGeos.push(g); return g; };
+    const trackMat = function (m) { ownedMats.push(m); return m; };
+
+    const crustMat = trackMat(new THREE.MeshStandardMaterial({
+      name: "gw_working_valve_coolant_crust",
+      color: 0xaab898,
+      roughness: 0.93,
+      metalness: 0.0,
+      envMapIntensity: 0.22
+    }));
+    const wetWeepMat = trackMat(new THREE.MeshStandardMaterial({
+      name: "gw_working_valve_coolant_wet",
+      color: 0x1d682a,
+      roughness: 0.07,
+      metalness: 0.04,
+      emissive: 0x071c0a,
+      emissiveIntensity: 0.08
+    }));
+    const speckGeo = trackGeo(new THREE.IcosahedronGeometry(0.0022, 1));
+    const crustGrp = new THREE.Group();
+    crustGrp.name = "working_valve_coolant_weep";
+    let seed = 9507;
+    const rnd = function () { seed = (seed * 16807) % 2147483647; return (seed - 1) / 2147483646; };
+
+    const addCrust = function (x, y, z, sx, sy, sz, wet) {
+      const m = new THREE.Mesh(speckGeo, wet ? wetWeepMat : crustMat);
+      m.position.set(x, y, z);
+      m.scale.set(sx, sy, sz);
+      m.rotation.set(rnd() * 3.14, rnd() * 3.14, rnd() * 3.14);
+      m.castShadow = false;
+      m.receiveShadow = true;
+      crustGrp.add(m);
+    };
+
+    // 1. Irregular crusty pale green-white dried mineral buildup focused along the leaking front-right crack seam
+    //    (flattened irregular mineral flakes hugging the housing, zero uniform pearl necklaces!).
+    for (let k = 0; k < 18; k++) {
+      const t = k / 17;
+      const ang = -0.55 + t * 1.65 + (rnd() - 0.5) * 0.14;
+      const r = 0.0332 + (rnd() - 0.5) * 0.0014;
+      const thick = (1.0 - Math.abs(t - 0.45)) * 0.9 + 0.45;
+      addCrust(Math.cos(ang) * r, -0.001 + (rnd() - 0.5) * 0.005, Math.sin(ang) * r,
+        (0.75 + rnd() * 1.1) * thick, 0.35 + rnd() * 0.55, (0.75 + rnd() * 1.1) * thick, false);
+    }
+    // 2. Asymmetrical weep scale weeping around the lower-front edge of the leaking inlet & radiator hose barbs
+    const leaks = [
+      { cx: 0.038, cy: 0.003, cz: 0.000, ax: "x", a0: -2.2, a1: 0.3, n: 10 },
+      { cx: 0.000, cy: 0.003, cz: -0.038, ax: "z", a0: -2.4, a1: 0.2, n: 9 }
+    ];
+    leaks.forEach(function (lk) {
+      for (let k = 0; k < lk.n; k++) {
+        const a = lk.a0 + (k / Math.max(1, lk.n - 1)) * (lk.a1 - lk.a0) + (rnd() - 0.5) * 0.20;
+        const r = 0.0134 + rnd() * 0.0014;
+        const px = lk.ax === "x" ? lk.cx + (rnd() - 0.5) * 0.008 : lk.cx + Math.cos(a) * r;
+        const py = lk.cy + Math.sin(a) * r;
+        const pz = lk.ax === "z" ? lk.cz + (rnd() - 0.5) * 0.008 : lk.cz + Math.cos(a) * r;
+        addCrust(px, py, pz, 1.05 + rnd() * 0.9, 0.40 + rnd() * 0.45, 0.85 + rnd() * 0.85, false);
+      }
+    });
+    // 3. Organic powdery mineral drip streak down the lower neck + tiny glistening wet emerald seep bead
+    for (let s = 0; s < 9; s++) {
+      const t = s / 8;
+      addCrust(0.022 - 0.004 * t + (rnd() - 0.5) * 0.003, -0.004 - 0.025 * t, -0.024 + (rnd() - 0.5) * 0.003,
+        0.95 + rnd() * 0.65, 0.85 + rnd() * 0.55, 0.42 + rnd() * 0.35, s === 1 || s === 2);
+    }
+    valveGrp.add(crustGrp);
+    ownedObjs.push(crustGrp);
   }
 
   // Upgrades the assembly mat's soft-jaw bench vise in-place from 3 flat gray boxes into chamfered dark-anodized
@@ -2262,8 +2820,11 @@
           if (!m || !CAR_REFLECTIVE.test(m.name || "")) return m;
           const own = cloneForGarageCar(m);
           if (own.envMap !== tex) { own.envMap = tex; own.needsUpdate = true; }
-          if (/^gw_car_mirror_glass$/i.test(own.name || "") && typeof own.emissiveIntensity === "number") {
-            own.emissiveIntensity = 0.03;
+          if (/^gw_car_mirror_glass$/i.test(own.name || "")) {
+            own.metalness = 0.96;
+            own.roughness = 0.04;
+            own.envMapIntensity = 2.2;
+            if (typeof own.emissiveIntensity === "number") own.emissiveIntensity = 0.0;
             own.needsUpdate = true;
           }
           return own;

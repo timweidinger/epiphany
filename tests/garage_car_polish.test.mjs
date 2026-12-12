@@ -195,7 +195,21 @@ test("headlamp lenses avoid high-frequency moire, antenna clears open hood, glas
   assert.ok(matByName.has("gw_car_latch_steel"), "gw_car_latch_steel material must exist for steel hood striker loop");
   const mc = mirrorMat.pbrMetallicRoughness.baseColorFactor;
   assert.ok(mc[2] >= mc[1] && mc[1] >= mc[0], `mirror glass baseColor should carry cool silver-blue tint, got ${JSON.stringify(mc)}`);
-  assert.ok(mirrorMat.pbrMetallicRoughness.baseColorTexture, "mirror glass carries crisp automotive reflection tint map");
+  assert.equal(mirrorMat.pbrMetallicRoughness.baseColorTexture, undefined, "mirror glass must NOT use a hardcoded painted road/sky baseColorTexture");
+  assert.equal(mirrorMat.emissiveTexture, undefined, "mirror glass must NOT bake fake emissive reflection stickers");
+  assert.ok((mirrorMat.pbrMetallicRoughness.metallicFactor ?? 0) >= 0.95, "mirror glass must use silvered mirror metalness >= 0.95");
+  assert.ok((mirrorMat.pbrMetallicRoughness.roughnessFactor ?? 1) <= 0.05, "mirror glass must use optically smooth roughness <= 0.05");
+
+  // Sleek beveled 1990s aerodynamic mirror housings (no chunky block) and engine-bay coolant weep residue
+  for (const side of ["l", "r"]) {
+    const mh = nodeByName.get(`car_mirror_${side}`);
+    assert.ok(mh, `car_mirror_${side} must exist`);
+    const mb = meshBoundsLocal(gltf, mh);
+    const height = mb.max[1] - mb.min[1];
+    assert.ok(height <= 0.115, `car_mirror_${side} height ${height.toFixed(3)} m must stay sleek`);
+  }
+  assert.ok(nodeByName.has("engine_coolant_weep_crust"), "engine_coolant_weep_crust must exist around thermostat housing neck");
+  assert.ok(matByName.has("gw_eng_coolant_weep_crust"), "gw_eng_coolant_weep_crust material must exist");
 
   // 7. Hood insulation carries matted charcoal fiberglass PBR maps, tail lamps use fluted BLEND lenses, and tires touch y=0
   const feltMat = matByName.get("gw_car_hood_insulation");

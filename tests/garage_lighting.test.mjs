@@ -186,7 +186,7 @@ test("sunlit dust motes, window exterior backplate, and clean dispose teardown w
   const fakeCtx = {
     createLinearGradient: () => ({ addColorStop() {} }),
     createRadialGradient: () => ({ addColorStop() {} }),
-    fillRect() {}, beginPath() {}, closePath() {}, moveTo() {}, lineTo() {}, ellipse() {}, fill() {}
+    clearRect() {}, fillRect() {}, beginPath() {}, closePath() {}, moveTo() {}, lineTo() {}, ellipse() {}, fill() {}
   };
   const fakeDoc = {
     createElement: (tag) => (tag === "canvas" ? { width: 0, height: 0, getContext: () => fakeCtx } : { addEventListener() {}, removeEventListener() {} }),
@@ -343,6 +343,40 @@ test("sunlit dust motes, window exterior backplate, and clean dispose teardown w
     towelSheet.position.set(1.967, 1.04, -2.755);
     scene.add(towelRollGrp, towelSheet);
 
+    // Discovery under-car cardboard stain upgrades to a wet emerald coolant puddle + damp soak halo;
+    // sunken left-fender nut driver & ratchet lift onto car_fender_l; working valve gains crusty weep buildup.
+    const cardGrp = new T.Group();
+    const cardCanvas = { width: 1024, height: 704, getContext: () => fakeCtx };
+    const stainCanvas = { width: 512, height: 512, getContext: () => fakeCtx };
+    const cardMesh = new T.Mesh(new T.BoxGeometry(1.16, 0.005, 1.1), new T.MeshStandardMaterial({ map: new T.CanvasTexture(cardCanvas) }));
+    const stainMesh = new T.Mesh(new T.PlaneGeometry(0.56, 0.56), new T.MeshStandardMaterial({ map: new T.CanvasTexture(stainCanvas), transparent: true, opacity: 1 }));
+    stainMesh.position.set(0.05, 0.0032, -0.03);
+    cardGrp.add(cardMesh, stainMesh);
+    cardGrp.position.set(-2.12, 0.004, -1.48);
+    scene.add(cardGrp);
+
+    const fenderMock = new T.Mesh(new T.BoxGeometry(0.2, 0.02, 1.0), new T.MeshStandardMaterial());
+    fenderMock.name = "car_fender_l";
+    fenderMock.position.set(-2.36, 0.85, -1.35);
+    scene.add(fenderMock);
+
+    const driverMock = new T.Group();
+    driverMock.position.set(-2.52, 0.014, -1.45);
+    for (let i = 0; i < 4; i++) driverMock.add(new T.Mesh(new T.CylinderGeometry(0.01, 0.01, 0.08, 8), new T.MeshStandardMaterial()));
+    const ratchetMock = new T.Group();
+    ratchetMock.position.set(-2.52, 0.016, -1.25);
+    ratchetMock.add(new T.Mesh(new T.CylinderGeometry(0.01, 0.01, 0.02, 8), new T.MeshStandardMaterial()));
+    ratchetMock.add(new T.Mesh(new T.CylinderGeometry(0.016, 0.016, 0.01, 8), new T.MeshStandardMaterial()));
+    ratchetMock.add(new T.Mesh(new T.BoxGeometry(0.15, 0.009, 0.014), new T.MeshStandardMaterial()));
+    ratchetMock.add(new T.Mesh(new T.BoxGeometry(0.07, 0.013, 0.018), new T.MeshStandardMaterial()));
+    scene.add(driverMock, ratchetMock);
+
+    const workingValveMock = new T.Group();
+    workingValveMock.position.set(-2.08, 0.73, -1.62);
+    workingValveMock.add(new T.Mesh(new T.SphereGeometry(0.03, 8, 6), new T.MeshStandardMaterial()));
+    for (let i = 0; i < 9; i++) workingValveMock.add(new T.Mesh(new T.CylinderGeometry(0.012, 0.012, 0.05, 8), new T.MeshStandardMaterial()));
+    scene.add(workingValveMock);
+
     rig.update(0.05);
     assert.equal(lockerGrp.userData.lockerRestenciled, "LOCKER 1147", "locker box is restenciled to LOCKER 1147");
     assert.ok(drawnTexts.includes("LOCKER 1147"), "canvas text updated to LOCKER 1147");
@@ -356,6 +390,15 @@ test("sunlit dust motes, window exterior backplate, and clean dispose teardown w
     assert.equal(towelBody.material.opacity, 0, "towel roll body becomes invisible hit proxy on blue wall roll");
     assert.equal(towelEnd.visible, false, "towel roll end cap hidden");
     assert.equal(towelCore.visible, false, "towel roll core hidden");
+    assert.equal(cardGrp.userData.coolantPuddleUpgraded, true, "under-car cardboard stain upgraded to wet emerald puddle");
+    const wetPuddle = cardGrp.getObjectByName("coolant_wet_puddle");
+    const soakHalo = cardGrp.getObjectByName("coolant_soak_halo");
+    assert.ok(wetPuddle && soakHalo, "wet emerald puddle and damp cardboard soak halo created");
+    assert.ok(wetPuddle.material.roughness <= 0.06, "wet coolant puddle uses mirror-wet roughness <= 0.06");
+    assert.equal(driverMock.userData.liftedToFender, true, "sunken nut driver lifted off floor onto left fender");
+    assert.ok(driverMock.position.y > 0.80, "lifted nut driver sits on fender well above floor");
+    assert.equal(ratchetMock.userData.liftedToFender, true, "floor-dropped ratchet lifted onto left fender");
+    assert.ok(workingValveMock.getObjectByName("working_valve_coolant_weep"), "working thermostat valve gets crusty coolant weep crust");
 
     // Verify clean disposal removes owned objects and leaves zero dangling motes/exterior/caps/dapple.
     const prevBeforeRender = scene.onBeforeRender;
@@ -396,6 +439,9 @@ test("sunlit dust motes, window exterior backplate, and clean dispose teardown w
     assert.equal(sharedMirror.envMap, null, "shared prologue gw_car_mirror_glass must stay untouched (envMap=null)");
     assert.notEqual(gMirrorMesh.material, sharedMirror, "garage car gets its own cloned mirror material");
     assert.equal(gMirrorMesh.material.envMap, fakeProbeTex, "garage car clone receives the garage room probe");
+    assert.equal(gMirrorMesh.material.metalness, 0.96, "garage car mirror clone keeps silvered metalness 0.96");
+    assert.equal(gMirrorMesh.material.roughness, 0.04, "garage car mirror clone keeps glossy roughness 0.04");
+    assert.equal(gMirrorMesh.material.emissiveIntensity, 0, "garage car mirror clone has zero fake emission");
     carRefl.dispose();
   } finally {
     globalThis.document = prevDoc;

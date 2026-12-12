@@ -260,43 +260,12 @@ def _rotor_maps(size=256):
             gw.np_image("gw_car_rotor_orm", orm, "Non-Color"))
 
 
-def _mirror_reflection_map(w=512, h=256):
-    """Crisp automotive silver-tinted sky/horizon/asphalt wing-mirror reflection map (sRGB)."""
-    yy, xx = np.mgrid[0:h, 0:w].astype(np.float32)
-    u = (xx + 0.5) / w
-    v = (yy + 0.5) / h  # v=0 bottom (asphalt), v=1 top (overcast silver sky)
-    cloud = gw.fbm((h, w), 6, 311, 4, periodic=True)
-    fine = gw.fbm((h, w), 22, 317, 3, periodic=True)
-
-    # Upper sky band (v > 0.45): crisp bright silver-blue October overcast sky with natural cloud striations
-    t_sky = np.clip((v - 0.45) / 0.55, 0.0, 1.0)
-    sky_r = 0.84 + 0.12 * t_sky + 0.08 * (cloud - 0.5)
-    sky_g = 0.89 + 0.10 * t_sky + 0.08 * (cloud - 0.5)
-    sky_b = 0.95 + 0.05 * t_sky + 0.06 * (cloud - 0.5)
-    sky = np.stack([sky_r, sky_g, sky_b], axis=-1)
-
-    # Lower receding road band (v < 0.45): cool medium-light Michigan asphalt + crisp receding shoulder lane line
-    t_road = np.clip((0.45 - v) / 0.45, 0.0, 1.0)
-    road_v = 0.56 - 0.12 * t_road + 0.06 * (fine - 0.5)
-    road = np.stack([road_v * 0.92, road_v * 0.96, road_v * 1.04], axis=-1)
-    # Perspective white shoulder stripe receding toward horizon
-    line_u = 0.54 + 0.30 * t_road
-    stripe = np.exp(-((u - line_u) / (0.011 + 0.016 * t_road)) ** 2) * np.clip(1.0 - t_road * 0.25, 0.3, 1.0)
-    road = road * (1.0 - 0.58 * stripe[..., None]) + np.array([0.88, 0.91, 0.95], dtype=np.float32) * (0.58 * stripe[..., None])
-
-    # Crisp distant October treeline horizon right around v = 0.43..0.49
-    ridge_h = 0.465 + 0.026 * np.sin(u * 13.0 + 0.6) + 0.015 * (cloud - 0.5)
-    above_horizon = np.clip((v - ridge_h) / 0.022, 0.0, 1.0)
-    tree_band = np.exp(-((v - (ridge_h - 0.014)) / 0.030) ** 2)
-    col = road * (1.0 - above_horizon[..., None]) + sky * above_horizon[..., None]
-    tree_col = np.array([0.36, 0.39, 0.40], dtype=np.float32) * (0.85 + 0.3 * fine[..., None])
-    col = col * (1.0 - 0.48 * tree_band[..., None]) + tree_col * (0.48 * tree_band[..., None])
-
-    # Subtle polished mirror glass perimeter bevel vignette
-    edge = np.minimum(np.minimum(u, 1.0 - u), np.minimum(v, 1.0 - v))
-    bevel = np.clip(edge / 0.045, 0.0, 1.0)
-    col *= (0.78 + 0.22 * bevel)[..., None]
-    return gw.np_image("gw_car_mirror_refl", np.clip(col, 0.08, 0.99))
+def _coolant_weep_normal(size=256):
+    """Chalky crystalline dried ethylene-glycol mineral weep crust normal map."""
+    coarse = gw.fbm((size, size), 18, 521, 4, periodic=True)
+    fine = gw.fbm((size, size), 64, 523, 3, periodic=True)
+    h = 0.55 * coarse + 0.45 * fine
+    return gw.np_image("gw_eng_coolant_weep_nrm", gw.height_to_normal(h * 0.0028, 1.0), "Non-Color")
 
 
 def _hood_insulation_maps(size=512):
@@ -505,24 +474,13 @@ def build_materials():
     m["bulb"] = gw.pbr_material("gw_car_bulb_glass", base=(0.95, 0.95, 0.9), roughness=0.05, transmission=0.9)
     m["chrome"] = gw.pbr_material("gw_car_chrome", base=(0.90, 0.90, 0.92), roughness=0.10, metallic=1.0)
     m["exhaust_tip"] = gw.pbr_material("gw_car_exhaust_tip", base=(0.78, 0.75, 0.71), roughness=0.22, metallic=0.94)
-    # Automotive silvered mirror glass: cool silver-blue baseColorFactor * crisp horizon/sky reflection map
-    # Subtle silver-sky optical emissive lift keeps outdoor mirror reflections crisp behind the tinted side window
-    # (dimmed automatically inside the garage by createCarReflections so night garage mirrors reflect the room probe).
-    _m_img = _mirror_reflection_map()
-    m["mirror"] = gw.pbr_material("gw_car_mirror_glass", color=_m_img,
-                                  base=(0.84, 0.90, 0.96), roughness=0.045, metallic=0.95)
-    _mnt = m["mirror"].node_tree
-    _mbsdf = _mnt.nodes["Principled BSDF"]
-    _mtex = next(n for n in _mnt.nodes if n.type == "TEX_IMAGE")
-    _mmix = _mnt.nodes.new("ShaderNodeMix")
-    _mmix.data_type = "RGBA"
-    _mmix.blend_type = "MULTIPLY"
-    _mmix.inputs[0].default_value = 1.0
-    _mmix.inputs[7].default_value = (0.84, 0.90, 0.96, 1.0)
-    _mnt.links.new(_mtex.outputs["Color"], _mmix.inputs[6])
-    _mnt.links.new(_mmix.outputs[2], _mbsdf.inputs["Base Color"])
-    _mnt.links.new(_mmix.outputs[2], _mbsdf.inputs["Emission Color"])
-    _mbsdf.inputs["Emission Strength"].default_value = 0.36
+    # Optically pure silvered automotive mirror glass: cool silver-chrome reflectance with zero painted road/sky
+    # sticker and zero fake emission, so it reflects the real garage room probe indoors and the Michigan sky outdoors.
+    m["mirror"] = gw.pbr_material("gw_car_mirror_glass", base=(0.84, 0.89, 0.94), roughness=0.04, metallic=0.96)
+    m["coolant_weep"] = gw.pbr_material("gw_eng_coolant_weep_crust", normal=_coolant_weep_normal(),
+                                        base=(0.56, 0.64, 0.48), roughness=0.93, metallic=0.0, normal_strength=1.2)
+    m["coolant_weep_wet"] = gw.pbr_material("gw_eng_coolant_weep_wet", normal=_coolant_weep_normal(),
+                                            base=(0.09, 0.34, 0.14), roughness=0.10, metallic=0.0, coat=0.90)
     tc, tn, to = _tread_maps()
     m["tire"] = gw.pbr_material("gw_car_tire", color=tc, normal=tn, orm=to, base=(0.035, 0.035, 0.036), roughness=0.84)
     ac, an, ao = _alloy_maps()
@@ -1121,38 +1079,87 @@ def build_grille(bm, mats, root):
 # Small exterior parts
 # ---------------------------------------------------------------------------
 def build_mirror(mats, parent, side):
-    """Door mirror: sculpted aerodynamic housing with deep recessed shroud cup and optically pure silvered mirror glass."""
+    """Sleek 1990s aerodynamic teardrop door mirror: slim beveled aero housing + optically pure silvered mirror glass."""
     sx = -1 if side == "l" else 1
     door = bpy.data.objects["car_door_skin_f" + side]
     xs = surface_hit([door], (sx * 2.0, 0.945, -0.76), (-sx, 0, 0))[0]
-    cx, cy = xs + sx * 0.140, 1.050
+    cx, cy = xs + sx * 0.132, 1.046
     bm = gw.new_bm()
-    # Sculpted aerodynamic outer shell tapering gently toward outboard tip, with deep recessed mirror cup
-    car_interior.rbox(bm, (cx, cy, -0.748), (0.092, 0.057, 0.040), 0.020, mat=0, flat=(5, 3, 2))
-    # Sculpted stepped bezel shroud lip framing the recessed glass deeply on all 4 sides
-    for dy in (-0.048, 0.048):
-        car_interior.rbox(bm, (cx, cy + dy, -0.692), (0.085, 0.0095, 0.019), 0.0045, mat=0, flat=(4, 1, 1))
-    for dx in (-0.079, 0.079):
-        car_interior.rbox(bm, (cx + dx, cy, -0.692), (0.0115, 0.054, 0.019), 0.0045, mat=0, flat=(1, 3, 1))
-    # Recessed dark inner cup cavity & perimeter shadow ring behind the glass for crisp housing depth
-    car_interior.rbox(bm, (cx, cy, -0.708), (0.074, 0.042, 0.0025), 0.005, mat=1, flat=(2, 2, 1))
-    for dy in (-0.041, 0.041):
-        car_interior.rbox(bm, (cx, cy + dy, -0.696), (0.074, 0.0025, 0.009), 0.001, mat=1, flat=(2, 1, 1))
-    for dx in (-0.072, 0.072):
-        car_interior.rbox(bm, (cx + dx, cy, -0.696), (0.0025, 0.042, 0.009), 0.001, mat=1, flat=(1, 2, 1))
-    # Sculpted mounting stalk & triangular A-pillar sail mount
-    car_interior.rbox(bm, (xs + sx * 0.042, 1.022, -0.750), (0.035, 0.020, 0.020), 0.011, mat=0, flat=(2, 1, 1))
-    sail = [(xs + sx * 0.004, 0.982, -0.835), (xs + sx * 0.004, 0.982, -0.690), (xs - sx * 0.010, 1.085, -0.805)]
+
+    # Lofted 1990s aerodynamic bullet/teardrop outer shell: sweeps back from a wind-cheating rounded nose (-0.795)
+    # to a slim 5.5 mm beveled rear shroud lip (-0.686), gently tapering in height toward the outboard tip.
+    n_ang = 32
+    # Stations: (z_pos, half_w, half_h, x_shift_outboard, y_shift, mat_idx)
+    stations = (
+        (-0.802, 0.018, 0.010, -0.010, -0.002, 0),  # rounded aero nose tip
+        (-0.792, 0.044, 0.026, -0.008, -0.001, 0),  # forward bullet curve
+        (-0.774, 0.064, 0.038, -0.005, 0.000, 0),   # mid-front dome
+        (-0.746, 0.076, 0.045, -0.002, 0.001, 0),   # widest aero shoulder
+        (-0.712, 0.079, 0.046, 0.000, 0.000, 0),    # rear outer barrel
+        (-0.692, 0.078, 0.045, 0.000, 0.000, 0),    # slim outer bevel chamfer
+        (-0.686, 0.075, 0.042, 0.000, 0.000, 0),    # crisp rear bezel lip apex
+        (-0.688, 0.069, 0.037, 0.000, 0.000, 1),    # recessed inner bezel lip
+        (-0.722, 0.067, 0.036, 0.000, 0.000, 1),    # deep recessed dark mirror cup wall (clears tilted glass cleanly!)
+    )
+
+    def _ring_pt(st, ang):
+        zp, hw_s, hh_s, dx_s, dy_s, _ = st
+        ca, sa = math.cos(ang), math.sin(ang)
+        # Squircle profile (p=2.7) with natural 1990s aerodynamic outboard taper (slimmer on the outboard side)
+        sc_x = math.copysign(abs(ca) ** 0.74, ca)
+        sc_y = math.copysign(abs(sa) ** 0.74, sa)
+        out_t = max(0.0, sc_x * sx)  # 0 inboard -> 1 outboard
+        taper_y = 1.0 - 0.14 * out_t
+        # Subtle swept-back outboard curve along Z so the mirror hugs the 1990s fender airflow
+        z_sweep = 0.007 * (out_t ** 1.4)
+        px = cx + sx * dx_s + sc_x * hw_s
+        py = cy + dy_s + sc_y * hh_s * taper_y + 0.003 * out_t
+        pz = zp + z_sweep
+        return V((px, py, pz))
+
+    rings = []
+    for st in stations:
+        rings.append([bm.verts.new(_ring_pt(st, 2.0 * math.pi * k / n_ang)) for k in range(n_ang)])
+    shell_faces = []
+    for i in range(len(rings) - 1):
+        r0, r1 = rings[i], rings[i + 1]
+        mi = stations[i + 1][5]
+        for k in range(n_ang):
+            k1 = (k + 1) % n_ang
+            f = bm.faces.new((r0[k], r0[k1], r1[k1], r1[k]))
+            f.material_index = mi
+            shell_faces.append(f)
+    # Cap front nose dome & deep dark inner recessed cup backplate (strictly behind mirror glass!)
+    nose_c = bm.verts.new(V((cx - sx * 0.012, cy - 0.002, -0.806)))
+    cup_c = bm.verts.new(V((cx, cy, -0.725)))
+    for k in range(n_ang):
+        k1 = (k + 1) % n_ang
+        fn = bm.faces.new((nose_c, rings[0][k1], rings[0][k]))
+        fn.material_index = 0
+        shell_faces.append(fn)
+        fc = bm.faces.new((cup_c, rings[-1][k], rings[-1][k1]))
+        fc.material_index = 1
+        shell_faces.append(fc)
+    bmesh.ops.recalc_face_normals(bm, faces=shell_faces)
+
+    # Sleek swept mounting stalk & slim triangular A-pillar gusset sail
+    stalk_pts = [
+        (xs + sx * 0.002, 1.016, -0.752),
+        (xs + sx * 0.036, 1.024, -0.746),
+        (xs + sx * 0.068, 1.032, -0.740),
+    ]
+    gw.bm_tube(bm, stalk_pts, 0.0140, mat=0, segs=14)
+    car_interior.rbox(bm, (xs + sx * 0.014, 1.016, -0.754), (0.016, 0.018, 0.032), 0.008, mat=0, flat=(1, 1, 2))
+    sail = [(xs + sx * 0.003, 0.980, -0.832), (xs + sx * 0.003, 0.980, -0.692), (xs - sx * 0.009, 1.080, -0.802)]
     car_interior.flat_poly(bm, sail, 0, toward=(sx, 0.2, 0.0))
 
-    # Optically pure detached front mirror glass sheet (zero shared bevel vertices so NO edge bevel can ever pull
-    # optical normals down into the brown ground hemisphere; aimed +15 deg UP and +6 deg INWARD so every front vertex
-    # reflects bright overcast sky/horizon from the seated driver eye).
+    # Optically pure detached front mirror glass sheet nested cleanly inside the slim beveled aero shroud
+    # with generous clearance in front of the recessed dark cup (-0.725) and behind the bezel lip (-0.686).
     gl = gw.new_bm()
     uvl = gl.loops.layers.uv.verify()
-    aim_rot = car_interior.rot_y(-sx * 16.0) @ car_interior.rot_x(-14.0)
-    center_g = Vector((cx, cy, -0.691))
-    hw_m, hh_m = 0.066, 0.035
+    aim_rot = car_interior.rot_y(-sx * 10.0) @ car_interior.rot_x(-9.0)
+    center_g = Vector((cx, cy, -0.698))
+    hw_m, hh_m = 0.062, 0.0315
     nx_m, ny_m = 10, 6
     grid_v = []
     for iy in range(ny_m + 1):
@@ -1162,17 +1169,21 @@ def build_mirror(mats, parent, side):
         for ix in range(nx_m + 1):
             u_t = ix / float(nx_m)
             lx = (u_t - 0.5) * 2.0 * hw_m
-            # Gentle true automotive micro-convexity (0.6 mm crown) for subtle natural reflection curvature
-            rn2 = (lx / hw_m) ** 2 + (ly / hh_m) ** 2
-            lz = 0.0006 * max(0.0, 1.0 - 0.45 * rn2)
-            # Round outer corners slightly to nest cleanly inside the recessed shroud
-            r_corner = max(abs(lx) / hw_m, abs(ly) / hh_m)
-            if r_corner > 0.92:
-                lx_c = math.copysign(min(abs(lx), hw_m * 0.96), lx) if abs(ly) / hh_m > 0.88 else lx
-                ly_c = math.copysign(min(abs(ly), hh_m * 0.94), ly) if abs(lx) / hw_m > 0.88 else ly
+            # Rounded squircle perimeter matching the slim aero shroud aperture with zero bezel clipping
+            nx_u = lx / hw_m
+            ny_u = ly / hh_m
+            r_sq = (abs(nx_u) ** 2.7 + abs(ny_u) ** 2.7) ** (1.0 / 2.7)
+            if r_sq > 1.0:
+                lx /= r_sq
+                ly_c = ly / r_sq
             else:
-                lx_c, ly_c = lx, ly
-            w_pt = center_g + aim_rot @ Vector((lx_c, ly_c, lz))
+                ly_c = ly
+            out_m = max(0.0, (lx / hw_m) * sx)
+            ly_t = ly_c * (1.0 - 0.13 * out_m) + 0.0025 * out_m
+            # True subtle automotive micro-convexity (0.6 mm crown) for natural scene-probe reflection
+            rn2 = (lx / hw_m) ** 2 + (ly_c / hh_m) ** 2
+            lz = 0.0006 * max(0.0, 1.0 - 0.45 * rn2) + 0.005 * (out_m ** 1.4)
+            w_pt = center_g + aim_rot @ Vector((lx, ly_t, lz))
             row.append((gl.verts.new(V(tuple(w_pt))), u_t, v_t))
         grid_v.append(row)
     for iy in range(ny_m):
@@ -1186,7 +1197,7 @@ def build_mirror(mats, parent, side):
             for lp, (uu, vv) in zip(f.loops, ((u00, t00), (u10, t10), (u11, t11), (u01, t01))):
                 lp[uvl].uv = (uu if sx < 0 else 1.0 - uu, vv)
     gl.normal_update()
-    o1 = gw.obj_from_bm("car_mirror_" + side, bm, [mats["trim"], mats["gap"]], parent=parent)
+    o1 = gw.obj_from_bm("car_mirror_" + side, bm, [mats["trim"], mats["gap"]], parent=parent, smooth_angle=48.0)
     o2 = gw.obj_from_bm("car_mirror_glass_" + side, gl, [mats["mirror"]], parent=parent, smooth_angle=35.0, recalc=False)
     return [o1, o2]
 
@@ -1571,7 +1582,7 @@ def build_wheels(mats, root):
             v_ordered = v_ordered[::-1]
 
         tb = gw.new_bm()
-        segs_t = 64
+        segs_t = 72
         gw.bm_lathe(tb, (0, 0, 0), (1, 0, 0), prof, segs=segs_t, uv_scale=1.0)
         # Tag each lathed vertex with its exact profile v coordinate before flattening contact patch
         v_layer = tb.verts.layers.float.new("prof_v")
@@ -1579,9 +1590,29 @@ def build_wheels(mats, root):
         for idx_v, vert in enumerate(all_verts):
             ring_i = min(len(v_ordered) - 1, idx_v // segs_t)
             vert[v_layer] = v_ordered[ring_i]
-        for v in tb.verts:  # loaded tire: weighted contact patch firmly grounded at exact y = 0 (zero hover gap!)
-            if v.co.z < -y + 0.0055:
-                v.co.z = -y - 0.0006
+        # Physically weighted radial tire contact patch: squash BOTH tread ribs AND rain-groove bottoms uniformly
+        # onto the floor (z = -y - 0.0018, zero hover gap and zero jagged rain-groove arch gaps along the front edge),
+        # with a subtle realistic lower-sidewall load bulge right above the footprint.
+        z_floor = -y - 0.0018
+        for v in tb.verts:
+            if v.co.z < -y + 0.035:
+                # Angle-based squash across the full bottom footprint (abs(v.co.y) <= 0.088 m) so groove recesses
+                # never arch above the ground next to flattened ribs.
+                fy = abs(v.co.y)
+                if fy <= 0.074 and v.co.z < -y + 0.016:
+                    v.co.z = z_floor
+                elif v.co.z < -y + 0.018:
+                    # Smooth progressive deflection shoulder into the flat contact footprint
+                    t_sq = max(0.0, min(1.0, ((-y + 0.018) - v.co.z) / 0.018))
+                    t_y = max(0.0, min(1.0, (0.115 - fy) / 0.045))
+                    blend = (t_sq * t_sq) * (t_y * t_y * (3.0 - 2.0 * t_y))
+                    v.co.z = v.co.z * (1.0 - blend) + z_floor * blend
+                # Subtle weighted lower-sidewall outward bulge right above the grounded contact patch
+                if v.co.z < -y + 0.032 and abs(v.co.x) > hw * 0.72:
+                    t_b = max(0.0, 1.0 - (v.co.z - z_floor) / 0.034) * max(0.0, 1.0 - fy / 0.13)
+                    v.co.x += math.copysign(0.0022 * t_b, v.co.x)
+            if v.co.z < z_floor:
+                v.co.z = z_floor
         uvl = tb.loops.layers.uv.verify()
         for f in tb.faces:
             angs = [math.atan2(lp.vert.co.z, -lp.vert.co.y) for lp in f.loops]
@@ -2265,6 +2296,63 @@ def write_contract(nodes):
         f.write("\n")
 
 
+def build_coolant_weep_residue(mats, root):
+    """Organic asymmetrical crusty pale sage-green/white dried ethylene-glycol weep scale on thermostat & head necks."""
+    cx, cy, cz = car_engine.VALVE_C
+    bm = gw.new_bm()
+    rng = np.random.default_rng(1995)
+
+    def add_crust_patch(center, rad_x, rad_y, rad_z, count, mat_idx=0, flat=(1.5, 0.45, 1.4)):
+        for _ in range(count):
+            px = center[0] + rng.normal(0.0, rad_x)
+            py = center[1] + rng.normal(0.0, rad_y)
+            pz = center[2] + rng.normal(0.0, rad_z)
+            r0 = 0.0012 + float(rng.random()) * 0.0026
+            g = bmesh.ops.create_icosphere(bm, subdivisions=1, radius=r0)
+            sx_s = flat[0] * (0.75 + rng.random() * 0.65)
+            sy_s = flat[1] * (0.70 + rng.random() * 0.60)
+            sz_s = flat[2] * (0.75 + rng.random() * 0.65)
+            bmesh.ops.scale(bm, vec=(sx_s, sz_s, sy_s), verts=g["verts"])
+            bmesh.ops.translate(bm, vec=V((px, py, pz)), verts=g["verts"])
+            for f in {f for v in g["verts"] for f in v.link_faces}:
+                f.material_index = mat_idx
+
+    # 1. Irregular crusty dried coolant mineral scale hugging the lower-front edge of the aluminum cylinder-head
+    #    thermostat outlet neck (-0.308, 0.680, -1.570) and weeping downward in a crusty mineral streak (zero pearl rings!).
+    hx, hy, hz = -0.308, 0.680, -1.570
+    r_hose = 0.0154
+    for ang in np.linspace(-2.1, 0.65, 14):
+        if rng.random() < 0.20:
+            continue
+        jit = float(rng.normal(0.0, 0.08))
+        px = hx + float(rng.normal(0.0, 0.004))
+        py = hy + r_hose * math.sin(ang + jit)
+        pz = hz + r_hose * math.cos(ang + jit)
+        add_crust_patch((px, py, pz), 0.0028, 0.0015, 0.0020, 2, mat_idx=0, flat=(1.6, 0.42, 1.1))
+    # Powdery dried mineral weep trail down the lower head flange + damp emerald seep bead
+    for step in range(8):
+        t = step / 7.0
+        add_crust_patch((hx + 0.003 - 0.005 * t, hy - 0.015 - 0.022 * t, hz - 0.005 - 0.002 * t),
+                        0.0032, 0.0020, 0.0025, 2, mat_idx=0, flat=(1.3, 0.5, 1.2))
+    add_crust_patch((hx - 0.001, hy - 0.016, hz - 0.004), 0.0020, 0.0014, 0.0020, 3, mat_idx=1, flat=(1.2, 0.55, 1.2))
+
+    # 2. Asymmetrical dried glycol crust weeping along the leaking front-inboard hose barb & housing seam
+    #    (heaviest right where the crack weeps under pressure, sparse/clean elsewhere, zero uniform rings).
+    for ang in np.linspace(-2.4, 0.2, 12):
+        px = cx + 0.044 + float(rng.normal(0.0, 0.004))
+        py = cy + 0.004 + r_hose * math.sin(ang)
+        pz = cz + r_hose * math.cos(ang)
+        add_crust_patch((px, py, pz), 0.0028, 0.0014, 0.0018, 2, mat_idx=0, flat=(1.6, 0.45, 1.1))
+    for step in range(9):
+        t = step / 8.0
+        add_crust_patch((cx - 0.032 - 0.005 * t, cy + 0.002 - 0.028 * t, cz - 0.036 - 0.002 * t),
+                        0.0030, 0.0022, 0.0024, 2, mat_idx=0, flat=(1.2, 0.5, 1.3))
+    add_crust_patch((cx - 0.034, cy - 0.010, cz - 0.038), 0.0024, 0.0028, 0.0018, 3, mat_idx=1, flat=(1.1, 0.6, 1.1))
+
+    gw.obj_from_bm("engine_coolant_weep_crust", bm, [mats["coolant_weep"], mats["coolant_weep_wet"]],
+                   parent=root, smooth_angle=55.0)
+
+
 def main():
     gw.reset_scene()
     mats = build_materials()
@@ -2288,6 +2376,7 @@ def main():
     build_prologue_marks(root)
     if os.environ.get("EPIPHANY_CAR_PARTS", "1") == "1":
         car_engine.build_engine_bay(root)
+        build_coolant_weep_residue(mats, root)
         car_interior.build_interior(root)
     nodes = CAR_NODES + PROLOGUE_NODES + car_engine.ENGINE_NODES + car_interior.INTERIOR_NODES
     dup = [o.name for o in bpy.data.objects if "." in o.name and not o.name.startswith("_")]
