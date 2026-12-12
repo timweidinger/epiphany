@@ -587,8 +587,7 @@
     }
     // Something held up to read is in focus; everything else follows the crosshair.
     function heldFocus() {
-      if (!held || !held.pose.read || held.k < 0.6) return 0;
-      return Math.hypot(held.pose.pos[0], held.pose.pos[1], held.pose.pos[2]);
+      return computeHeldFocus(held);
     }
     function focusDistance() {
       if (!station) return 2;
@@ -2585,5 +2584,17 @@
     return { isActive: isActive, begin: begin, update: update, cameraOverride: cameraOverride, focusDistance: focusDistance, heldFocus: heldFocus, stationTarget: stationTarget, wayTarget: wayTarget, getHandTarget: getHandTarget, dispose: dispose, debug: debug };
   }
 
-  window.EPIPHANY_ACT1 = { enabled: enabled, create: create, rt: null, stages: [], addStage: function (fn) { this.stages.push(fn); } };
+  function computeHeldFocus(h) {
+    if (!h || !h.pose || !h.pose.read || !h.pose.pos) return 0;
+    const baseDist = Math.hypot(h.pose.pos[0], h.pose.pos[1], h.pose.pos[2]);
+    // Close-up hand-pinched valve parts pull focus immediately (no 0.27s k<0.6 lag) and center the focal plane
+    // across the pinching thumb/index fingertips and brass barrel while softly blurring the garage background.
+    if (h.id === "core" || h.id === "spring" || h.id === "top_half") {
+      return Math.max(0.28, +(baseDist - 0.008).toFixed(4));
+    }
+    if ((h.k || 0) < 0.25) return 0;
+    return baseDist;
+  }
+
+  window.EPIPHANY_ACT1 = { enabled: enabled, create: create, computeHeldFocus: computeHeldFocus, rt: null, stages: [], addStage: function (fn) { this.stages.push(fn); } };
 })();

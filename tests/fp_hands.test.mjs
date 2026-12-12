@@ -787,3 +787,29 @@ test("wheel and phone_cradle poses have symmetric inward-curved thumbs and low w
   const armP = H.placeArm(handP, elbowP, restL, H.PHONE_MAX_WRIST_BEND_DEG);
   assert.ok(armP.bend < 15, `phone cradle wrist stays smooth (< 15 deg, got ${armP.bend.toFixed(1)})`);
 });
+
+test("inspect_pinch smooths the lower-pinky knuckle curl and skin guard sharpens macro crease AO and nail gloss", () => {
+  const posesPy = fs.readFileSync(path.join(ROOT, "tools/blender/fp_hand_poses.py"), "utf8");
+  const m = posesPy.match(/"inspect_pinch":\s*\{[\s\S]*?"pinky":\s*\((\d+),\s*(\d+),\s*(\d+)\)[\s\S]*?"spread":\s*\{[^}]*"pinky":\s*(\d+)/);
+  assert.ok(m, "fp_hand_poses.py defines inspect_pinch pinky angles and spread");
+  const [, mcp, pip, dip, spread] = m.map(Number);
+  assert.ok(pip <= 52, `inspect_pinch pinky PIP stays smooth without an angular kink (got ${pip} deg)`);
+  assert.ok(dip >= 32, `inspect_pinch pinky DIP completes an organic C-curve (got ${dip} deg)`);
+  assert.ok(spread <= 6, `inspect_pinch pinky spread tucks organically beside ring finger (got ${spread} deg)`);
+
+  // Exported JSON carries finite non-identity pinky curl quaternions on both hands.
+  for (const side of ["l", "r"]) {
+    const bones = POSES.poses.inspect_pinch[side].bones;
+    for (const seg of ["finger5_1", "finger5_2", "finger5_3"]) {
+      const q = bones[`${seg}_${side}`];
+      assert.ok(Array.isArray(q) && q.length === 4, `inspect_pinch ${seg}_${side} quaternion exported`);
+      assert.ok(Math.abs(Math.hypot(...q) - 1) < 1e-4, `inspect_pinch ${seg}_${side} is unit quaternion`);
+    }
+  }
+
+  // Enhanced macro skin shader retains crisp crease AO and satin nail roughness recovery.
+  const fpSrc = fs.readFileSync(path.join(ROOT, "fp_hands.js"), "utf8");
+  assert.ok(fpSrc.includes("fp_skin_guard_r4"), "fp_hands.js uses updated macro patina skin shader key");
+  assert.ok(fpSrc.includes("mix(0.68, 1.0, fpOrm.r)"), "fp_hands.js deepens macro palmar/knuckle crease AO");
+  assert.ok(fpSrc.includes("mix(material.roughness, 0.24, fpNailGloss * 0.90)"), "fp_hands.js gives nails crisp satin specular contrast");
+});

@@ -302,7 +302,7 @@ def build():
     skin_col = part["col"].copy()
     H.bake_ao([part, cuffp])
     cuffp["col"] = (cuffp["col"] * cf["cap_shade"][:, None]).astype(np.float32)
-    part["col"] = (0.54 * skin_col + 0.46 * part["col"]).astype(np.float32)
+    part["col"] = (0.72 * skin_col + 0.28 * part["col"]).astype(np.float32)
 
     root = cw.make_empty("fp_hands", loc_g=(0.0, 0.0, 0.0))
     bpy.data.objects.remove(body, do_unlink=True)

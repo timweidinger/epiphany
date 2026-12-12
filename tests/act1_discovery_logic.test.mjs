@@ -401,3 +401,30 @@ test("Discovery beats 1-6 visual fixes, living garage props, and HUD reading gua
     assert.ok(disc.includes(sym), "living garage prop wired: " + sym);
   }
 });
+
+test("Valve-core macro inspection pulls heldFocus immediately across pinching fingertips and brass core", async () => {
+  const fs = await import("node:fs");
+  const path = await import("node:path");
+  const vm = await import("node:vm");
+  const { fileURLToPath } = await import("node:url");
+  const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+  const disc = fs.readFileSync(path.join(root, "act1_discovery.js"), "utf8");
+  const sandbox = { window: { EPIPHANY_ACT1_STORY: {}, EPIPHANY_SIM: {} } };
+  vm.runInNewContext(disc, sandbox);
+  const computeHeldFocus = sandbox.window.EPIPHANY_ACT1 && sandbox.window.EPIPHANY_ACT1.computeHeldFocus;
+  assert.equal(typeof computeHeldFocus, "function", "EPIPHANY_ACT1.computeHeldFocus exported");
+
+  assert.equal(computeHeldFocus(null), 0);
+  assert.equal(computeHeldFocus({ id: "saw", k: 1, pose: { pos: [0.18, -0.15, -0.5], read: false } }), 0);
+
+  // Valve-core macro pulls focus immediately (even at k=0) and centers across fingertips + brass barrel (~0.2935 m).
+  const coreFocusStart = computeHeldFocus({ id: "core", k: 0, pose: { pos: [0.01, -0.028, -0.30], read: true } });
+  const coreFocusSteady = computeHeldFocus({ id: "core", k: 1, pose: { pos: [0.01, -0.028, -0.30], read: true } });
+  assert.equal(coreFocusStart, coreFocusSteady, "valve-core focus engages immediately without k<0.6 delay");
+  assert.ok(coreFocusSteady >= 0.28 && coreFocusSteady < 0.30, `valve-core focus spans fingertips and barrel (got ${coreFocusSteady})`);
+
+  // Other held documents still gate briefly before lifting into focus.
+  assert.equal(computeHeldFocus({ id: "stub", k: 0.1, pose: { pos: [0.02, -0.04, -0.32], read: true } }), 0);
+  const stubFocus = computeHeldFocus({ id: "stub", k: 0.5, pose: { pos: [0.02, -0.04, -0.32], read: true } });
+  assert.ok(Math.abs(stubFocus - Math.hypot(0.02, -0.04, -0.32)) < 1e-4, "pay stub focus matches hold distance");
+});

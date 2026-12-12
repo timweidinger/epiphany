@@ -741,8 +741,8 @@
             const r = d[idx], gg = d[idx + 1], b = d[idx + 2];
             if (r + gg + b < 24) continue;
             const rg = r - gg;
-            if (rg > 38) {
-              const t = clamp((rg - 38) / 32, 0, 0.55);
+            if (rg > 42) {
+              const t = clamp((rg - 42) / 34, 0, 0.45);
               d[idx] = Math.round(r + (warmR - r) * t);
               d[idx + 1] = Math.round(gg + (warmG - gg) * t);
               d[idx + 2] = Math.round(b + (warmB - b) * t);
@@ -768,8 +768,8 @@
       if (!mat) return;
       // Preserve tactile palm creases, knuckle folds, tendons and skin grain while keeping close-ups clean.
       if (mat.normalScale && typeof mat.normalScale.set === "function") {
-        const sy = mat.normalScale.y < 0 ? -0.64 : 0.64;
-        mat.normalScale.set(0.64, sy);
+        const sy = mat.normalScale.y < 0 ? -0.65 : 0.65;
+        mat.normalScale.set(0.65, sy);
       }
       // Keep skin satin rather than wet plastic under overhead garage lamps.
       if (typeof mat.specularIntensity === "number" && mat.specularIntensity > 0.28) {
@@ -804,7 +804,7 @@
         const prevKey = typeof mat.customProgramCacheKey === "function" ? mat.customProgramCacheKey : null;
         mat.customProgramCacheKey = function () {
           const base = prevKey ? String(prevKey.call(this) || "") : "";
-          return base ? base + "|fp_skin_guard_r3" : "fp_skin_guard_r3";
+          return base ? base + "|fp_skin_guard_r4" : "fp_skin_guard_r4";
         };
         mat.onBeforeCompile = function (shader, renderer) {
           if (prevCompile) prevCompile.call(this, shader, renderer);
@@ -815,11 +815,13 @@
               "#ifdef USE_ROUGHNESSMAP\n" +
               "{\n" +
               "  vec3 fpOrm = texture2D(roughnessMap, vRoughnessMapUv).rgb;\n" +
-              "  float fpNailGloss = 1.0 - smoothstep(0.28, 0.48, fpOrm.g);\n" +
-              "  material.roughness = mix(material.roughness, 0.30, fpNailGloss * 0.85);\n" +
-              "  float fpCreaseAo = mix(0.76, 1.0, fpOrm.r);\n" +
-              "  material.diffuseColor *= fpCreaseAo;\n" +
-              "  material.diffuseContribution *= fpCreaseAo;\n" +
+              "  float fpNailGloss = 1.0 - smoothstep(0.24, 0.44, fpOrm.g);\n" +
+              "  material.roughness = mix(material.roughness, 0.24, fpNailGloss * 0.90);\n" +
+              "  float fpCreaseAo = mix(0.68, 1.0, fpOrm.r);\n" +
+              "  float fpSkinGrain = mix(1.03, 0.93, smoothstep(0.54, 0.86, fpOrm.g) * (1.0 - fpNailGloss));\n" +
+              "  float fpMicroShade = fpCreaseAo * fpSkinGrain;\n" +
+              "  material.diffuseColor *= fpMicroShade;\n" +
+              "  material.diffuseContribution *= fpMicroShade;\n" +
               "}\n" +
               "#endif\n"
             );
@@ -833,17 +835,17 @@
               "  float fpMinC = min(outgoingLight.r, min(outgoingLight.g, outgoingLight.b));\n" +
               "  float fpSat = (fpMaxC - fpMinC) / max(fpMaxC, 0.001);\n" +
               "  float fpHotOrange = smoothstep(0.46, 0.82, fpSat) * smoothstep(0.16, 0.56, outgoingLight.r - outgoingLight.b);\n" +
-              "  vec3 fpWarmNeutral = vec3(fpLum * 1.15, fpLum * 0.94, fpLum * 0.78);\n" +
-              "  outgoingLight = mix(outgoingLight, fpWarmNeutral, fpHotOrange * 0.68);\n" +
-              "  float fpKnee = 0.14;\n" +
-              "  float fpCap = 0.34;\n" +
+              "  vec3 fpWarmNeutral = vec3(fpLum * 1.13, fpLum * 0.95, fpLum * 0.80);\n" +
+              "  outgoingLight = mix(outgoingLight, fpWarmNeutral, fpHotOrange * 0.66);\n" +
+              "  float fpKnee = 0.18;\n" +
+              "  float fpCap = 0.39;\n" +
               "  float fpExcess = max(fpLum - fpKnee, 0.0);\n" +
               "  float fpTargetLum = fpKnee + (fpCap - fpKnee) * (fpExcess / (fpExcess + (fpCap - fpKnee)));\n" +
               "  float fpScale = fpLum > 1e-4 ? (fpTargetLum / fpLum) : 1.0;\n" +
               "  outgoingLight *= fpScale;\n" +
               "  float fpComp = smoothstep(fpKnee, fpCap * 1.6, fpLum);\n" +
               "  float fpNewLum = dot(outgoingLight, vec3(0.2126, 0.7152, 0.0722));\n" +
-              "  outgoingLight = max(mix(vec3(fpNewLum), outgoingLight, 1.0 + 0.28 * fpComp), vec3(0.0));\n" +
+              "  outgoingLight = max(mix(vec3(fpNewLum), outgoingLight, 1.0 + 0.18 * fpComp), vec3(0.0));\n" +
               "}\n#include <opaque_fragment>"
             );
           }

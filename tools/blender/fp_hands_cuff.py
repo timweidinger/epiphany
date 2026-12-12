@@ -43,10 +43,11 @@ def cuff_side(pos, used, bones, side, dorsal, rng, cut_frac=0.49):
     s_band0 = cut_frac * L  # elbow-side base of the rolled cuff band
     H = 0.060  # axial length of the rolled cuff band toward the wrist
     th = np.linspace(-np.pi, np.pi, N_THETA, endpoint=False) + np.pi / N_THETA
-    droop = rng.uniform(0, 2 * np.pi)
-    # Snug, organic cloth clearance around the local forearm/wrist cross-section (no floating tube gap or wide step-off).
-    clear = 1.15 * MM + 1.25 * MM * (0.5 + 0.5 * np.cos(th - droop))
-    tilt = 0.005 * np.sin(th + rng.uniform(0, 2 * np.pi))
+    # Deterministic gravity-downward drape (palmar side, th = pi) so the dorsal cuff opening sits snugly
+    # against both left and right wrists without an asymmetric top-edge shadow gap.
+    droop = np.pi
+    clear = 0.85 * MM + 0.95 * MM * (0.5 + 0.5 * np.cos(th - droop))
+    tilt = 0.0035 * np.sin(th + (0.4 if side == "L" else -0.4))
     s_lip = s_band0 + H + tilt  # true wrist-side cuff opening (~0.72 * L)
     # Sample local forearm/wrist skin radius continuously along s so the cuff tapers cleanly into the wrist.
     def skin_at(s_val):
@@ -113,31 +114,31 @@ def cuff_side(pos, used, bones, side, dorsal, rng, cut_frac=0.49):
             c_th = c + 0.08 * (rid[(k + 2) % 3] - 0.9)
             thick = thick + 0.95 * MM * rid[k + 1] * gauss(u - c_th, 0.07 + 0.03 * rid[k])
         thick = thick - 0.45 * MM * gauss(u - 0.45, 0.08) + pinch * (0.4 + 0.6 * rise) + np.maximum(drape(s, 1.0), -0.5 * MM)
-        # Gently cinch the last 32% toward the wrist lip so flannel and chambray cuffs taper smoothly into the wrist.
-        cinch = 1.0 - 0.34 * smooth(0.68, 1.0, u)
+        # Gently cinch the last 38% toward the wrist lip so flannel and chambray cuffs hug cleanly into the wrist.
+        cinch = 1.0 - 0.46 * smooth(0.62, 1.0, u)
         prof_s.append(s)
         prof_r.append(r_loc + thick * cinch)
         prof_shade.append(1.0)
     n_band = len(band)
-    # Rounded wrist-side hem lip curving smoothly over a ~1.4 mm radius and tucking cleanly inside the cuff.
+    # Rounded wrist-side hem lip curving smoothly over a ~1.1 mm radius and seating snugly against the skin with zero shadow seam.
     r_outer_lip = prof_r[-1].copy()
-    r_inner_lip = np.maximum(r_lip_skin + 0.75 * MM, r_outer_lip - 2.8 * MM)
+    r_inner_lip = np.maximum(r_lip_skin + 0.25 * MM, r_outer_lip - 2.4 * MM)
     r_mid_lip = 0.5 * (r_outer_lip + r_inner_lip)
-    rad_lip = np.maximum(0.5 * (r_outer_lip - r_inner_lip), 1.0 * MM)
+    rad_lip = np.maximum(0.5 * (r_outer_lip - r_inner_lip), 0.85 * MM)
     lip_angs = np.linspace(0.0, np.pi, 7)[1:]
     for ang in lip_angs:
-        prof_s.append(s_lip + rad_lip * np.sin(ang) * 0.95)
+        prof_s.append(s_lip + rad_lip * np.sin(ang) * 0.90)
         prof_r.append(r_mid_lip + rad_lip * np.cos(ang))
-        # Subtle soft darkening as the fabric turns inward into the sleeve interior (zero harsh black rim).
-        prof_shade.append(float(1.0 - 0.24 * (ang / np.pi) ** 1.4))
+        # Very soft warm turn-in shading so the cuff edge reads as fabric wrapping onto skin without a cool grey seam.
+        prof_shade.append(float(1.0 - 0.12 * (ang / np.pi) ** 1.6))
     # Tucked inner cuff lining extending back inside the sleeve toward the elbow.
     tuck_fracs = np.linspace(0.10, 0.48, 4)
     for idx_t, u in enumerate(tuck_fracs):
         s_t = s_lip - H * u
         r_t_skin = skin_at(s_t)
         prof_s.append(s_t)
-        prof_r.append(np.maximum(r_t_skin + 0.85 * MM, r_inner_lip - 0.4 * MM * u))
-        prof_shade.append(float(0.66 - 0.14 * idx_t))
+        prof_r.append(np.maximum(r_t_skin + 0.20 * MM, r_inner_lip - 0.35 * MM * u))
+        prof_shade.append(float(0.80 - 0.10 * idx_t))
     S = np.stack(prof_s, 0)  # (P, T)
     R = np.stack(prof_r, 0)
     P_n, T_n = S.shape

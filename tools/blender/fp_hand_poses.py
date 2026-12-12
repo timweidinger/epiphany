@@ -105,9 +105,9 @@ POSES = {
         "thumb": {"abd": 23, "opp": 32, "roll": 10, "mcp": 16, "ip": 18},
         "socket": {"at": (0.03252, -0.012, 0), "axis": (0, 0.18, 0.984)}, "radius": 0.011},
     # Precision small-component inspection pinch (brass wax core, spring, valve half): poised 5-finger cascade with
-    # index/middle cradling smoothly behind the lower barrel opposing the thumb pad, leaving the top flange unobstructed.
-    "inspect_pinch": {"fingers": {"index": (38, 40, 22), "middle": (52, 56, 28), "ring": (56, 58, 26), "pinky": (62, 62, 28)},
-        "spread": {"index": 3, "ring": 4, "pinky": 8}, "cup": 7,
+    # index/middle cradling smoothly behind the lower barrel opposing the thumb pad, and an organic C-curve on ring/pinky.
+    "inspect_pinch": {"fingers": {"index": (38, 40, 22), "middle": (50, 52, 28), "ring": (52, 50, 30), "pinky": (50, 46, 34)},
+        "spread": {"index": 3, "ring": 3, "pinky": 5}, "cup": 6,
         "thumb": {"abd": 22, "opp": 46, "roll": 6, "mcp": 24, "ip": 30},
         "socket": {"auto_pinch_mid": True, "offset": (0.003, -0.009, 0.002), "axis": (1, 0, 0)}, "radius": 0.0095},
     # Tight M6 flange bolt-head pinch on the workbench: arched thumb and index meet cleanly while middle/ring/pinky tuck clear.
