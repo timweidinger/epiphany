@@ -522,6 +522,8 @@ test("Skin shader gates pre-dawn lift strictly on incident scene luminance, temp
   assert.ok(shader.fragmentShader.includes("*(1.0-0.55*huThin)") && shader.fragmentShader.includes("huCreaseSpec"), "thin ear-pinna and concave ear-fold specular must be damped globally to prevent bright pinpoint dots");
   assert.ok(shader.fragmentShader.includes("huEarMatte=smoothstep(0.945,0.975,roughnessFactor)") && shader.fragmentShader.includes("max(roughnessFactor,0.97)") && shader.fragmentShader.includes("huEarRim") && shader.fragmentShader.includes("*(1.0-0.90*huEarMatte)"), "earlobe ORM roughness >= 0.96 must be preserved and suppress grazing specular pinpoints");
   assert.ok(shader.fragmentShader.includes("huDarkUp=") && shader.fragmentShader.includes("reflectedLight.directDiffuse*=huDarkUpClamp/(1.0+22.0*huDarkDeep*huDarkDirL);") && shader.fragmentShader.includes("reflectedLight.indirectDiffuse*=(1.0-0.50*huDarkUp);"), "upward-facing dark-melanin forearms must temper both direct and indirect overhead fluorescent glare");
+  assert.ok(shader.fragmentShader.includes("float huDarkSkin=(1.0-smoothstep(0.14,0.28,huAlumRaw))*(1.0-huDim);") && shader.fragmentShader.includes("huDarkUp2=max(huDarkDeep,huDarkSkin)"), "deep-melanin linear skin range (0.14..0.28) must compress upturned forearm fluorescent glare without shifting lighter cast skin");
+  assert.ok(shader.fragmentShader.includes("float huSodiumEar=huEarZone*smoothstep(0.35,0.75,huLightWarm);") && !shader.fragmentShader.includes("huEarRd"), "sodium-light crimson ear clamp must gate strictly on warm direct light so neutral indoor ears keep natural warm skin tone");
 
   const groom = makeShaderSource();
   assert.equal(HUMAN.patchHumanShader(groom, "hair", null, "#define HU_GROOM\n"), true);

@@ -718,10 +718,10 @@ class HeadFit:
             lat = (P[:, 0] - self.cx) * sgn
             df = (P[:, 1] - e[1]) * self.fy
             dz = P[:, 2] - e[2]
-            # Tight anatomical pinna bounds: clears tragus/helix without carving a bald bay above the ear.
-            rf = np.where(df > 0, 0.019, 0.022) * k * grow
-            rz = np.where(dz > 0, 0.026, 0.030) * k * grow
-            m |= (lat > 0.70 * abs(e[0] - self.cx)) & ((df / rf) ** 2 + (dz / rz) ** 2 < 1.0)
+            # Full anatomical pinna bounds: clears helix, tragus, and earlobe cleanly so short hair never drapes black cards over ears.
+            rf = np.where(df > 0, 0.025, 0.028) * k * grow
+            rz = np.where(dz > 0, 0.032, 0.036) * k * grow
+            m |= (lat > 0.65 * abs(e[0] - self.cx)) & ((df / rf) ** 2 + (dz / rz) ** 2 < 1.0)
         return m
 
     def ear_clear(self, P, grow=1.0, soft=0.26):
@@ -734,10 +734,10 @@ class HeadFit:
             lat = (P[:, 0] - self.cx) * sgn
             df = (P[:, 1] - e[1]) * self.fy
             dz = P[:, 2] - e[2]
-            rf = np.where(df > 0, 0.019, 0.022) * k * grow
-            rz = np.where(dz > 0, 0.026, 0.030) * k * grow
+            rf = np.where(df > 0, 0.025, 0.028) * k * grow
+            rz = np.where(dz > 0, 0.032, 0.036) * k * grow
             r = np.sqrt((df / rf) ** 2 + (dz / rz) ** 2)
-            lat_w = _smoothstep(0.62 * abs(e[0] - self.cx), 0.76 * abs(e[0] - self.cx), lat)
+            lat_w = _smoothstep(0.58 * abs(e[0] - self.cx), 0.70 * abs(e[0] - self.cx), lat)
             ec = 1.0 - lat_w * (1.0 - _smoothstep(0.95, 0.95 + soft, r))
             clr = np.minimum(clr, ec)
         return clr
@@ -1491,10 +1491,23 @@ def build_beard(fit, mesh, rng, pal, *, parts, kind="stubble", sb=-0.12, cheek=0
         return np.array([math.copysign(0.20, lat[i]), 0.0, -1.0]) - fit.F * 0.22
 
     if kind == "stubble":
-        pick = poisson_pick(P, 0.0118 * fit.k, rng, weight=rho)
-        for i in pick:
-            surface_patch(fit, mesh, rng, P[i], direction(i), pal.card(rng), length=0.020, width=0.0155, tile="sparse",
-                          off=(0.0011, 0.0015), rows=3, cols=3, ao=(0.92, 1.0), alpha=0.66 * density, alpha_edge=alpha_edge, tag="beard")
+        # Crisp, tight-hugging stubble patches with clean mouth/chin edge definition (never blurry wide smudges).
+        def alpha_edge_stubble(Q):
+            lat_q, _fwd_q, z_q = face_coords(fit, Q)
+            mz, snz, mw = fit.mouth_z, fit.subnasale_z, fit.mouth_hw
+            lip_h = max(0.006, (snz - mz) * 0.42)
+            lip_dq = np.sqrt((lat_q / (mw + 0.0030)) ** 2 + ((z_q - (mz - 0.0018)) / (lip_h + 0.0046)) ** 2)
+            lip_crisp = _smoothstep(0.92, 1.18, lip_dq)
+            return np.clip((beard_density(fit, Q, parts, sb, cheek, neck) ** 1.38) * lip_crisp, 0.0, 1.0)
+
+        core = rho > 0.16
+        Pc, rho_c, idx_c = P[core], rho[core], np.where(core)[0]
+        if len(Pc):
+            pick = idx_c[poisson_pick(Pc, 0.0086 * fit.k, rng, weight=rho_c)]
+            for i in pick:
+                surface_patch(fit, mesh, rng, P[i], direction(i), pal.card(rng), length=0.014, width=0.011, tile="sparse",
+                              off=(0.0009, 0.0013), rows=2, cols=2, ao=(0.90, 1.0), alpha=0.74 * density,
+                              alpha_edge=alpha_edge_stubble, tag="beard", u_rng=(0.08, 0.92), v_rng=(0.08, 0.90))
         return
     if kind == "stranded":
         # Crisp layered stranded goatee/mustache: fine directional strand cards with soft skin blend.

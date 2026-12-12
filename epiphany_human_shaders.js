@@ -177,21 +177,31 @@
           "texture2D(uHumanSkinLut,vec2(mix(nl,ngl,0.25)*0.5+0.5,huCurv)).gb);lut*=lut;\n" +
           // Shadow maps do not self-shadow the far side of the head, so end the wrap a little past the smooth terminator.
           "lut*=smoothstep(-0.42,-0.04,ngl);\n" +
+          "float huAlum=dot(material.diffuseContribution,vec3(0.2126,0.7152,0.0722));\n" +
+          "float huLightWarm=saturate((directLight.color.r-directLight.color.b)/max(directLight.color.r,1e-4));\n" +
+          "float huEarZone=max(huEarMatte,huThin);\n" +
+          "float huMel=1.0-smoothstep(0.14,0.28,huAlum);\n" +
+          "lut=mix(lut,vec3(lut.g*1.04,lut.g,lut.b*1.12),saturate(huEarZone*huLightWarm*0.85+huMel*0.72));\n" +
           "vec3 F=F_Schlick(material.specularColor,material.specularF90,saturate(dot(geometryViewDir,normalize(L+geometryViewDir))));\n" +
           "vec3 huBase=directLight.color*BRDF_Lambert(material.diffuseContribution);\n" +
           "reflectedLight.directDiffuse=huD0+huBase*lut*(1.0-F);\n" +
           // Second, restrained satin specular lobe with a soft roll-off so overhead fluorescents never blow out foreheads or forearms.
-          "float huAlum=dot(material.diffuseContribution,vec3(0.2126,0.7152,0.0722));\n" +
-          "float huSpecS=mix(0.16,1.0,smoothstep(0.025,0.16,huAlum))*mix(0.32,1.0,smoothstep(0.012,0.065,huAlum));\n" +
+          "float huSpecS=mix(0.16,1.0,smoothstep(0.025,0.16,huAlum))*mix(0.32,1.0,smoothstep(0.012,0.065,huAlum))*(1.0-0.55*huMel);\n" +
           "float huEarRim=1.0-0.82*huEarMatte*pow(1.0-saturate(dot(geometryNormal,geometryViewDir)),1.4);\n" +
           "float huPinnaSpec=(1.0-0.55*huThin)*(1.0-0.48*huThin)*huCreaseSpec*(1.0-0.88*huEarMatte)*huEarRim;\n" +
           "PhysicalMaterial huM2=material;huM2.roughness=clamp(material.roughness*0.88,0.48,1.0);\n" +
           "vec3 huSp2=saturate(nl)*directLight.color*BRDF_GGX(L,geometryViewDir,geometryNormal,huM2)*material.multiScatteringCompensation;\n" +
           "vec3 huSd=((reflectedLight.directSpecular-huS0)*0.48+huSp2*0.026*huPore)*huSpecS*huPinnaSpec;\n" +
           "reflectedLight.directSpecular=huS0+huSd/(1.0+huSd*1.35);\n" +
-          // Light entering the back of a thin feature leaves warm and subtle toward the viewer (clamped so back-lit earlobes never glow white/peach).
-          "float huTr=pow(saturate(dot(geometryViewDir,-normalize(L+huNg*0.30))),3.0)*huThin*(1.0-0.75*huEarMatte);\n" +
-          "reflectedLight.directDiffuse+=huBase*vec3(1.0,0.24,0.11)*huTr*0.35;\n" +
+          // Light entering the back of a thin feature leaves warm and subtle toward the viewer (clamped so back-lit/sodium earlobes never glow crimson or peach).
+          "float huTr=pow(saturate(dot(geometryViewDir,-normalize(L+huNg*0.30))),3.0)*huThin*(1.0-0.75*huEarMatte)*(1.0-0.88*huLightWarm);\n" +
+          "vec3 huTrTint=mix(vec3(1.0,0.24,0.11),vec3(0.95,0.58,0.36),huLightWarm);\n" +
+          "reflectedLight.directDiffuse+=huBase*huTrTint*huTr*0.35;\n" +
+          // Strictly under warm amber sodium lamps (never neutral/cool indoor lights), clamp neon-crimson red overshoot on ear pinna/lobes while preserving natural warm skin tone.
+          "float huSodiumEar=huEarZone*smoothstep(0.35,0.75,huLightWarm);\n" +
+          "if(huSodiumEar>0.01){vec3 huEarAdd=reflectedLight.directDiffuse-huD0;" +
+          "float huEarRedEx=max(huEarAdd.r-huEarAdd.g*2.55,0.0);" +
+          "reflectedLight.directDiffuse.r-=huEarRedEx*huSodiumEar*0.85;}\n" +
           "}\n#undef RE_Direct\n#define RE_Direct RE_Direct_HumanSkin\n",
         normal_fragment_maps:
           "{huNg=normalize(nonPerturbedNormal);vec3 huNx=dFdx(huNg);vec3 huNy=dFdy(huNg);vec3 huPx=dFdx(vViewPosition);vec3 huPy=dFdy(vViewPosition);\n" +
@@ -236,10 +246,15 @@
           "float huDarkDirL=dot(reflectedLight.directDiffuse,vec3(0.2126,0.7152,0.0722));\n" +
           "reflectedLight.directDiffuse*=huDarkUpClamp/(1.0+22.0*huDarkDeep*huDarkDirL);\n" +
           "reflectedLight.indirectDiffuse*=(1.0-0.50*huDarkUp);\n" +
+          // Lock upturned deep-melanin volar forearms (linear albedo ~0.09..0.18 vs lighter cast >=0.36) to upper-arm tone under overhead indoor fluorescents.
+          "float huDarkSkin=(1.0-smoothstep(0.14,0.28,huAlumRaw))*(1.0-huDim);\n" +
+          "float huDarkUp2=max(huDarkDeep,huDarkSkin)*smoothstep(0.02,0.52,huNwUp);\n" +
+          "reflectedLight.directDiffuse*=(1.0-0.54*huDarkUp2)/(1.0+1.18*huDarkSkin*max(huDirLum-0.22,0.0)*(0.25+0.75*smoothstep(0.02,0.52,huNwUp)));\n" +
+          "reflectedLight.indirectDiffuse*=(1.0-0.44*huDarkUp2);\n" +
           // Creases, pores, and matte earlobes hide both specular lobes and the room reflection; temper env sheen on dark skin so fluorescents never turn forearms pale.
-          "float huSpecE=mix(0.14,1.0,smoothstep(0.025,0.16,huAlumRaw))*huDarkLift*(1.0-0.55*huDarkUp);\n" +
-          "vec3 huSpecTint=mix(vec3(1.06,0.88,0.74),vec3(1.0),smoothstep(0.025,0.14,huAlumRaw));\n" +
-          "float huCs=mix(HU_CAV_SPEC,1.0,huCav);reflectedLight.directSpecular*=huCs*huSpecTint;" +
+          "float huSpecE=mix(0.14,1.0,smoothstep(0.025,0.16,huAlumRaw))*huDarkLift*(1.0-0.42*huDarkSkin)*(1.0-0.55*huDarkUp)*(1.0-0.70*huDarkUp2);\n" +
+          "vec3 huSpecTint=mix(vec3(1.06,0.88,0.74),vec3(1.0),smoothstep(0.08,0.26,huAlumRaw));\n" +
+          "float huCs=mix(HU_CAV_SPEC,1.0,huCav);reflectedLight.directSpecular*=huCs*huSpecTint*(1.0-0.72*huDarkUp2);" +
           "vec3 huIs=reflectedLight.indirectSpecular*huCs*0.24*huSpecE*huSpecTint*(1.0-0.55*huThin)*(1.0-0.48*huThin)*huCreaseSpec*(1.0-0.90*huEarMatte);reflectedLight.indirectSpecular=huIs/(1.0+huIs*0.90);}"
       }),
       defines: "#define HU_CURV_SCALE 5.0\n#define HU_CURV_MAX 0.62\n#define HU_PORE_BUMP 0.00006\n#define HU_BLOTCH 1.0\n#define HU_CT_CURV 2.236\n#define HU_CAV_SPEC 0.20\n"
