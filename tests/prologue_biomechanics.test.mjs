@@ -223,3 +223,27 @@ test("Press floor operators and new QC/rack background workers are collision-fre
     assert.ok(cl >= minClear, `${label} (${x}, ${z}) clearance ${cl.toFixed(2)} m >= ${minClear} m`);
   }
 });
+
+test("Locker room idle and speaking poses keep elbows tucked, avoid forearm clipping, and preserve natural finger curls", () => {
+  // Stan uses natural asymmetric right-led gesture (no splayed outward zombie arms).
+  const stanG = B.computeSpeakerGesture("stan", 2.2, B.hashSeed("stan", 1), 1.0, {});
+  assert.ok(stanG.armL[2] <= 0 && stanG.armR[2] >= 0, "Stan speaking elbows tuck inward instead of splaying outward");
+  assert.ok(stanG.elbR[0] < -1.0 && stanG.elbL[0] > -0.5, "Stan gestures asymmetrically with right forearm raised and left relaxed");
+
+  // Hector keeps elbows tucked and forearms angled inward toward midline when worried/speaking.
+  const hectorG = B.computeSpeakerGesture("hector", 2.6, B.hashSeed("hector", 3), 1.0, {});
+  assert.ok(hectorG.armL[2] < 0 && hectorG.armR[2] > 0, "Hector speaking upper arms stay tucked close to ribs");
+  assert.ok(hectorG.elbL[1] < -0.65 && hectorG.elbR[1] > 0.45, "Hector forearms angle cleanly inward without penguin splay");
+
+  // Seated Devon keeps left hand low near thigh while raising right forearm toward chest.
+  const devonG = B.computeSpeakerGesture("devon", 1.9, B.hashSeed("devon", 0), 1.0, { seated: true });
+  assert.ok(devonG.elbR[0] < devonG.elbL[0] - 0.15, "Seated Devon lifts dominant right forearm above resting left hand");
+
+  // Marek keeps right elbow tucked and lifts cleanly for dry veteran beat.
+  const marekG = B.computeSpeakerGesture("marek", 3.1, B.hashSeed("marek", 2), 1.0, {});
+  assert.ok(marekG.armR[2] > 0 && marekG.elbR[0] < -0.85, "Marek speaking keeps elbow tucked and forearm raised");
+
+  // Standing idle presets do not over-curl baked MPFB2 fingers into rigid claws, and Stan is not on overlapping crossed arms.
+  assert.match(proSrc, /stan:\s*\{\s*node:\s*"worker_mechanic"[^}]*idle:\s*"hip_rest"/);
+  assert.match(proSrc, /relaxed:\s*\{[\s\S]*?fingerCurl:\s*0\.0/);
+});

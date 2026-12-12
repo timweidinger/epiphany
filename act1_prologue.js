@@ -207,53 +207,58 @@
       if (tb <= 0.005 && pushK <= 0.005) return out;
 
       if (who === "stan") {
-        // Expansive, joking open-hand gestures in front of chest (inward Ry keeps forearms natural, relaxed wrists).
+        // Joking conversational gesture: dominant right forearm lifts to chest height with tucked elbow
+        // and natural open wrist while left arm stays casually grounded near his side (no symmetric zombie splay).
         const open = 0.5 + 0.5 * Math.sin(t * 2.8 + sd);
-        out.spineX = (0.035 + 0.020 * open) * tb;
+        out.spineX = (0.030 + 0.018 * open) * tb;
         out.spineY = c3 * 0.055 * tb;
         out.headPitch = (0.045 * c1 + 0.02) * tb;
         out.headYaw = c3 * 0.075 * tb;
-        out.armL = [-0.24 - 0.12 * open, -0.06, 0.06 + 0.04 * open];
-        out.elbL = [-0.74 - 0.14 * wave, -0.24 + 0.12 * open, 0.03];
-        out.wristL = [-0.02, -0.04 * open, -0.03];
-        out.armR = [-0.26 - 0.14 * wave, 0.06, -0.06 - 0.04 * open];
-        out.elbR = [-0.76 - 0.14 * open, 0.24 - 0.12 * open, -0.03];
-        out.wristR = [-0.02, 0.04 * open, 0.03];
+        out.armL = [-0.05 - 0.03 * open, -0.02, -0.025];
+        out.elbL = [-0.22 - 0.08 * wave, -0.12, 0.01];
+        out.wristL = [0.02, -0.04, -0.02];
+        out.armR = [-0.22 - 0.10 * wave, 0.06, 0.04];
+        out.elbR = [-1.18 - 0.18 * open, 0.30 - 0.10 * open, -0.02];
+        out.wristR = [0.10 + 0.06 * open, -0.20 - 0.10 * open, 0.04];
       } else if (who === "devon") {
-        // Quick energetic gestures (seated on locker bench or standing in break room).
+        // Eager younger worker: seated left hand rests cleanly on top of left thigh while right forearm lifts
+        // toward chest level with relaxed wrist; standing uses the same asymmetric right-led gesture.
         const q = Math.sin(t * 5.2 + sd);
         const q2 = 0.5 + 0.5 * q;
-        out.spineX = (seated ? 0.06 : 0.035) * tb;
+        out.spineX = (seated ? 0.055 : 0.035) * tb;
         out.spineY = c3 * 0.045 * tb;
         out.headPitch = (0.055 * c1 - (seated ? 0.04 : 0)) * tb;
-        out.armR = [seated ? -0.40 - 0.12 * q2 : -0.30 - 0.14 * q2, 0.06, -0.06];
-        out.elbR = [seated ? -0.82 - 0.14 * q2 : -0.78 - 0.16 * q2, 0.22 - 0.10 * q2, -0.03];
-        out.wristR = [-0.02, 0.04 * q, 0.03];
-        out.armL = [seated ? -0.32 - 0.06 * wave : -0.20 - 0.08 * wave, -0.06, 0.06];
-        out.elbL = [seated ? -0.64 - 0.10 * wave : -0.64 - 0.10 * wave, -0.20 + 0.08 * wave, 0.03];
-        out.wristL = [-0.02, 0, -0.03];
+        out.armR = [seated ? -0.34 - 0.08 * q2 : -0.22 - 0.10 * q2, 0.06, 0.025];
+        out.elbR = [seated ? -1.04 - 0.16 * q2 : -0.98 - 0.18 * q2, 0.28 - 0.08 * q2, -0.02];
+        out.wristR = [0.08 + 0.04 * q2, -0.16 - 0.08 * q2, 0.03];
+        out.armL = [seated ? -0.30 - 0.04 * wave : -0.05 - 0.04 * wave, -0.05, seated ? 0.02 : -0.02];
+        out.elbL = [seated ? -0.78 - 0.08 * wave : -0.24 - 0.08 * wave, seated ? -0.24 : -0.10, 0.02];
+        out.wristL = [seated ? 0.06 : 0.02, seated ? 0.04 : -0.02, -0.02];
       } else if (who === "marek") {
-        // Understated, dry veteran: subtle economical right hand lift and dry head-shake.
+        // Understated, dry veteran: left arm stays relaxed close to hip, right elbow stays tucked while forearm
+        // lifts cleanly to lower-chest height for an economical dismissive beat.
         const lift = 0.5 + 0.5 * Math.sin(t * 2.2 + sd);
         out.spineX = 0.02 * tb;
         out.headPitch = (0.04 + 0.03 * c3) * tb;
         out.headYaw = Math.sin(t * 3.1 + sd) * 0.11 * tb;
-        out.armR = [-0.20 - 0.12 * lift, 0.05, -0.05];
-        out.elbR = [-0.60 - 0.16 * wave, 0.18 - 0.08 * lift, -0.04];
-        out.wristR = [0.02 * lift, 0.04 * c1, 0.03];
+        out.armR = [-0.18 - 0.08 * lift, 0.05, 0.045];
+        out.elbR = [-0.94 - 0.18 * wave, 0.28 - 0.08 * lift, -0.02];
+        out.wristR = [0.06 + 0.04 * lift, -0.14 - 0.06 * lift, 0.03];
       } else if (who === "hector") {
-        // Tense, anxious clasped/rubbing hands in front of waist.
-        const rub = Math.sin(t * 4.4 + sd);
+        // Worried, anxious gesture: left hand stays tucked close at belt level while right forearm rises toward
+        // mid-chest in an inward pleading beat, keeping both elbows tight to the torso with zero outward splay.
+        const rub = Math.sin(t * 4.2 + sd);
+        const plead = 0.5 + 0.5 * Math.sin(t * 3.1 + sd);
         out.spineX = 0.040 * tb;
         out.headPitch = (0.06 + 0.04 * c1) * tb;
-        out.clavL = [0, 0.03 * tb, 0.035 * tb];
-        out.clavR = [0, -0.03 * tb, -0.035 * tb];
-        out.armL = [-0.14 - 0.04 * rub, -0.04, 0.03];
-        out.elbL = [-0.62 - 0.08 * rub, -0.58 - 0.06 * rub, 0.03];
-        out.wristL = [0.02, 0.04 * rub, -0.03];
-        out.armR = [-0.16 + 0.04 * rub, 0.04, -0.03];
-        out.elbR = [-0.64 + 0.08 * rub, 0.58 - 0.06 * rub, -0.03];
-        out.wristR = [0.02, -0.04 * rub, 0.03];
+        out.clavL = [0, 0.03 * tb, 0.028 * tb];
+        out.clavR = [0, -0.03 * tb, -0.028 * tb];
+        out.armL = [-0.12 - 0.03 * plead, -0.04, -0.05];
+        out.elbL = [-0.66 - 0.08 * plead, -0.82 - 0.04 * rub, 0.02];
+        out.wristL = [0.03, -0.04, -0.02];
+        out.armR = [-0.20 - 0.06 * plead, 0.05, 0.05];
+        out.elbR = [-1.06 - 0.16 * wave, 0.62 - 0.10 * plead, -0.02];
+        out.wristR = [0.08 + 0.04 * plead, -0.14, 0.03];
       } else if (who === "glen") {
         // Measured open-palm executive gestures: investor_exec_m rests with folded forearms along -X/+X.
         // Put the majority of the outward Y swing on upperarm01 and keep wrist twist at zero so the
@@ -1317,7 +1322,7 @@
     // ctx.crew() starts the load and returns the file's root once it is ready. The worker bodies stand facing +z; the
     // executive bodies are seated (Linda keeps the pose; Glen is stood up). Extras are the same bodies in other colors.
     const CREW = {
-      stan: { node: "worker_mechanic", scale: 1.04, idle: "crossed" },
+      stan: { node: "worker_mechanic", scale: 1.04, idle: "hip_rest" },
       devon: { node: "worker_machinist_young", scale: 0.98, idle: "hip_rest" },
       marek: { node: "worker_packer", scale: 0.97, idle: "relaxed" },
       hector: { node: "worker_carpenter", scale: 1.0, idle: "clasped" },
@@ -1359,45 +1364,47 @@
     // Relaxed standing idle pose presets (glTF +Z forward, +Y up, +X left; all bones rest at identity).
     // Uses YXZ Euler order on arms so Rx swings a hanging limb forward (+Z), Ry sweeps across chest, and +sgn Rz gives outward hip clearance.
     const IDLE_POSES = {
-      // Arms hanging naturally at sides with slight shoulder drop, soft elbow bend, clear of thighs, gentle finger curl.
+      // Arms hanging naturally at sides: MPFB2 rest poses already include outward hip clearance and elbow bend,
+      // so apply a slight inward tuck instead of extra abduction and preserve the baked natural finger curve.
       relaxed: {
         hips: [0, 0, 0.014], spine03: [0.02, 0.02, -0.014],
         clavicle_l: [0, 0, -0.02], clavicle_r: [0, 0, 0.02],
-        upperarm01_l: [-0.04, 0, 0.055], lowerarm01_l: [-0.22, -0.08, 0.03], wrist_l: [0, 0, -0.06],
-        upperarm01_r: [0.03, 0, -0.055], lowerarm01_r: [-0.18, 0.08, -0.03], wrist_r: [0, 0, 0.06],
+        upperarm01_l: [-0.02, 0, -0.035], lowerarm01_l: [-0.06, -0.05, 0.01], wrist_l: [0, 0, -0.02],
+        upperarm01_r: [0.02, 0, 0.035], lowerarm01_r: [-0.04, 0.05, -0.01], wrist_r: [0, 0, 0.02],
         upperleg01_l: [-0.02, 0, 0.012], lowerleg01_l: [0.04, 0, 0],
         upperleg01_r: [0.01, 0, -0.012], lowerleg01_r: [0.02, 0, 0],
-        fingerCurl: 0.22
+        fingerCurl: 0.0
       },
-      // Arms folded across the chest (natural waiting/listening stance; YXZ bends elbows forward then sweeps inward).
+      // Arms folded across the chest with clear vertical and forward offset (right forearm stacked above left)
+      // so forearms never interpenetrate and hands tuck naturally inward against the opposite arm.
       crossed: {
         hips: [0, 0, -0.015], spine03: [-0.02, -0.02, 0.015],
-        clavicle_l: [0, 0.05, -0.015], clavicle_r: [0, -0.05, 0.015],
-        upperarm01_l: [-0.30, -0.14, 0.05], lowerarm01_l: [-1.20, -1.36, 0.08], wrist_l: [0.02, 0, -0.04],
-        upperarm01_r: [-0.36, 0.14, -0.05], lowerarm01_r: [-1.26, 1.38, -0.08], wrist_r: [0.02, 0, 0.04],
+        clavicle_l: [0, 0.04, -0.015], clavicle_r: [0, -0.04, 0.015],
+        upperarm01_l: [-0.22, -0.06, -0.02], lowerarm01_l: [-1.06, -1.24, 0.04], wrist_l: [0.04, -0.08, -0.04],
+        upperarm01_r: [-0.34, 0.08, 0.02], lowerarm01_r: [-1.26, 1.24, -0.04], wrist_r: [0.04, 0.08, 0.04],
         upperleg01_l: [0.01, 0, 0.012], lowerleg01_l: [0.02, 0, 0],
         upperleg01_r: [-0.03, 0, -0.012], lowerleg01_r: [0.05, 0, 0],
-        fingerCurl: 0.34
+        fingerCurl: 0.04
       },
-      // One hand resting casually near the hip/belt, other arm hanging relaxed clear of the thigh.
+      // Right hand resting casually at the waist/overall pocket, left arm hanging relaxed close to the side.
       hip_rest: {
-        hips: [0, -0.02, 0.016], spine03: [0.01, 0.03, -0.016],
-        clavicle_l: [0, -0.02, -0.015], clavicle_r: [0, 0, 0.02],
-        upperarm01_l: [0.06, -0.08, 0.24], lowerarm01_l: [-0.52, -0.78, -0.26], wrist_l: [0.04, 0, 0.12],
-        upperarm01_r: [-0.03, 0, -0.055], lowerarm01_r: [-0.20, 0.08, -0.03], wrist_r: [0, 0, 0.06],
-        upperleg01_l: [-0.03, 0.02, 0.014], lowerleg01_l: [0.05, 0, 0],
-        upperleg01_r: [0.01, 0, -0.012], lowerleg01_r: [0.02, 0, 0],
-        fingerCurl: 0.26
+        hips: [0, 0.02, -0.014], spine03: [0.01, -0.025, 0.014],
+        clavicle_l: [0, 0, -0.02], clavicle_r: [0, 0.02, 0.015],
+        upperarm01_l: [-0.02, 0, -0.03], lowerarm01_l: [-0.06, -0.04, 0.01], wrist_l: [0, 0, -0.02],
+        upperarm01_r: [0.08, -0.03, -0.09], lowerarm01_r: [-0.68, 0.50, 0.10], wrist_r: [0.02, -0.06, -0.04],
+        upperleg01_l: [0.01, 0, 0.012], lowerleg01_l: [0.02, 0, 0],
+        upperleg01_r: [-0.03, -0.02, -0.014], lowerleg01_r: [0.05, 0, 0],
+        fingerCurl: 0.0
       },
-      // Hands resting naturally clasped low at belt level (elbows close to sides, wrists straight).
+      // Hands resting naturally clasped at belt level (elbows tucked near ribs, right hand resting lightly over left).
       clasped: {
         hips: [0, 0.015, -0.012], spine03: [0.02, -0.015, 0.012],
         clavicle_l: [0, 0.02, -0.015], clavicle_r: [0, -0.02, 0.015],
-        upperarm01_l: [0.02, 0.06, 0.02], lowerarm01_l: [-0.34, -0.56, 0.02], wrist_l: [0.02, 0, -0.03],
-        upperarm01_r: [0.01, -0.06, -0.02], lowerarm01_r: [-0.36, 0.56, -0.02], wrist_r: [0.02, 0, 0.03],
+        upperarm01_l: [-0.10, -0.04, -0.05], lowerarm01_l: [-0.54, -0.84, 0.02], wrist_l: [0.02, -0.04, -0.02],
+        upperarm01_r: [-0.12, 0.04, 0.05], lowerarm01_r: [-0.74, 0.88, -0.02], wrist_r: [0.02, 0.04, 0.02],
         upperleg01_l: [0.01, 0, 0.012], lowerleg01_l: [0.02, 0, 0],
         upperleg01_r: [-0.02, -0.02, -0.012], lowerleg01_r: [0.04, 0, 0],
-        fingerCurl: 0.36
+        fingerCurl: 0.05
       },
       // Uneasy supervisor HR office stance (Dale): elbows tucked comfortably at midsection, left forearm cradling
       // clipboard cleanly in front of his torso and right hand folded inward resting on the clipboard's right edge.
@@ -1446,7 +1453,7 @@
         else bn.rotation.set(0, 0, 0);
       }
       if (b.hips && g.userData.hipsRestPos) b.hips.position.copy(g.userData.hipsRestPos);
-      curlFingers(b, preset.fingerCurl || 0.22);
+      curlFingers(b, preset.fingerCurl !== undefined ? preset.fingerCurl : 0.0);
       g.userData.idleBase = preset;
     }
     function attachClipboard(wrist, opts) {
@@ -1682,8 +1689,8 @@
       if (b.hips && g.userData.hipsRestPos) b.hips.position.copy(g.userData.hipsRestPos);
       const seatBase = {
         spine03: [0.10, 0, 0],
-        upperarm01_l: [-0.30, -0.08, 0.08], lowerarm01_l: [-0.56, -0.22, 0.04], wrist_l: [0.02, 0, -0.05],
-        upperarm01_r: [-0.32, 0.08, -0.08], lowerarm01_r: [-0.60, 0.22, -0.04], wrist_r: [0.02, 0, 0.05]
+        upperarm01_l: [-0.28, -0.06, 0.02], lowerarm01_l: [-0.76, -0.26, 0.02], wrist_l: [0.06, 0.04, -0.02],
+        upperarm01_r: [-0.28, 0.06, -0.02], lowerarm01_r: [-0.62, 0.26, -0.02], wrist_r: [0.06, -0.04, 0.02]
       };
       ["l", "r"].forEach(function (sd) {
         const sgn = sd === "l" ? 1 : -1;
@@ -1697,7 +1704,7 @@
         if (wr) wr.rotation.set.apply(wr.rotation, seatBase["wrist_" + sd]);
       });
       if (b.spine03) b.spine03.rotation.set(seatBase.spine03[0], 0, 0);
-      curlFingers(b, 0.28);
+      curlFingers(b, 0.08);
       g.updateMatrixWorld(true);
       const hip = b.upperleg01_l.getWorldPosition(new THREE.Vector3()), o = g.getWorldPosition(new THREE.Vector3());
       g.userData.body.position.y = o.y + g.userData.seatY + 0.095 - hip.y;
@@ -1776,7 +1783,7 @@
         if (b["wrist_" + sd]) b["wrist_" + sd].rotation.set(s.wrist[0], s.wrist[1], s.wrist[2]);
       });
       g.userData.walkNeckCounterYaw = pose.neckCounterYaw;
-      curlFingers(b, 0.22);
+      curlFingers(b, 0.04);
     }
     // Helper: blends a bone's rotation smoothly toward [rx, ry, rz] (with optional YXZ order).
     function blendBoneRot(bn, target, alpha, yxz) {
