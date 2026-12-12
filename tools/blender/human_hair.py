@@ -1251,7 +1251,7 @@ def build_brows(fit, mesh, rng, pal, *, thick=1.0, length=1.0, arch=0.003, dz=0.
                 taper = _smoothstep(-0.02, 0.16, u) * (1.0 - 0.55 * _smoothstep(0.62, 1.0, u))
                 ln = (0.0105 + 0.004 * bushy) * thick * (0.75 + 0.25 * taper) * rng.uniform(0.9, 1.12)
                 surface_patch(fit, mesh, rng, hit[0], direction, pal.card(rng), length=ln, width=0.0078, tile="brow",
-                              off=(0.0012, 0.0016 + 0.0012 * bushy), rows=3, cols=2, ao=(0.9, 1.0),
+                              off=(0.00125, 0.00155 + 0.0011 * bushy), rows=3, cols=2, ao=(0.9, 1.0),
                               alpha=float(np.clip(density * (0.50 + 0.50 * taper), 0.0, 1.0)), tag="brow")
 
 
@@ -1491,10 +1491,10 @@ def build_beard(fit, mesh, rng, pal, *, parts, kind="stubble", sb=-0.12, cheek=0
         return np.array([math.copysign(0.20, lat[i]), 0.0, -1.0]) - fit.F * 0.22
 
     if kind == "stubble":
-        pick = poisson_pick(P, 0.014 * fit.k, rng, weight=rho)
+        pick = poisson_pick(P, 0.0118 * fit.k, rng, weight=rho)
         for i in pick:
-            surface_patch(fit, mesh, rng, P[i], direction(i), pal.card(rng), length=0.026, width=0.020, tile="sparse",
-                          off=(0.0014, 0.0019), rows=3, cols=3, ao=(0.94, 1.0), alpha=0.58 * density, alpha_edge=alpha_edge, tag="beard")
+            surface_patch(fit, mesh, rng, P[i], direction(i), pal.card(rng), length=0.020, width=0.0155, tile="sparse",
+                          off=(0.0011, 0.0015), rows=3, cols=3, ao=(0.92, 1.0), alpha=0.66 * density, alpha_edge=alpha_edge, tag="beard")
         return
     if kind == "stranded":
         # Crisp layered stranded goatee/mustache: fine directional strand cards with soft skin blend.
@@ -1733,12 +1733,12 @@ GROOMS = {
         stubble=dict(parts=("mustache", "chin", "jaw", "soul"), density=0.95, sb=-0.2)),
     "investor_exec_m": dict(
         groom=_groom_thinning, hl=dict(f0=0.62, rec=0.18, tp=0.32, sb=-0.10, nape=-0.54, soft=0.065, rough=0.16),
-        hair=dict(base_srgb=(0.20, 0.21, 0.23), tip_srgb=(0.31, 0.32, 0.34), gray=0.40, gray_srgb=(0.46, 0.47, 0.49), var=0.09),
+        hair=dict(base_srgb=(0.21, 0.205, 0.20), tip_srgb=(0.31, 0.305, 0.295), gray=0.38, gray_srgb=(0.44, 0.435, 0.425), var=0.07),
         brows=dict(thick=1.12, length=1.05, arch=0.002, density=0.92, bushy=0.55), brow_srgb=(0.34, 0.34, 0.35),
         lashes=dict(length=0.75, density=0.65, lower=False), lash_srgb=(0.22, 0.21, 0.20)),
     "plant_manager_m": dict(
         groom=_groom_thinning, hl=dict(f0=0.62, rec=0.18, tp=0.32, sb=-0.10, nape=-0.54, soft=0.065, rough=0.16),
-        hair=dict(base_srgb=(0.20, 0.21, 0.23), tip_srgb=(0.31, 0.32, 0.34), gray=0.40, gray_srgb=(0.46, 0.47, 0.49), var=0.09),
+        hair=dict(base_srgb=(0.21, 0.205, 0.20), tip_srgb=(0.31, 0.305, 0.295), gray=0.38, gray_srgb=(0.44, 0.435, 0.425), var=0.07),
         brows=dict(thick=1.12, length=1.05, arch=0.002, density=0.92, bushy=0.55), brow_srgb=(0.34, 0.34, 0.35),
         lashes=dict(length=0.75, density=0.65, lower=False), lash_srgb=(0.22, 0.21, 0.20)),
     "investor_exec_m2": dict(

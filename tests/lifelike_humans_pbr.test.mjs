@@ -174,6 +174,10 @@ test("assets/crew_workers.glb (<= 6.5 MB) contains CC0 anatomical sculpted human
   assert.ok(mpfbPy.includes("_tuck_vest_under_garment") && mpfbPy.includes("radial_out > 0.002") && mpfbPy.includes("armhole_z") && mpfbPy.includes("underarm_clear"), "seated forklift hi-vis vest must use outward-only torso BVH, armhole_z rib protection, and _tuck_vest_under_garment");
   assert.ok(mpfbPy.includes('tiles=(("fur", 1.0),)') && mpfbPy.includes("ear_lat") && mpfbPy.includes("th_snap"), "buzzcut must use matte fur-only overlap (zero leopard stipple), face textures must tame ear highlights, and scalp cap must snap forehead hairline smoothly");
   assert.ok(mpfbPy.includes("_lift_bob_tip_normals") && mpfbPy.includes('"asset": "toigo_female_suit", "mat": "suit_navy", "weld_seams": 0.002'), "investor_exec_f must weld blazer sleeve seams before subdiv and lift lower jawline bob tip normals");
+  assert.ok(mpfbPy.includes("calf_out") && mpfbPy.includes("glute_out") && mpfbPy.includes('"asset": "male_worksuit01", "mat": "pants_mechanic", "weld_seams": 0.002'), "worker_mechanic overalls must weld seams, ease rear calves/glutes, and align ankle weights with the boot shaft");
+  assert.ok(mpfbPy.includes("def _inflate_jacket_sleeves") && mpfbPy.includes("inflate_sleeves") && mpfbPy.includes("v.co.z -= 0.032 * sh_t"), "worker_machinist_young jacket must tuck inner-shirt shoulders downward and inflate deltoid/forearm sleeves for seated poses");
+  assert.ok(mpfbPy.indexOf('if g.get("tuck_inner_shirt"):') < mpfbPy.indexOf('if g.get("weld_seams"):'), "build_character must tuck inner shirt before welding seams so inner shirt never welds to outer jacket");
+  assert.ok(mpfbPy.includes("0.985 * np.clip(ear_half") && mpfbPy.includes("ear_yn") && mpfbPy.includes("protected_v") && mpfbPy.includes("ear_soft"), "face ORM must enforce >= 0.98 earlobe roughness, protect brows/lashes in skull clearance, and snap ear-arch scalp cap cleanly");
 });
 
 test("depot_lot_3d.js wires 4x MSAA HDR composer, photographic PBR plates, chiaroscuro shadows, lifelike animations & tracked WebGL disposal", () => {

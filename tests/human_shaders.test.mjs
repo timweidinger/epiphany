@@ -520,8 +520,11 @@ test("Skin shader gates pre-dawn lift strictly on incident scene luminance, temp
   assert.ok(shader.fragmentShader.includes("float huDim=1.0-smoothstep(0.08,0.34,huSceneLum);"), "pre-dawn skin lift must gate cleanly off above 0.34 incident luminance");
   assert.ok(shader.fragmentShader.includes("huSpecTint") && shader.fragmentShader.includes("mix(0.16,1.0,smoothstep(0.025,0.16,huAlum))"), "dark-skin overhead specular must stay restrained and warm-tinted");
   assert.ok(shader.fragmentShader.includes("*(1.0-0.55*huThin)") && shader.fragmentShader.includes("huCreaseSpec"), "thin ear-pinna and concave ear-fold specular must be damped globally to prevent bright pinpoint dots");
+  assert.ok(shader.fragmentShader.includes("huEarMatte=smoothstep(0.945,0.975,roughnessFactor)") && shader.fragmentShader.includes("max(roughnessFactor,0.97)") && shader.fragmentShader.includes("huEarRim") && shader.fragmentShader.includes("*(1.0-0.90*huEarMatte)"), "earlobe ORM roughness >= 0.96 must be preserved and suppress grazing specular pinpoints");
+  assert.ok(shader.fragmentShader.includes("huDarkUp=") && shader.fragmentShader.includes("reflectedLight.directDiffuse*=huDarkUpClamp/(1.0+22.0*huDarkDeep*huDarkDirL);") && shader.fragmentShader.includes("reflectedLight.indirectDiffuse*=(1.0-0.50*huDarkUp);"), "upward-facing dark-melanin forearms must temper both direct and indirect overhead fluorescent glare");
 
   const groom = makeShaderSource();
   assert.equal(HUMAN.patchHumanShader(groom, "hair", null, "#define HU_GROOM\n"), true);
   assert.ok(groom.fragmentShader.includes("1.0-fract(vMapUv.y*2.0)"), "groom hair root darkening must apply at roots (v=0 -> uv.y near 1.0), never darkening tips");
+  assert.ok(groom.fragmentShader.includes("huSilverCalm"), "silver/gray hair must calm cool grazing temple rim sheen under overhead fluorescents");
 });
