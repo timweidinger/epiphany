@@ -40,47 +40,47 @@ OUT_GLB = os.path.join(gw.REPO_ROOT, "assets", "plant_cars.glb")
 # glass's t range; bpillar and pillars: t of the pillars between the side windows; doors: t of the vertical door
 # gaps; corner: plan-view corner radii (front, rear) in meters; rust: how far gone the variant's oldest copies are.
 VARIANTS = {
-    "compact": dict(L=4.45, W=1.72, bottom=0.30, wheel_r=0.31, axles=(0.17, 0.78), bumper="body", corner=(0.42, 0.32),
+    "compact": dict(L=4.45, W=1.72, bottom=0.27, wheel_r=0.31, axles=(0.17, 0.78), bumper="body", corner=(0.42, 0.32),
                     keys=[(0.0, 0.62, 0.62, 0.9), (0.04, 0.78, 0.78, 0.95), (0.30, 0.93, 0.93, 0.95), (0.36, 0.95, 0.95, 0.80),
                           (0.53, 1.42, 0.97, 0.74), (0.72, 1.40, 0.99, 0.74), (0.86, 1.06, 1.02, 0.85), (0.975, 1.0, 1.0, 0.92), (1.0, 0.90, 0.90, 0.9)],
                     glass=(0.36, 0.53, 0.72, 0.86), side=(0.39, 0.775), bpillar=0.62, doors=(0.355, 0.615, 0.755),
-                    trunk=0.875, wheel="cover", rust=0.15, tail="wide"),
-    "midsize90": dict(L=4.85, W=1.78, bottom=0.30, wheel_r=0.32, axles=(0.17, 0.78), bumper="gray", corner=(0.30, 0.24),
+                    trunk=0.875, wheel="cover", rust=0.15, arch_gap=0.056, tail="wide"),
+    "midsize90": dict(L=4.85, W=1.78, bottom=0.28, wheel_r=0.32, axles=(0.17, 0.78), bumper="gray", corner=(0.30, 0.24),
                       keys=[(0.0, 0.60, 0.60, 0.9), (0.03, 0.74, 0.74, 0.96), (0.28, 0.86, 0.86, 0.96), (0.34, 0.88, 0.88, 0.80),
                             (0.48, 1.38, 0.90, 0.76), (0.70, 1.37, 0.92, 0.76), (0.80, 0.99, 0.95, 0.88), (0.98, 0.96, 0.96, 0.93), (1.0, 0.86, 0.86, 0.9)],
                       glass=(0.34, 0.48, 0.70, 0.80), side=(0.37, 0.735), bpillar=0.59, doors=(0.335, 0.585, 0.725),
-                      trunk=0.815, wheel="cover", rust=0.6, antenna=True, tail="wide"),
-    "fullsize": dict(L=5.35, W=1.96, bottom=0.32, wheel_r=0.34, axles=(0.17, 0.75), bumper="chrome", corner=(0.24, 0.22),
+                      trunk=0.815, wheel="cover", rust=0.6, arch_gap=0.058, antenna=True, tail="wide"),
+    "fullsize": dict(L=5.35, W=1.96, bottom=0.29, wheel_r=0.34, axles=(0.17, 0.75), bumper="chrome", corner=(0.24, 0.22),
                      keys=[(0.0, 0.62, 0.62, 0.92), (0.02, 0.80, 0.80, 0.97), (0.30, 0.90, 0.90, 0.97), (0.35, 0.92, 0.92, 0.80),
                            (0.47, 1.44, 0.94, 0.77), (0.67, 1.43, 0.95, 0.77), (0.76, 1.00, 0.98, 0.90), (0.985, 0.98, 0.98, 0.95), (1.0, 0.88, 0.88, 0.92)],
                      glass=(0.35, 0.47, 0.67, 0.76), side=(0.38, 0.695), bpillar=0.56, doors=(0.345, 0.555, 0.69),
-                     trunk=0.775, wheel="cover", rust=0.85, pillar_paint=True, antenna=True, chrome_grille=True, tail="wide"),
-    "pickup": dict(L=5.55, W=1.98, bottom=0.50, wheel_r=0.39, axles=(0.15, 0.77), bumper="chrome", corner=(0.28, 0.08),
+                     trunk=0.775, wheel="cover", rust=0.85, arch_gap=0.058, pillar_paint=True, antenna=True, chrome_grille=True, tail="wide"),
+    "pickup": dict(L=5.55, W=1.98, bottom=0.43, wheel_r=0.39, axles=(0.15, 0.77), bumper="chrome", corner=(0.28, 0.08),
                    keys=[(0.0, 0.85, 0.85, 0.95), (0.02, 1.08, 1.08, 0.98), (0.24, 1.18, 1.18, 0.98), (0.29, 1.20, 1.20, 0.82),
                          (0.38, 1.84, 1.22, 0.80), (0.56, 1.84, 1.22, 0.80), (0.575, 1.24, 1.22, 0.98), (0.995, 1.24, 1.22, 0.98), (1.0, 1.22, 1.20, 0.98)],
                    glass=(0.29, 0.38, 0.56, 0.575), side=(0.31, 0.545), bpillar=0.455, doors=(0.285, 0.45, 0.553, 0.581),
-                   bed=True, wheel="steel", rust=0.9, antenna=True, chrome_grille=True, arch_gap=0.085, tire_w=0.25,
+                   bed=True, wheel="steel", rust=0.9, antenna=True, chrome_grille=True, arch_gap=0.068, tire_w=0.25,
                    mirror=(0.20, 0.24), tail="tall", plate_y=0.86),
-    "minivan": dict(L=5.05, W=1.93, bottom=0.30, wheel_r=0.33, axles=(0.17, 0.79), bumper="body", corner=(0.48, 0.18),
+    "minivan": dict(L=5.05, W=1.93, bottom=0.28, wheel_r=0.33, axles=(0.17, 0.79), bumper="body", corner=(0.48, 0.18),
                     keys=[(0.0, 0.62, 0.62, 0.9), (0.04, 0.82, 0.82, 0.95), (0.16, 0.98, 0.98, 0.95), (0.20, 1.0, 1.0, 0.84),
                           (0.36, 1.74, 1.04, 0.80), (0.93, 1.76, 1.06, 0.80), (0.985, 1.62, 1.06, 0.84), (1.0, 0.70, 0.70, 0.9)],
                     glass=(0.20, 0.36, 0.93, 0.985), side=(0.22, 0.93), bpillar=0.43, pillars=(0.70,), doors=(0.215, 0.425, 0.69),
-                    track=(0.69, 0.86), hatch=True, rails=True, wheel="cover", rust=0.35, tail="tall", plate_y=0.78),
-    "suv_small": dict(L=4.40, W=1.80, bottom=0.42, wheel_r=0.35, axles=(0.16, 0.79), bumper="gray", corner=(0.38, 0.20),
+                    track=(0.69, 0.86), hatch=True, rails=True, wheel="cover", rust=0.35, arch_gap=0.058, tail="tall", plate_y=0.78),
+    "suv_small": dict(L=4.40, W=1.80, bottom=0.36, wheel_r=0.35, axles=(0.16, 0.79), bumper="gray", corner=(0.38, 0.20),
                       keys=[(0.0, 0.70, 0.70, 0.92), (0.03, 0.90, 0.90, 0.96), (0.22, 1.02, 1.02, 0.96), (0.27, 1.04, 1.04, 0.84),
                             (0.40, 1.68, 1.08, 0.80), (0.93, 1.68, 1.10, 0.80), (0.98, 1.55, 1.10, 0.86), (1.0, 0.80, 0.80, 0.92)],
                       glass=(0.27, 0.40, 0.93, 0.98), side=(0.29, 0.925), bpillar=0.53, pillars=(0.775,), doors=(0.28, 0.525, 0.73),
-                      hatch=True, rails=True, wheel="alloy", rust=0.3, arch_gap=0.075, tail="tall", plate_y=0.95),
-    "suv_boxy": dict(L=4.80, W=1.86, bottom=0.45, wheel_r=0.37, axles=(0.17, 0.78), bumper="gray", corner=(0.20, 0.14),
+                      hatch=True, rails=True, wheel="alloy", rust=0.3, arch_gap=0.062, tail="tall", plate_y=0.95),
+    "suv_boxy": dict(L=4.80, W=1.86, bottom=0.39, wheel_r=0.37, axles=(0.17, 0.78), bumper="gray", corner=(0.20, 0.14),
                      keys=[(0.0, 0.74, 0.74, 0.94), (0.02, 0.98, 0.98, 0.98), (0.27, 1.08, 1.08, 0.98), (0.31, 1.10, 1.10, 0.86),
                            (0.40, 1.78, 1.12, 0.84), (0.97, 1.78, 1.12, 0.84), (0.995, 1.74, 1.12, 0.86), (1.0, 0.85, 0.85, 0.94)],
                      glass=(0.31, 0.40, 0.97, 0.995), side=(0.33, 0.96), bpillar=0.52, pillars=(0.79,), doors=(0.31, 0.515, 0.74),
-                     hatch=True, rails=True, wheel="steel", rust=0.85, antenna=True, arch_gap=0.08, tail="tall", plate_y=0.98),
-    "workvan": dict(L=5.40, W=2.01, bottom=0.40, wheel_r=0.36, axles=(0.14, 0.74), bumper="gray", corner=(0.34, 0.10),
+                     hatch=True, rails=True, wheel="steel", rust=0.85, antenna=True, arch_gap=0.064, tail="tall", plate_y=0.98),
+    "workvan": dict(L=5.40, W=2.01, bottom=0.35, wheel_r=0.36, axles=(0.14, 0.74), bumper="gray", corner=(0.34, 0.10),
                     keys=[(0.0, 0.80, 0.80, 0.94), (0.03, 1.02, 1.02, 0.97), (0.14, 1.16, 1.16, 0.97), (0.18, 1.18, 1.18, 0.90),
                           (0.30, 2.04, 1.20, 0.92), (0.99, 2.06, 1.20, 0.94), (1.0, 1.95, 1.20, 0.94)],
                     glass=(0.18, 0.30, 0.30, 0.30), side=(0.195, 0.325), bpillar=0.335, doors=(0.175, 0.33, 0.36, 0.62),
-                    cab=(0.18, 1.0), track=(0.62, 0.80), van=True, wheel="steel", rust=0.7, arch_gap=0.08, tire_w=0.23,
+                    cab=(0.18, 1.0), track=(0.62, 0.80), van=True, wheel="steel", rust=0.7, arch_gap=0.064, tire_w=0.23,
                     mirror=(0.20, 0.26), tail="tall", plate_y=0.72),
 }
 
@@ -876,6 +876,111 @@ class Builder:
                 ex_z = c.z(end)
                 self.tag_all(gw.bm_cyl(self.bm, (ex_x, yb - h * 0.64, ex_z - 0.18), (ex_x, yb - h * 0.64, ex_z + 0.055), 0.025, segs=12), GRAY)
 
+    def underbody_and_wheelwells(self):
+        """Opaque matte-black inner wheel-well liners, backing bulkheads, chassis belly pan, solid axles,
+        differential pumpkin, muffler, and front/rear valance aprons so light never leaks through wheel arches
+        or beneath raised van/pickup rear axles."""
+        c, v, bm = self.c, self.c.v, self.bm
+        r, R, b = c.r, c.R, c.b
+        tw = v.get("tire_w", 0.20)
+        is_heavy = bool(v.get("bed") or v.get("van") or v.get("arch_gap", 0.06) >= 0.062)
+
+        # 1. Opaque matte-black inner wheelhouse tubs, vertical backing bulkheads, and front/rear mud baffles.
+        for za in c.axz:
+            hw_a = c.plan(c.t_of(za))
+            x_out = hw_a - 0.022
+            x_in = min(hw_a - tw - 0.095, c.hw * 0.44)
+            y_lo = min(b - 0.04, r * 0.56)
+            y_hi = min(r + R + 0.05, c.belt(c.t_of(za)) - 0.03)
+            z_span = 2.0 * (R + 0.055)
+            for s in (1, -1):
+                # Solid vertical inboard wheelhouse backing bulkhead sealing off the entire arch interior.
+                self.tag_all(
+                    gw.bm_box(bm, (s * (x_in - 0.025), 0.5 * (y_lo + y_hi), za), (0.06, y_hi - y_lo, z_span)),
+                    LINER
+                )
+                # Front & rear wheel-well splash-baffle walls closing both ends of the arch cavity cleanly.
+                x_mid = 0.5 * (x_in + x_out - 0.015)
+                x_w = max(0.08, (x_out - 0.015) - x_in)
+                for dz_s in (-1.0, 1.0):
+                    zb = za + dz_s * (R + 0.016)
+                    yb_hi = min(r + R * 0.74, y_hi - 0.02)
+                    self.tag_all(
+                        gw.bm_box(bm, (s * x_mid, 0.5 * (y_lo + yb_hi), zb), (x_w, max(0.08, yb_hi - y_lo), 0.045)),
+                        LINER
+                    )
+                # Curved inner wheelhouse arch liner barrel wrapping tightly over the top of the tire.
+                n_arc = 12
+                ang0, ang1 = math.radians(10.0), math.radians(170.0)
+                r_lin = R - 0.008
+                for k in range(n_arc):
+                    a0 = ang0 + (ang1 - ang0) * (k / n_arc)
+                    a1 = ang0 + (ang1 - ang0) * ((k + 1) / n_arc)
+                    z0, y0 = za + math.cos(a0) * r_lin, min(r + math.sin(a0) * r_lin, y_hi - 0.01)
+                    z1, y1 = za + math.cos(a1) * r_lin, min(r + math.sin(a1) * r_lin, y_hi - 0.01)
+                    am = 0.5 * (a0 + a1)
+                    nrm = (0.0, -math.sin(am), -math.cos(am))
+                    pts_q = [
+                        (s * x_in, y0, z0), (s * (x_out - 0.010), y0, z0),
+                        (s * (x_out - 0.010), y1, z1), (s * x_in, y1, z1),
+                    ]
+                    self.face(pts_q if s > 0 else pts_q[::-1], LINER, nrm)
+
+        # 2. Full-length dark matte chassis belly pan + twin steel frame rails + front chin air dam.
+        z_pan0, z_pan1 = c.z(0.055), c.z(0.945)
+        pan_h = 0.10 if is_heavy else 0.08
+        pan_y = b - pan_h * 0.45
+        self.tag_all(
+            gw.bm_box(bm, (0.0, pan_y, 0.5 * (z_pan0 + z_pan1)), (c.hw * 1.46, pan_h, z_pan1 - z_pan0)),
+            LINER
+        )
+        # Longitudinal boxed frame rails running front-to-rear between the wheel wells.
+        rail_y = b - (0.075 if is_heavy else 0.050)
+        for s in (-1, 1):
+            self.tag_all(
+                gw.bm_box(bm, (s * c.hw * 0.44, rail_y, 0.5 * (c.axz[0] + c.axz[1])),
+                          (0.11, 0.11, (c.axz[1] - c.axz[0]) + 0.55)),
+                LINER
+            )
+        # Front lower chin valance / splash air-dam closing the forward under-bumper void.
+        z_front = c.z(0.055)
+        y_dam_lo = max(0.16, b - (0.11 if is_heavy else 0.075))
+        self.tag_all(
+            gw.bm_box(bm, (0.0, 0.5 * (y_dam_lo + b + 0.02), z_front), (c.plan(0.06) * 1.62, b + 0.02 - y_dam_lo, 0.22)),
+            LINER
+        )
+
+        # 3. Solid front & rear axle beams, rear cast-iron differential housing ("pumpkin"), shock perches,
+        # fuel tank / under-bed spare tire tub, and exhaust muffler sealing the under-chassis silhouette.
+        ax_r = 0.044 if is_heavy else 0.034
+        for idx_a, za in enumerate(c.axz):
+            x_hub = c.plan(c.t_of(za)) - tw * 0.62 - 0.03
+            self.tag_all(gw.bm_cyl(bm, (-x_hub, r, za), (x_hub, r, za), ax_r, segs=10), LINER)
+            # Lower spring / strut control arms tying axle ends up into the frame rails.
+            for s in (-1, 1):
+                self.tag_all(
+                    gw.bm_box(bm, (s * (x_hub * 0.72), 0.5 * (r + b), za), (0.09, max(0.06, b - r + 0.06), 0.12)),
+                    LINER
+                )
+            if idx_a == 1:
+                # Rear differential housing ("pumpkin") + driveshaft running forward to center tunnel.
+                diff_r = 0.115 if is_heavy else 0.082
+                self.tag_all(gw.bm_box(bm, (0.0, r, za), (diff_r * 1.75, diff_r * 1.85, diff_r * 1.85), bevel=0.035, segs=1), LINER)
+                self.tag_all(gw.bm_cyl(bm, (0.0, r + 0.02, za - 0.08), (0.0, b - 0.02, c.axz[0] + 0.45), 0.036, segs=8), LINER)
+
+        # Rear underbody fuel tank / spare-tire tub & lower rear apron (eliminates bright sky/pavement gaps under vans & pickups).
+        z_rear_mid = 0.5 * (c.axz[1] + c.z(0.96))
+        z_rear_len = max(0.45, c.z(0.95) - c.axz[1] - 0.08)
+        y_rear_lo = max(0.22, r * (0.68 if is_heavy else 0.74))
+        self.tag_all(
+            gw.bm_box(bm, (0.0, 0.5 * (y_rear_lo + b + 0.02), z_rear_mid),
+                      (c.hw * 1.24, max(0.10, b + 0.02 - y_rear_lo), z_rear_len)),
+            LINER
+        )
+        # Cylindrical rear muffler box & exhaust run tucked cleanly on passenger side under the rear overhang.
+        muf_x = c.hw * 0.48
+        self.tag_all(gw.bm_cyl(bm, (muf_x, y_rear_lo + 0.06, c.axz[1] - 0.45), (muf_x, y_rear_lo + 0.06, c.axz[1] + 0.25), 0.065, segs=10), BLACK)
+
     def wheels(self):
         c, v = self.c, self.c.v
         r = c.r
@@ -885,10 +990,12 @@ class Builder:
         tire = [(rr + 0.01, -tw * 0.40), (r * 0.90, -tw * 0.5), (r * 0.98, -tw * 0.44), (r, -tw * 0.30), (r, tw * 0.30),
                 (r * 0.98, tw * 0.44), (r * 0.90, tw * 0.5), (rr + 0.012, tw * 0.43), (rr, tw * 0.40)]
         disc = [(rr, tw * 0.40), (rr * 0.93, tw * 0.37), (rr * 0.6, tw * 0.30), (rr * 0.25, tw * 0.35), (0.0, tw * 0.39)]
+        # Seat tire center slightly low (-0.008 m) for weighted tire-to-asphalt contact with zero floating air sliver.
+        y_wheel = r - 0.008
         for za in c.axz:
             for s in (1, -1):
                 x = s * (c.plan(c.t_of(za)) - tw / 2 - 0.03)
-                ctr = (x, r, za)
+                ctr = (x, y_wheel, za)
                 cb = Vector(gw.g2b(*ctr))
                 fs = gw.bm_lathe(self.bm, ctr, (s, 0, 0), tire, segs=18)
                 for f in fs:
@@ -907,6 +1014,10 @@ class Builder:
                         gy, gz = p.z, -p.y
                         lp[self.uv].uv = cell_uv(CELL[wkind], 0.5 + 0.5 * s * gz / rr, 0.5 + 0.5 * gy / rr)
                     f[self.patterned] = 1
+                # Opaque matte-black inner wheel barrel / brake-drum backing disc closing the inboard side of every rim.
+                in_x0 = x - s * (tw * 0.42)
+                in_x1 = x + s * (tw * 0.16)
+                self.tag_all(gw.bm_cyl(self.bm, (in_x0, y_wheel, za), (in_x1, y_wheel, za), rr * 0.96, segs=14), LINER)
 
     def boxes(self):
         c, v = self.c, self.c.v
@@ -1190,6 +1301,7 @@ def build_car(key, v, mats):
     b.gaps()
     b.lamps()
     b.bumpers()
+    b.underbody_and_wheelwells()
     b.wheels()
     b.boxes()
     b.cabin()

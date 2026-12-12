@@ -389,7 +389,8 @@ test("workvan front bumper stays tucked flush ahead of front wheel arch and plan
   assert.ok(floorMatNames.has("pf_lp_tank"), "forklift LP propane cylinder uses dedicated satin pf_lp_tank material");
   assert.ok(floorMatNames.has("pf_packing_pouch"), "QC staged skids include dedicated PACKING LIST pouch material");
 
-  // 3. Verify plant_entrance.glb pi_locker_plate includes baked color/ORM/normal maps to prevent blotchy class fallback.
+  // 3. Verify plant_entrance.glb pi_locker_plate includes baked color/ORM/normal maps to prevent blotchy class fallback,
+  // and Locker 1147 opens past -130 deg so its door shows its clean inner face at clock_in instead of grazing edge-on.
   const entBuf = fs.readFileSync(path.join(repoRoot, "assets/plant_entrance.glb"));
   assert.ok(entBuf.length < 25 * 1024 * 1024, "plant_entrance.glb stays cleanly under 25 MiB");
   const entJson = JSON.parse(entBuf.slice(20, 20 + entBuf.readUInt32LE(12)).toString("utf8"));
@@ -397,4 +398,20 @@ test("workvan front bumper stays tucked flush ahead of front wheel arch and plan
   assert.ok(plateMat && plateMat.pbrMetallicRoughness && plateMat.pbrMetallicRoughness.baseColorTexture &&
     plateMat.pbrMetallicRoughness.metallicRoughnessTexture && plateMat.normalTexture,
     "pi_locker_plate embeds clean satin albedo, ORM, and normal textures");
+  const lockerNode = (entJson.nodes || []).find((n) => n.name === "plant_entrance_locker");
+  assert.ok(lockerNode && lockerNode.extras && lockerNode.extras.openDeg <= -130,
+    "Locker 1147 opens wide enough to avoid edge-on jamb plate clipping in clock_in");
+
+  // 4. Verify Track 4 commuter fleet wheel-well liners, populated night dock wing, and road sidewalk/shadow craft.
+  assert.match(carsPy, /def underbody_and_wheelwells\(self\):/,
+    "plant_cars.py builds opaque inner wheel-well liners and grounded underbody aprons");
+  const lotSpec = JSON.parse(fs.readFileSync(path.join(repoRoot, "assets/plant_lot.json"), "utf8"));
+  const dockWingNight = (lotSpec.parkedCars || []).filter((c) => (c.sets || []).includes("night") && c.pos[0] <= -30.5);
+  assert.ok(dockWingNight.length >= 4, "pre-dawn parking lot populates at least 4 vehicles in the freight dock wing");
+  const roadBuf = fs.readFileSync(path.join(repoRoot, "assets/plant_road.glb"));
+  assert.ok(roadBuf.length < 25 * 1024 * 1024, "plant_road.glb stays cleanly under 25 MiB");
+  const roadJson = JSON.parse(roadBuf.slice(20, 20 + roadBuf.readUInt32LE(12)).toString("utf8"));
+  const roadNodeNames = new Set((roadJson.nodes || []).map((n) => n.name));
+  assert.ok(roadNodeNames.has("plant_road_car_shadows"), "plant_road.glb embeds grounded contact shadows under driveway cars");
+  assert.ok(roadNodeNames.has("plant_road_sidewalk_joints"), "plant_road.glb embeds concrete expansion joints along sidewalks and driveways");
 });

@@ -54,7 +54,7 @@
     5.325
    ],
    "yawDeg": 0.53,
-   "arrive": 37,
+   "arrive": 39,
    "sets": [
     "morning"
    ]
@@ -69,7 +69,7 @@
     5.025
    ],
    "yawDeg": -0.63,
-   "arrive": 25,
+   "arrive": 29,
    "sets": [
     "morning"
    ]
@@ -85,9 +85,8 @@
    ],
    "yawDeg": 2.19,
    "panelPaint": "#9ea2a5",
-   "arrive": 11,
+   "arrive": 18,
    "sets": [
-    "night",
     "morning"
    ]
   },
@@ -101,7 +100,7 @@
     5.025
    ],
    "yawDeg": -1.23,
-   "arrive": 20,
+   "arrive": 24,
    "sets": [
     "morning"
    ]
@@ -116,7 +115,7 @@
     5.575
    ],
    "yawDeg": 4.17,
-   "arrive": 19,
+   "arrive": 23,
    "sets": [
     "morning"
    ]
@@ -132,7 +131,7 @@
    ],
    "yawDeg": 0.87,
    "panelPaint": "#5a1e22",
-   "arrive": 10,
+   "arrive": 16,
    "sets": [
     "night",
     "morning"
@@ -148,7 +147,7 @@
     5.025
    ],
    "yawDeg": -1.5,
-   "arrive": 4,
+   "arrive": 9,
    "sets": [
     "night",
     "morning"
@@ -164,7 +163,7 @@
     5.025
    ],
    "yawDeg": -1.01,
-   "arrive": 3,
+   "arrive": 8,
    "sets": [
     "night",
     "morning"
@@ -180,7 +179,7 @@
     5.225
    ],
    "yawDeg": -3.99,
-   "arrive": 2,
+   "arrive": 6,
    "sets": [
     "night",
     "morning"
@@ -212,7 +211,7 @@
     5.325
    ],
    "yawDeg": -4.52,
-   "arrive": 14,
+   "arrive": 20,
    "sets": [
     "morning"
    ]
@@ -228,7 +227,7 @@
    ],
    "yawDeg": -4.27,
    "panelPaint": "#8a7d64",
-   "arrive": 24,
+   "arrive": 27,
    "sets": [
     "morning"
    ]
@@ -258,7 +257,7 @@
     5.225
    ],
    "yawDeg": -2.03,
-   "arrive": 35,
+   "arrive": 36,
    "sets": [
     "morning"
    ]
@@ -273,8 +272,9 @@
     17.635
    ],
    "yawDeg": 178.26,
-   "arrive": 34,
+   "arrive": 3,
    "sets": [
+    "night",
     "morning"
    ]
   },
@@ -288,8 +288,9 @@
     17.385
    ],
    "yawDeg": 181.68,
-   "arrive": 29,
+   "arrive": 4,
    "sets": [
+    "night",
     "morning"
    ]
   },
@@ -319,7 +320,7 @@
     17.635
    ],
    "yawDeg": 179.77,
-   "arrive": 12,
+   "arrive": 10,
    "sets": [
     "night",
     "morning"
@@ -351,8 +352,9 @@
     17.735
    ],
    "yawDeg": 177.35,
-   "arrive": 16,
+   "arrive": 13,
    "sets": [
+    "night",
     "morning"
    ]
   },
@@ -366,7 +368,7 @@
     17.635
    ],
    "yawDeg": 181.97,
-   "arrive": 8,
+   "arrive": 11,
    "sets": [
     "night",
     "morning"
@@ -382,9 +384,8 @@
     17.635
    ],
    "yawDeg": 177.97,
-   "arrive": 6,
+   "arrive": 22,
    "sets": [
-    "night",
     "morning"
    ]
   },
@@ -398,7 +399,7 @@
     17.96
    ],
    "yawDeg": 173.98,
-   "arrive": 21,
+   "arrive": 19,
    "sets": [
     "morning"
    ]
@@ -414,8 +415,9 @@
    ],
    "yawDeg": 180.11,
    "panelPaint": "#7a2c1d",
-   "arrive": 15,
+   "arrive": 17,
    "sets": [
+    "night",
     "morning"
    ]
   },
@@ -429,9 +431,8 @@
     17.385
    ],
    "yawDeg": 175.88,
-   "arrive": 5,
+   "arrive": 28,
    "sets": [
-    "night",
     "morning"
    ]
   },
@@ -445,7 +446,7 @@
     17.96
    ],
    "yawDeg": 180.16,
-   "arrive": 18,
+   "arrive": 26,
    "sets": [
     "morning"
    ]
@@ -460,7 +461,7 @@
     17.76
    ],
    "yawDeg": 180.29,
-   "arrive": 28,
+   "arrive": 21,
    "sets": [
     "morning"
    ]
@@ -475,7 +476,7 @@
     17.735
    ],
    "yawDeg": 176.63,
-   "arrive": 31,
+   "arrive": 34,
    "sets": [
     "morning"
    ]
@@ -490,23 +491,24 @@
     17.385
    ],
    "yawDeg": 179.52,
-   "arrive": 26,
+   "arrive": 37,
    "sets": [
     "morning"
    ]
   },
   {
    "name": "plant_lot_parked_29",
-   "class": "suv_boxy",
-   "paint": "#7a2c1d",
+   "class": "workvan",
+   "paint": "#c9c6bb",
    "pos": [
     -47.968,
     0.0,
     23.64
    ],
    "yawDeg": -0.36,
-   "arrive": 39,
+   "arrive": 2,
    "sets": [
+    "night",
     "morning"
    ]
   },
@@ -520,7 +522,7 @@
     23.665
    ],
    "yawDeg": -1.89,
-   "arrive": 27,
+   "arrive": 35,
    "sets": [
     "morning"
    ]
@@ -535,7 +537,7 @@
     23.465
    ],
    "yawDeg": -2.68,
-   "arrive": 13,
+   "arrive": 14,
    "sets": [
     "night",
     "morning"
@@ -551,7 +553,7 @@
     23.665
    ],
    "yawDeg": 0.92,
-   "arrive": 23,
+   "arrive": 30,
    "sets": [
     "morning"
    ]
@@ -566,7 +568,7 @@
     23.64
    ],
    "yawDeg": -1.64,
-   "arrive": 9,
+   "arrive": 12,
    "sets": [
     "night",
     "morning"
@@ -582,8 +584,9 @@
     23.465
    ],
    "yawDeg": 1.93,
-   "arrive": 22,
+   "arrive": 15,
    "sets": [
+    "night",
     "morning"
    ]
   },
@@ -597,7 +600,7 @@
     23.64
    ],
    "yawDeg": 0.99,
-   "arrive": 17,
+   "arrive": 25,
    "sets": [
     "morning"
    ]
@@ -613,7 +616,7 @@
    ],
    "yawDeg": -1.52,
    "panelPaint": "#7a2c1d",
-   "arrive": 38,
+   "arrive": 31,
    "sets": [
     "morning"
    ]
@@ -628,7 +631,7 @@
     23.665
    ],
    "yawDeg": -1.09,
-   "arrive": 30,
+   "arrive": 38,
    "sets": [
     "morning"
    ]
@@ -643,8 +646,9 @@
     35.935
    ],
    "yawDeg": 175.4,
-   "arrive": 36,
+   "arrive": 5,
    "sets": [
+    "night",
     "morning"
    ]
   },
@@ -664,7 +668,7 @@
    ]
   }
  ],
- "nightCars": 14,
+ "nightCars": 18,
  "arrival": {
   "car": "plant_lot_parked_35",
   "path": [
@@ -891,7 +895,6 @@
     ],
     "yawDeg": 2.19,
     "sets": [
-     "night",
      "morning"
     ]
    },
@@ -1101,6 +1104,7 @@
     ],
     "yawDeg": 178.26,
     "sets": [
+     "night",
      "morning"
     ]
    },
@@ -1118,6 +1122,7 @@
     ],
     "yawDeg": 181.68,
     "sets": [
+     "night",
      "morning"
     ]
    },
@@ -1189,6 +1194,7 @@
     ],
     "yawDeg": 177.35,
     "sets": [
+     "night",
      "morning"
     ]
    },
@@ -1224,7 +1230,6 @@
     ],
     "yawDeg": 177.97,
     "sets": [
-     "night",
      "morning"
     ]
    },
@@ -1259,6 +1264,7 @@
     ],
     "yawDeg": 180.11,
     "sets": [
+     "night",
      "morning"
     ]
    },
@@ -1276,7 +1282,6 @@
     ],
     "yawDeg": 175.88,
     "sets": [
-     "night",
      "morning"
     ]
    },
@@ -1352,16 +1357,17 @@
     "name": "col_plant_lot_parked_29",
     "center": [
      -47.968,
-     0.89,
+     1.03,
      23.64
     ],
     "half": [
-     0.93,
-     0.89,
-     2.4
+     1.005,
+     1.03,
+     2.7
     ],
     "yawDeg": -0.36,
     "sets": [
+     "night",
      "morning"
     ]
    },
@@ -1449,6 +1455,7 @@
     ],
     "yawDeg": 1.93,
     "sets": [
+     "night",
      "morning"
     ]
    },
@@ -1518,6 +1525,7 @@
     ],
     "yawDeg": 175.4,
     "sets": [
+     "night",
      "morning"
     ]
    },
@@ -1718,6 +1726,7 @@
      2.4
     ],
     "sets": [
+     "night",
      "morning"
     ]
    },
@@ -1734,7 +1743,6 @@
      2.525
     ],
     "sets": [
-     "night",
      "morning"
     ]
    },
@@ -1831,6 +1839,7 @@
      2.225
     ],
     "sets": [
+     "night",
      "morning"
     ]
    },

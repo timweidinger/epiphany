@@ -467,20 +467,42 @@ def build_ground(m, root):
     s = pc.bm_obj("plant_road_shoulders", shoulders, [m["concrete"]], parent=root, smooth_angle=None)
     pc.tint(s, (0.34, 0.32, 0.28), grime=lambda q: 0.82 + 0.18 * np.sin(q[:, 0] * 0.7 + q[:, 2] * 2.1))
 
-    # Raised concrete curb & gutter + commercial/intersection sidewalks + expansion scoring.
+    # Raised concrete curb & gutter + residential & commercial sidewalks + driveways, subdivided for slab-level weathering.
+    def _subdiv_quad_xz(bm, xa, xb, za, zb, y, step_x=2.4, step_z=2.4, uv=1 / 2.2):
+        nx = max(1, int(math.ceil(abs(xb - xa) / step_x)))
+        nz = max(1, int(math.ceil(abs(zb - za) / step_z)))
+        xs_s = np.linspace(xa, xb, nx + 1)
+        zs_s = np.linspace(za, zb, nz + 1)
+        for ix in range(nx):
+            for iz in range(nz):
+                quad_xz(bm, float(xs_s[ix]), float(xs_s[ix + 1]), float(zs_s[iz]), float(zs_s[iz + 1]), y, uv=uv)
+
+    def _subdiv_box_x(bm, xa, xb, yc, h, zc, d, step_x=2.8, bevel=0.012, uv_scale=1 / 2.0):
+        nx = max(1, int(math.ceil(abs(xb - xa) / step_x)))
+        xs_s = np.linspace(xa, xb, nx + 1)
+        for ix in range(nx):
+            x0_, x1_ = float(xs_s[ix]), float(xs_s[ix + 1])
+            gw.bm_box(bm, ((x0_ + x1_) * 0.5, yc, zc), (x1_ - x0_, h, d), bevel=bevel, segs=1, uv_scale=uv_scale)
+
+    res_walk_runs = []
+    for (sgn, z_lo, z_hi) in ((-1, 46.85, 48.20), (1, 59.30, 60.65)):
+        # Suburban residential sidewalks along x = 308..496, cleanly gapped at every driveway apron.
+        for (xa, xb) in _subtract_intervals(308.0, 496.0, _driveway_gaps(sgn)):
+            if xb - xa >= 0.8:
+                res_walk_runs.append((xa, xb, z_lo, z_hi))
+
     def curbs_and_walks(bm):
         # Main road concrete gutter pan & 14 cm vertical curb from x = 308..624 (gapped at driveways & intersection).
         for (sgn, z_edge) in ((-1, RZ0), (1, RZ1)):
             gaps = _driveway_gaps(sgn) + [(CROSS_X - CW - 1.6, CROSS_X + CW + 1.6)]
-            # Gutter pan (flat concrete apron at road edge, continuous except intersection)
+            # Gutter pan (flat concrete apron at road edge, subdivided for salt/grime variation)
             for (xa, xb) in _subtract_intervals(308.0, 624.0, [(CROSS_X - CW - 1.4, CROSS_X + CW + 1.4)]):
                 za, zb = (z_edge - 0.42, z_edge) if sgn < 0 else (z_edge, z_edge + 0.42)
-                quad_xz(bm, xa, xb, za, zb, -0.008, uv=1 / 1.8)
-            # Raised curb stone (beveled top edge, gapped cleanly at driveways & commercial entrances)
+                _subdiv_quad_xz(bm, xa, xb, za, zb, -0.008, step_x=3.0, step_z=0.5, uv=1 / 1.8)
+            # Raised curb stone (beveled top edge, subdivided per 2.8 m stone, gapped cleanly at driveways)
             for (xa, xb) in _subtract_intervals(308.0, 624.0, gaps):
                 zc0, zc1 = (z_edge - 0.62, z_edge - 0.40) if sgn < 0 else (z_edge + 0.40, z_edge + 0.62)
-                gw.bm_box(bm, ((xa + xb) * 0.5, 0.06, (zc0 + zc1) * 0.5), (xb - xa, 0.16, zc1 - zc0),
-                          bevel=0.014, segs=1, uv_scale=1 / 1.5)
+                _subdiv_box_x(bm, xa, xb, 0.06, 0.16, (zc0 + zc1) * 0.5, zc1 - zc0, step_x=2.8, bevel=0.014, uv_scale=1 / 1.5)
             # Dropped apron lip across driveway openings
             for (ga, gb) in _driveway_gaps(sgn):
                 if 308.0 <= ga and gb <= 624.0:
@@ -492,35 +514,44 @@ def build_ground(m, root):
             xc0, xc1 = (x_edge - 0.58, x_edge - 0.36) if sgn < 0 else (x_edge + 0.36, x_edge + 0.58)
             xg0, xg1 = (x_edge - 0.38, x_edge) if sgn < 0 else (x_edge, x_edge + 0.38)
             for (za, zb) in ((20.0, 48.2), (59.3, 88.0)):
-                quad_xz(bm, xg0, xg1, za, zb, -0.008, uv=1 / 1.8)
+                _subdiv_quad_xz(bm, xg0, xg1, za, zb, -0.008, step_x=0.5, step_z=3.0, uv=1 / 1.8)
                 gw.bm_box(bm, ((xc0 + xc1) * 0.5, 0.06, (za + zb) * 0.5), (xc1 - xc0, 0.16, zb - za),
                           bevel=0.014, segs=1, uv_scale=1 / 1.5)
 
-        # Concrete sidewalks around all 4 intersection corners & commercial frontages (y = 0.11), subdivided for realistic weathering.
-        walks = [
-            # North main-road sidewalk (west & east of crossroad)
+        # Suburban residential sidewalks (y = 0.025, flush with residential driveways and clear of mailboxes at 48.85/58.65).
+        for (xa, xb, za, zb) in res_walk_runs:
+            _subdiv_box_x(bm, xa, xb, 0.002, 0.048, (za + zb) * 0.5, zb - za, step_x=1.5, bevel=0.008, uv_scale=1 / 2.2)
+
+        # Concrete sidewalks around all 4 intersection corners & commercial frontages (y = 0.11), subdivided per 1.5 m slab.
+        walks_x = [
             (496.0, 554.4, 46.8, 48.6),
             (565.6, 622.0, 46.8, 48.6),
-            # South main-road sidewalk (west & east of crossroad)
             (496.0, 554.4, 58.9, 60.7),
             (565.6, 622.0, 58.9, 60.7),
-            # Crossroad sidewalks along all 4 corners
+        ]
+        for (xa, xb, za, zb) in walks_x:
+            _subdiv_box_x(bm, xa, xb, 0.045, 0.13, (za + zb) * 0.5, zb - za, step_x=1.5, bevel=0.010, uv_scale=1 / 2.2)
+        walks_z = [
             (553.0, 555.0, 22.0, 47.0),
             (565.0, 567.0, 22.0, 47.0),
             (553.0, 555.0, 60.5, 86.0),
             (565.0, 567.0, 60.5, 86.0),
         ]
-        for (xa, xb, za, zb) in walks:
-            gw.bm_box(bm, ((xa + xb) * 0.5, 0.045, (za + zb) * 0.5), (xb - xa, 0.13, zb - za),
-                      bevel=0.012, segs=1, uv_scale=1 / 2.2)
+        for (xa, xb, za, zb) in walks_z:
+            nz = max(1, int(math.ceil((zb - za) / 1.5)))
+            zs_s = np.linspace(za, zb, nz + 1)
+            for iz in range(nz):
+                z0_, z1_ = float(zs_s[iz]), float(zs_s[iz + 1])
+                gw.bm_box(bm, ((xa + xb) * 0.5, 0.045, (z0_ + z1_) * 0.5), (xb - xa, 0.13, z1_ - z0_),
+                          bevel=0.010, segs=1, uv_scale=1 / 2.2)
 
-        # Concrete residential driveways connecting every house garage smoothly to the road apron!
+        # Concrete residential driveways connecting every house garage smoothly to the road apron (subdivided per slab).
         for (hx, hz, sgn, _wk, _wc, _rc, _tc, gside, _dorm) in HOUSES:
             dx = hx + gside * 8.4
             if sgn < 0:
-                quad_xz(bm, dx - 1.9, dx + 1.9, hz + 3.0, RZ0 - 0.4, 0.015, uv=1 / 2.2)
+                _subdiv_quad_xz(bm, dx - 1.9, dx + 1.9, hz + 3.0, RZ0 - 0.4, 0.015, step_x=0.95, step_z=2.2, uv=1 / 2.2)
             else:
-                quad_xz(bm, dx - 1.9, dx + 1.9, RZ1 + 0.4, hz - 3.0, 0.015, uv=1 / 2.2)
+                _subdiv_quad_xz(bm, dx - 1.9, dx + 1.9, RZ1 + 0.4, hz - 3.0, 0.015, step_x=0.95, step_z=2.2, uv=1 / 2.2)
 
         # Curb-inlet storm drain concrete throats along gutters
         for x in (348.0, 420.0, 486.0, 548.5, 571.5):
@@ -529,22 +560,48 @@ def build_ground(m, root):
 
     cw_obj = pc.bm_obj("plant_road_curbs_walks", curbs_and_walks, [m["concrete"]], parent=root, smooth_angle=35)
     cw_v = pc.world_verts(cw_obj)
-    # Weathered salt-aged Michigan concrete: muted gray curbs/gutters and overcast-balanced sidewalks (never blinding white).
+    # Weathered salt-aged Michigan concrete: slab-to-slab tonal shifts, tire-oil driveway tracks, and overcast-balanced gray.
     near_road = (cw_v[:, 2] > RZ0 - 0.75) & (cw_v[:, 2] < RZ1 + 0.75)
-    cw_col = np.where(near_road[:, None], np.array([0.30, 0.29, 0.27], dtype=np.float32)[None, :],
-                      np.array([0.38, 0.37, 0.34], dtype=np.float32)[None, :])
-    pc.tint(cw_obj, cw_col,
-            grime=lambda q: np.clip(0.80 + 0.14 * np.sin(q[:, 0] * 0.45 + q[:, 2] * 0.7) - 0.14 * (q[:, 1] < 0.04), 0.58, 0.98))
+    slab_id = np.floor(cw_v[:, 0] / 1.5) * 0.73 + np.floor(cw_v[:, 2] / 2.4) * 1.19
+    slab_var = 0.84 + 0.16 * np.sin(slab_id * 3.7 + 0.5)
+    # Tire-wear / oil-drip darkening down residential driveways and warm rain-stain mottling across sidewalk slabs.
+    mottle = 0.82 + 0.15 * np.sin(cw_v[:, 0] * 0.42 + cw_v[:, 2] * 0.63) * np.cos(cw_v[:, 0] * 0.19 - cw_v[:, 2] * 0.31)
+    edge_grime = np.where((cw_v[:, 1] < 0.03) | near_road, 0.84, 0.94)
+    cw_base = np.where(near_road[:, None], np.array([0.22, 0.21, 0.195], dtype=np.float32)[None, :],
+                       np.array([0.24, 0.232, 0.212], dtype=np.float32)[None, :])
+    cw_tint = cw_base * np.clip(slab_var * mottle * edge_grime, 0.52, 1.00)[:, None]
+    # Add subtle warm-ochre autumn leaf-tannin/silt tint near the curb gutter and residential sidewalk borders.
+    warm_stain = np.clip(0.5 + 0.5 * np.sin(cw_v[:, 0] * 0.65 + cw_v[:, 2] * 0.85), 0.0, 1.0) * 0.12
+    cw_tint[:, 0] *= (1.0 + warm_stain * 0.55)
+    cw_tint[:, 2] *= (1.0 - warm_stain * 0.80)
+    pc.tint(cw_obj, np.clip(cw_tint, 0.0, 1.0))
 
-    # Expansion & control joint grooves scored across the intersection sidewalks and curb stones.
+    # Expansion & control joint grooves + hairline weather cracks across ALL residential/commercial sidewalks, driveways, and curbs.
     def sidewalk_joints(bm):
+        j_rng = np.random.default_rng(199510)
+        # 1. Suburban residential sidewalks (x = 308..496): 1.5 m transverse expansion joints + occasional hairline cracks.
+        for (xa, xb, za, zb) in res_walk_runs:
+            x_j = xa + 1.5
+            while x_j < xb - 0.35:
+                pc.bm_strip_on_ground(bm, (x_j, za + 0.015), (x_j, zb - 0.015), 0.032, 0.030)
+                # Subtle diagonal hairline weather crack on ~36% of suburban sidewalk slabs.
+                if j_rng.random() < 0.36:
+                    xc = x_j - float(j_rng.uniform(0.35, 1.15))
+                    zc0 = za + float(j_rng.uniform(0.05, 0.35))
+                    zc1 = zb - float(j_rng.uniform(0.05, 0.35))
+                    pc.bm_strip_on_ground(bm, (xc, zc0), (xc + float(j_rng.uniform(-0.34, 0.34)), zc1), 0.015, 0.030)
+                x_j += 1.5
+        # 2. Intersection & commercial sidewalks (x = 496..622, y = 0.11): 1.5 m joints + hairline weathering.
         for (xa, xb, za, zb) in (
             (496.0, 554.4, 46.8, 48.6), (565.6, 622.0, 46.8, 48.6),
             (496.0, 554.4, 58.9, 60.7), (565.6, 622.0, 58.9, 60.7),
         ):
             x_j = xa + 1.5
             while x_j < xb - 0.5:
-                pc.bm_strip_on_ground(bm, (x_j, za + 0.02), (x_j, zb - 0.02), 0.022, 0.112)
+                pc.bm_strip_on_ground(bm, (x_j, za + 0.02), (x_j, zb - 0.02), 0.024, 0.112)
+                if j_rng.random() < 0.25:
+                    xc = x_j - float(j_rng.uniform(0.4, 1.1))
+                    pc.bm_strip_on_ground(bm, (xc, za + 0.15), (xc + float(j_rng.uniform(-0.35, 0.35)), zb - 0.15), 0.011, 0.112)
                 x_j += 1.5
         for (xa, xb, za, zb) in (
             (553.0, 555.0, 22.0, 47.0), (565.0, 567.0, 22.0, 47.0),
@@ -552,16 +609,30 @@ def build_ground(m, root):
         ):
             z_j = za + 1.5
             while z_j < zb - 0.5:
-                pc.bm_strip_on_ground(bm, (xa + 0.02, z_j), (xb - 0.02, z_j), 0.022, 0.112)
+                pc.bm_strip_on_ground(bm, (xa + 0.02, z_j), (xb - 0.02, z_j), 0.024, 0.112)
                 z_j += 1.5
-        # Curb stone contraction joints every 3 m along main road & crossroad curbs near intersection
-        for z_c in (RZ0 - 0.51, RZ1 + 0.51):
-            for x_j in np.arange(496.0, 622.0, 3.0):
-                if abs(x_j - CROSS_X) > CW + 1.8:
+        # 3. Residential driveways: transverse control joints every 2.5 m + center longitudinal seam + sidewalk-crossing joints!
+        for (hx, hz, sgn, _wk, _wc, _rc, _tc, gside, _dorm) in HOUSES:
+            dx = hx + gside * 8.4
+            za, zb = (hz + 3.0, RZ0 - 0.4) if sgn < 0 else (RZ1 + 0.4, hz - 3.0)
+            # Center longitudinal driveway expansion joint
+            pc.bm_strip_on_ground(bm, (dx, za + 0.1), (dx, zb - 0.1), 0.022, 0.018)
+            z_j = za + 2.2
+            while z_j < zb - 0.6:
+                pc.bm_strip_on_ground(bm, (dx - 1.88, z_j), (dx + 1.88, z_j), 0.024, 0.018)
+                z_j += 2.5
+            # Apron throat joint right behind the dropped curb
+            z_apron = (RZ0 - 0.62) if sgn < 0 else (RZ1 + 0.62)
+            pc.bm_strip_on_ground(bm, (dx - 1.88, z_apron), (dx + 1.88, z_apron), 0.028, 0.018)
+        # 4. Curb stone contraction joints every 2.8 m along the entire suburban & commercial curb (x = 308..622).
+        for (sgn, z_c) in ((-1, RZ0 - 0.51), (1, RZ1 + 0.51)):
+            gaps = _driveway_gaps(sgn) + [(CROSS_X - CW - 1.8, CROSS_X + CW + 1.8)]
+            for x_j in np.arange(309.4, 622.0, 2.8):
+                if not any(ga - 0.2 <= x_j <= gb + 0.2 for (ga, gb) in gaps):
                     pc.bm_strip_on_ground(bm, (x_j, z_c - 0.11), (x_j, z_c + 0.11), 0.024, 0.142)
 
     sj = pc.bm_obj("plant_road_sidewalk_joints", sidewalk_joints, [m["paint"]], parent=root, smooth_angle=None)
-    pc.tint(sj, (0.045, 0.045, 0.042))
+    pc.tint(sj, (0.042, 0.041, 0.038))
 
     # Cast-iron manhole covers & storm-drain grates along road & gutters.
     def iron_drainage(bm):
@@ -648,13 +719,32 @@ def build_ground(m, root):
                                -0.011, float(lf_rng.uniform(1.8, 3.0)), float(lf_rng.uniform(1.1, 1.8)),
                                float(lf_rng.uniform(0.0, math.pi)), int(lf_rng.integers(0, 4)), c_rgb)
                 # Occasional wind-blown leaf drift right inside the asphalt curb gutter edge (y = 0.006).
-                if lf_rng.random() < 0.45:
+                if lf_rng.random() < 0.65:
                     col2 = leaf_palette[int(lf_rng.integers(0, len(leaf_palette)))]
                     add_leaf_patch(x + float(lf_rng.uniform(-0.6, 0.6)),
-                                   z_curb - sgn_out * float(lf_rng.uniform(0.24, 0.48)),
-                                   0.006, float(lf_rng.uniform(1.3, 2.2)), float(lf_rng.uniform(0.38, 0.65)),
-                                   float(lf_rng.uniform(-0.22, 0.22)), 0, col2)
-            x += float(lf_rng.uniform(2.4, 4.4))
+                                   z_curb - sgn_out * float(lf_rng.uniform(0.20, 0.46)),
+                                   0.006, float(lf_rng.uniform(1.4, 2.3)), float(lf_rng.uniform(0.42, 0.72)),
+                                   float(lf_rng.uniform(-0.22, 0.22)), int(lf_rng.integers(0, 2)), col2)
+                # Wind-blown autumn leaves & curb grit scattered right onto the suburban concrete sidewalk edges!
+                if 310.0 <= x <= 495.0 and lf_rng.random() < 0.62:
+                    col3 = leaf_palette[int(lf_rng.integers(0, len(leaf_palette)))]
+                    z_sw = 47.55 if sgn_out < 0 else 59.95
+                    add_leaf_patch(x + float(lf_rng.uniform(-0.7, 0.7)),
+                                   z_sw + float(lf_rng.uniform(-0.48, 0.48)),
+                                   0.029, float(lf_rng.uniform(1.1, 1.9)), float(lf_rng.uniform(0.55, 0.95)),
+                                   float(lf_rng.uniform(0.0, math.pi)), int(lf_rng.integers(0, 4)), col3)
+            x += float(lf_rng.uniform(2.2, 3.8))
+
+    # 1b. Scattered autumn leaf drifts & wind-blown grit on residential driveway aprons & edges.
+    for (hx, hz, sgn, _wk, _wc, _rc, _tc, gside, _dorm) in HOUSES:
+        dx = hx + gside * 8.4
+        z_ap = (RZ0 - 1.25) if sgn < 0 else (RZ1 + 1.25)
+        for side_d in (-1.45, 1.45):
+            col_d = leaf_palette[int(lf_rng.integers(0, len(leaf_palette)))]
+            add_leaf_patch(dx + side_d + float(lf_rng.uniform(-0.25, 0.25)),
+                           z_ap + float(lf_rng.uniform(-0.9, 0.9)),
+                           0.019, float(lf_rng.uniform(0.95, 1.55)), float(lf_rng.uniform(0.65, 1.15)),
+                           float(lf_rng.uniform(0.0, math.pi)), int(lf_rng.integers(0, 4)), col_d)
 
     # 2. Residential & commercial front-yard autumn leaf scatter blankets (north & south yards x = 312..640).
     for (z_lo, z_hi, gaps) in ((40.5, RZ0 - 1.6, n_gaps), (RZ1 + 1.6, 67.5, s_gaps)):
@@ -1811,6 +1901,31 @@ def build_trees(m, root):
     pc.tint(tk, pc.hexc("#3b3128"), grime=lambda q: 0.8 + 0.2 * np.sin(q[:, 0] * 1.7 + q[:, 2] * 2.3))
 
 
+def build_road_car_shadows(root):
+    """Soft dark contact shadow decals beneath every parked residential driveway and lot car so tires & chassis read grounded."""
+    img = gw.np_image("pl_grime_color", pl.grime_atlas_image())
+    decal = gw.pbr_material("pl_grime_decal", color=img, roughness=0.88, alpha=True)
+    u0, v0, u1, v1 = pl._tile_uv(pl.GRIME_TILES["ao"][0])
+    V, T, UV = [], [], []
+    for (name, cls, _paint, (x, z), yaw) in ROAD_CARS:
+        L, W = pl.CAR_CLASSES.get(cls, (4.85, 1.78))[:2]
+        a = math.radians(yaw)
+        ca, sa = math.cos(a), math.sin(a)
+        hl, hw = L * 0.5 + 0.28, W * 0.5 + 0.26
+        # Residential driveways sit at y = 0.015; commercial lots/road sit at y = -0.010..0.0.
+        y = 0.022 if name.startswith("house_") else 0.006
+        b = len(V)
+        for (px, pz, uu, vv) in ((-hw, -hl, u0, v0), (-hw, hl, u1, v0), (hw, hl, u1, v1), (hw, -hl, u0, v1)):
+            V.append((x + px * ca + pz * sa, y, z - px * sa + pz * ca))
+            UV.append((uu, vv))
+        T += [(b, b + 1, b + 2), (b, b + 2, b + 3)]
+    Va = np.array(V, dtype=np.float32)
+    me = gw.mesh_from_arrays("plant_road_car_shadows", np.stack([Va[:, 0], -Va[:, 2], Va[:, 1]], 1),
+                             np.array(T, dtype=np.int32), uvs=np.array(UV, dtype=np.float32), smooth=False)
+    me.materials.append(decal)
+    gw.link(bpy.data.objects.new("plant_road_car_shadows", me), root)
+
+
 def build_path(root):
     """The car's route from the end of plant_lot_exit_path (x 70, eastbound lane) to the stop line: car-root points,
     the last one with the front bumper on the line."""
@@ -1847,6 +1962,7 @@ def main():
     build_roadside(m, uv_reg, root)
     build_buildings(m, uv_reg, root)
     build_trees(m, root)
+    build_road_car_shadows(root)
     xs = build_path(root)
 
     missing = [n for n in REQUIRED_NODES if n not in bpy.data.objects]

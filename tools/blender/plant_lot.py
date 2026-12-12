@@ -1300,29 +1300,42 @@ def build_canopy_and_signs(m, root):
 
 
 def sign_face_image(wpx=1536, hpx=292, seed=5):
-    """Backlit polycarbonate face: five horizontal fluorescent tubes behind it show as soft bright bands, one tube is
-    failing over part of its length, the corners fall off, and dead insects and dirt collect along the bottom."""
-    rng = np.random.default_rng(seed)
+    """Weathered backlit polycarbonate face: five aged fluorescent tubes behind sun-yellowed acrylic, one failing tube,
+    oxidized Michigan rust/grime streaks dripping from the top frame corners, and dead insects along the bottom channel."""
     yy, xx = np.mgrid[0:hpx, 0:wpx].astype(np.float32)
     u, v = xx / wpx, yy / hpx                      # v = 0 at the top row
     tubes = [0.14, 0.32, 0.5, 0.68, 0.86]
-    lum = np.full((hpx, wpx), 0.55, dtype=np.float32)
+    lum = np.full((hpx, wpx), 0.44, dtype=np.float32)
     for k, ty in enumerate(tubes):
         gain = np.ones_like(u)
         if k == 2:
-            gain = np.where((u > 0.52) & (u < 0.81), 0.35, 1.0)          # a failing tube: dim over a stretch
-        lum += 0.32 * gain * np.exp(-((v - ty) ** 2) / (2 * 0.07 ** 2))
-    # Tube ends and sockets: darker near the left and right edges.
-    lum *= 0.72 + 0.28 * np.clip(np.minimum(u, 1 - u) / 0.06, 0, 1)
-    lum *= 0.85 + 0.15 * np.clip(np.minimum(v, 1 - v) / 0.12, 0, 1)
+            gain = np.where((u > 0.52) & (u < 0.81), 0.32, 1.0)          # a failing tube: dim over a stretch
+        lum += 0.25 * gain * np.exp(-((v - ty) ** 2) / (2 * 0.075 ** 2))
+    # Tube ends and sockets: deeper vignette near the frame corners and perimeter retainers.
+    edge_u = np.clip(np.minimum(u, 1 - u) / 0.085, 0, 1)
+    edge_v = np.clip(np.minimum(v, 1 - v) / 0.16, 0, 1)
+    lum *= (0.62 + 0.38 * edge_u) * (0.74 + 0.26 * edge_v)
+    # Corner grime & aged Michigan rain-runoff rust streaks weeping downward from the top bronze frame and bracket bolts.
+    streak_n = gw.fbm((hpx, wpx), 18, seed + 4, 3)
+    vert_streaks = np.repeat(gw.fbm((16, wpx), 42, seed + 7, 3)[:1, :], hpx, axis=0)
+    corner_mask = (1.0 - edge_u) * np.clip(1.0 - v / 0.62, 0.0, 1.0) + 0.65 * (1.0 - edge_u) * np.clip((v - 0.55) / 0.45, 0.0, 1.0)
+    top_drip = np.exp(-v / (0.14 + 0.26 * vert_streaks)) * np.clip((vert_streaks - 0.44) * 2.2, 0.0, 1.0)
+    # Extra rust runoff stains aligned beneath the four top mounting standoff brackets.
+    bolt_rust = np.zeros_like(u)
+    for bu in (0.075, 0.333, 0.667, 0.925):
+        bolt_rust += np.exp(-((u - bu) / 0.022) ** 2) * np.exp(-v / 0.34)
+    rust_stain = np.clip(0.55 * corner_mask + 0.48 * top_drip + 0.42 * bolt_rust, 0.0, 0.85) * (0.70 + 0.30 * streak_n)
     # Bugs and grit settle in the bottom channel; a water line above them.
-    bottom = np.clip((v - 0.9) / 0.1, 0, 1)
-    specks = (gw.fbm((hpx, wpx), 90, seed, 2) > 0.58).astype(np.float32)
-    lum *= 1.0 - bottom * (0.35 + 0.45 * specks)
-    lum *= 1.0 - 0.08 * np.exp(-((v - 0.88) ** 2) / (2 * 0.01 ** 2))
-    lum *= 0.97 + 0.03 * gw.fbm((hpx, wpx), 20, seed + 1, 3)
-    col = np.stack([lum * 1.0, lum * 0.97, lum * 0.9], -1)
-    return np.clip(col, 0, 1.4).astype(np.float32) / 1.4
+    bottom = np.clip((v - 0.86) / 0.14, 0, 1)
+    specks = (gw.fbm((hpx, wpx), 90, seed, 2) > 0.55).astype(np.float32)
+    lum *= 1.0 - bottom * (0.40 + 0.42 * specks)
+    lum *= 1.0 - 0.10 * np.exp(-((v - 0.86) ** 2) / (2 * 0.012 ** 2))
+    lum *= 0.91 + 0.09 * gw.fbm((hpx, wpx), 16, seed + 1, 3)
+    # Aged warm ivory polycarbonate base (toned down from stark white) blended with warm rust-brown frame stains.
+    base_col = np.stack([lum * 0.84, lum * 0.78, lum * 0.67], -1)
+    rust_rgb = np.array([0.28, 0.16, 0.09], dtype=np.float32)
+    col = base_col * (1.0 - 0.52 * rust_stain[:, :, None]) + rust_rgb[None, None, :] * (0.34 * rust_stain[:, :, None])
+    return np.clip(col / 1.18, 0.0, 1.0).astype(np.float32)
 
 
 def build_main_sign(m, root):
@@ -1348,7 +1361,7 @@ def build_main_sign(m, root):
         gw.bm_cyl(bm, (cx + w / 2 + 0.34, cy - 0.5, 0.06), (cx + w / 2 + 0.08, cy - 0.5, 0.06), 0.012, segs=8)
 
     b = pc.bm_obj("plant_lot_main_sign_box", box, [m["paint"]], parent=root, smooth_angle=30)
-    pc.tint(b, C["bronze"], grime=lambda q: 0.8 + 0.2 * np.clip((q[:, 1] - cy + h / 2) / h, 0, 1))
+    pc.tint(b, C["bronze"], grime=lambda q: 0.72 + 0.26 * np.clip((q[:, 1] - cy + h / 2) / h, 0, 1))
 
     def face(bm):
         f = pc.bm_quad(bm, (cx - w / 2, cy - h / 2, zf), (cx + w / 2, cy - h / 2, zf), (cx + w / 2, cy + h / 2, zf),
@@ -1358,7 +1371,7 @@ def build_main_sign(m, root):
             x, y = lp.vert.co.x, lp.vert.co.z           # Blender coords: z is up
             lp[uv].uv = ((x - (cx - w / 2)) / w, (y - (cy - h / 2)) / h)
 
-    face_mat = glow_material("pl_sign_face", gw.np_image("pl_sign_face_color", sign_face_image()), (1.0, 0.96, 0.86), 1.25)
+    face_mat = glow_material("pl_sign_face", gw.np_image("pl_sign_face_color", sign_face_image()), (0.93, 0.85, 0.71), 0.78)
     pc.bm_obj("plant_lot_main_sign_face", face, [face_mat], parent=root, smooth_angle=None)
 
     # Logo: a navy square, a white H of three bars, a red strip bent across it like a formed part.
@@ -1381,7 +1394,7 @@ def build_main_sign(m, root):
         bm.faces.new((vs[0], vs[1], vs[4], vs[5]))
         bm.faces.new((vs[1], vs[2], vs[3], vs[4]))
 
-    for nm, fn, col in (("plant_lot_main_sign_logo", logo_navy, C["blue"]), ("plant_lot_main_sign_logo_h", logo_white, (0.95, 0.95, 0.93)),
+    for nm, fn, col in (("plant_lot_main_sign_logo", logo_navy, C["blue"]), ("plant_lot_main_sign_logo_h", logo_white, (0.82, 0.80, 0.74)),
                         ("plant_lot_main_sign_logo_strip", logo_red, C["red"])):
         o = pc.bm_obj(nm, fn, [m["paint"]], parent=root, smooth_angle=None)
         pc.tint(o, col)
@@ -3076,10 +3089,43 @@ def place_cars(root):
         return math.hypot(x - (sx - t * sx), z - (sz - t * sz))
     # Keep the two cars closest to the walk from the player's car to the door in the early night arrival set.
     near_walk = sorted(cars, key=walk_dist)[:2]
-    order = near_walk + sorted([c for c in cars if c not in near_walk], key=lambda c: math.hypot(c["pos"][0], c["pos"][2]) + rng.normal(0, 6.0))
+    # Populate the shipping-dock parking wing (facing the MIDWEST FREIGHT dock, x in [-50, -30], Rows B/C/D)
+    # with 4 early-shift commuter vehicles + utility workvan so the 5:41 AM dock wing feels lived-in and balanced
+    # while staying completely clear of the player walk, driving aisles, and lot walkers.
+    dock_wing = sorted([c for c in cars if c not in near_walk and -50.5 <= c["pos"][0] <= -30.5 and c["pos"][2] >= 14.0],
+                       key=lambda c: c["pos"][0])
+    dock_night = dock_wing[:4]
+    if len(dock_night) >= 2:
+        # Make one of the early dock-wing vehicles a weathered plant utility workvan parked near the freight bays.
+        dock_night[0]["class"] = "workvan"
+        dock_night[0]["paint"] = "#c9c6bb"
+    occupied_dock = {(round(c["pos"][0]), round(c["pos"][2])) for c in cars}
+    extra_dock_specs = [
+        ("C", 6, "pickup", "#5a1e22", 0.0),
+        ("D", 5, "midsize90", "#4b5a66", 180.0),
+        ("B", 4, "workvan", "#c9c6bb", 180.0),
+    ]
+    for (erow, eidx, ecls, epaint, eyaw) in extra_dock_specs:
+        if len(dock_night) >= 4:
+            break
+        ex = stall_x(eidx)
+        ez0, ez1 = row_z(erow)
+        eL = CAR_CLASSES[ecls][0]
+        ezc = (ez0 + 0.54 + eL / 2) if erow == "C" else (ez1 - 0.54 - eL / 2)
+        if any(abs(ex - ox) < 2.2 and abs(ezc - oz) < 3.5 for (ox, oz) in occupied_dock):
+            continue
+        ecar = {"name": f"plant_lot_parked_{len(cars)}", "class": ecls, "paint": epaint,
+                "pos": [round(ex, 3), 0.0, round(ezc, 3)], "yawDeg": round(eyaw + float(rng.normal(0, 1.6)), 2)}
+        cars.append(ecar)
+        dock_night.append(ecar)
+        occupied_dock.add((round(ex), round(ezc)))
+    reserved_night = near_walk + dock_night
+    rest = sorted([c for c in cars if c not in reserved_night], key=lambda c: math.hypot(c["pos"][0], c["pos"][2]) + rng.normal(0, 6.0))
+    order = reserved_night + rest
+    night_count = max(NIGHT_CARS + len(dock_night), len(reserved_night))
     for k, c in enumerate(order):
         c["arrive"] = k
-        c["sets"] = ["night", "morning"] if k < NIGHT_CARS else ["morning"]
+        c["sets"] = ["night", "morning"] if k < night_count else ["morning"]
         pc.marker(c["name"], tuple(c["pos"]), c["yawDeg"], parent=root, extras={"class": c["class"], "paint": c["paint"], "arrive": k})
     arrival = plan_arrival(player, cars, root)
     return player, cars, arrival
@@ -3088,7 +3134,7 @@ def place_cars(root):
 def plan_arrival(player, cars, root):
     """At 5:41 the next car to arrive (the first one not parked yet) pulls in with its lights on: in from the road's
     westbound lane, right through the fence gap, west along the C/D aisle, into its stall a few spaces from the player."""
-    near = [c for c in cars if c["arrive"] >= NIGHT_CARS and c["class"] != "alder"
+    near = [c for c in cars if "night" not in c["sets"] and c["class"] != "alder"
             and ROW_C[0] < c["pos"][2] < ROW_D[1] and abs(c["pos"][0] - player[0]) < 30.0]
     c = min(near, key=lambda c: (c["arrive"], abs(c["pos"][0] - player[0])))
     aisle_z = (ROW_C[1] + ROW_D[0]) / 2
@@ -3170,7 +3216,7 @@ def write_contract(player, cars, poles, arrival):
         "playerCar": {"node": "plant_lot_car_spot", "pos": [round(player[0], 3), 0.0, round(player[1], 3)], "yawDeg": 0.0,
                       "noseToward": "-z", "garageCarGlbPosition": [-1.8, 0.0, 0.1]},
         "parkedCars": cars,
-        "nightCars": NIGHT_CARS,
+        "nightCars": sum(1 for c in cars if "night" in c["sets"]),
         "arrival": arrival,
         "carsGlb": "assets/plant_cars.glb",
         "carClasses": {k: {"length": v[0], "width": v[1], "height": v[2]} for k, v in CAR_CLASSES.items()},

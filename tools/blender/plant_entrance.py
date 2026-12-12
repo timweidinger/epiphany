@@ -4318,7 +4318,9 @@ def build_locker_room(m, root):
         gw.set_vertex_colors(ai_o.data, ai_c)
 
     # Roger's locker: the door and its trim on the hinge Empty the story swings by openDeg (outward, into the aisle).
-    piv = pc.marker("plant_entrance_locker", (rx - LK_W / 2 + 0.006, 0.0, rzf - 0.006), 0.0, parent=root, extras={"openDeg": -100.0})
+    # -138 deg clears locker 1146's padlock when fully open, and at clock_in (0.62 * openDeg = -85.6 deg) presents
+    # the clean inner steel door panel rather than grazing edge-on where exterior number/name plates look detached.
+    piv = pc.marker("plant_entrance_locker", (rx - LK_W / 2 + 0.006, 0.0, rzf - 0.006), 0.0, parent=root, extras={"openDeg": -138.0})
     pd = pc.bm_obj("plant_entrance_locker_door", lambda bm: door_geo(bm, rx, rzf, rf), [m["paint"]], parent=root, smooth_angle=None)
     pc.tint(pd, np.array(C["locker"]) * 0.97)
     pv = pc.bm_obj("plant_entrance_locker_vents", lambda bm: louvers(bm, rx, rzf, rf), [m["plastic"]], parent=root, smooth_angle=None)
@@ -4336,11 +4338,11 @@ def build_locker_room(m, root):
 
     pc.bm_obj("plant_entrance_locker_inner_plate", inner_brass_tag, [m["brass_tag"], m["brass"]], parent=root, smooth_angle=35)
     pc.text_object("plant_entrance_locker_inner_tag", "1147", 0.0144, m["clock_hand"], (rx, SHELF_Y - 0.0132, rzf - 0.0148), (1, 0, 0), (0, 1, 0), depth=0.0014, parent=root)
-    # Black embossing-label tape under the number, white letters.
-    tp = pc.bm_obj("plant_entrance_locker_nameplate", lambda bm: gw.bm_box(bm, (rx, 1.566, rzf + 0.0018), (0.104, 0.020, 0.0022), uv_scale=1.0),
+    # Black embossing-label tape under the number, white letters, seated flush against the door face.
+    tp = pc.bm_obj("plant_entrance_locker_nameplate", lambda bm: gw.bm_box(bm, (rx, 1.566, rzf + 0.0010), (0.104, 0.020, 0.0020), uv_scale=1.0),
                    [m["plastic"]], parent=root, smooth_angle=None)
     pc.tint(tp, (0.02, 0.02, 0.025))
-    nt = pc.text_object("plant_entrance_locker_name", ROGER_LABEL, 0.013, m["plastic"], (rx, 1.5605, rzf + 0.0034), (1, 0, 0), (0, 1, 0), depth=0.0008,
+    nt = pc.text_object("plant_entrance_locker_name", ROGER_LABEL, 0.013, m["plastic"], (rx, 1.5605, rzf + 0.0022), (1, 0, 0), (0, 1, 0), depth=0.0006,
                         parent=root)
     pc.tint(nt, (0.95, 0.95, 0.93))
     for o in (pd, pv, rh, lt, tp, nt):

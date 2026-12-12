@@ -365,8 +365,8 @@
             if (!m.roughnessMap) m.roughness = 0.035;
             m.envMapIntensity = 4.2;
           } else if (n === "pf_chute_steel") {
-            // Controlled brushed dark-galvanized Press 4 chute bed: never blow out to #FFFFFF under highbay fixtures.
-            m.envMapIntensity = 0.55;
+            // Controlled brushed dark-galvanized Press 4 chute bed: oiled satin sheen, never blowing out at the die throat.
+            m.envMapIntensity = 0.38;
           } else if (n === "pf_die_paint") {
             // Oiled matte cast-iron Press 4 die enamel: suppress harsh highbay specular spots inside the die cavity.
             m.envMapIntensity = 0.42;
@@ -389,7 +389,7 @@
           m.needsUpdate = true;
         });
         // Casters: solid things above the ground.
-        o.castShadow = !/asphalt|lines|stencil|puddle|oil|grime|weeds|int_wear|grass|road|patches|crack|sidewalk|tree|far_buildings|horizon_lamps|skyline_beacons|joints|curb_paint|wall_lights|press_bay_lights|sign_face|floor|ceiling|troffer/.test(o.name || "");
+        o.castShadow = !/asphalt|lines|stencil|puddle|oil|grime|weeds|int_wear|grass|road|patches|crack|sidewalk|tree|far_buildings|horizon_lamps|skyline_beacons|joints|curb_paint|wall_lights|press_bay_lights|sign_face|floor|ceiling|troffer|car_shadows/.test(o.name || "");
       });
     }
 
@@ -2413,16 +2413,79 @@
       updateLotExhaust(0.016);
     }
 
-    // Subtle distant pre-dawn highway traffic gliding beyond the lot perimeter (5:41 AM night lot only).
-    // Lightweight additive sprite pairs (warm halogen headlights southbound, muted ruby taillights northbound,
-    // plus distant county-road traffic beyond the south fence) with zero extra dynamic lights for flat FPS cost.
+    // Subtle distant pre-dawn highway and county-road commuters gliding beyond the lot perimeter (5:41 AM night lot).
+    // Pairs faint dark low-poly commuter car silhouettes with warm halogen headlamps, elongated asphalt headlight
+    // spill pools, and trailing ruby-red taillights, with zero extra dynamic PointLights for flat FPS cost.
+    function createBeamPoolTexture(w, h) {
+      const W = w || 128;
+      const H = h || 64;
+      const data = new Uint8Array(W * H * 4);
+      for (let y = 0; y < H; y++) {
+        const v = (y + 0.5) / H;
+        const dy = Math.abs(v - 0.5) * 2.0; // 0 at beam centerline, 1 at lateral edge
+        for (let x = 0; x < W; x++) {
+          const u = (x + 0.5) / W; // 0 at bumper, 1 at far forward tip
+          // Expanding beam half-width: tight dual headlamps at u=0, broadening across the lane by u=1.
+          const halfSpan = 0.24 + 0.72 * u;
+          const lateral = Math.max(0, 1.0 - dy / halfSpan);
+          const latFall = lateral * lateral * (3.0 - 2.0 * lateral);
+          // Smooth longitudinal falloff from intense headlamp pool near the bumper to soft horizon fade.
+          const longFall = Math.pow(Math.max(0, 1.0 - u), 1.65) * Math.min(1.0, u * 10.0 + 0.35);
+          const a = Math.max(0, Math.min(1, latFall * longFall));
+          const i = (y * W + x) * 4;
+          data[i] = 255;
+          data[i + 1] = Math.round(244 - 46 * u);
+          data[i + 2] = Math.round(212 - 96 * u);
+          data[i + 3] = Math.round(a * 235);
+        }
+      }
+      const tex = new THREE.DataTexture(data, W, H, THREE.RGBAFormat);
+      tex.magFilter = THREE.LinearFilter;
+      tex.minFilter = THREE.LinearFilter;
+      tex.needsUpdate = true;
+      owned.texs.add(tex);
+      return tex;
+    }
+
     function placeHorizonTraffic() {
       if (spaceId !== "plant_lot" || lightKey !== "night") return;
       const hGroup = new THREE.Group();
       hGroup.name = "plant_lot_horizon_traffic";
-      const coreTex = createSoftRadialTexture(64, 1.0, 2.2);
-      const haloTex = createSoftRadialTexture(64, 0.85, 1.5);
+      const coreTex = createSoftRadialTexture(64, 1.0, 2.4);
+      const haloTex = createSoftRadialTexture(64, 0.85, 1.6);
+      const beamTex = createBeamPoolTexture(128, 64);
       const vehicles = [];
+
+      // Shared low-poly commuter silhouette geometries & dark pre-dawn materials (disposed cleanly via owned sets).
+      const bodyGeo = new THREE.BoxGeometry(4.36, 0.66, 1.72);
+      const cabGeo = new THREE.BoxGeometry(2.12, 0.48, 1.44);
+      const wheelGeo = new THREE.BoxGeometry(0.64, 0.40, 1.80);
+      const poolGeo = new THREE.PlaneGeometry(13.5, 4.2);
+      poolGeo.rotateX(-Math.PI / 2);
+      const tailPoolGeo = new THREE.PlaneGeometry(3.8, 2.4);
+      tailPoolGeo.rotateX(-Math.PI / 2);
+      [bodyGeo, cabGeo, wheelGeo, poolGeo, tailPoolGeo].forEach(function (g) { owned.geos.add(g); });
+
+      const bodyPalette = [0x12161e, 0x1b1a1c, 0x182026, 0x201818, 0x161c18].map(function (hex) {
+        const m = new THREE.MeshStandardMaterial({ color: hex, roughness: 0.56, metalness: 0.25 });
+        owned.mats.add(m);
+        return m;
+      });
+      const cabMat = new THREE.MeshStandardMaterial({ color: 0x0b0e14, roughness: 0.34, metalness: 0.30 });
+      const wheelMat = new THREE.MeshStandardMaterial({ color: 0x08090b, roughness: 0.92, metalness: 0.0 });
+      const headPoolMat = new THREE.MeshBasicMaterial({
+        map: beamTex, color: 0xffd690, transparent: true, opacity: 0.56,
+        depthWrite: false, blending: THREE.AdditiveBlending, polygonOffset: true, polygonOffsetFactor: -1
+      });
+      const exprPoolMat = new THREE.MeshBasicMaterial({
+        map: beamTex, color: 0xffca7a, transparent: true, opacity: 0.36,
+        depthWrite: false, blending: THREE.AdditiveBlending, polygonOffset: true, polygonOffsetFactor: -1
+      });
+      const tailPoolMat = new THREE.MeshBasicMaterial({
+        map: haloTex, color: 0xe6281a, transparent: true, opacity: 0.32,
+        depthWrite: false, blending: THREE.AdditiveBlending, polygonOffset: true, polygonOffsetFactor: -1
+      });
+      [cabMat, wheelMat, headPoolMat, exprPoolMat, tailPoolMat].forEach(function (m) { owned.mats.add(m); });
 
       function addSprite(parent, tex, color, opacity, sx, sy, px, py, pz) {
         const mat = new THREE.SpriteMaterial({
@@ -2437,46 +2500,76 @@
         return { sprite: sp, mat: mat };
       }
 
-      // 1. Elevated east industrial expressway (x = 125.4 southbound +z headlights, x = 130.4 northbound -z taillights)
-      // riding cleanly above the east viaduct parapet (y = 8.55 m) so warm headlights & muted red taillights read clearly
-      // across the open eastern dawn horizon above the parked employee lot.
+      // 1. Elevated east industrial expressway (x = 125.4 southbound +z, x = 130.4 northbound -z) riding on viaduct
+      // deck (y = 7.71 m) with dark commuter silhouettes, warm forward headlight spill, and trailing ruby taillights.
+      // 2. South county road outside the perimeter fence (z = 51.8 westbound -x, z = 55.6 eastbound +x, y = 0.0 m).
       const expressSpecs = [
-        { name: "horizon_hw_sb_0", axis: "z", laneX: 125.4, y: 8.55, pos: -22.0, min: -108.0, max: 35.0, dir: 1, speed: 18.5, kind: "head" },
-        { name: "horizon_hw_sb_1", axis: "z", laneX: 125.4, y: 8.55, pos: 4.0, min: -108.0, max: 35.0, dir: 1, speed: 21.0, kind: "head" },
-        { name: "horizon_hw_sb_2", axis: "z", laneX: 125.4, y: 8.55, pos: -48.0, min: -108.0, max: 35.0, dir: 1, speed: 17.0, kind: "head" },
-        { name: "horizon_hw_sb_3", axis: "z", laneX: 125.4, y: 8.55, pos: -76.0, min: -108.0, max: 35.0, dir: 1, speed: 20.0, kind: "head" },
-        { name: "horizon_hw_sb_4", axis: "z", laneX: 125.4, y: 8.55, pos: -98.0, min: -108.0, max: 35.0, dir: 1, speed: 19.0, kind: "head" },
-        { name: "horizon_hw_nb_0", axis: "z", laneX: 130.4, y: 8.55, pos: -9.0, min: -108.0, max: 35.0, dir: -1, speed: 18.0, kind: "tail" },
-        { name: "horizon_hw_nb_1", axis: "z", laneX: 130.4, y: 8.55, pos: 15.0, min: -108.0, max: 35.0, dir: -1, speed: 20.5, kind: "tail" },
-        { name: "horizon_hw_nb_2", axis: "z", laneX: 130.4, y: 8.55, pos: -35.0, min: -108.0, max: 35.0, dir: -1, speed: 16.5, kind: "tail" },
-        { name: "horizon_hw_nb_3", axis: "z", laneX: 130.4, y: 8.55, pos: -64.0, min: -108.0, max: 35.0, dir: -1, speed: 19.5, kind: "tail" },
-        { name: "horizon_hw_nb_4", axis: "z", laneX: 130.4, y: 8.55, pos: -90.0, min: -108.0, max: 35.0, dir: -1, speed: 17.5, kind: "tail" },
-        // 2. Distant passing commuters on the south county road outside the perimeter fence (z = 51.8 & 55.6).
-        { name: "horizon_rd_wb_0", axis: "x", laneZ: 51.8, y: 0.85, pos: 68.0, min: -145.0, max: 145.0, dir: -1, speed: 15.0, kind: "head" },
-        { name: "horizon_rd_wb_1", axis: "x", laneZ: 51.8, y: 0.85, pos: -52.0, min: -145.0, max: 145.0, dir: -1, speed: 17.0, kind: "head" },
-        { name: "horizon_rd_eb_0", axis: "x", laneZ: 55.6, y: 0.85, pos: -18.0, min: -145.0, max: 145.0, dir: 1, speed: 16.0, kind: "tail" },
-        { name: "horizon_rd_eb_1", axis: "x", laneZ: 55.6, y: 0.85, pos: 102.0, min: -145.0, max: 145.0, dir: 1, speed: 18.0, kind: "tail" }
+        { name: "horizon_hw_sb_0", axis: "z", laneX: 125.4, y: 7.71, pos: -22.0, min: -108.0, max: 35.0, dir: 1, speed: 18.5, kind: "head", far: true },
+        { name: "horizon_hw_sb_1", axis: "z", laneX: 125.4, y: 7.71, pos: 4.0, min: -108.0, max: 35.0, dir: 1, speed: 21.0, kind: "head", far: true },
+        { name: "horizon_hw_sb_2", axis: "z", laneX: 125.4, y: 7.71, pos: -48.0, min: -108.0, max: 35.0, dir: 1, speed: 17.0, kind: "head", far: true },
+        { name: "horizon_hw_sb_3", axis: "z", laneX: 125.4, y: 7.71, pos: -76.0, min: -108.0, max: 35.0, dir: 1, speed: 20.0, kind: "head", far: true },
+        { name: "horizon_hw_sb_4", axis: "z", laneX: 125.4, y: 7.71, pos: -98.0, min: -108.0, max: 35.0, dir: 1, speed: 19.0, kind: "head", far: true },
+        { name: "horizon_hw_nb_0", axis: "z", laneX: 130.4, y: 7.71, pos: -9.0, min: -108.0, max: 35.0, dir: -1, speed: 18.0, kind: "tail", far: true },
+        { name: "horizon_hw_nb_1", axis: "z", laneX: 130.4, y: 7.71, pos: 15.0, min: -108.0, max: 35.0, dir: -1, speed: 20.5, kind: "tail", far: true },
+        { name: "horizon_hw_nb_2", axis: "z", laneX: 130.4, y: 7.71, pos: -35.0, min: -108.0, max: 35.0, dir: -1, speed: 16.5, kind: "tail", far: true },
+        { name: "horizon_hw_nb_3", axis: "z", laneX: 130.4, y: 7.71, pos: -64.0, min: -108.0, max: 35.0, dir: -1, speed: 19.5, kind: "tail", far: true },
+        { name: "horizon_hw_nb_4", axis: "z", laneX: 130.4, y: 7.71, pos: -90.0, min: -108.0, max: 35.0, dir: -1, speed: 17.5, kind: "tail", far: true },
+        // Distant passing commuters on the south county road outside the perimeter fence (z = 51.8 & 55.6).
+        { name: "horizon_rd_wb_0", axis: "x", laneZ: 51.8, y: 0.0, pos: 68.0, min: -145.0, max: 145.0, dir: -1, speed: 15.0, kind: "head", far: false },
+        { name: "horizon_rd_wb_1", axis: "x", laneZ: 51.8, y: 0.0, pos: -42.0, min: -145.0, max: 145.0, dir: -1, speed: 17.0, kind: "head", far: false },
+        { name: "horizon_rd_eb_0", axis: "x", laneZ: 55.6, y: 0.0, pos: -18.0, min: -145.0, max: 145.0, dir: 1, speed: 16.0, kind: "tail", far: false },
+        { name: "horizon_rd_eb_1", axis: "x", laneZ: 55.6, y: 0.0, pos: -112.0, min: -145.0, max: 145.0, dir: 1, speed: 18.0, kind: "tail", far: false }
       ];
 
-      expressSpecs.forEach(function (sp) {
+      expressSpecs.forEach(function (sp, idx) {
         const node = new THREE.Group();
         node.name = sp.name;
-        const isHead = sp.kind === "head";
-        const coreColor = isHead ? 0xffeac4 : 0xff3b26;
-        const haloColor = isHead ? 0xffc878 : 0xd9261c;
-        const halfTrack = 0.78;
-        const isZ = sp.axis === "z";
-        // Twin lamp cores + soft atmospheric glow bloom around the pair.
-        [-halfTrack, halfTrack].forEach(function (off) {
-          addSprite(
-            node, coreTex, coreColor, isHead ? 0.96 : 0.88,
-            isHead ? 2.15 : 1.85, isHead ? 1.30 : 1.10,
-            isZ ? off : 0, 0, isZ ? 0 : off
-          );
+        const carRig = new THREE.Group();
+        carRig.name = sp.name + "_body";
+        // Local rig frame: +X is forward along travel direction, +Y is up, +/-Z is left/right track.
+        const body = new THREE.Mesh(bodyGeo, bodyPalette[idx % bodyPalette.length]);
+        body.position.set(0, 0.62, 0);
+        carRig.add(body);
+        const cab = new THREE.Mesh(cabGeo, cabMat);
+        cab.position.set(-0.22, 1.16, 0);
+        carRig.add(cab);
+        [-1.32, 1.32].forEach(function (ax) {
+          const wh = new THREE.Mesh(wheelGeo, wheelMat);
+          wh.position.set(ax, 0.24, 0);
+          carRig.add(wh);
         });
-        addSprite(node, haloTex, haloColor, isHead ? 0.36 : 0.28, isHead ? 5.6 : 4.6, isHead ? 2.4 : 1.9, 0, 0, 0);
-        if (isZ) node.position.set(sp.laneX, sp.y, sp.pos);
-        else node.position.set(sp.pos, sp.y, sp.laneZ);
+
+        // Elongated warm halogen headlight spill pool on the roadway ahead of the car + faint red taillight glow behind.
+        const hPool = new THREE.Mesh(poolGeo, sp.far ? exprPoolMat : headPoolMat);
+        hPool.position.set(2.18 + 6.75, 0.055, 0);
+        carRig.add(hPool);
+        const tPool = new THREE.Mesh(tailPoolGeo, tailPoolMat);
+        tPool.position.set(-2.18 - 1.65, 0.055, 0);
+        carRig.add(tPool);
+
+        // Twin front headlamps + twin trailing ruby-red taillights mounted at actual fender height.
+        const lampY = sp.far ? 0.84 : 0.74;
+        const halfTrack = 0.68;
+        const hCoreW = sp.far ? 1.65 : 0.88;
+        const hCoreH = sp.far ? 1.02 : 0.52;
+        const tCoreW = sp.far ? 1.45 : 0.74;
+        const tCoreH = sp.far ? 0.88 : 0.44;
+        [-halfTrack, halfTrack].forEach(function (zOff) {
+          addSprite(carRig, coreTex, 0xffeac4, sp.far ? 0.94 : 0.90, hCoreW, hCoreH, 2.24, lampY, zOff);
+          addSprite(carRig, coreTex, 0xff2f1d, sp.far ? 0.88 : 0.86, tCoreW, tCoreH, -2.24, lampY + 0.04, zOff);
+        });
+        addSprite(carRig, haloTex, 0xffc878, sp.far ? 0.30 : 0.22, sp.far ? 4.4 : 2.6, sp.far ? 1.9 : 1.1, 2.34, lampY, 0);
+        addSprite(carRig, haloTex, 0xd9261c, sp.far ? 0.26 : 0.20, sp.far ? 3.8 : 2.2, sp.far ? 1.6 : 0.95, -2.34, lampY + 0.04, 0);
+
+        // Orient local +X along the vehicle's actual travel direction.
+        if (sp.axis === "z") {
+          carRig.rotation.y = sp.dir > 0 ? -Math.PI / 2 : Math.PI / 2;
+          node.position.set(sp.laneX, sp.y, sp.pos);
+        } else {
+          carRig.rotation.y = sp.dir > 0 ? 0 : Math.PI;
+          node.position.set(sp.pos, sp.y, sp.laneZ);
+        }
+        node.add(carRig);
         hGroup.add(node);
         vehicles.push({
           node: node, name: sp.name, axis: sp.axis, kind: sp.kind,

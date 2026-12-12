@@ -415,7 +415,8 @@ def stamped_steel_images(size=256, seed=67):
 
 
 def chute_steel_images(size=512, seed=71):
-    """Brushed dark-galvanized Press 4 chute bed: roughness 0.48-0.56 with longitudinal wear and center stamping-oil track."""
+    """Brushed dark-galvanized Press 4 chute bed: roughness 0.54-0.64 with longitudinal wear, center stamping-oil track,
+    and smooth die-cavity ambient-occlusion darkening at U = 0 so the upper chute blends cleanly into the red die throat."""
     yy, xx = np.mgrid[0:size, 0:size].astype(np.float32) / size
     # Fine brushed streaks running longitudinally along U (slide axis from die to conveyor).
     long_grain = np.repeat(gw.fbm((size, 16), 96, seed, 3, periodic=True)[:, :1], size, axis=1)
@@ -423,19 +424,25 @@ def chute_steel_images(size=512, seed=71):
     spangle = gw.fbm((size, size), 22, seed + 2, 3, periodic=True)
     # Center stamping-oil slide track darkened smoothly along the middle 42% of chute width (V ~ 0.5).
     dist_c = np.abs(yy - 0.5)
-    oil_track = np.exp(-((dist_c / 0.21) ** 2.4)) * (0.72 + 0.28 * gw.fbm((size, size), 10, seed + 3, 2, periodic=True))
+    oil_track = np.exp(-((dist_c / 0.22) ** 2.4)) * (0.72 + 0.28 * gw.fbm((size, size), 10, seed + 3, 2, periodic=True))
     scratch = np.clip((long_grain - 0.52) * 2.4, 0.0, 1.0) * np.exp(-((dist_c / 0.28) ** 2.0))
-    # Dark-galvanized steel tone that never clips to #FFFFFF under highbay lighting, with dark oiled center wear.
-    base_v = 0.44 + 0.05 * (spangle - 0.5) + 0.04 * (long_grain - 0.5) + 0.02 * (fine_brush - 0.5)
-    base_v = base_v * (1.0 - 0.30 * oil_track) + 0.045 * scratch
+    # Smooth ambient-occlusion & heavy die-oil shadow gradient at U = 0 where the chute enters the shaded red die cavity.
+    u_t = np.clip(xx / 0.34, 0.0, 1.0)
+    die_ao = 0.34 + 0.66 * (u_t * u_t * (3.0 - 2.0 * u_t))
+    # Subtle side-wall contact AO along outer edges (V near 0 or 1).
+    edge_ao = 0.78 + 0.22 * np.clip(np.minimum(yy, 1.0 - yy) / 0.14, 0.0, 1.0)
+    # Oiled dark-galvanized steel tone that blends smoothly out of the red die mouth with zero harsh bright edge.
+    base_v = (0.33 + 0.045 * (spangle - 0.5) + 0.035 * (long_grain - 0.5) + 0.018 * (fine_brush - 0.5)) * die_ao * edge_ao
+    base_v = base_v * (1.0 - 0.30 * oil_track) + 0.032 * scratch * die_ao
     col = np.empty((size, size, 3), dtype=np.float32)
-    col[:, :, 0] = np.clip(base_v * (0.94 - 0.04 * oil_track), 0.14, 0.62)
-    col[:, :, 1] = np.clip(base_v * (0.96 - 0.05 * oil_track), 0.14, 0.63)
-    col[:, :, 2] = np.clip(base_v * (1.00 - 0.11 * oil_track), 0.13, 0.65)
+    col[:, :, 0] = np.clip(base_v * (0.94 - 0.04 * oil_track), 0.06, 0.48)
+    col[:, :, 1] = np.clip(base_v * (0.95 - 0.05 * oil_track), 0.06, 0.49)
+    col[:, :, 2] = np.clip(base_v * (0.98 - 0.10 * oil_track), 0.055, 0.50)
     orm = np.ones((size, size, 3), dtype=np.float32)
-    # Strictly keep roughness in [0.48, 0.56] so overhead highbays yield controlled brushed highlights, zero mirror blowout.
-    orm[:, :, 1] = np.clip(0.525 + 0.030 * (spangle - 0.5) + 0.022 * oil_track - 0.028 * scratch, 0.48, 0.56)
-    orm[:, :, 2] = np.clip(0.56 - 0.14 * oil_track + 0.08 * scratch, 0.38, 0.66)
+    orm[:, :, 0] = np.clip(die_ao * edge_ao, 0.38, 1.0)
+    # Higher matte-brushed roughness near the oiled die mouth [0.54, 0.66] eliminates bright diffuse glare edges.
+    orm[:, :, 1] = np.clip(0.58 + 0.06 * (1.0 - u_t) + 0.028 * (spangle - 0.5) + 0.025 * oil_track - 0.024 * scratch, 0.54, 0.68)
+    orm[:, :, 2] = np.clip(0.50 - 0.14 * oil_track - 0.10 * (1.0 - u_t) + 0.06 * scratch, 0.26, 0.58)
     nrm = gw.height_to_normal(long_grain * 0.00018 + fine_brush * 0.00008 + spangle * 0.00006, 1.0)
     return col, orm, nrm
 
@@ -1909,6 +1916,11 @@ def build_line(m, root):
             # End caps of side rails.
             pc.bm_quad(bm, (bx0, by0, zi0), (bx0, by0, zo0), (tx0, ty0, zo0), (tx0, ty0, zi0), mat=0)
             pc.bm_quad(bm, (bx1, by1, zo1), (bx1, by1, zi1), (tx1, ty1, zi1), (tx1, ty1, zo1), mat=0)
+        # Bolted dark oiled-steel die-throat transition collar seating the upper chute lip seamlessly into the red die bolster.
+        kit.B(bm, x0 - 0.035, x0 + 0.065, y0 - 0.026, y0 + 0.006, z - (w0 + rail_t + 0.012), z + (w0 + rail_t + 0.012), 1, bevel=0.004)
+        for s in (-1, 1):
+            kit.B(bm, x0 - 0.030, x0 + 0.060, y0 - 0.010, y0 + rail_h + 0.008,
+                  z + s * (w0 + rail_t * 0.5) - 0.016, z + s * (w0 + rail_t * 0.5) + 0.016, 1, bevel=0.003)
         # Bolted dark-steel mounting brackets anchoring chute underside cleanly to Press 4 notched sill and conveyor frame.
         for s in (-1, 1):
             # Front saddle support resting on notched Press 4 sill (y = 1.02) up to chute underside (y ~ 1.06).
@@ -1919,7 +1931,7 @@ def build_line(m, root):
         kit.B(bm, 13.45, 13.53, 0.92, 0.962, z - 0.29, z + 0.29, 1)
 
     p4c = pc.bm_obj("plant_floor_press_4_chute", press4_chute, [m["chute_steel"], m["steel"]], parent=root, smooth_angle=None)
-    kit.tint_mats(p4c, [(0.86, 0.88, 0.90), (0.34, 0.36, 0.38)])
+    kit.tint_mats(p4c, [(0.74, 0.76, 0.78), (0.24, 0.25, 0.27)])
 
     pc.marker("plant_floor_part_spawn", (CONV[0] + 0.4, 0.87, z), 90.0, parent=root, extras={"note": "brackets ride +x to the conveyor end"})
     pc.marker("plant_floor_conveyor_end", (CONV[1], 0.87, z), 90.0, parent=root)
@@ -3157,58 +3169,66 @@ def build_details(m, root):
             kit.B(bm, sx - 0.02, sx + 0.02, 0.94, 2.28, wz0, wz0 + 0.04, 2)
             kit.B(bm, sx - 0.02, sx + 0.02, 2.24, 2.28, wz0, wz0 + 0.62, 2)
         kit.B(bm, wx0 + 0.25, wx1 - 0.25, 2.18, 2.26, wz0 + 0.42, wz0 + 0.64, 3)             # shop lamp hood
-        # Complete manual hydraulic pallet jack parked in north-east shipping lane (x ~ 15.0..16.70, z ~ -42.1).
-        # Safety-orange tapered forks, tandem load rollers, bulkhead apron, cast hydraulic pump, chrome swivel column,
-        # twin steer wheels, upright safety-orange tubular drawbar handle, black triangular grip loop & release lever.
+        # Detailed manual hydraulic pallet jack parked behind QC bench (x ~ 15.0..16.70, z ~ -42.1),
+        # matching the open-silhouette mechanical craft of Roger's 4500 LB yellow jack: slender tapered orange forks,
+        # twin tandem load rollers, crisp thin vertical headboard with dark steel cap & rating plate, exposed cast-iron
+        # hydraulic pump block + cylinder + chrome piston ram, exposed twin rubber steer wheels, twin yoke arms,
+        # tubular safety-orange drawbar with chrome release rod, and ergonomic black D-loop pull handle with trigger.
         pj_x, pj_z = 16.25, -42.1
-        for dz in (-0.26, 0.26):
-            # Tapered steel fork tines with beveled entry ramps, steel tandem roller bogie brackets, and polyurethane load rollers.
-            kit.B(bm, pj_x - 1.18, pj_x - 0.04, 0.036, 0.094, pj_z + dz - 0.082, pj_z + dz + 0.082, 1, bevel=0.007)
-            kit.B(bm, pj_x - 1.24, pj_x - 1.16, 0.024, 0.068, pj_z + dz - 0.072, pj_z + dz + 0.072, 1, bevel=0.005)
-            # Twin tandem polyurethane load rollers + dark steel bogie yoke under each fork tip.
-            kit.B(bm, pj_x - 1.13, pj_x - 0.87, 0.026, 0.056, pj_z + dz - 0.068, pj_z + dz + 0.068, 2)
-            for rx_off in (-1.08, -0.94):
-                kit.C(bm, (pj_x + rx_off, 0.038, pj_z + dz - 0.058), (pj_x + rx_off, 0.038, pj_z + dz + 0.058), 0.038, 4, segs=12)
-                kit.C(bm, (pj_x + rx_off, 0.038, pj_z + dz - 0.066), (pj_x + rx_off, 0.038, pj_z + dz + 0.066), 0.012, 3, segs=8)
-            # Welded fork-heel gusset plates tying forks cleanly into the vertical head bulkhead.
-            kit.B(bm, pj_x - 0.14, pj_x + 0.02, 0.090, 0.34, pj_z + dz - 0.075, pj_z + dz + 0.075, 1, bevel=0.006)
-        # Vertical safety-orange steel load backrest / bulkhead apron + dark capacity placard + twin lower chassis cheeks.
-        kit.B(bm, pj_x - 0.06, pj_x + 0.14, 0.08, 0.52, pj_z - 0.34, pj_z + 0.34, 1, bevel=0.010)
-        kit.B(bm, pj_x - 0.064, pj_x - 0.056, 0.34, 0.47, pj_z - 0.19, pj_z + 0.19, 4)  # black rating decal plate
-        kit.B(bm, pj_x + 0.08, pj_x + 0.28, 0.09, 0.24, pj_z - 0.22, pj_z + 0.22, 1, bevel=0.008)
-        # Cast-iron hydraulic pump housing + chrome piston ram + steering swivel column + foot lowering pedal.
-        kit.C(bm, (pj_x + 0.17, 0.14, pj_z), (pj_x + 0.17, 0.44, pj_z), 0.074, 2, segs=16)
-        kit.B(bm, pj_x + 0.10, pj_x + 0.27, 0.14, 0.34, pj_z - 0.09, pj_z + 0.09, 2, bevel=0.008)
-        kit.C(bm, (pj_x + 0.17, 0.44, pj_z), (pj_x + 0.17, 0.59, pj_z), 0.034, 3, segs=12)   # chrome hydraulic piston ram
-        kit.C(bm, (pj_x + 0.17, 0.56, pj_z), (pj_x + 0.17, 0.62, pj_z), 0.048, 2, segs=14)   # top swivel collar cap
-        kit.B(bm, pj_x + 0.24, pj_x + 0.34, 0.14, 0.17, pj_z + 0.06, pj_z + 0.13, 3)         # foot lowering pedal
-        # Twin heavy rubber steer wheels on steel axle under the steering swivel column.
-        kit.C(bm, (pj_x + 0.17, 0.092, pj_z - 0.16), (pj_x + 0.17, 0.092, pj_z + 0.16), 0.018, 3, segs=10)
-        for dz in (-0.115, 0.115):
-            kit.C(bm, (pj_x + 0.17, 0.092, pj_z + dz - 0.032), (pj_x + 0.17, 0.092, pj_z + dz + 0.032), 0.092, 4, segs=16)
-            kit.C(bm, (pj_x + 0.17, 0.092, pj_z + dz - 0.035), (pj_x + 0.17, 0.092, pj_z + dz + 0.035), 0.044, 3, segs=12)
-        # Pivot yoke + bold upright safety-orange steel drawbar handle (~12 deg park angle so it reads unmistakably from all views!).
-        hx0, hy0 = pj_x + 0.21, 0.38
-        hx1, hy1 = pj_x + 0.38, 1.16
-        kit.B(bm, hx0 - 0.035, hx0 + 0.035, hy0 - 0.05, hy0 + 0.06, pj_z - 0.065, pj_z + 0.065, 2, bevel=0.005)
-        kit.C(bm, (hx0, hy0, pj_z), (hx1, hy1, pj_z), 0.026, 1, segs=12)                     # bold safety-orange drawbar shaft
-        kit.C(bm, (hx0 - 0.025, hy0 + 0.04, pj_z), (hx1 - 0.024, hy1 - 0.04, pj_z), 0.008, 3, segs=8)  # chrome release push-rod
-        # Dark rubberized triangular ergonomic grip loop + bright safety-orange squeeze release lever inside loop.
-        kit.C(bm, (hx1, hy1, pj_z - 0.13), (hx1, hy1, pj_z + 0.13), 0.018, 4, segs=10)
-        kit.C(bm, (hx1, hy1, pj_z - 0.13), (hx1 + 0.045, hy1 + 0.135, pj_z - 0.105), 0.017, 4, segs=10)
-        kit.C(bm, (hx1, hy1, pj_z + 0.13), (hx1 + 0.045, hy1 + 0.135, pj_z + 0.105), 0.017, 4, segs=10)
-        kit.C(bm, (hx1 + 0.045, hy1 + 0.135, pj_z - 0.105), (hx1 + 0.045, hy1 + 0.135, pj_z + 0.105), 0.020, 4, segs=10)
-        # Bright safety-orange finger-trigger release lever tucked cleanly inside the triangular grip loop.
-        kit.C(bm, (hx1 + 0.024, hy1 + 0.072, pj_z - 0.088), (hx1 + 0.024, hy1 + 0.072, pj_z + 0.088), 0.014, 1, segs=10)
-        kit.B(bm, hx1 + 0.005, hx1 + 0.025, hy1 + 0.02, hy1 + 0.072, pj_z - 0.016, pj_z + 0.016, 1)
+        for dz in (-0.21, 0.21):
+            # Slender tapered safety-orange steel fork tines + beveled pallet-entry ramps.
+            kit.B(bm, pj_x - 1.18, pj_x - 0.03, 0.032, 0.086, pj_z + dz - 0.078, pj_z + dz + 0.078, 1, bevel=0.006)
+            kit.B(bm, pj_x - 1.25, pj_x - 1.17, 0.022, 0.062, pj_z + dz - 0.070, pj_z + dz + 0.070, 1, bevel=0.004)
+            # Exposed twin tandem polyurethane load rollers + dark steel bogie yoke & axle pins under each fork tip.
+            kit.B(bm, pj_x - 1.12, pj_x - 0.86, 0.026, 0.052, pj_z + dz - 0.054, pj_z + dz + 0.054, 2)
+            for rx_off in (-1.07, -0.92):
+                kit.C(bm, (pj_x + rx_off, 0.034, pj_z + dz - 0.044), (pj_x + rx_off, 0.034, pj_z + dz + 0.044), 0.034, 4, segs=14)
+                kit.C(bm, (pj_x + rx_off, 0.034, pj_z + dz - 0.054), (pj_x + rx_off, 0.034, pj_z + dz + 0.054), 0.012, 3, segs=8)
+            # Crisp thin triangular fork-heel steel gusset plates tying forks cleanly into the vertical headboard.
+            kit.B(bm, pj_x - 0.14, pj_x - 0.02, 0.084, 0.24, pj_z + dz - 0.014, pj_z + dz + 0.014, 1, bevel=0.003)
+        # Crisp thin vertical safety-orange steel headboard (0.052 m thick, not a bulky block!) + dark top cap & capacity placard.
+        kit.B(bm, pj_x - 0.032, pj_x + 0.022, 0.055, 0.455, pj_z - 0.29, pj_z + 0.29, 1, bevel=0.006)
+        kit.B(bm, pj_x - 0.036, pj_x + 0.026, 0.455, 0.502, pj_z - 0.295, pj_z + 0.295, 2, bevel=0.004)  # dark steel top rail
+        kit.B(bm, pj_x - 0.038, pj_x - 0.031, 0.28, 0.40, pj_z - 0.16, pj_z + 0.16, 4)                 # front capacity placard
+        kit.B(bm, pj_x + 0.021, pj_x + 0.027, 0.28, 0.40, pj_z - 0.14, pj_z + 0.14, 4)                 # rear capacity placard
+        # Lower twin dark-steel bellcrank linkage struts tying headboard cleanly to the exposed hydraulic pump saddle.
+        for dz in (-0.16, 0.16):
+            kit.B(bm, pj_x + 0.015, pj_x + 0.12, 0.095, 0.165, pj_z + dz - 0.022, pj_z + dz + 0.022, 2)
+        # Completely EXPOSED cast-iron dark-steel hydraulic pump block + stepped hydraulic cylinder + chrome piston ram!
+        kit.B(bm, pj_x + 0.085, pj_x + 0.255, 0.115, 0.305, pj_z - 0.095, pj_z + 0.095, 2, bevel=0.008)
+        kit.C(bm, (pj_x + 0.155, 0.24, pj_z), (pj_x + 0.155, 0.445, pj_z), 0.048, 5, segs=18)          # red hydraulic cylinder
+        kit.C(bm, (pj_x + 0.155, 0.445, pj_z), (pj_x + 0.155, 0.565, pj_z), 0.023, 3, segs=14)         # chrome hydraulic piston ram
+        kit.C(bm, (pj_x + 0.155, 0.545, pj_z), (pj_x + 0.155, 0.585, pj_z), 0.036, 2, segs=14)         # upper swivel thrust cap
+        kit.B(bm, pj_x + 0.24, pj_x + 0.33, 0.125, 0.152, pj_z + 0.045, pj_z + 0.105, 3)               # chrome foot release pedal
+        # Completely EXPOSED twin heavy black rubber steer wheels on steel axle seated flush on the concrete floor (y = 0.0).
+        kit.C(bm, (pj_x + 0.175, 0.088, pj_z - 0.155), (pj_x + 0.175, 0.088, pj_z + 0.155), 0.018, 3, segs=12)
+        for dz in (-0.112, 0.112):
+            kit.C(bm, (pj_x + 0.175, 0.088, pj_z + dz - 0.028), (pj_x + 0.175, 0.088, pj_z + dz + 0.028), 0.088, 4, segs=20)
+            kit.C(bm, (pj_x + 0.175, 0.088, pj_z + dz - 0.032), (pj_x + 0.175, 0.088, pj_z + dz + 0.032), 0.038, 3, segs=14)
+        # Open A-frame twin lower yoke arms meeting the angled safety-orange tubular drawbar shaft + chrome release rod.
+        hx0, hy0 = pj_x + 0.225, 0.31
+        hx_mid, hy_mid = pj_x + 0.265, 0.50
+        hx1, hy1 = pj_x + 0.385, 1.12
+        kit.C(bm, (hx0, hy0, pj_z - 0.075), (hx0, hy0, pj_z + 0.075), 0.016, 3, segs=10)               # pivot pin
+        for dz in (-0.062, 0.062):
+            kit.C(bm, (hx0, hy0, pj_z + dz), (hx_mid, hy_mid, pj_z), 0.015, 2, segs=10)                # twin dark yoke arms
+        kit.C(bm, (hx_mid, hy_mid, pj_z), (hx1, hy1, pj_z), 0.021, 1, segs=12)                         # safety-orange drawbar shaft
+        kit.C(bm, (hx_mid - 0.024, hy_mid + 0.02, pj_z), (hx1 - 0.022, hy1 - 0.03, pj_z), 0.007, 3, segs=8)  # chrome control rod
+        # Ergonomic black rubberized D-loop / triangular grip handle + crimson-red finger-squeeze release trigger inside loop.
+        kit.C(bm, (hx1, hy1, pj_z - 0.04), (hx1 + 0.030, hy1 + 0.135, pj_z - 0.132), 0.015, 4, segs=10)
+        kit.C(bm, (hx1, hy1, pj_z + 0.04), (hx1 + 0.030, hy1 + 0.135, pj_z + 0.132), 0.015, 4, segs=10)
+        kit.C(bm, (hx1 + 0.030, hy1 + 0.135, pj_z - 0.132), (hx1 + 0.030, hy1 + 0.135, pj_z + 0.132), 0.018, 4, segs=12)
+        kit.C(bm, (hx1 + 0.018, hy1 + 0.082, pj_z - 0.082), (hx1 + 0.018, hy1 + 0.082, pj_z + 0.082), 0.012, 5, segs=10)
+        kit.B(bm, hx1 + 0.004, hx1 + 0.020, hy1 + 0.02, hy1 + 0.082, pj_z - 0.014, pj_z + 0.014, 5)
 
-    by = pc.bm_obj("plant_floor_bay_gear", bay, [m["paint"], m["paint"], m["paint"], m["steel"], m["plastic"]], parent=root, smooth_angle=35)
+    by = pc.bm_obj("plant_floor_bay_gear", bay, [m["paint"], m["paint"], m["paint"], m["steel"], m["plastic"], m["paint"]], parent=root, smooth_angle=35)
     kit.tint_mats(by, [
         pc.hexc("#967449"),   # 0 pallet wood / butcher-block bench top
         pc.hexc("#e06818"),   # 1 safety orange pallet jack / drawer bank
-        pc.hexc("#3e484d"),   # 2 heavy bench steel & vise
-        (0.68, 0.70, 0.72),   # 3 bright steel shafts / handles / lamp hood
-        (0.08, 0.08, 0.09),   # 4 dark rubber wheels / hydraulic pump / handle shaft
+        pc.hexc("#262b30"),   # 2 heavy bench steel, vise & cast-iron hydraulic pump block
+        (0.76, 0.78, 0.80),   # 3 bright steel shafts, chrome hydraulic piston & wheel hubs
+        (0.08, 0.08, 0.09),   # 4 dark rubber wheels, load rollers & ergonomic D-loop handle
+        pc.hexc("#b8261c"),   # 5 red hydraulic cylinder barrel & squeeze release trigger
     ])
 
     # The office: October's wall calendar and clock on the north wall, printed paper stack and mug on the desk, clipboard.
