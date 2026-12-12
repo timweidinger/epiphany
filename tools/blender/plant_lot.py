@@ -416,7 +416,7 @@ def build_materials():
                                 vertex_color=True, alpha=True)
     # Oil drip stains under engines: a 2 x 2 atlas.
     m["oil"] = gw.pbr_material("pl_oil_stain", color=gw.np_image("pl_oil_color", oil_atlas(512)), roughness=0.3, alpha=True)
-    m["puddle"] = gw.pbr_material("pl_puddle", color=gw.np_image("pl_puddle_color", puddle_image(256)), roughness=0.08, alpha=True)
+    m["puddle"] = gw.pbr_material("pl_puddle", color=gw.np_image("pl_puddle_color", puddle_image(256)), roughness=0.36, alpha=True)
     m["chainlink"] = gw.pbr_material("pl_chainlink_cutout", color=gw.np_image("pl_chainlink_color", chainlink_image(256)),
                                      roughness=0.45, metallic=1.0, alpha=True, double_sided=True)
     # Matte Michigan grass: clamp ORM roughness to 0.94..0.98 and cut specular IOR level so lamps never create plastic glare.
@@ -490,17 +490,17 @@ def build_materials():
 
 
 def puddle_image(size=256):
-    """Soft radially feathered wet-asphalt damp sheen around catch basins (never a hard-edged black oval)."""
+    """Soft radially feathered damp-asphalt moisture ring around catch basins (never a harsh spotlight blob)."""
     yy, xx = np.mgrid[0:size, 0:size].astype(np.float32) / size - 0.5
     r = np.hypot(xx, yy) * 2.0
     n = gw.fbm((size, size), 5, 137, 3)
-    feathered = np.clip((0.76 - r + 0.14 * (n - 0.5)) / 0.42, 0.0, 1.0)
+    feathered = np.clip((0.82 - r + 0.16 * (n - 0.5)) / 0.58, 0.0, 1.0)
     feathered = feathered * feathered * (3.0 - 2.0 * feathered)
     out = np.zeros((size, size, 4), dtype=np.float32)
-    out[:, :, 0] = 0.030
-    out[:, :, 1] = 0.032
-    out[:, :, 2] = 0.036
-    out[:, :, 3] = feathered * 0.36
+    out[:, :, 0] = 0.024
+    out[:, :, 1] = 0.026
+    out[:, :, 2] = 0.030
+    out[:, :, 3] = feathered * 0.22
     return out
 
 
@@ -2926,6 +2926,12 @@ def build_building_mass(m, root):
             # Bracing flange collar + conical rain cap on standoffs
             gw.bm_cyl(bm, (x, HIGH_H + h * 0.55, z), (x, HIGH_H + h * 0.55 + 0.14, z), r + 0.08, segs=14)
             gw.bm_lathe(bm, (x, HIGH_H + h + 0.28, z), (0, 1, 0), [(r * 1.48, 0.0), (0.0, 0.42)], segs=14)
+        # Front-bay galvanized rooftop steam/exhaust vent stacks visible above the Halvorsen facade in pre-dawn lot views.
+        for (vx, vz, vr, vh) in ((-14.0, -3.5, 0.24, 1.75), (3.0, -3.2, 0.28, 2.05), (18.0, -4.0, 0.24, 1.70)):
+            gw.bm_box(bm, (vx, EAVE + 0.16, vz), (vr * 3.2, 0.32, vr * 3.2), uv_scale=1.0)
+            gw.bm_cyl(bm, (vx, EAVE + 0.30, vz), (vx, EAVE + vh, vz), vr, segs=14)
+            gw.bm_cyl(bm, (vx, EAVE + vh * 0.62, vz), (vx, EAVE + vh * 0.62 + 0.10, vz), vr + 0.06, segs=14)
+            gw.bm_lathe(bm, (vx, EAVE + vh + 0.18, vz), (0, 1, 0), [(vr * 1.55, 0.0), (0.0, 0.28)], segs=14)
         # Cyclone dust-collector hopper silhouette on the west side of the high bay
         cx, cz = -42.0, -30.0
         gw.bm_lathe(bm, (cx, HIGH_H, cz), (0, 1, 0),

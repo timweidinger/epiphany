@@ -938,7 +938,8 @@ def allhands_flyer_image():
     """Crisp 512 x 640 printed ALL-HANDS MEETING flyer (Break room) baked onto plant_entrance_flyer (0..1 UVs)."""
     W, H = 512, 640
     n = gw.fbm((H, W), 36, 512, 3)
-    img = np.clip(_srgb("#f2eee2") * (0.96 + 0.05 * n[:, :, None]), 0.0, 1.0)
+    # Warm matte office-stock cream paper (never clips to blown-out #FFFFFF under bright break-room troffers).
+    img = np.clip(_srgb("#dcd6c6") * (0.95 + 0.05 * n[:, :, None]), 0.0, 1.0)
     gc = glyphs()
     ink = _srgb("#191a1d")
     ink_red = _srgb("#a32018")
@@ -998,28 +999,34 @@ def clock_face_image(size=512):
 
 
 def locker_mirror_images(size=512, seed=1149):
-    """Reflective stainless-steel locker-room mirror (metalness ~0.90, roughness ~0.14) with subtle lower water spots."""
+    """Crisp reflective silvered-glass locker-room mirror (metalness ~0.98, roughness ~0.025) with subtle lower-edge specks."""
     yy, xx = np.mgrid[0:size, 0:size].astype(np.float32) / size
     rng = np.random.default_rng(seed)
-    grain = gw.fbm((size, size), 18, seed, 2, periodic=True)
-    # Subtle dried mineral water-spot rings clustered along the bottom third above the wash basins.
+    grain = gw.fbm((size, size), 12, seed, 2, periodic=True)
+    # Delicate dried mineral water-spot specks strictly near the bottom 15% above the porcelain basins.
     spots = np.zeros((size, size), dtype=np.float32)
-    for _ in range(38):
-        sx = float(rng.uniform(0.06, 0.94))
-        sy = float(rng.uniform(0.03, 0.36))
-        sr = float(rng.uniform(0.005, 0.017))
+    for _ in range(22):
+        sx = float(rng.uniform(0.08, 0.92))
+        sy = float(rng.uniform(0.02, 0.16))
+        sr = float(rng.uniform(0.004, 0.011))
         d = np.hypot(xx - sx, yy - sy) / sr
-        ring = np.exp(-((d - 0.85) / 0.28) ** 2) * 0.72 + np.exp(-((d / 0.75) ** 2)) * 0.25
-        spots = np.maximum(spots, ring * float(rng.uniform(0.45, 1.0)))
-    # Polished bright stainless sheen with faint mineral water-spot haze near the bottom edge.
-    v = 0.84 + 0.03 * (grain - 0.5) - 0.06 * spots
-    col = np.stack([v * 0.96, v * 0.99, v * 1.01], axis=-1).astype(np.float32)
+        ring = np.exp(-((d - 0.85) / 0.28) ** 2) * 0.55 + np.exp(-((d / 0.75) ** 2)) * 0.18
+        spots = np.maximum(spots, ring * float(rng.uniform(0.35, 0.80)))
+    # Crisp optical silvered glass tint: subtle diagonal room/troffer reflection band + cool silver-green glass backing
+    # so the mirror reads as bright reflective silvered glass even under low-intensity interior IBL.
+    edge = np.minimum(np.minimum(xx, 1.0 - xx), np.minimum(yy, 1.0 - yy))
+    bevel_vig = 0.86 + 0.14 * np.clip(edge / 0.035, 0.0, 1.0)
+    # Soft reflected ceiling/fluorescent band across upper half + subtle locker-room room tone across lower half.
+    ceil_refl = 0.78 + 0.22 * np.clip((yy - 0.42) / 0.48, 0.0, 1.0)
+    glint = 0.14 * np.exp(-(((xx - 0.34) * 0.8 + (yy - 0.72) * 0.6) / 0.16) ** 2) + 0.10 * np.exp(-(((xx - 0.74) * 0.8 + (yy - 0.66) * 0.6) / 0.14) ** 2)
+    v = np.clip((ceil_refl + glint + 0.012 * (grain - 0.5) - 0.06 * spots) * bevel_vig, 0.45, 0.98)
+    col = np.stack([v * 0.86, v * 0.92, v * 0.95], axis=-1).astype(np.float32)
     orm = np.ones((size, size, 3), dtype=np.float32)
-    # Exact base roughness 0.14 on clean mirror field, rising slightly to 0.28 on dried water spots.
-    orm[:, :, 1] = np.clip(0.14 + 0.015 * (grain - 0.5) + 0.16 * spots, 0.12, 0.34)
-    # Exact metalness 0.90 across polished stainless field, dipping slightly on mineral water deposits.
-    orm[:, :, 2] = np.clip(0.90 - 0.16 * spots, 0.70, 0.92)
-    nrm = gw.height_to_normal(grain * 0.000015 + spots * 0.00006, 1.0)
+    # Optical silvered mirror glass: crisp low roughness 0.035 across clean field, rising gently on lower water specks.
+    orm[:, :, 1] = np.clip(0.035 + 0.005 * (grain - 0.5) + 0.16 * spots, 0.030, 0.24)
+    # Balanced high-reflectance silvered glass metalness 0.72 so it catches sharp room highlights without crushing dark under 0.15 IBL.
+    orm[:, :, 2] = np.clip(0.72 - 0.18 * spots, 0.50, 0.74)
+    nrm = gw.height_to_normal(grain * 0.000003 + spots * 0.000025, 1.0)
     return np.clip(col, 0.0, 1.0), orm, nrm
 
 
@@ -1246,10 +1253,14 @@ def build_materials():
     m["notices"] = gw.pbr_material("pi_bulletin_notices", color=gw.np_image("pi_bulletin_notices_color", bulletin_atlas_image()),
                                    roughness=0.88, metallic=0.0, vertex_color=False, double_sided=True)
     m["allhands_flyer"] = gw.pbr_material("pi_allhands_flyer", color=gw.np_image("pi_allhands_flyer_color", allhands_flyer_image()),
-                                          roughness=0.86, metallic=0.0, vertex_color=False, double_sided=True)
+                                          roughness=0.92, metallic=0.0, vertex_color=False, double_sided=True)
+    # Muted matte break-room corkboard flyer materials (prevents troffer-lit white paper blowout behind Glen).
+    m["allhands_flyer_brk"] = gw.pbr_material("pi_allhands_flyer_brk",
+                                              color=gw.np_image("pi_allhands_flyer_brk_color", allhands_flyer_image() * 0.74),
+                                              roughness=0.95, metallic=0.0, vertex_color=False, double_sided=True)
     m["paint"] = gw.worn_paint_material("pi_paint", (0.93, 0.93, 0.93), size=1024, seed=9, dirt=0.25, roughness=0.45, vertex_color=True)
     m["steel"] = gw.pbr_material("pi_steel", base=(0.8, 0.8, 0.8), roughness=0.32, metallic=1.0, vertex_color=True)
-    m["brass"] = gw.pbr_material("pi_brass", base=pc.hexc("#c8a048"), roughness=0.26, metallic=0.92, vertex_color=False)
+    m["brass"] = gw.pbr_material("pi_brass", base=pc.hexc("#c8a048"), roughness=0.30, metallic=0.84, vertex_color=False)
     m["ext_red"] = gw.pbr_material("pi_ext_red", base=pc.hexc("#b61c16"), roughness=0.25, metallic=0.08, coat=0.45, vertex_color=False)
     m["rubber_black"] = gw.pbr_material("pi_rubber_black", base=pc.hexc("#1b1c1e"), roughness=0.82, metallic=0.0, vertex_color=False)
     m["ext_label"] = gw.pbr_material("pi_ext_label", color=load_label_art("extinguisher_label", "pi_ext_label_color"),
@@ -1324,7 +1335,10 @@ def build_materials():
                                     orm=gw.np_image("pi_oak_wood_orm", orm[::2, ::2], "Non-Color"),
                                     vertex_color=True, normal_strength=0.55)
     prop_img = gw.np_image("pi_prop_atlas_color", prop_atlas_image())
-    m["prop_atlas"] = gw.pbr_material("pi_prop_atlas", color=prop_img, roughness=0.72, metallic=0.0, vertex_color=False, double_sided=True)
+    m["prop_atlas"] = gw.pbr_material("pi_prop_atlas", color=prop_img, roughness=0.78, metallic=0.0, vertex_color=False, double_sided=True)
+    m["prop_atlas_brk"] = gw.pbr_material("pi_prop_atlas_brk",
+                                          color=gw.np_image("pi_prop_atlas_brk_color", prop_atlas_image() * 0.72),
+                                          roughness=0.95, metallic=0.0, vertex_color=False, double_sided=True)
     m["prop_atlas_gloss"] = gw.pbr_material("pi_prop_atlas_gloss", color=prop_img, roughness=0.26, metallic=0.04, coat=0.45,
                                             vertex_color=False, double_sided=True)
     m["fountain_splash"] = gw.pbr_material("pi_fountain_splash", color=prop_img, roughness=0.34, metallic=0.72, vertex_color=False)
@@ -3372,7 +3386,7 @@ def build_break_room(m, root):
         f_ah.material_index = 3
 
     pc.bm_obj("plant_brk_west_board", west_board,
-              [m["cork"], m["thermos_steel"], m["prop_atlas_gloss"], m["allhands_flyer"]],
+              [m["cork"], m["thermos_steel"], m["prop_atlas_brk"], m["allhands_flyer_brk"]],
               parent=root, smooth_angle=None)
 
     # Dress bare Break Room cinderblock walls: framed MICHIGAN OSHA LABOR LAW poster (west wall left of board),
@@ -3669,19 +3683,24 @@ def locker_work_shirt(bm, x, zw, y_top):
             except ValueError:
                 pass
 
-    # 2. Slim flat-draped navy cotton coverall torso (depth only 3.2-4.2 cm, natural vertical gravity pleats).
+    # 2. Slim flat-draped navy cotton coverall torso with natural asymmetric hanging cloth folds & gravity pleats.
     def torso_pt(a, d, hw, zf, zb, fold_amp):
         ca, sa = math.cos(a), math.sin(a)
         front_w = max(0.0, sa)
         back_w = max(0.0, -sa)
+        # Asymmetric diagonal gravity pull + multi-harmonic vertical cloth folds so coveralls never look stiff/boxy.
+        diag_wave = 0.0055 * math.sin(a * 2.0 + d * 8.5 + 0.6) * front_w * min(1.0, d / 0.16)
         pleat = fold_amp * (
-            0.55 * math.sin(4.0 * a + 0.4) + 0.30 * math.cos(6.0 * a - 0.7) + 0.15 * math.sin(8.0 * a + 0.2)
-        ) * (0.18 + 0.82 * front_w)
-        xx = x + ca * (hw + pleat * 0.28)
+            0.52 * math.sin(4.0 * a + 0.55 + d * 1.8)
+            + 0.30 * math.cos(6.0 * a - 0.85 - d * 1.4)
+            + 0.18 * math.sin(9.0 * a + 0.25)
+        ) * (0.16 + 0.84 * front_w) + diag_wave
+        sway_x = 0.0045 * math.sin(d * 6.5)  # subtle natural hang sway
+        xx = x + sway_x + ca * (hw + pleat * 0.32)
         z_mid = zw + 0.5 * (zf + zb)
         z_half = 0.5 * (zf - zb)
-        shape_z = sa * z_half * (1.0 - 0.28 * ca * ca) if sa >= 0 else sa * z_half * 0.55
-        zz = max(z_mid + shape_z + pleat * (0.85 * front_w - 0.15 * back_w), zw + 0.006)
+        shape_z = sa * z_half * (1.0 - 0.26 * ca * ca) if sa >= 0 else sa * z_half * 0.55
+        zz = max(z_mid + shape_z + pleat * (0.95 * front_w - 0.15 * back_w), zw + 0.006)
         v_dip = 0.0
         if d < 0.072 and front_w > 0.35:
             neck_w = math.exp(-((ca / 0.30) ** 2))
@@ -3691,13 +3710,13 @@ def locker_work_shirt(bm, x, zw, y_top):
     prof = [
         # (d, hw, zf, zb, fold_amp) - richer vertical gravity drape folds so hanging coveralls read as natural heavy twill.
         (0.002, 0.036, 0.036, 0.014, 0.000),   # collar neckband around hanger neck
-        (0.020, 0.078, 0.043, 0.013, 0.0025),  # sloped hanger shoulder line
-        (0.044, 0.112, 0.047, 0.012, 0.0055),  # outer wire-hanger shoulder points
-        (0.115, 0.106, 0.052, 0.012, 0.0105),  # upper chest drape pleats
-        (0.215, 0.102, 0.054, 0.012, 0.0135),  # chest / pocket level folds
-        (0.325, 0.097, 0.051, 0.012, 0.0145),  # mid torso hanging gathers
-        (0.435, 0.091, 0.047, 0.013, 0.0110),  # cinched coverall waist seam
-        (0.490, 0.098, 0.051, 0.013, 0.0130),  # upper hip / crotch transition
+        (0.020, 0.078, 0.044, 0.013, 0.0035),  # sloped hanger shoulder line
+        (0.044, 0.112, 0.050, 0.012, 0.0075),  # outer wire-hanger shoulder points
+        (0.115, 0.106, 0.056, 0.012, 0.0145),  # upper chest drape pleats
+        (0.215, 0.102, 0.058, 0.012, 0.0185),  # chest / pocket level folds
+        (0.325, 0.097, 0.055, 0.012, 0.0195),  # mid torso hanging gathers
+        (0.435, 0.090, 0.049, 0.013, 0.0135),  # cinched coverall waist seam
+        (0.490, 0.098, 0.054, 0.013, 0.0165),  # upper hip / crotch transition
     ]
     rings = []
     for (d, hw, zf, zb, fold_amp) in prof:
@@ -3773,12 +3792,12 @@ def locker_work_shirt(bm, x, zw, y_top):
     # 5. Bifurcated creased navy trouser legs hanging naturally below the waist seam (cleanly above Roger's boots).
     n_lg = 16
     leg_prof = [
-        (0.475, 0.049, 0.032, 0.044, 0.019, 0.0055),
-        (0.580, 0.052, 0.033, 0.042, 0.018, 0.0085),
-        (0.710, 0.054, 0.033, 0.039, 0.017, 0.0105),
-        (0.840, 0.055, 0.032, 0.037, 0.016, 0.0115),
-        (0.920, 0.055, 0.032, 0.036, 0.016, 0.0095),
-        (0.905, 0.055, 0.032, 0.026, 0.010, 0.0040),
+        (0.475, 0.049, 0.034, 0.044, 0.020, 0.0080),
+        (0.580, 0.052, 0.035, 0.042, 0.019, 0.0120),
+        (0.710, 0.054, 0.035, 0.039, 0.018, 0.0145),
+        (0.840, 0.055, 0.034, 0.037, 0.017, 0.0155),
+        (0.915, 0.055, 0.034, 0.036, 0.017, 0.0125),
+        (0.900, 0.055, 0.034, 0.026, 0.010, 0.0050),
     ]
     for sgn in (-1.0, 1.0):
         l_rings = []
@@ -3787,11 +3806,12 @@ def locker_work_shirt(bm, x, zw, y_top):
             for k in range(n_lg):
                 a = 2.0 * math.pi * k / n_lg
                 ca, sa = math.cos(a), math.sin(a)
-                # Natural vertical trouser drape folds + center crease down each hanging leg.
-                crease = 0.0055 * max(0.0, sa) ** 3 + famp * (0.65 * math.sin(3.0 * a + sgn * 0.5) + 0.35 * math.cos(5.0 * a - 0.4))
-                lx = x + sgn * xo + ca * rx_l + sgn * 0.004 * math.sin(do * 9.0)
+                # Natural vertical trouser drape folds + center crease + subtle knee fold wave down each hanging leg.
+                knee_wave = 0.004 * math.sin((do - 0.50) * 14.0 + sgn * 0.7) * max(0.0, sa)
+                crease = 0.0070 * max(0.0, sa) ** 3 + famp * (0.62 * math.sin(3.0 * a + sgn * 0.65) + 0.38 * math.cos(5.0 * a - 0.5)) + knee_wave
+                lx = x + sgn * xo + ca * rx_l + sgn * 0.006 * math.sin(do * 8.5 + (0.4 if sgn > 0 else 0.0))
                 lz = max(zw + zc_l + sa * rz_l + crease, zw + 0.008)
-                lr.append(bm.verts.new(gw.g2b(lx, y_top - do, lz)))
+                lr.append(bm.verts.new(gw.g2b(lx, y_top - do - (0.008 if sgn > 0 else 0.0) * (do / 0.9), lz)))
             l_rings.append(lr)
         add_uv_loft(l_rings, mat_i=0, cap_bot=True, wrap=True)
 
@@ -4080,13 +4100,40 @@ def build_locker_room(m, root):
     rzf, rf = next((zf, f) for name, zf, f in LOCKER_BANKS if name == rbank)
     assert rf > 0, "Roger's locker faces +z (his clothes hang against the compartment's back)"
 
+    # Three neighboring lockers slightly ajar with personal items peeking out (adds lived-in industrial realism without crowding the aisle).
+    AJAR_SPECS = [
+        ("i2s", 4, -20.0, "hardhat_flannel"),
+        ("i2s", 11, -24.0, "duffel_vest"),
+        ("r1", 5, 18.0, "lunchbox_jacket"),
+    ]
+    ajar_keys = {(bn, bk) for (bn, bk, _, _) in AJAR_SPECS}
+    open_keys = ajar_keys | {(rbank, rk)}
+
     def bodies(bm):
         for name, zf, f in LOCKER_BANKS:
             zb = zf - f * LK_D
             zc = (zf + zb) / 2 - f * 0.006
-            spans = [(ROW_X0, rx - LK_W / 2), (rx + LK_W / 2, xe)] if name == rbank else [(ROW_X0, xe)]
+            # Split the solid body around Roger's locker AND any slightly ajar neighboring lockers so their interiors are truly open!
+            open_ks = sorted(bk for (bn, bk) in open_keys if bn == name)
+            spans = []
+            cur_a = ROW_X0
+            for bk in open_ks:
+                cx_k = locker_x(bk)
+                if cx_k - LK_W / 2 > cur_a + 1e-4:
+                    spans.append((cur_a, cx_k - LK_W / 2))
+                cur_a = cx_k + LK_W / 2
+            if xe > cur_a + 1e-4:
+                spans.append((cur_a, xe))
             for (a, b) in spans:
                 gw.bm_box(bm, ((a + b) / 2, LK_BASE + LK_H / 2, zc), (b - a, LK_H, LK_D - 0.012), uv_scale=1.0)
+            # Build recessed open interior compartments (back, sides, floor, top, shelf) for each open/ajar locker in this bank.
+            for bk in open_ks:
+                cx_k = locker_x(bk)
+                gw.bm_box(bm, (cx_k, LK_BASE + LK_H / 2, zb + f * 0.01), (LK_W, LK_H, 0.02), uv_scale=1.0)
+                for s_ in (-1, 1):
+                    gw.bm_box(bm, (cx_k + s_ * (LK_W / 2 - 0.008), LK_BASE + LK_H / 2, (zf + zb) / 2), (0.016, LK_H, LK_D - 0.012), uv_scale=1.0)
+                for y in (LK_BASE + 0.008, LK_BASE + LK_H - 0.008, SHELF_Y - 0.008):
+                    gw.bm_box(bm, (cx_k, y, (zf + zb) / 2 - f * 0.006), (LK_W - 0.03, 0.016, LK_D - 0.024), uv_scale=1.0)
             # Sloped top: up from the front edge to the back (a ridge over the islands' shared back).
             yb0, yb1 = LK_BASE + LK_H, LK_BASE + LK_H + 0.2
             facing_poly(bm, [(ROW_X0, yb0, zf - f * 0.006), (xe, yb0, zf - f * 0.006), (xe, yb1, zb), (ROW_X0, yb1, zb)], (0.0, 1.0, float(f)))
@@ -4095,13 +4142,6 @@ def build_locker_room(m, root):
             # End panels.
             for xx in (ROW_X0 - 0.012, xe + 0.012):
                 gw.bm_box(bm, (xx, (LK_BASE + LK_H) / 2 + 0.01, (zf + zb) / 2), (0.024, LK_BASE + LK_H + 0.02, LK_D + 0.01), uv_scale=1.0)
-        # Roger's compartment: back, sides, floor, top, and a shelf, open to the aisle behind its door.
-        zb = rzf - LK_D
-        gw.bm_box(bm, (rx, LK_BASE + LK_H / 2, zb + 0.01), (LK_W, LK_H, 0.02), uv_scale=1.0)
-        for s_ in (-1, 1):
-            gw.bm_box(bm, (rx + s_ * (LK_W / 2 - 0.008), LK_BASE + LK_H / 2, (rzf + zb) / 2), (0.016, LK_H, LK_D - 0.012), uv_scale=1.0)
-        for y in (LK_BASE + 0.008, LK_BASE + LK_H - 0.008, SHELF_Y - 0.008):
-            gw.bm_box(bm, (rx, y, (rzf + zb) / 2 - 0.006), (LK_W - 0.03, 0.016, LK_D - 0.024), uv_scale=1.0)
 
     b = pc.bm_obj("plant_lkr_lockers", bodies, [m["paint"]], parent=root, smooth_angle=None)
     pc.tint(b, C["locker"], grime=lambda q: 0.86 + 0.14 * np.clip((q[:, 1] - 0.2) / 1.2, 0, 1))
@@ -4114,8 +4154,8 @@ def build_locker_room(m, root):
     tb = pc.bm_obj("plant_lkr_bases", toe, [m["paint"]], parent=root, smooth_angle=None)
     pc.tint(tb, pc.hexc("#3b3e3f"), grime=lambda q: 0.7 + 0.3 * np.clip(q[:, 1] / 0.15, 0, 1))
 
-    # Doors, every one but Roger's, each a little different: repainted, faded, two beige replacements.
-    doors = [(locker_x(k), zf, f, name, k) for name, zf, f in LOCKER_BANKS for k in range(ROW_N) if (name, k) != (rbank, rk)]
+    # Doors, every one except Roger's and the 3 slightly ajar neighboring lockers.
+    doors = [(locker_x(k), zf, f, name, k) for name, zf, f in LOCKER_BANKS for k in range(ROW_N) if (name, k) not in open_keys]
 
     def door_geo(bm, x, zf, f):
         gw.bm_box(bm, (x, LK_BASE + 0.015 + 0.89, zf - f * 0.006), (LK_W - 0.012, 1.78, 0.012), uv_scale=1.0)
@@ -4182,6 +4222,65 @@ def build_locker_room(m, root):
     owner = np.argmin(np.abs(pq[:, 0][:, None] - lx[None, :]) + np.abs(pq[:, 2][:, None] - lz[None, :]), axis=1)
     pc.tint(pl, lock_cols[pick[owner]])
 
+    # Three slightly ajar neighboring locker doors rotated gently outward around their hinge, with visible personal items inside!
+    for (abn, abk, ajar_deg, item_kind) in AJAR_SPECS:
+        ax = locker_x(abk)
+        azf, af = next((zf, f) for name, zf, f in LOCKER_BANKS if name == abn)
+        apiv = gw.empty(f"plant_lkr_ajar_{abn}_{abk}", (ax - LK_W / 2 + 0.006, 0.0, azf - af * 0.006), root)
+        ad = pc.bm_obj(f"plant_lkr_ajar_door_{abn}_{abk}", lambda bm, ax=ax, azf=azf, af=af: door_geo(bm, ax, azf, af), [m["paint"]], parent=root, smooth_angle=None)
+        pc.tint(ad, np.array(C["locker"]) * 0.96)
+        av = pc.bm_obj(f"plant_lkr_ajar_vents_{abn}_{abk}", lambda bm, ax=ax, azf=azf, af=af: louvers(bm, ax, azf, af), [m["plastic"]], parent=root, smooth_angle=None)
+        pc.tint(av, (0.03, 0.03, 0.03))
+        ah = pc.bm_obj(f"plant_lkr_ajar_hw_{abn}_{abk}", lambda bm, ax=ax, azf=azf, af=af: plates(bm, ax, azf, af), [m["steel"], m["locker_plate"]], parent=root, smooth_angle=None)
+        pc.tint(ah, C["alum"])
+        an = pc.text_object(f"plant_lkr_ajar_num_{abn}_{abk}", str(BANK_NUMBERS[abn] + abk), 0.0235, m["clock_hand"],
+                            (ax, 1.612, azf + af * 0.0052), (af, 0, 0), (0, 1, 0), depth=0.0018, parent=root)
+        for o_a in (ad, av, ah, an):
+            mw_a = o_a.matrix_world.copy()
+            o_a.parent = apiv
+            o_a.matrix_world = mw_a
+        apiv.rotation_euler = (0.0, 0.0, math.radians(ajar_deg))
+        # Personal items inside the ajar locker compartment peeking cleanly through the cracked door opening.
+        az_mid = azf - af * (LK_D * 0.44)
+        az_front = azf - af * 0.11
+
+        def ajar_items(bm, ax=ax, az_mid=az_mid, az_front=az_front, af=af, item_kind=item_kind):
+            if item_kind == "hardhat_flannel":
+                # Yellow safety hard hat resting on the interior shelf + red-plaid flannel work shirt hanging inside.
+                gw.bm_lathe(bm, (ax + 0.01, SHELF_Y + 0.004, az_front), (0, 1, 0), [
+                    (0.118, 0.0), (0.116, 0.016), (0.105, 0.048), (0.088, 0.092), (0.056, 0.125), (0.0, 0.136)
+                ], mat=0, segs=18)
+                gw.bm_box(bm, (ax + 0.01, SHELF_Y + 0.010, az_front + af * 0.105), (0.12, 0.012, 0.055), mat=0, bevel=0.003, segs=1, uv_scale=1.0)
+                gw.bm_box(bm, (ax - 0.02, SHELF_Y - 0.34, az_mid), (0.18, 0.56, 0.09), mat=1, bevel=0.024, segs=2, uv_scale=1.5)
+            elif item_kind == "duffel_vest":
+                # Navy canvas gym duffel resting on the shelf + bright hi-vis safety vest hanging inside.
+                gw.bm_box(bm, (ax, SHELF_Y + 0.085, az_front), (0.21, 0.16, 0.20), mat=2, bevel=0.026, segs=2, uv_scale=1.5)
+                gw.bm_box(bm, (ax, SHELF_Y - 0.32, az_mid), (0.20, 0.52, 0.085), mat=0, bevel=0.022, segs=2, uv_scale=1.5)
+                gw.bm_box(bm, (ax, SHELF_Y - 0.28, az_mid + af * 0.044), (0.19, 0.042, 0.006), mat=3, uv_scale=1.0)
+                gw.bm_box(bm, (ax, SHELF_Y - 0.42, az_mid + af * 0.044), (0.19, 0.042, 0.006), mat=3, uv_scale=1.0)
+            else:
+                # Classic green steel domed lunchbox on the shelf + dark work jacket hanging below.
+                gw.bm_box(bm, (ax, SHELF_Y + 0.075, az_front), (0.21, 0.145, 0.14), mat=4, bevel=0.014, segs=2, uv_scale=1.5)
+                gw.bm_cyl(bm, (ax - 0.095, SHELF_Y + 0.145, az_front), (ax + 0.095, SHELF_Y + 0.145, az_front), 0.068, mat=4, segs=14)
+                gw.bm_box(bm, (ax, SHELF_Y - 0.35, az_mid), (0.19, 0.58, 0.095), mat=2, bevel=0.025, segs=2, uv_scale=1.5)
+
+        ai_o = pc.bm_obj(f"plant_lkr_ajar_items_{abn}_{abk}", ajar_items,
+                         [m["plastic"], m["paint"], m["paint"], m["steel"], m["thermos_green"]],
+                         parent=root, smooth_angle=38)
+        ai_q = pc.world_verts(ai_o)
+        ai_c = np.ones((len(ai_q), 3), dtype=np.float32)
+        for p_a in ai_o.data.polygons:
+            mi_a = p_a.material_index
+            col_a = (
+                pc.hexc("#e6b618") if mi_a == 0 else
+                pc.hexc("#8c2d26") if mi_a == 1 else
+                pc.hexc("#2a3a4a") if mi_a == 2 else
+                (0.84, 0.86, 0.88) if mi_a == 3 else
+                (1.0, 1.0, 1.0)
+            )
+            ai_c[list(p_a.vertices)] = col_a
+        gw.set_vertex_colors(ai_o.data, ai_c)
+
     # Roger's locker: the door and its trim on the hinge Empty the story swings by openDeg (outward, into the aisle).
     piv = pc.marker("plant_entrance_locker", (rx - LK_W / 2 + 0.006, 0.0, rzf - 0.006), 0.0, parent=root, extras={"openDeg": -100.0})
     pd = pc.bm_obj("plant_entrance_locker_door", lambda bm: door_geo(bm, rx, rzf, rf), [m["paint"]], parent=root, smooth_angle=None)
@@ -4191,14 +4290,15 @@ def build_locker_room(m, root):
     rh = pc.bm_obj("plant_entrance_locker_hardware", lambda bm: plates(bm, rx, rzf, rf), [m["steel"], m["locker_plate"]], parent=root, smooth_angle=None)
     pc.tint(rh, C["alum"])
     lt = pc.text_object("plant_entrance_locker_tag", "1147", 0.0235, m["clock_hand"], (rx, 1.612, rzf + 0.0052), (1, 0, 0), (0, 1, 0), depth=0.0018, parent=root)
-    # Stamped brushed-brass '1147' tag with corner rivets mounted cleanly on the interior shelf lip of Locker 1147.
+    # Stamped brushed-brass '1147' tag with corner rivets mounted strictly flush on the 16 mm interior shelf lip face
+    # (zero overhang below the shelf and generous clearance above Roger's lowered coat hanger & collar).
     def inner_brass_tag(bm):
-        gw.bm_box(bm, (rx, SHELF_Y - 0.008, rzf - 0.017), (0.076, 0.028, 0.0040), bevel=0.0010, segs=1, uv_scale=1.0)
-        for dx_r in (-0.031, 0.031):
-            gw.bm_cyl(bm, (rx + dx_r, SHELF_Y - 0.008, rzf - 0.0155), (rx + dx_r, SHELF_Y - 0.008, rzf - 0.0136), 0.0024, segs=10)
+        gw.bm_box(bm, (rx, SHELF_Y - 0.008, rzf - 0.0172), (0.068, 0.0152, 0.0030), bevel=0.0006, segs=1, uv_scale=1.0)
+        for dx_r in (-0.028, 0.028):
+            gw.bm_cyl(bm, (rx + dx_r, SHELF_Y - 0.008, rzf - 0.0160), (rx + dx_r, SHELF_Y - 0.008, rzf - 0.0148), 0.0018, segs=10)
 
     pc.bm_obj("plant_entrance_locker_inner_plate", inner_brass_tag, [m["brass"]], parent=root, smooth_angle=35)
-    pc.text_object("plant_entrance_locker_inner_tag", "1147", 0.0185, m["clock_hand"], (rx, SHELF_Y - 0.015, rzf - 0.0144), (1, 0, 0), (0, 1, 0), depth=0.0014, parent=root)
+    pc.text_object("plant_entrance_locker_inner_tag", "1147", 0.0124, m["clock_hand"], (rx, SHELF_Y - 0.0124, rzf - 0.0154), (1, 0, 0), (0, 1, 0), depth=0.0010, parent=root)
     # Black embossing-label tape under the number, white letters.
     tp = pc.bm_obj("plant_entrance_locker_nameplate", lambda bm: gw.bm_box(bm, (rx, 1.566, rzf + 0.0018), (0.104, 0.020, 0.0022), uv_scale=1.0),
                    [m["plastic"]], parent=root, smooth_angle=None)
@@ -4294,11 +4394,11 @@ def build_locker_room(m, root):
 
     pc.bm_obj("plant_entrance_locker_photo", locker_photo_with_tape, [m["locker_photo"], m["masking_tape"]], parent=root, smooth_angle=None)
 
-    sh = pc.bm_obj("plant_entrance_locker_clothes", lambda bm: locker_work_shirt(bm, rx, rzf - LK_D + 0.022, SHELF_Y - 0.080),
+    sh = pc.bm_obj("plant_entrance_locker_clothes", lambda bm: locker_work_shirt(bm, rx, rzf - LK_D + 0.022, SHELF_Y - 0.116),
                    [m["work_twill"], m["shirt_button"], m["chrome"]], parent=root, smooth_angle=55)
     sq = pc.world_verts(sh)
     zw_lkr = rzf - LK_D + 0.022
-    y_sh_top = SHELF_Y - 0.080
+    y_sh_top = SHELF_Y - 0.116
     # Rich dark-navy shop cotton-twill coveralls with crisp vertical fold AO, collar/waist/pocket seam depth.
     twill_base = np.array(pc.hexc("#263952"), dtype=np.float32)
     z_depth = np.clip((sq[:, 2] - zw_lkr) / 0.052, 0.0, 1.0)
@@ -4614,10 +4714,12 @@ def build_locker_room(m, root):
         # mat 0: glazed porcelain basins, mat 1: brushed stainless mirror frame & dispensers, mat 2: mirror glass,
         # mat 3: chrome faucets & P-traps, mat 4: dark drain grates/trim, mat 5: white paper towel & translucent soap tank
         xw = x1
-        # Brushed-stainless framed locker-room mirror above the wash basins (z = -12.42, y = 1.56, cleanly above soap dispensers!)
+        # Brushed-stainless framed reflective silvered-glass mirror above the wash basins (z = -12.42, y = 1.56).
         mz, my, mw, mh = -12.42, 1.56, 1.52, 0.72
         gw.bm_box(bm, (xw - 0.010, my, mz), (0.020, mh + 0.044, mw + 0.044), mat=1, bevel=0.004, segs=1, uv_scale=1.5)
-        gw.bm_box(bm, (xw - 0.020, my, mz), (0.004, mh, mw), mat=2, uv_scale=1.0)
+        # Thin dark inner shadow rabbet framing the crisp silvered glass pane.
+        gw.bm_box(bm, (xw - 0.019, my, mz), (0.004, mh + 0.012, mw + 0.012), mat=4, uv_scale=1.0)
+        gw.bm_box(bm, (xw - 0.0215, my, mz), (0.004, mh, mw), mat=2, uv_scale=1.0)
         # Stainless bottom toiletry ledge under the mirror (y = 1.17, clear of soap dispensers below!)
         gw.bm_box(bm, (xw - 0.052, my - mh * 0.5 - 0.030, mz), (0.104, 0.014, mw + 0.04), mat=1, bevel=0.002, segs=1, uv_scale=1.5)
 

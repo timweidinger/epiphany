@@ -526,34 +526,55 @@ class Frame:
         gw.bm_lathe(bm, self.p(*base), self.d(*axis), profile, mat=mat, segs=segs)
 
 
-# Forklift (3,000 lb LP cushion-tire sit-down truck, the invented TORVIK), forks lowered. Indices: 0 body enamel,
-# 1 dark paint (counterweight, mast, forks), 2 black (tires, seat, guard), 3 bright steel (rims, tank), 4 amber
-# strobe, 5 lens.
-FORKLIFT_TINT = [(1.0, 0.72, 0.5), (0.07, 0.075, 0.08), (0.025, 0.025, 0.025), (0.62, 0.63, 0.64), (1.0, 1.0, 1.0), (0.9, 0.9, 0.85)]
+# Forklift (3,000 lb LP cushion-tire sit-down truck, the invented TORVIK), forks carrying a strapped pallet load.
+# Indices: 0 body enamel, 1 dark paint (counterweight, mast, forks), 2 black (tires, seat, guard, straps, pedals),
+# 3 bright steel (rims, tank, pedal arms), 4 amber strobe, 5 lens, 6 pallet wood, 7 corrugated carton.
+FORKLIFT_TINT = [
+    (1.0, 0.72, 0.5),
+    (0.07, 0.075, 0.08),
+    (0.025, 0.025, 0.025),
+    (0.62, 0.63, 0.64),
+    (1.0, 1.0, 1.0),
+    (0.9, 0.9, 0.85),
+    pc.hexc("#967247"),
+    pc.hexc("#b59164"),
+]
 
 
 def forklift(bm, x, z, yaw):
     F = Frame(x, z, yaw)
-    # Frame, counterweight (rounded at the back), engine hood under the seat, cowl and fenders.
-    F.box(bm, -0.95, 0.78, 0.12, 0.6, -0.49, 0.49, 0, bevel=0.02)
-    F.box(bm, -1.18, -0.6, 0.1, 1.08, -0.535, 0.535, 1, bevel=0.07, segs=3)
-    F.box(bm, -0.62, 0.22, 0.6, 0.94, -0.47, 0.47, 0, bevel=0.03, segs=2)
-    F.box(bm, 0.2, 0.62, 0.6, 1.06, -0.47, 0.47, 0, bevel=0.03, segs=2)
+    # Lower frame chassis (low profile under operator footwell so legs/shins have full recessed clearance).
+    F.box(bm, -0.95, 0.78, 0.12, 0.36, -0.49, 0.49, 0, bevel=0.018)
+    # Counterweight (rounded at the back).
+    F.box(bm, -1.18, -0.60, 0.10, 1.08, -0.535, 0.535, 1, bevel=0.07, segs=3)
+    # Engine hood pedestal strictly under the seat (-0.62..-0.08), leaving x in (-0.08, +0.44) completely open as a footwell!
+    F.box(bm, -0.62, -0.08, 0.36, 0.94, -0.47, 0.47, 0, bevel=0.03, segs=2)
+    # Recessed operator footwell: non-slip black rubber floorboard, low yellow side sill lips, and open step-through entry.
+    F.box(bm, -0.08, 0.45, 0.36, 0.40, -0.43, 0.43, 2, bevel=0.004)
     for s in (-1, 1):
-        F.box(bm, 0.28, 0.82, 0.6, 0.66, s * 0.33, s * 0.54, 0, bevel=0.01)
-    F.box(bm, -0.12, 0.22, 0.28, 0.32, -0.47, 0.47, 2)
+        F.box(bm, -0.08, 0.44, 0.36, 0.43, s * 0.43, s * 0.49, 0, bevel=0.008)
+    # Compact front cowl / dashboard bulkhead forward of the driver's shins (x = 0.44..0.68) + front wheel fenders.
+    F.box(bm, 0.44, 0.68, 0.36, 1.04, -0.46, 0.46, 0, bevel=0.025, segs=2)
+    F.box(bm, 0.42, 0.50, 0.88, 1.02, -0.34, 0.34, 2, bevel=0.008)  # dark dash gauge panel facing operator
+    for s in (-1, 1):
+        F.box(bm, 0.32, 0.82, 0.54, 0.62, s * 0.33, s * 0.54, 0, bevel=0.01)
+    # Footwell operator pedals: left-center brake/inching pedal and right throttle treadle on steel arms.
+    F.cyl(bm, (0.44, 0.47, -0.10), (0.34, 0.51, -0.10), 0.010, 3, segs=8)
+    F.box(bm, 0.28, 0.37, 0.48, 0.54, -0.16, -0.04, 2, bevel=0.005)
+    F.cyl(bm, (0.44, 0.43, 0.12), (0.33, 0.47, 0.12), 0.009, 3, segs=8)
+    F.box(bm, 0.29, 0.41, 0.41, 0.48, 0.08, 0.17, 2, bevel=0.005)
     # Seat and backrest, hip restraints.
     F.box(bm, -0.55, -0.08, 0.94, 1.04, -0.24, 0.24, 2, bevel=0.03, segs=2)
     F.box(bm, -0.64, -0.54, 1.02, 1.45, -0.24, 0.24, 2, bevel=0.03, segs=2)
     for s in (-1, 1):
         F.box(bm, -0.5, -0.2, 1.04, 1.16, s * 0.24, s * 0.28, 2)
     # Steering column and wheel, the hydraulic levers (angled ergonomically back beside the wheel rim).
-    F.cyl(bm, (0.42, 1.06, 0.0), (0.2, 1.36, 0.0), 0.03, 2, segs=10)
+    F.cyl(bm, (0.48, 1.02, 0.0), (0.20, 1.36, 0.0), 0.03, 2, segs=10)
     ax = (-0.56, 0.83, 0.0)
     F.lathe(bm, (0.2, 1.36, 0.0), ax, [(0.15, -0.016), (0.18, -0.016), (0.18, 0.016), (0.15, 0.016), (0.15, -0.016)], mat=2, segs=24)
     for k in range(3):
         lz = 0.13 + k * 0.055
-        F.cyl(bm, (0.46, 1.05, lz), (0.25, 1.28, lz), 0.009, 2, segs=6)
+        F.cyl(bm, (0.50, 1.02, lz), (0.25, 1.28, lz), 0.009, 2, segs=6)
         F.cyl(bm, (0.25, 1.28, lz), (0.23, 1.32, lz), 0.022, 2, segs=10)
     # Wheels: cushion tires on steel rims.
     for (wx, r, w, tz) in ((0.55, 0.265, 0.18, 0.42), (-0.82, 0.205, 0.13, 0.38)):
@@ -566,13 +587,24 @@ def forklift(bm, x, z, yaw):
                       (wx + math.cos(a) * r * 0.42, r + math.sin(a) * r * 0.42, s * (tz + w / 2 + 0.016)), 0.014, 3, segs=6)
     # Overhead guard: raked posts, side rails and cross slats.
     for s in (-1, 1):
-        F.cyl(bm, (0.52, 0.95, s * 0.45), (0.58, 2.1, s * 0.45), 0.03, 2, segs=8)
+        F.cyl(bm, (0.54, 0.95, s * 0.45), (0.58, 2.1, s * 0.45), 0.03, 2, segs=8)
         F.cyl(bm, (-0.88, 1.0, s * 0.45), (-0.78, 2.1, s * 0.45), 0.03, 2, segs=8)
         F.box(bm, -0.84, 0.64, 2.06, 2.13, s * 0.42, s * 0.48, 2)
     for k in range(9):
         xx = -0.78 + k * 0.165
         F.box(bm, xx - 0.025, xx + 0.025, 2.1, 2.14, -0.47, 0.47, 2)
-    F.cyl(bm, (-0.72, 2.14, 0.36), (-0.72, 2.22, 0.36), 0.05, 4, segs=14)
+    # Cast-aluminum strobe base collar + translucent ribbed amber dome + dark wire brush guard.
+    F.cyl(bm, (-0.72, 2.13, 0.36), (-0.72, 2.175, 0.36), 0.062, 2, segs=16)
+    F.lathe(bm, (-0.72, 2.175, 0.36), (0, 1, 0), [
+        (0.052, 0.0), (0.054, 0.015), (0.051, 0.082), (0.044, 0.104), (0.026, 0.118), (0.0, 0.122)
+    ], mat=4, segs=18)
+    for ang_g in (0.0, 2.094, 4.189):
+        gx_b = -0.72 + math.cos(ang_g) * 0.060
+        gz_b = 0.36 + math.sin(ang_g) * 0.060
+        F.cyl(bm, (gx_b, 2.17, gz_b), (gx_b, 2.30, gz_b), 0.0045, 2, segs=6)
+    F.lathe(bm, (-0.72, 2.30, 0.36), (0, 1, 0), [
+        (0.055, -0.004), (0.063, -0.004), (0.063, 0.004), (0.055, 0.004), (0.055, -0.004)
+    ], mat=2, segs=18)
     # Work headlights mounted outboard on the front ROPS pillars, well clear of the center mast.
     for s in (-1, 1):
         F.box(bm, 0.55, 0.61, 1.63, 1.69, s * 0.45, s * 0.50, 2)
@@ -582,19 +614,35 @@ def forklift(bm, x, z, yaw):
     for s in (-1, 1):
         F.box(bm, 0.84, 0.95, 0.08, 2.08, s * 0.28, s * 0.4, 1)
         F.box(bm, 0.95, 1.03, 0.14, 2.02, s * 0.22, s * 0.3, 1)
-        F.cyl(bm, (0.45, 0.55, s * 0.36), (0.84, 0.95, s * 0.36), 0.045, 1, segs=10)
+        F.cyl(bm, (0.52, 0.55, s * 0.36), (0.84, 0.95, s * 0.36), 0.045, 1, segs=10)
         F.cyl(bm, (0.98, 0.5, s * 0.12), (0.98, 2.0, s * 0.12), 0.012, 3, segs=6)
     for y in (0.1, 1.15, 2.0):
         F.box(bm, 0.84, 0.95, y, y + 0.09, -0.4, 0.4, 1)
     F.cyl(bm, (0.92, 0.12, 0.0), (0.92, 1.95, 0.0), 0.05, 3, segs=12)
-    # Carriage, load backrest, forks resting on the floor.
-    F.box(bm, 1.03, 1.08, 0.06, 0.46, -0.5, 0.5, 1)
+    # Carriage, load backrest, forks lifted slightly off floor (y = 0.08) carrying a strapped pallet load.
+    F.box(bm, 1.03, 1.08, 0.12, 0.52, -0.5, 0.5, 1)
     for zz in np.arange(-0.48, 0.49, 0.16):
-        F.box(bm, 1.04, 1.07, 0.46, 1.25, zz - 0.012, zz + 0.012, 1)
-    F.box(bm, 1.03, 1.08, 1.22, 1.28, -0.5, 0.5, 1)
+        F.box(bm, 1.04, 1.07, 0.52, 1.30, zz - 0.012, zz + 0.012, 1)
+    F.box(bm, 1.03, 1.08, 1.27, 1.33, -0.5, 0.5, 1)
     for s in (-1, 1):
-        F.box(bm, 1.08, 1.13, 0.02, 0.44, s * 0.3 - 0.05, s * 0.3 + 0.05, 1)
-        F.box(bm, 1.08, 2.15, 0.0, 0.045, s * 0.3 - 0.05, s * 0.3 + 0.05, 1)
+        F.box(bm, 1.08, 1.13, 0.08, 0.50, s * 0.3 - 0.05, s * 0.3 + 0.05, 1)
+        F.box(bm, 1.08, 2.15, 0.06, 0.105, s * 0.3 - 0.05, s * 0.3 + 0.05, 1)
+    # Strapped wooden pallet + industrial corrugated shipping carton carried cleanly on the forks!
+    py0 = 0.105
+    for dz_s in (-0.43, 0.0, 0.43):
+        F.box(bm, 1.16, 2.08, py0, py0 + 0.095, dz_s - 0.042, dz_s + 0.042, 6)
+    for j_sl in range(5):
+        xs_p = 1.22 + j_sl * 0.20
+        F.box(bm, xs_p - 0.055, xs_p + 0.055, py0 + 0.095, py0 + 0.120, -0.47, 0.47, 6)
+    cy0, cy1 = py0 + 0.120, py0 + 0.80
+    F.box(bm, 1.20, 2.04, cy0, cy1, -0.43, 0.43, 7, bevel=0.012)
+    F.box(bm, 1.22, 2.02, cy1 - 0.025, cy1 + 0.018, -0.41, 0.41, 2)  # dark poly lid lip
+    # Twin black steel banding straps + chrome crimp seals securing carton to the wooden pallet.
+    for z_st in (-0.21, 0.21):
+        F.box(bm, 1.192, 2.048, py0 + 0.08, cy1 + 0.024, z_st - 0.012, z_st + 0.012, 2)
+        F.box(bm, 1.59, 1.65, cy1 + 0.020, cy1 + 0.032, z_st - 0.018, z_st + 0.018, 3)
+    for x_st in (1.42, 1.82):
+        F.box(bm, x_st - 0.012, x_st + 0.012, py0 + 0.08, cy1 + 0.024, -0.438, 0.438, 2)
     # LP tank across the counterweight on its cradle, the hose to the regulator.
     F.lathe(bm, (-0.86, 1.33, -0.4), (0, 0, 1), [(0.0, 0.0), (0.1, 0.02), (0.15, 0.07), (0.155, 0.12), (0.155, 0.68), (0.15, 0.73), (0.1, 0.78),
                                                   (0.0, 0.8)], mat=3, segs=24)
@@ -613,10 +661,10 @@ def forklift_lettering(m, name_prefix, F, parent):
                        parent=parent)
     objs.append(o)
     for s in (-1, 1):
-        o = pc.text_object(f"{name_prefix}_brand_{'l' if s < 0 else 'r'}", "TORVIK", 0.07, m["plastic"], F.p(-0.2, 0.74, s * 0.471),
+        o = pc.text_object(f"{name_prefix}_brand_{'l' if s < 0 else 'r'}", "TORVIK", 0.07, m["plastic"], F.p(-0.35, 0.72, s * 0.471),
                            F.d(s * 1, 0, 0), (0, 1, 0), depth=0.002, parent=parent)
         objs.append(o)
-    o = pc.text_object(name_prefix + "_capacity", "3000 LB", 0.035, m["plastic"], F.p(0.199, 0.98, 0.0), F.d(0, 0, 1), (0, 1, 0), depth=0.001,
+    o = pc.text_object(name_prefix + "_capacity", "3000 LB", 0.035, m["plastic"], F.p(0.438, 0.98, 0.0), F.d(0, 0, 1), (0, 1, 0), depth=0.001,
                        parent=parent)
     objs.append(o)
     return objs

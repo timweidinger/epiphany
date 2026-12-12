@@ -82,3 +82,23 @@ test("the floor's office is closed off by its door, and only by its door", () =>
   nav.setBlockers([]);
   assert.ok(nav.distance(door.center[0], door.center[2]) >= R, "the office doorway is blocked even with the door open");
 });
+
+test("all prologue patrol and walkout coordinates stay at least 0.50 m clear in plant_floor_collision.json", () => {
+  const spec = JSON.parse(read("assets/plant_floor.json"));
+  const { json } = parseGlb(read(spec.glb));
+  const [sx, sz] = nodeXZ(json, "plant_floor_spawn");
+  const nav = FP.createNav(JSON.parse(read(spec.collision.out)), { x: sx, z: sz, yaw: 0, pitch: 0 });
+  const coords = [
+    [15.2, -19.2],
+    [13.2, -19.2],
+    [10.8, -19.2],
+    [17.2, -21.2],
+    [10.2, -24.6],
+    [4.8, -28.5],
+    [2.6, -21.8],
+  ];
+  for (const [x, z] of coords) {
+    const d = nav.distance(x, z);
+    assert.ok(d >= 0.50, `Expected >= 0.50 m clearance at (${x}, ${z}), got ${d.toFixed(3)} m`);
+  }
+});

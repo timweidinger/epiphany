@@ -1341,7 +1341,12 @@ def build_buildings(m, uv_reg, root):
     tcol[(tv[:, 0] > 574.5) & (tv[:, 0] < 611.0) & (tv[:, 1] > 3.0) & (tv[:, 1] < 3.5) & (tv[:, 2] > 68.3) & (tv[:, 2] < 70.2)] = pc.hexc("#1c4d2e")
     pc.tint(tr, tcol)
 
-    # --- 7. Warm interior glow behind commercial storefront windows & select house windows + dark window glazing ---
+    # --- 7. Warm interior glow behind commercial storefront windows & select house windows/porches + dark window glazing ---
+    house_warm = gw.pbr_material("pr_house_warm_glow", base=(1.0, 0.80, 0.46), roughness=0.35,
+                                 emission=(1.0, 0.72, 0.30), emission_strength=4.5, double_sided=True)
+    porch_bulb = gw.pbr_material("pr_porch_lantern_glow", base=(1.0, 0.88, 0.62), roughness=0.20,
+                                 emission=(1.0, 0.80, 0.42), emission_strength=7.5, double_sided=True)
+
     def warm_interiors(bm):
         # Oakland Auto Parts glowing retail storefront interior
         pc.bm_quad(bm, (521.0, 0.98, 37.38), (545.0, 0.98, 37.38), (545.0, 3.04, 37.38), (521.0, 3.04, 37.38))
@@ -1354,18 +1359,39 @@ def build_buildings(m, uv_reg, root):
             for cx_ in (572.5, 577.5, 582.5):
                 pc.bm_quad(bm, (cx_ - 0.55, 4.68, cz_ - 0.35), (cx_ - 0.55, 4.68, cz_ + 0.35),
                            (cx_ + 0.55, 4.68, cz_ + 0.35), (cx_ + 0.55, 4.68, cz_ - 0.35))
-        # Warm morning kitchen/living-room glow in a few house windows
-        for idx, (hx, hz, sgn, *_r) in enumerate(HOUSES):
-            if idx % 2 != 0:
-                continue
-            zf = hz + 4.48 if sgn < 0 else hz - 4.48
-            wx = hx - 4.1
-            if sgn < 0:
-                pc.bm_quad(bm, (wx - 0.64, 1.10, zf), (wx + 0.64, 1.10, zf), (wx + 0.64, 2.18, zf), (wx - 0.64, 2.18, zf))
-            else:
-                pc.bm_quad(bm, (wx + 0.64, 1.10, zf), (wx - 0.64, 1.10, zf), (wx - 0.64, 2.18, zf), (wx + 0.64, 2.18, zf))
 
     pc.bm_obj("plant_road_warm_interiors", warm_interiors, [m["vestibule_glow"]], parent=root, smooth_angle=None)
+
+    # Warm glowing kitchen/living-room windows & porch lanterns on select Michigan houses along Drive Home!
+    LIT_HOUSES = {0, 2, 4, 5, 7, 8, 9}
+
+    def house_warm_lights(bm):
+        for idx, (hx, hz, sgn, *_r) in enumerate(HOUSES):
+            if idx not in LIT_HOUSES:
+                continue
+            out = 1.0 if sgn < 0 else -1.0
+            zf = hz + 4.532 if sgn < 0 else hz - 4.532
+            # Warm lit front kitchen/living-room window (proud of dark backing glass, neatly inside white window frame/muntins).
+            wx_lit = hx - 4.1 if idx % 2 == 0 else hx + 3.8
+            if sgn < 0:
+                pc.bm_quad(bm, (wx_lit - 0.62, 1.12, zf), (wx_lit + 0.62, 1.12, zf),
+                           (wx_lit + 0.62, 2.16, zf), (wx_lit - 0.62, 2.16, zf), mat=0)
+            else:
+                pc.bm_quad(bm, (wx_lit + 0.62, 1.12, zf), (wx_lit - 0.62, 1.12, zf),
+                           (wx_lit - 0.62, 2.16, zf), (wx_lit + 0.62, 2.16, zf), mat=0)
+            # Warm lit west-facing side kitchen window (faces approaching driver straight down the road!).
+            xw_lit = hx - 6.048
+            wz_lit = hz + (1.6 if sgn < 0 else -1.6)
+            pc.bm_quad(bm, (xw_lit, 1.16, wz_lit - 0.48), (xw_lit, 1.16, wz_lit + 0.48),
+                       (xw_lit, 2.10, wz_lit + 0.48), (xw_lit, 2.10, wz_lit - 0.48), mat=0)
+            # Glowing warm-amber covered porch wall sconce lantern + soft soffit lamp glow beside the front door.
+            lx_p = hx - 0.72
+            lz_p = zf + out * 0.14
+            gw.bm_box(bm, (lx_p, 2.12, lz_p), (0.16, 0.24, 0.16), mat=1, bevel=0.02, segs=1, uv_scale=1.0)
+            # Warm porch ceiling globe under the covered porch overhang.
+            gw.bm_cyl(bm, (hx, 2.74, zf + out * 0.85), (hx, 2.60, zf + out * 0.85), 0.14, mat=1, segs=12)
+
+    pc.bm_obj("plant_road_house_lights", house_warm_lights, [house_warm, porch_bulb], parent=root, smooth_angle=30)
 
     def window_glass(bm):
         for (hx, hz, sgn, *_r) in HOUSES:

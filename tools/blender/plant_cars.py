@@ -94,8 +94,9 @@ CELL = {LINER: 1, BLACK: 0, GRAY: 0, CHROME: 2, TIRE: 1, W_COVER: 4, W_STEEL: 5,
 PATTERNED = (W_COVER, W_STEEL, W_ALLOY, GRILLE, PLATE)
 # Linear vertex colors for everything but paint. Dark tinted automotive glass stays dark under night sodium poles
 # while catching crisp sky/lamp sheen (and stays strictly below the 0.15 runtime headlamp glow threshold).
-KIND_RGB = {GLASS: (0.015, 0.025, 0.034), HEAD: (0.34, 0.32, 0.26), TAIL: (0.34, 0.018, 0.012), AMBER: (0.48, 0.16, 0.012),
-            REVERSE: (0.34, 0.34, 0.33), LINER: (0.014, 0.014, 0.015), BLACK: (0.018, 0.018, 0.020), GRAY: (0.075, 0.075, 0.078),
+# REVERSE stays low unlit smoked-clear (0.095) so parked pickups never show glowing white backup lamps!
+KIND_RGB = {GLASS: (0.012, 0.020, 0.028), HEAD: (0.34, 0.32, 0.26), TAIL: (0.34, 0.018, 0.012), AMBER: (0.48, 0.16, 0.012),
+            REVERSE: (0.095, 0.100, 0.106), LINER: (0.014, 0.014, 0.015), BLACK: (0.018, 0.018, 0.020), GRAY: (0.075, 0.075, 0.078),
             CHROME: (0.80, 0.80, 0.80), TIRE: (0.028, 0.028, 0.028), W_COVER: (0.80, 0.80, 0.80), W_STEEL: (0.50, 0.50, 0.50),
             W_ALLOY: (0.75, 0.75, 0.76), GRILLE: (0.20, 0.20, 0.22), PLATE: (1.0, 1.0, 1.0), BED: (0.040, 0.040, 0.042),
             MIRROR: (0.60, 0.62, 0.65)}
@@ -1005,6 +1006,14 @@ def color_object(obj, car):
         tp = pg[lv[tail_m]]
         flute_t = 0.82 + 0.18 * np.cos(tp[:, 1] * 170.0)
         rgba[tail_m, :3] = np.array([0.34, 0.016, 0.011], np.float32) * flute_t[:, None]
+    glass_m = lk == GLASS
+    if glass_m.any():
+        # Subtle automotive safety-glass sky-sheen gradient (darker smoked base, faint cool-blue upper tint, always < 0.08).
+        gp = pg[lv[glass_m]]
+        g_up = np.clip((gp[:, 1] - 0.85) / 0.55, 0.0, 1.0)
+        base_g = np.array([0.010, 0.018, 0.026], np.float32)
+        top_g = np.array([0.026, 0.042, 0.058], np.float32)
+        rgba[glass_m, :3] = base_g[None, :] * (1.0 - g_up[:, None]) + top_g[None, :] * g_up[:, None]
     paint = lk == PAINT
     if paint.any():
         nrm = pn[loop_poly[paint]]
@@ -1064,7 +1073,7 @@ def main():
     col, orm = atlas_images()
     mats = {
         "paint": gw.pbr_material("pc_paint", base=(1.0, 1.0, 1.0), roughness=0.45, metallic=0.0, vertex_color=True, coat=0.25),
-        "glass": gw.pbr_material("pc_glass", base=(1.0, 1.0, 1.0), roughness=0.055, metallic=0.22, ior=1.52, coat=0.45, vertex_color=True),
+        "glass": gw.pbr_material("pc_glass", base=(1.0, 1.0, 1.0), roughness=0.032, metallic=0.16, ior=1.54, coat=1.0, vertex_color=True),
         "parts": gw.pbr_material("pc_parts", color=col, orm=orm, vertex_color=True),
     }
     total = 0

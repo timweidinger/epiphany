@@ -73,12 +73,22 @@ function makeMockFloorScene() {
   belts.name = "plant_floor_belts";
   root.add(belts);
 
-  // 4 press rams
+  // 4 press rams + Presses 2-4 top red/amber/green stack-light beacons
   for (let i = 1; i <= 4; i++) {
     const ram = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshStandardMaterial({ name: "pf_press_paint" }));
     ram.name = "plant_floor_press_" + i + "_ram";
     ram.position.set(-11 + (i - 1) * 7.5, 3.5, -36);
     root.add(ram);
+    if (i >= 2) {
+      ["red", "amber", "green"].forEach((col) => {
+        const tier = new THREE.Mesh(
+          new THREE.CylinderGeometry(0.08, 0.08, 0.16, 8),
+          new THREE.MeshStandardMaterial({ name: "pf_press_stack_" + col, emissive: new THREE.Color(1, 1, 1), emissiveIntensity: 1 })
+        );
+        tier.name = "plant_floor_press_" + i + "_stack_" + col;
+        root.add(tier);
+      });
+    }
   }
 
   // 4 high-bay exhaust fan rotors
@@ -137,7 +147,10 @@ test("SPACES.plant_floor.keepSeparate protects crane, forklift, belts, and clock
     "plant_floor_forklift_brand_r", "plant_floor_forklift_capacity",
     "plant_floor_belts", "plant_floor_office_clock_hands",
     "plant_floor_exhaust_fan_1_rotor", "plant_floor_exhaust_fan_2_rotor",
-    "plant_floor_exhaust_fan_3_rotor", "plant_floor_exhaust_fan_4_rotor"
+    "plant_floor_exhaust_fan_3_rotor", "plant_floor_exhaust_fan_4_rotor",
+    "plant_floor_press_2_stack_red", "plant_floor_press_2_stack_amber", "plant_floor_press_2_stack_green",
+    "plant_floor_press_3_stack_red", "plant_floor_press_3_stack_amber", "plant_floor_press_3_stack_green",
+    "plant_floor_press_4_stack_red", "plant_floor_press_4_stack_amber", "plant_floor_press_4_stack_green"
   ]) {
     assert.ok(keep.has(name), "Missing keepSeparate node: " + name);
   }
@@ -174,12 +187,14 @@ test("plant_floor animates crane, forklift, belts, press strobes, clock hands an
     // Run for 6 seconds with line active
     handle.setLineRunning(true);
     let sawAirPuffBurst = false;
+    let sawPressSparks = false;
     let sawBeaconSpin = false;
     let prevBeaconAngle = s0.forklift.beaconAngle;
     for (let i = 0; i < 60; i++) {
       handle.update(0.1);
       const st = handle.floorState;
       if (st.press4AirPuff && st.press4AirPuff.burstCount > 0 && st.press4AirPuff.activeCount > 0) sawAirPuffBurst = true;
+      if (st.pressSparksActive > 0) sawPressSparks = true;
       if (st.forklift && Math.abs(st.forklift.beaconAngle - prevBeaconAngle) > 0.05) sawBeaconSpin = true;
       if (st.forklift) prevBeaconAngle = st.forklift.beaconAngle;
     }
@@ -191,6 +206,9 @@ test("plant_floor animates crane, forklift, belts, press strobes, clock hands an
     assert.notEqual(s6.beltOffsetX, s0.beltOffsetX, "conveyor belt UV offset scrolled");
     assert.notEqual(s6.clockSecAngle, s0.clockSecAngle, "office clock second hand ticked");
     assert.equal(sawAirPuffBurst, true, "Press 4 compressed-air blow-off puffs fired in sync with stamping stroke");
+    assert.equal(sawPressSparks, true, "Presses 2-4 pneumatic spark/glint beats fired in sync with stamping stroke");
+    assert.equal(s6.pressStacks.length, 3, "Presses 2, 3, and 4 top stack-light beacons wired");
+    s6.pressStacks.forEach((ps) => assert.ok(ps.green > 2.0 && ps.red < 0.2, "Press " + ps.pressIndex + " stack light shows green while running"));
     assert.equal(sawBeaconSpin, true, "forklift amber roof beacon rotated while driving");
     assert.equal(s6.exhaustFans.length, 4, "all four high-bay exhaust fan rotors tracked");
     assert.notEqual(s6.exhaustFans[0].angle, s0.exhaustFans[0].angle, "high-bay exhaust fans spun while plant active");
@@ -205,6 +223,7 @@ test("plant_floor animates crane, forklift, belts, press strobes, clock hands an
     assert.ok(Math.hypot(sPause2.forklift.x - sPause1.forklift.x, sPause2.forklift.z - sPause1.forklift.z) < 0.05, "forklift halts when line stops");
     assert.equal(sPause2.forklift.beaconAngle, sPause1.forklift.beaconAngle, "forklift roof beacon stops rotating when line stops");
     assert.equal(sPause2.press4AirPuff.activeCount, 0, "Press 4 air puffs clear cleanly when line stops");
+    sPause2.pressStacks.forEach((ps) => assert.ok(ps.red > 1.5 && ps.green < 0.2, "Press " + ps.pressIndex + " stack light switches to red when halted"));
     assert.ok(Math.abs(sPause2.exhaustFans[0].angle - sPause1.exhaustFans[0].angle) < 0.01, "exhaust fans coast to a stop when line stops");
 
     handle.dispose();
@@ -268,6 +287,8 @@ test("plant_lot morning fixes wing mirror glass and animates oncoming and cross-
     assert.equal(t0.oncoming.length, 5);
     assert.equal(t0.cross.length, 2);
     t0.oncoming.forEach((c) => assert.equal(c.z, 51.7, "oncoming traffic stays in westbound lane, clear of Roger (z=55.6)"));
+    assert.ok(handle.root.getObjectByName("plant_road_traffic_on_0_lowbeam_l"), "oncoming road vehicle carries left low-beam headlamp flare");
+    assert.ok(handle.root.getObjectByName("plant_road_traffic_on_0_lowbeam_r"), "oncoming road vehicle carries right low-beam headlamp flare");
 
     // Green light: oncoming traffic drives west, cross-traffic waits clear of intersection
     for (let i = 0; i < 30; i++) handle.update(0.1);
@@ -323,9 +344,11 @@ test("plant_lot night builds indigo-to-sodium pre-dawn sky gradient and idling e
     const handle = await PLANT_3D.mount("plant_lot", { THREE, scene, renderer: null, loader, timeOfDay: "night" });
     assert.ok(scene.background && scene.background.isDataTexture, "night lot uses procedural pre-dawn sky DataTexture");
     assert.equal(handle.lotState.hasDawnSkyGradient, true, "lotState reports dawn sky gradient");
-    assert.ok(handle.lotState.exhaustEmitters >= 3, "player sedan + nearby idling commuter cars emit cold-morning exhaust");
+    assert.ok(handle.lotState.exhaustEmitters >= 6, "player sedan, commuter cars, and 3 roof vents emit cold-morning vapor");
+    assert.equal(handle.lotState.roofSteamEmitters, 3, "three rooftop exhaust vents emit rising cold-morning steam wisps");
+    assert.equal(handle.lotState.shiftGliders, 2, "arriving shift headlights glide into the far lot lane");
     for (let i = 0; i < 12; i++) handle.update(0.1);
-    assert.ok(handle.lotState.exhaustActivePuffs > 0, "cold-morning exhaust wisps animate actively");
+    assert.ok(handle.lotState.exhaustActivePuffs > 0, "cold-morning exhaust and roof-vent steam wisps animate actively");
     handle.dispose();
     assert.equal(scene.children.length, 0, "scene cleaned on dispose");
   } finally {

@@ -65,7 +65,10 @@
         "plant_floor_forklift_brand_r", "plant_floor_forklift_capacity",
         "plant_floor_belts", "plant_floor_office_clock_hands",
         "plant_floor_exhaust_fan_1_rotor", "plant_floor_exhaust_fan_2_rotor",
-        "plant_floor_exhaust_fan_3_rotor", "plant_floor_exhaust_fan_4_rotor"
+        "plant_floor_exhaust_fan_3_rotor", "plant_floor_exhaust_fan_4_rotor",
+        "plant_floor_press_2_stack_red", "plant_floor_press_2_stack_amber", "plant_floor_press_2_stack_green",
+        "plant_floor_press_3_stack_red", "plant_floor_press_3_stack_amber", "plant_floor_press_3_stack_green",
+        "plant_floor_press_4_stack_red", "plant_floor_press_4_stack_amber", "plant_floor_press_4_stack_green"
       ]
     })
   });
@@ -91,7 +94,7 @@
       wallPack: { color: 0xffa452, intensity: 190, angle: 1.2, penumbra: 0.85, distance: 22, decay: 2 },
       doorLamp: { color: 0xffd3a0, intensity: 9, distance: 8, decay: 2 },
       sun: null,
-      puddle: { roughness: 0.2, envMapIntensity: 0.3 },
+      puddle: { roughness: 0.42, envMapIntensity: 0.10 },
       fog: { color: 0x121826, density: 0.0038 },
       emissiveScale: 1.0
     }),
@@ -170,7 +173,7 @@
     const floor = {
       windowMat: null, andon: {}, rams: [], running: false, t: 0, stroke: 0.9, period: 3.0, daylight: 0,
       crane: null, craneOperator: null, forklift: null, belt: null, strobes: [], clock: null,
-      airPuff: null, exhaustFans: [], exhaustBlend: 0
+      airPuff: null, pressStacks: [], pressSparks: null, exhaustFans: [], exhaustBlend: 0
     };
     let envTarget = null;
     let playerCarObj = null;
@@ -178,6 +181,7 @@
     let roadTraffic = null;
     let dawnSkyTex = null;
     let lotExhaust = null;
+    let shiftHeadlights = null;
 
     // Procedural October 5:41 AM pre-dawn sky: deep indigo zenith fading down into a warm Detroit-metro
     // sodium-amber and first-light horizon band, with faint October stratus cloud texture (never pure #000).
@@ -355,17 +359,17 @@
             m.opacity = 0.18;
             m.depthWrite = false;
           } else if (n === "pi_mirror") {
-            // Reflective brushed stainless locker-room mirror: keep water-spot ORM maps and boost env reflections.
-            if (!m.metalnessMap) m.metalness = 0.90;
-            if (!m.roughnessMap) m.roughness = 0.14;
-            m.envMapIntensity = 2.6;
+            // Crisp reflective silvered-glass locker-room mirror: preserve water-spot ORM maps and elevate specular clarity.
+            if (!m.metalnessMap) m.metalness = 0.72;
+            if (!m.roughnessMap) m.roughness = 0.035;
+            m.envMapIntensity = 4.2;
           } else if (n === "pf_chute_steel") {
             // Controlled brushed dark-galvanized Press 4 chute bed: never blow out to #FFFFFF under highbay fixtures.
             m.envMapIntensity = 0.55;
           } else if (n === "pl_puddle") {
-            // A thin film of water: the asphalt shows through, the sky and the lamps reflect at a glance.
+            // Soft damp-asphalt moisture ring around storm drains: avoids harsh overhead lamp spotlight glare.
             m.transparent = true;
-            m.opacity = 0.82;
+            m.opacity = 0.54;
             m.depthWrite = false;
             m.roughness = L.puddle.roughness;
             m.envMapIntensity = L.puddle.envMapIntensity;
@@ -375,7 +379,8 @@
           }
           if (m.emissive && m.userData.baseEmissiveIntensity === undefined && (m.emissiveMap || m.emissive.getHex() !== 0)) {
             m.userData.baseEmissiveIntensity = m.emissiveIntensity;
-            m.emissiveIntensity *= L.emissiveScale;
+            const keepWarm = n === "pr_house_warm_glow" || n === "pr_porch_lantern_glow";
+            m.emissiveIntensity *= keepWarm ? Math.max(0.65, L.emissiveScale) : L.emissiveScale;
           }
           m.needsUpdate = true;
         });
@@ -870,9 +875,9 @@
       if (!b) return;
       ["l", "r"].forEach(function (sd) {
         const sgn = sd === "l" ? 1 : -1;
-        if (b["upperleg01_" + sd]) b["upperleg01_" + sd].rotation.set(-1.44, 0, sgn * 0.06);
-        if (b["lowerleg01_" + sd]) b["lowerleg01_" + sd].rotation.set(1.22, 0, 0);
-        if (b["foot_" + sd]) b["foot_" + sd].rotation.set(0.22, 0, 0);
+        if (b["upperleg01_" + sd]) b["upperleg01_" + sd].rotation.set(-1.46, 0, sgn * 0.05);
+        if (b["lowerleg01_" + sd]) b["lowerleg01_" + sd].rotation.set(1.36, 0, 0);
+        if (b["foot_" + sd]) b["foot_" + sd].rotation.set(0.14, 0, 0);
       });
       if (b.hips) b.hips.rotation.set(0, 0, 0);
       if (b.spine03) b.spine03.rotation.set(0.18 + breath * 0.012, lookYaw * 0.14, 0);
@@ -1169,8 +1174,14 @@
           const m = c.material;
           if (m.name === "pf_strobe_amber") {
             const cl = m.clone();
+            cl.color = new THREE.Color(0xffa424);
             cl.emissive = new THREE.Color(0xff9a16);
-            cl.emissiveIntensity = 0.12;
+            cl.emissiveIntensity = 0.25;
+            cl.transparent = true;
+            cl.opacity = 0.78;
+            cl.roughness = 0.18;
+            cl.metalness = 0.05;
+            cl.depthWrite = false;
             owned.mats.add(cl);
             c.material = cl;
             strobeMat = cl;
@@ -1216,14 +1227,14 @@
         }
 
         const strobeLight = new THREE.PointLight(0xff9c18, 0, 9, 2);
-        strobeLight.position.set(0.72, 2.26, -0.36);
+        strobeLight.position.set(0.72, 2.30, -0.36);
         pivot.add(strobeLight);
         lights.push(strobeLight);
 
-        // Visible rotating amber roof beacon rotor + soft dual-lobe light sweep mounted on the ROPS roof beacon.
+        // Visible rotating amber roof beacon rotor + soft dual-lobe light sweep inside the translucent strobe dome.
         const beaconGroup = new THREE.Group();
         beaconGroup.name = "plant_floor_forklift_beacon_rotor";
-        beaconGroup.position.set(0.72, 2.21, -0.36);
+        beaconGroup.position.set(0.72, 2.23, -0.36);
         const beaconGlowTex = createSoftRadialTexture(64, 1.0, 1.85);
         const reflectorGeo = new THREE.BoxGeometry(0.032, 0.056, 0.018);
         const reflectorMat = new THREE.MeshStandardMaterial({
@@ -1402,7 +1413,65 @@
         };
       }
 
-      // 7. Slowly spinning high-bay exhaust fans mounted near the north/south clerestory lines.
+      // 7. Top 3-tier red/amber/green stack-light towers on Presses 2, 3, and 4 + cycling pneumatic spark/glint beats.
+      [2, 3, 4].forEach(function (pk) {
+        const ram = pressRamByIndex[pk] || null;
+        if (!ram) return;
+        const tiers = {};
+        ["red", "amber", "green"].forEach(function (col) {
+          const obj = spaceRoot.getObjectByName("plant_floor_press_" + pk + "_stack_" + col);
+          if (obj && obj.isMesh && obj.material) {
+            const cl = obj.material.clone();
+            owned.mats.add(cl);
+            obj.material = cl;
+            tiers[col] = cl;
+          }
+        });
+        if (tiers.red || tiers.amber || tiers.green) {
+          floor.pressStacks.push({ pressIndex: pk, ram: ram, tiers: tiers });
+        }
+      });
+
+      // Pneumatic die-hit spark/sheen glint + mist beats synced to Presses 2, 3, and 4 stamping strokes.
+      const sparkPresses = [
+        { idx: 2, x: -3.5, z: -36.0 },
+        { idx: 3, x: 4.0, z: -36.0 },
+        { idx: 4, x: 11.5, z: -36.0 }
+      ].filter(function (sp) { return !!pressRamByIndex[sp.idx]; });
+      if (sparkPresses.length) {
+        const sparkGroup = new THREE.Group();
+        sparkGroup.name = "plant_floor_press_spark_glints";
+        const sparkGeo = new THREE.PlaneGeometry(0.18, 0.18);
+        const sparkTex = createSoftRadialTexture(32, 1.0, 1.6);
+        owned.geos.add(sparkGeo);
+        const sparkItems = [];
+        sparkPresses.forEach(function (sp) {
+          const ram = pressRamByIndex[sp.idx];
+          const glints = [];
+          for (let gi = 0; gi < 4; gi++) {
+            const sMat = new THREE.MeshBasicMaterial({
+              name: "pf_press_" + sp.idx + "_spark_" + gi,
+              color: gi % 2 === 0 ? 0xffd27a : 0xeef5ff,
+              map: sparkTex,
+              transparent: true,
+              opacity: 0,
+              depthWrite: false,
+              blending: THREE.AdditiveBlending,
+              side: THREE.DoubleSide
+            });
+            owned.mats.add(sMat);
+            const sMesh = new THREE.Mesh(sparkGeo, sMat);
+            sMesh.visible = false;
+            sparkGroup.add(sMesh);
+            glints.push({ mesh: sMesh, mat: sMat, age: 0, life: 0, vx: 0, vy: 0, vz: 0 });
+          }
+          sparkItems.push({ pressIndex: sp.idx, x: sp.x, z: sp.z, ram: ram, prevCyc: 0, glints: glints, burstCount: 0 });
+        });
+        spaceRoot.add(sparkGroup);
+        floor.pressSparks = { group: sparkGroup, items: sparkItems, activeCount: 0 };
+      }
+
+      // 8. Slowly spinning high-bay exhaust fans mounted near the north/south clerestory lines.
       for (let fi = 1; fi <= 4; fi++) {
         const rotor = spaceRoot.getObjectByName("plant_floor_exhaust_fan_" + fi + "_rotor");
         if (rotor) {
@@ -1667,6 +1736,59 @@
         });
       }
 
+      // Top red/amber/green stack-light towers on Presses 2, 3, and 4: green steady + amber cycling on stroke when active; red when stopped.
+      if (floor.pressStacks.length) {
+        floor.pressStacks.forEach(function (ps) {
+          const cyc = ps.ram.cyc || 0;
+          const beat = floor.running ? Math.pow(cyc, 5) : 0;
+          if (ps.tiers.green) ps.tiers.green.emissiveIntensity = floor.running ? 3.2 : 0.06;
+          if (ps.tiers.amber) ps.tiers.amber.emissiveIntensity = floor.running ? (0.22 + 3.8 * beat) : 0.08;
+          if (ps.tiers.red) ps.tiers.red.emissiveIntensity = floor.running ? 0.06 : 2.6;
+        });
+      }
+
+      // Cycling metallic spark/sheen glint beats at Presses 2, 3, and 4 die mouths on bottom-dead-center hits.
+      if (floor.pressSparks) {
+        let activeSparks = 0;
+        floor.pressSparks.items.forEach(function (sp) {
+          const cyc = sp.ram.cyc || 0;
+          if (floor.running && sp.prevCyc < 0.90 && cyc >= 0.90) {
+            sp.burstCount += 1;
+            sp.glints.forEach(function (g, gi) {
+              g.age = 0;
+              g.life = 0.24 + (gi % 2) * 0.10;
+              const side = (gi % 2 === 0 ? 1 : -1);
+              g.vx = (0.65 + gi * 0.22) * (gi < 2 ? 1 : -0.7);
+              g.vy = 0.45 + (gi % 3) * 0.24;
+              g.vz = side * (0.55 + gi * 0.15);
+              g.mesh.position.set(sp.x + (gi - 1.5) * 0.22, 1.38, sp.z + 0.62);
+              g.mesh.scale.setScalar(0.75 + (gi % 2) * 0.35);
+              g.mesh.visible = true;
+              g.mat.opacity = 0.85;
+            });
+          }
+          sp.prevCyc = cyc;
+          sp.glints.forEach(function (g) {
+            if (g.life <= 0) return;
+            g.age += step;
+            if (g.age >= g.life) {
+              g.life = 0;
+              g.mesh.visible = false;
+              g.mat.opacity = 0;
+              return;
+            }
+            const u = g.age / g.life;
+            g.mesh.position.x += g.vx * step;
+            g.mesh.position.y += (g.vy - 2.4 * u) * step;
+            g.mesh.position.z += g.vz * step;
+            g.mat.opacity = Math.max(0, (1.0 - u) * (1.0 - u) * 0.88);
+            if (camera) g.mesh.quaternion.copy(camera.quaternion);
+            activeSparks += 1;
+          });
+        });
+        floor.pressSparks.activeCount = activeSparks;
+      }
+
       if (floor.clock) {
         floor.clock.t += step;
         const sec = Math.floor(floor.clock.t);
@@ -1876,6 +1998,18 @@
             m.metalness = 0.96;
             m.roughness = 0.04;
             m.envMapIntensity = 1.3;
+            m.needsUpdate = true;
+            return;
+          }
+          // Commuter fleet automotive glass: glossy dark-tinted reflective glass catching sky & sodium-lamp specular sheen.
+          if (m.name === "pc_glass") {
+            m.roughness = 0.032;
+            m.metalness = 0.18;
+            m.envMapIntensity = 2.2;
+            if ("clearcoat" in m) {
+              m.clearcoat = 1.0;
+              m.clearcoatRoughness = 0.03;
+            }
             m.needsUpdate = true;
             return;
           }
@@ -2171,7 +2305,7 @@
       const emitters = [];
 
       function addEmitter(name, posVec, dirVec, optsEx) {
-        const count = 7;
+        const count = (optsEx && optsEx.count) || 7;
         const puffs = [];
         for (let i = 0; i < count; i++) {
           const mat = new THREE.SpriteMaterial({
@@ -2201,6 +2335,8 @@
           speed: (optsEx && optsEx.speed) || 0.42,
           peakOpacity: (optsEx && optsEx.opacity) || 0.24,
           followArrival: !!(optsEx && optsEx.followArrival),
+          isRoofSteam: !!(optsEx && optsEx.isRoofSteam),
+          scaleMult: (optsEx && optsEx.scaleMult) || 1.0,
           puffs: puffs
         });
       }
@@ -2239,9 +2375,75 @@
           { opacity: 0.28, speed: 0.55, followArrival: true });
       }
 
+      // 4. Cold-morning rising roof-vent steam wisps curling up above the Halvorsen Stamping facade into the pre-dawn sky.
+      [
+        { name: "roof_vent_steam_w", pos: [-14.0, 13.55, -3.5], speed: 0.16, opacity: 0.30, scale: 3.4 },
+        { name: "roof_vent_steam_c", pos: [3.0, 13.85, -3.2], speed: 0.15, opacity: 0.34, scale: 3.8 },
+        { name: "roof_vent_steam_e", pos: [18.0, 13.50, -4.0], speed: 0.17, opacity: 0.28, scale: 3.2 }
+      ].forEach(function (rv) {
+        addEmitter(rv.name, new THREE.Vector3(rv.pos[0], rv.pos[1], rv.pos[2]), new THREE.Vector3(0.28, 1.0, 0.05),
+          { opacity: rv.opacity, speed: rv.speed, isRoofSteam: true, scaleMult: rv.scale, count: 11 });
+      });
+
       group.add(exhaustGroup);
-      lotExhaust = { group: exhaustGroup, emitters: emitters, t: 0, activePuffs: 0 };
+      lotExhaust = { group: exhaustGroup, emitters: emitters, t: 0, activePuffs: 0, roofSteamCount: 3 };
       updateLotExhaust(0.016);
+    }
+
+    // Distant arriving shift headlights gliding smoothly across the clear open east-west parking lot lanes (5:41 AM night lot).
+    function placeShiftHeadlights(variantsScene) {
+      if (spaceId !== "plant_lot" || lightKey !== "night" || !variantsScene) return;
+      const shiftGroup = new THREE.Group();
+      shiftGroup.name = "plant_lot_shift_headlights";
+      const flareTex = createSoftRadialTexture(64, 1.0, 1.9);
+      const gliders = [];
+      [
+        { name: "plant_lot_shift_glider_0", class: "midsize90", paint: "#3a4552", x0: 33.5, z: 11.55, speed: 3.4, minX: 14.0, maxX: 43.0 },
+        { name: "plant_lot_shift_glider_1", class: "pickup", paint: "#5e2d28", x0: 29.0, z: 29.85, speed: 4.4, minX: -46.0, maxX: 43.0 }
+      ].forEach(function (sp) {
+        const car = variantCar(variantsScene, sp);
+        if (!car) return;
+        car.name = sp.name;
+        prepareCar(car);
+        const box = new THREE.Box3().setFromObject(car);
+        const frontZ = box.min.z;
+        // Twin glowing halogen low-beam headlamp flares + subtle beam cones throwing warm pools on the far lot lane.
+        [-0.62, 0.62].forEach(function (lx) {
+          const fMat = new THREE.SpriteMaterial({
+            map: flareTex, color: 0xfff0d4, transparent: true, opacity: 0.94,
+            depthWrite: false, blending: THREE.AdditiveBlending
+          });
+          owned.mats.add(fMat);
+          const spMesh = new THREE.Sprite(fMat);
+          spMesh.position.set(lx, 0.72, frontZ - 0.06);
+          spMesh.scale.set(0.68, 0.48, 1);
+          car.add(spMesh);
+        });
+        const spot = new THREE.SpotLight(0xffecc8, 1450, 36, 0.48, 0.80, 2);
+        spot.position.set(0, 0.72, frontZ + 0.05);
+        spot.target.position.set(0, 0, frontZ - 11.5);
+        car.add(spot);
+        car.add(spot.target);
+        lights.push(spot);
+        const shaft = headlightShaft(spot);
+        car.add(shaft);
+        car.position.set(sp.x0, 0, sp.z);
+        car.rotation.y = Math.PI / 2; // nose pointing -X gliding smoothly across open lot drive aisle
+        shiftGroup.add(car);
+        gliders.push({ car: car, x: sp.x0, z: sp.z, speed: sp.speed, minX: sp.minX, maxX: sp.maxX });
+      });
+      group.add(shiftGroup);
+      shiftHeadlights = { group: shiftGroup, gliders: gliders };
+    }
+
+    function updateShiftHeadlights(dt) {
+      if (!shiftHeadlights) return;
+      const step = Math.min(Math.max(dt || 0, 0), 0.15);
+      shiftHeadlights.gliders.forEach(function (g) {
+        g.x -= g.speed * step;
+        if (g.x < g.minX) g.x = g.maxX;
+        g.car.position.x = g.x;
+      });
     }
 
     function updateLotExhaust(dt) {
@@ -2271,16 +2473,16 @@
           pf.sprite.visible = op > 0.004;
           if (!pf.sprite.visible) return;
           active++;
-          const outDist = u * 0.92;
-          const riseY = u * 1.08 + u * u * 0.28;
-          const sway = Math.sin(lotExhaust.t * 1.4 + pf.seed + u * 3.2) * (0.06 + 0.16 * u);
-          const driftX = u * 0.32 + sway; // gentle October pre-dawn breeze toward +X
+          const outDist = u * (em.isRoofSteam ? 1.85 : 0.92);
+          const riseY = em.isRoofSteam ? (u * 4.4 + u * u * 1.1) : (u * 1.08 + u * u * 0.28);
+          const sway = Math.sin(lotExhaust.t * (em.isRoofSteam ? 0.95 : 1.4) + pf.seed + u * 3.2) * (0.06 + (em.isRoofSteam ? 0.48 : 0.16) * u);
+          const driftX = u * (em.isRoofSteam ? 2.1 : 0.32) + sway; // gentle October pre-dawn breeze toward +X
           pf.sprite.position.set(
             em.origin.x + em.dir.x * outDist + driftX,
             em.origin.y + riseY,
             em.origin.z + em.dir.z * outDist + sway * 0.45
           );
-          const sz = 0.22 + u * 0.72;
+          const sz = (0.22 + u * 0.72) * (em.scaleMult || 1.0);
           pf.sprite.scale.set(sz, sz * 0.88, 1);
         });
       });
@@ -2294,8 +2496,14 @@
       const trafficRoot = new THREE.Group();
       trafficRoot.name = "plant_road_traffic";
       let sharedLampMat = null;
+      const roadFlareTex = createSoftRadialTexture(64, 1.0, 2.0);
+      const roadFlareMat = new THREE.SpriteMaterial({
+        map: roadFlareTex, color: 0xfff2d8, transparent: true, opacity: 0.92,
+        depthWrite: false, blending: THREE.AdditiveBlending
+      });
+      owned.mats.add(roadFlareMat);
 
-      function prepTrafficCar(spec) {
+      function prepTrafficCar(spec, addLowBeams) {
         const car = variantCar(variantsScene, spec);
         if (!car) return null;
         car.name = spec.name;
@@ -2306,7 +2514,7 @@
             sharedLampMat = o.material.clone();
             sharedLampMat.name = "pc_glass_traffic_lamps";
             sharedLampMat.emissive = new THREE.Color(1, 1, 1);
-            sharedLampMat.emissiveIntensity = 2.6;
+            sharedLampMat.emissiveIntensity = 3.2;
             sharedLampMat.onBeforeCompile = function (sh) {
               sh.fragmentShader = sh.fragmentShader.replace("vec3 totalEmissiveRadiance = emissive;",
                 "vec3 totalEmissiveRadiance = emissive * vColor.rgb * step(0.15, max(vColor.r, max(vColor.g, vColor.b)));");
@@ -2315,6 +2523,19 @@
           }
           o.material = sharedLampMat;
         });
+        // Add crisp warm halogen low-beam headlamp flares on oncoming road vehicles so they read cleanly in overcast morning light!
+        if (addLowBeams) {
+          const box = new THREE.Box3().setFromObject(car);
+          const fz = box.min.z;
+          const halfW = Math.min(0.72, Math.max(0.56, (box.max.x - box.min.x) * 0.34));
+          [-halfW, halfW].forEach(function (hx) {
+            const fl = new THREE.Sprite(roadFlareMat);
+            fl.name = spec.name + "_lowbeam_" + (hx < 0 ? "l" : "r");
+            fl.position.set(hx, 0.72, fz - 0.06);
+            fl.scale.set(0.58, 0.42, 1);
+            car.add(fl);
+          });
+        }
         trafficRoot.add(car);
         return car;
       }
@@ -2328,7 +2549,7 @@
       ];
       const oncoming = [];
       oncomingSpecs.forEach(function (sp) {
-        const car = prepTrafficCar(sp);
+        const car = prepTrafficCar(sp, true);
         if (!car) return;
         car.position.set(sp.x, 0, 51.7);
         car.rotation.y = Math.PI / 2; // nose toward -X (westbound)
@@ -2341,7 +2562,7 @@
       ];
       const cross = [];
       crossSpecs.forEach(function (sp) {
-        const car = prepTrafficCar(sp);
+        const car = prepTrafficCar(sp, true);
         if (!car) return;
         car.position.set(sp.x, 0, sp.zStart);
         car.rotation.y = sp.yaw;
@@ -2481,6 +2702,15 @@
             burstCount: floor.airPuff.burstCount,
             maxOpacity: floor.airPuff.maxOpacity
           } : null,
+          pressStacks: floor.pressStacks.map(function (ps) {
+            return {
+              pressIndex: ps.pressIndex,
+              green: ps.tiers.green ? ps.tiers.green.emissiveIntensity : 0,
+              amber: ps.tiers.amber ? ps.tiers.amber.emissiveIntensity : 0,
+              red: ps.tiers.red ? ps.tiers.red.emissiveIntensity : 0
+            };
+          }),
+          pressSparksActive: floor.pressSparks ? floor.pressSparks.activeCount : 0,
           exhaustFans: floor.exhaustFans.map(function (ef) { return { name: ef.name, angle: ef.angle }; })
         };
       },
@@ -2499,7 +2729,9 @@
         return {
           hasDawnSkyGradient: !!dawnSkyTex,
           exhaustEmitters: lotExhaust ? lotExhaust.emitters.length : 0,
-          exhaustActivePuffs: lotExhaust ? lotExhaust.activePuffs : 0
+          exhaustActivePuffs: lotExhaust ? lotExhaust.activePuffs : 0,
+          roofSteamEmitters: lotExhaust ? (lotExhaust.roofSteamCount || 0) : 0,
+          shiftGliders: shiftHeadlights ? shiftHeadlights.gliders.length : 0
         };
       },
       // Floor only (no-ops elsewhere).
@@ -2510,6 +2742,7 @@
       setSignal: function (state) { setSignal(state); },
       update: function (dt) {
         if (arrival && !disposed) updateArrival(dt);
+        if (shiftHeadlights && !disposed) updateShiftHeadlights(dt);
         if (lotExhaust && !disposed) updateLotExhaust(dt);
         if (roadTraffic && !disposed) updateRoadTraffic(dt);
         if (!disposed) updateFloor(dt);
@@ -2628,6 +2861,7 @@
           const roadCars = handle.road && handle.road.parkedCars ? handle.road.parkedCars : [];
           placeParked(car.scene, variants ? variants.scene : null, roadCars.length ? { parkedCars: (contract.parkedCars || []).concat(roadCars) } : contract);
           placeArrival(variants ? variants.scene : null, contract);
+          placeShiftHeadlights(variants ? variants.scene : null);
           placeLotExhaust(contract);
           placeRoadTraffic(variants ? variants.scene : null);
           group.updateMatrixWorld(true);
