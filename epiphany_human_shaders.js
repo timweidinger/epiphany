@@ -114,6 +114,7 @@
   const RE_HAIR = /(?:^|[^a-z])hair|lashline|eyelash|eyebrow|(?:^|[^a-z])(beard|mustache|stubble)(?:[^a-z]|$)/i;
   const RE_SKIN = /(?:^|[^a-z])(skin|flesh)(?:[^a-z]|$)|mat_face_|face_skin|head_skin|neck_skin|hand_skin/i;
   const RE_SKIN_EXCLUDE = /leather|rubber|nitrile|boot|shoe|glove/i;
+  const RE_CREW_CLOTH = /mat_(pants_mechanic|hoodie_navy|cargo_dark|jacket_olive|shirt_dickies|shirt_shop|canvas_duck|suit_charcoal|suit_slate|suit_navy|boot_black|boot_brown|dress_shoe)/i;
 
   // Classifies by material name only, so props and clothing can never pick up a human shader.
   function classifyHumanMaterial(mat) {
@@ -179,9 +180,11 @@
           "vec3 huBase=directLight.color*BRDF_Lambert(material.diffuseContribution);\n" +
           "reflectedLight.directDiffuse=huD0+huBase*lut*(1.0-F);\n" +
           // Second, restrained satin specular lobe with a soft roll-off so overhead fluorescents never blow out foreheads or forearms.
-          "PhysicalMaterial huM2=material;huM2.roughness=clamp(material.roughness*0.84,0.40,1.0);\n" +
+          "float huAlum=dot(material.diffuseContribution,vec3(0.2126,0.7152,0.0722));\n" +
+          "float huSpecS=mix(0.42,1.0,smoothstep(0.03,0.18,huAlum));\n" +
+          "PhysicalMaterial huM2=material;huM2.roughness=clamp(material.roughness*0.88,0.48,1.0);\n" +
           "vec3 huSp2=saturate(nl)*directLight.color*BRDF_GGX(L,geometryViewDir,geometryNormal,huM2)*material.multiScatteringCompensation;\n" +
-          "vec3 huSd=(reflectedLight.directSpecular-huS0)*0.56+huSp2*0.038*huPore;\n" +
+          "vec3 huSd=((reflectedLight.directSpecular-huS0)*0.50+huSp2*0.030*huPore)*huSpecS;\n" +
           "reflectedLight.directSpecular=huS0+huSd/(1.0+huSd*1.35);\n" +
           // Light entering the back of a thin feature leaves warm and saturated toward the viewer.
           "float huTr=pow(saturate(dot(geometryViewDir,-normalize(L+huNg*0.30))),3.0)*huThin;\n" +
@@ -210,15 +213,19 @@
           "{float huNdv=saturate(dot(geometryNormal,geometryViewDir));\n" +
           "reflectedLight.indirectDiffuse+=material.diffuseContribution*vec3(1.0,0.46,0.30)*" +
           "(reflectedLight.indirectDiffuse+reflectedLight.directDiffuse*0.44)*(0.135*(1.0-huNdv)+0.068);\n" +
-          // Low-light pre-dawn readability: gentle grazing rim & ambient floor only when scene lighting is dim (zero washout indoors).
-          "float huLitLum=dot(reflectedLight.directDiffuse+reflectedLight.indirectDiffuse,vec3(0.2126,0.7152,0.0722));\n" +
-          "float huDim=1.0-smoothstep(0.05,0.28,huLitLum);\n" +
+          // Low-light pre-dawn readability: gate on incident illumination (albedo-independent) so bright indoor rooms never wash dark skin.
+          "float huAlumE=max(dot(material.diffuseContribution,vec3(0.2126,0.7152,0.0722)),0.035);\n" +
+          "float huAmbLum=dot((irradiance+iblIrradiance)*RECIPROCAL_PI,vec3(0.2126,0.7152,0.0722));\n" +
+          "float huDirLum=dot(reflectedLight.directDiffuse,vec3(0.2126,0.7152,0.0722))/huAlumE;\n" +
+          "float huSceneLum=huAmbLum+huDirLum*0.42;\n" +
+          "float huDim=1.0-smoothstep(0.06,0.22,huSceneLum);\n" +
           "float huDawnRim=pow(1.0-huNdv,2.2);\n" +
-          "vec3 huDawnTint=mix(vec3(0.24,0.175,0.12),max((irradiance+iblIrradiance)*RECIPROCAL_PI,vec3(0.09,0.072,0.060)),0.45);\n" +
-          "reflectedLight.indirectDiffuse+=huDim*(material.diffuseContribution*huDawnTint*(0.30+0.68*huDawnRim)+vec3(0.058,0.044,0.032)*huDawnRim);\n" +
-          // Creases and pores hide both specular lobes and the room reflection; compress env sheen on smooth skin.
+          "vec3 huDawnTint=mix(vec3(0.28,0.195,0.125),max((irradiance+iblIrradiance)*RECIPROCAL_PI,vec3(0.11,0.082,0.062)),0.40);\n" +
+          "reflectedLight.indirectDiffuse+=huDim*(max(material.diffuseContribution,vec3(0.065,0.042,0.028))*huDawnTint*(0.52+0.92*huDawnRim)+vec3(0.064,0.046,0.029)*huDawnRim);\n" +
+          // Creases and pores hide both specular lobes and the room reflection; temper env sheen on dark skin so fluorescents never turn forearms pale.
+          "float huSpecE=mix(0.42,1.0,smoothstep(0.03,0.18,huAlumE));\n" +
           "float huCs=mix(HU_CAV_SPEC,1.0,huCav);reflectedLight.directSpecular*=huCs;" +
-          "vec3 huIs=reflectedLight.indirectSpecular*huCs*0.42;reflectedLight.indirectSpecular=huIs/(1.0+huIs*0.90);}"
+          "vec3 huIs=reflectedLight.indirectSpecular*huCs*0.28*huSpecE;reflectedLight.indirectSpecular=huIs/(1.0+huIs*0.90);}"
       }),
       defines: "#define HU_CURV_SCALE 5.0\n#define HU_CURV_MAX 0.62\n#define HU_PORE_BUMP 0.00006\n#define HU_BLOTCH 1.0\n#define HU_CT_CURV 2.236\n#define HU_CAV_SPEC 0.20\n"
     }),
@@ -369,7 +376,7 @@
           // Painted soft box only as a fallback where the environment offers no bright source to reflect.
           "reflectedLight.indirectSpecular+=vec3(1.0,0.98,0.95)*min(huAmb*HU_CATCHLIGHT,1.4)*huCatch*huLid*HU_CATCH_FALLBACK*(1.0-huKey);}"
       }),
-      defines: "#define HU_IRIS_DEPTH 0.10\n#define HU_CORNEA_BULGE 0.8\n#define HU_IRIS_ROUGHNESS 0.70\n#define HU_TEAR_ROUGHNESS 0.035\n#define HU_TEAR_REFLECTION 0.10\n#define HU_TEAR_KEY 1.0\n#define HU_CATCH_FALLBACK 0.45\n#define HU_PUPIL 0.31\n#define HU_SCLERA_NEUTRAL 0.45\n#define HU_LID_SHADOW 0.62\n#define HU_CATCHLIGHT 3.0\n"
+      defines: "#define HU_IRIS_DEPTH 0.10\n#define HU_CORNEA_BULGE 0.8\n#define HU_IRIS_ROUGHNESS 0.70\n#define HU_TEAR_ROUGHNESS 0.035\n#define HU_TEAR_REFLECTION 0.048\n#define HU_TEAR_KEY 1.0\n#define HU_CATCH_FALLBACK 0.42\n#define HU_PUPIL 0.31\n#define HU_SCLERA_NEUTRAL 0.45\n#define HU_LID_SHADOW 0.62\n#define HU_CATCHLIGHT 3.0\n"
     })
   });
 
@@ -419,6 +426,50 @@
   // Baked skin maps per material (R curvature, G thickness, B cavity). A WeakMap: a Texture in userData
   // would be serialized by Material.clone.
   const skinCtStore = new WeakMap();
+  const clothDawnStore = new WeakMap();
+
+  const CLOTH_DAWN_SNIPPET =
+    "{float huClothAmb=dot((irradiance+iblIrradiance)*RECIPROCAL_PI,vec3(0.2126,0.7152,0.0722));\n" +
+    "float huClothAlb=max(dot(material.diffuseColor,vec3(0.2126,0.7152,0.0722)),0.014);\n" +
+    "float huClothDir=dot(reflectedLight.directDiffuse,vec3(0.2126,0.7152,0.0722))/huClothAlb;\n" +
+    "float huClothDim=1.0-smoothstep(0.06,0.22,huClothAmb+huClothDir*0.40);\n" +
+    "if(huClothDim>0.001){float huCNdv=saturate(dot(geometryNormal,geometryViewDir));\n" +
+    "float huCRim=pow(1.0-huCNdv,2.2);\n" +
+    "vec3 huCBase=max(material.diffuseColor,vec3(0.036,0.032,0.028));\n" +
+    "reflectedLight.indirectDiffuse+=huClothDim*(huCBase*vec3(0.44,0.32,0.21)*(0.56+1.15*huCRim)+vec3(0.058,0.042,0.026)*huCRim);}}";
+
+  function patchCrewClothDawnShader(shader) {
+    if (!shader || typeof shader.fragmentShader !== "string") return false;
+    if (shader.fragmentShader.indexOf("huClothDim") !== -1) return false;
+    const inc = "#include <lights_fragment_end>";
+    if (shader.fragmentShader.indexOf(inc) === -1) return false;
+    shader.fragmentShader = shader.fragmentShader.replace(inc, inc + "\n" + CLOTH_DAWN_SNIPPET);
+    return true;
+  }
+
+  // Lifts pre-dawn dark-cloth shadows and sodium rim on crew garments while leaving indoor blacks completely untouched.
+  function installCrewClothDawnLift(mat) {
+    if (!mat || (!mat.isMeshStandardMaterial && !mat.isMeshPhysicalMaterial)) return false;
+    if (clothDawnStore.has(mat)) return false;
+    if (!RE_CREW_CLOTH.test(mat.name || "")) return false;
+    clothDawnStore.set(mat, true);
+    const prevOnBeforeCompile = typeof mat.onBeforeCompile === "function" ? mat.onBeforeCompile : null;
+    const prevKeyFn = typeof mat.customProgramCacheKey === "function" ? mat.customProgramCacheKey : null;
+    const tag = CACHE_TAG + "cloth_dawn";
+    mat.customProgramCacheKey = function () {
+      let base = "";
+      if (prevKeyFn) {
+        try { base = String(prevKeyFn.call(this) || ""); } catch (_e) { base = ""; }
+      }
+      return base ? base + "|" + tag : tag;
+    };
+    mat.onBeforeCompile = function (shader, renderer) {
+      if (prevOnBeforeCompile) prevOnBeforeCompile.call(this, shader, renderer);
+      patchCrewClothDawnShader(shader);
+    };
+    mat.needsUpdate = true;
+    return true;
+  }
 
   // The map is a compile-time variant, so setting it recompiles the material once.
   function setSkinCtMap(mat, tex) {
@@ -547,8 +598,8 @@
 
   // Linear albedo of the outer iris by eye color name; the shader adds fibers, collarette and limbal ring.
   const IRIS_COLORS = Object.freeze({
-    espresso: [0.085, 0.040, 0.016],
-    brown: [0.150, 0.068, 0.024],
+    espresso: [0.132, 0.062, 0.024],
+    brown: [0.155, 0.072, 0.026],
     amber: [0.34, 0.19, 0.05],
     hazel: [0.19, 0.135, 0.055],
     green: [0.125, 0.165, 0.085],
@@ -883,7 +934,11 @@
     }
 
     return {
-      classify: classifyHumanMaterial,
+      classify: function (mat) {
+        const k = classifyHumanMaterial(mat);
+        if (!k && mat && RE_CREW_CLOTH.test(mat.name || "")) installCrewClothDawnLift(mat);
+        return k;
+      },
       apply: apply,
       getLutTexture: function () { return lut; },
       getStatus: function () { return { skin: stats.skin, hair: stats.hair, eye: stats.eye, eyesBaked: stats.eyesBaked, lutBuilt: !!lut, disposed: disposed }; },
@@ -905,6 +960,8 @@
     setSkinCtMap: setSkinCtMap,
     loadSkinCtMaps: loadSkinCtMaps,
     patchHumanShader: patchHumanShader,
+    patchCrewClothDawnShader: patchCrewClothDawnShader,
+    installCrewClothDawnLift: installCrewClothDawnLift,
     installHumanShader: installHumanShader,
     getHumanUniforms: getHumanUniforms,
     createHumanShaderRig: createHumanShaderRig

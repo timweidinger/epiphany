@@ -147,7 +147,7 @@ test("Human materials classify by name: every crew skin, hair and eye material, 
 
 test("Each human shader patches the physical shader once and leaves an incomplete shader untouched", () => {
   const expectations = {
-    skin: ["uniform sampler2D uHumanSkinLut", "#define RE_Direct RE_Direct_HumanSkin", "huThin", "huSp2", "huSd/(1.0+huSd*1.35)", "huIs/(1.0+huIs*0.90)", "huDim", "huDawnRim"],
+    skin: ["uniform sampler2D uHumanSkinLut", "#define RE_Direct RE_Direct_HumanSkin", "huThin", "huSp2", "huSd/(1.0+huSd*1.35)", "huIs/(1.0+huIs*0.90)", "huSceneLum", "huSpecS", "huDim", "huDawnRim"],
     hair: ["#define RE_Direct RE_Direct_HumanHair", "huKK(huT1", "huKK(huT2", "huRim", "huDry", "huRimLight", "if(diffuseColor.a<alphaTest*0.5)discard;", "normal*=faceDirection", "uHumanStrandAxis"],
     eye: ["uniform vec3 uHumanIris", "uniform vec3 uHumanIris2", "uHumanIrisColor", "huPar", "huCatch", "huKey", "uHumanEyeBaked", "HU_LID_SHADOW", "HU_PUPIL", "clearcoatNormal=huNg"]
   };
@@ -481,4 +481,32 @@ test("loadSkinCtMaps wires the image named by a skin material's extras as linear
   assert.equal(tex.flipY, false);
   assert.equal(tex.colorSpace, "");
   assert.equal(tex.minFilter, 1008);
+});
+
+test("Crew dark-cloth pre-dawn lift patches crew garments once without overriding PBR fabric classification", () => {
+  const counter = { created: 0, disposed: 0 };
+  const THREE = makeMockThree(counter);
+  const rig = PBR.createScenePbrRig({ THREE, texSize: 32, preset: "depot_lot" });
+
+  const overalls = makeMat("mat_pants_mechanic");
+  const hoodie = makeMat("mat_hoodie_navy");
+  const nonCrew = makeMat("mat_chair_leather");
+
+  assert.equal(HUMAN.classifyHumanMaterial(overalls), null);
+  assert.equal(HUMAN.installCrewClothDawnLift(nonCrew), false);
+
+  rig.enrichRoot({
+    children: [overalls, hoodie, nonCrew].map((m) => ({ isMesh: true, name: m.name, material: m, children: [] }))
+  });
+
+  assert.equal(overalls.userData.__epiphanyPbrShaderMode, "fabric_velvet");
+  assert.equal(hoodie.userData.__epiphanyPbrShaderMode, "fabric_velvet");
+  assert.ok(String(overalls.customProgramCacheKey()).includes("cloth_dawn"));
+
+  const shader = makeShaderSource();
+  overalls.onBeforeCompile(shader, null);
+  assert.ok(shader.fragmentShader.includes("huClothDim"));
+  assert.ok(shader.fragmentShader.includes("huCRim"));
+  assert.equal(HUMAN.patchCrewClothDawnShader(shader), false, "second cloth dawn patch must be a no-op");
+  rig.dispose();
 });

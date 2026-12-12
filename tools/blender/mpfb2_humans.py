@@ -721,6 +721,11 @@ def recolor(rgb, rules, region_masks=None):
             raise ValueError(sel)
         if "region" in rule:
             m &= region_masks[rule["region"]]
+        if "uv_rect" in rule:
+            u0, v0, u1, v1 = rule["uv_rect"]
+            hh, ww = rgb.shape[:2]
+            yy, xx = np.mgrid[0:hh, 0:ww]
+            m &= (xx >= u0 * ww) & (xx <= u1 * ww) & (yy >= v0 * hh) & (yy <= v1 * hh)
         if "vmin" in rule:
             m &= v >= rule["vmin"]
         if "vmax" in rule:
@@ -766,8 +771,8 @@ HAIR_TINTS = {
     "saltpepper": (0.56, 0.56, 0.57),
 }
 EYE_TEXTURES = {
-    "brown": ("brown_eye.png", (0.86, 0.82, 0.74)),
-    "espresso": ("brown_eye.png", (0.62, 0.56, 0.52)),
+    "brown": ("brown_eye.png", (0.94, 0.91, 0.86)),
+    "espresso": ("brown_eye.png", (0.95, 0.92, 0.87)),
     "hazel": ("brownlight_eye.png", (1.0, 1.0, 0.92)),
     "blue": ("blue_eye.png", (1.0, 1.0, 1.0)),
     "green": ("green_eye.png", (1.0, 1.0, 1.0)),
@@ -938,7 +943,14 @@ def build_skin_atlas(cw, spec, body, skin_mask, shared, layout_only=False):
     for t in tiles:
         x, y, tw, th = t["rect"]
         patch = area_resize(crop_uv(src, (t["lo"][0], t["lo"][1], t["hi"][0], t["hi"][1])), th, tw)
-        atlas[y:y + th, x:x + tw] = skin_grade(patch, spec)
+        graded = skin_grade(patch, spec)
+        if spec.get("skin_key") == "deep":
+            # Soften stark pale-pink palm highlights on deep skin so wrist-to-palm transitions stay warm and natural.
+            pl = luminance(graded)
+            pale_w = np.clip((pl - 0.34) / 0.24, 0.0, 1.0)[..., None]
+            warm_palm = graded * np.array((0.76, 0.68, 0.60), np.float32)[None, None, :]
+            graded = graded * (1.0 - 0.55 * pale_w) + warm_palm * (0.55 * pale_w)
+        atlas[y:y + th, x:x + tw] = graded
         uv = body["uv"][t["idx"]]
         uv[..., 0] = (x + (uv[..., 0] - t["lo"][0]) / (t["hi"][0] - t["lo"][0]) * tw) / size
         uv[..., 1] = (y + (uv[..., 1] - t["lo"][1]) / (t["hi"][1] - t["lo"][1]) * th) / size
@@ -946,7 +958,7 @@ def build_skin_atlas(cw, spec, body, skin_mask, shared, layout_only=False):
     if layout_only:
         return atlas
     albedo = pack_image("tex_skin_" + spec["skin_key"], atlas, "sRGB", quality=shared["q_skin"])
-    return _fresh_material(cw, name, albedo_img=albedo, roughness=0.76, specular=0.25)
+    return _fresh_material(cw, name, albedo_img=albedo, roughness=0.85, specular=0.18)
 
 
 IRIS_UV_RADIUS = 0.22  # epiphany_human_shaders.js expects the iris at UV (0.5, 0.5) with this radius
@@ -1066,6 +1078,7 @@ def build_garment_material(cw, spec, g, shared, part=None, joints=None):
     mh = read_mhmat(asset_path("clothes", g["asset"], ".mhmat"))
     res = g.get("res", 512) * shared["tex_scale"]
     kw = {"roughness": g.get("roughness", 0.82), "specular": g.get("specular", 0.22), "double_sided": True}
+    rgb = None
     if "diffuseTexture" in mh and os.path.exists(mh["diffuseTexture"]):
         rgb = area_resize(load_rgba(mh["diffuseTexture"])[:, :, :3], res, res)
         if g.get("recolor"):
@@ -1073,18 +1086,46 @@ def build_garment_material(cw, spec, g, shared, part=None, joints=None):
             if any("region" in r for r in g["recolor"]):
                 masks = garment_region_masks(part, joints, res)
             rgb = recolor(rgb, g["recolor"], masks)
+        if g["mat"] == "boot_black":
+            # Lift crushed #040404 work boots into tactile oiled dark leather + weathered Goodyear welt/sole detail.
+            hh, ww = rgb.shape[:2]
+            rng_b = np.random.default_rng(303)
+            grain = cw_blur(rng_b.random((hh, ww)).astype(np.float32), 1)
+            lum_b = luminance(rgb)
+            # Outer sole/welt band (higher-luminance stitched welt/sole edges in shoes03 UV layout).
+            welt_m = np.clip((lum_b - 0.09) / 0.14, 0.0, 1.0)
+            leather_base = np.array((0.105, 0.102, 0.106), np.float32)[None, None, :] * (0.86 + 0.28 * grain[..., None])
+            welt_col = np.array((0.23, 0.185, 0.145), np.float32)[None, None, :] * (0.88 + 0.24 * grain[..., None])
+            rgb = np.clip(rgb * 0.45 + leather_base * (1.0 - welt_m[..., None]) + welt_col * (0.65 * welt_m[..., None]), 0.0, 1.0)
+            # Synthesize leather pebble + Goodyear welt/sole ORM roughness and normal relief.
+            b_rough = np.clip(0.58 + 0.30 * welt_m + (grain - 0.5) * 0.14, 0.44, 0.94).astype(np.float32)
+            b_ao = np.clip(0.84 + 0.16 * (1.0 - welt_m * 0.4) + (grain - 0.5) * 0.08, 0.65, 1.0).astype(np.float32)
+            b_orm = np.stack([b_ao, b_rough, np.zeros_like(b_rough)], axis=-1)
+            kw["orm_img"] = pack_image("tex_" + g["mat"] + "_orm", b_orm, "Non-Color", quality=58)
+            b_hgt = (0.35 * grain + 0.65 * np.clip(lum_b * 2.5, 0.0, 1.0)).astype(np.float32)
+            kw["normal_img"] = pack_image("tex_" + g["mat"] + "_norm", cw._height_to_normal(b_hgt, 2.2), "Non-Color", quality=60)
+            kw["normal_strength"] = 0.65
+            kw["roughness"] = 0.72
+            kw["specular"] = 0.28
         kw["albedo_img"] = pack_image("tex_" + g["mat"], rgb, "sRGB", quality=g.get("quality", 74))
     else:
         kw["albedo_rgb"] = tuple(g.get("color", (0.3, 0.3, 0.3)))
     nres = g.get("normal_res", res // (2 * shared["tex_scale"])) * shared["tex_scale"]
-    if nres:
+    if nres and "normal_img" not in kw:
         npath = mh.get("normalmapTexture")
         if not npath and g.get("normal_file"):
             npath = os.path.join(os.path.dirname(asset_path("clothes", g["asset"], ".mhmat")), g["normal_file"])
         bpath = mh.get("bumpmapTexture") or mh.get("bumpTexture")
         if npath and os.path.exists(npath):
-            kw["normal_img"] = pack_image("tex_" + g["mat"] + "_norm", area_resize(load_rgba(npath, "Non-Color")[:, :, :3], nres, nres),
-                                          "Non-Color", quality=62)
+            narr = area_resize(load_rgba(npath, "Non-Color")[:, :, :3], nres, nres)
+            if g["mat"] == "pants_mechanic":
+                # Smooth the sharp horizontal chest-bib pocket crease artifact in male_worksuit01's normal map.
+                nh, nw = narr.shape[:2]
+                yy, xx = np.mgrid[0:nh, 0:nw]
+                bib_m = (xx >= 0.08 * nw) & (xx <= 0.30 * nw) & (yy >= 0.63 * nh) & (yy <= 0.80 * nh)
+                flat_n = np.array((0.5, 0.5, 1.0), np.float32)[None, None, :]
+                narr = np.where(bib_m[..., None], narr * 0.25 + flat_n * 0.75, narr)
+            kw["normal_img"] = pack_image("tex_" + g["mat"] + "_norm", narr, "Non-Color", quality=62)
         elif bpath and os.path.exists(bpath):
             hgt = area_resize(load_rgba(bpath, "Non-Color")[:, :, :1], nres, nres)[..., 0]
             kw["normal_img"] = pack_image("tex_" + g["mat"] + "_norm", cw._height_to_normal(hgt, 2.5), "Non-Color", quality=62)
@@ -1280,12 +1321,12 @@ def _add_vest_front_hardware(vp, vn, y_mid, hem, top, vneck, trim_mat=1):
 
     # 2. Layered 3D front pockets (left chest radio/ID pocket + twin lower waist pockets).
     x_span = float(np.percentile(np.abs(f_pos[:, 0]), 90))
-    def add_pocket(cx, cz, pw, ph, thick=0.0034, flap_h=0.013):
+    def add_pocket(cx, cz, pw, ph, thick=0.0048, flap_h=0.013):
         nu, nv = 5, 5
         # Split body (yellow mesh, mat 0) and top binding flap (black trim, mat 1).
         for is_flap, z0, z1, thk, mid in (
             (False, cz - ph * 0.5, cz + ph * 0.5 - flap_h, thick, 0),
-            (True, cz + ph * 0.5 - flap_h, cz + ph * 0.5, thick + 0.0010, trim_mat),
+            (True, cz + ph * 0.5 - flap_h, cz + ph * 0.5, thick + 0.0012, trim_mat),
         ):
             grid_top, grid_base, g_n, g_w, g_mw, g_uv = [], [], [], [], [], []
             for iv in range(nv):
@@ -1296,7 +1337,7 @@ def _add_vest_front_hardware(vp, vn, y_mid, hem, top, vneck, trim_mat=1):
                     x = cx - pw * 0.5 + pw * fu
                     ps, ns, ws0, mws0 = _sample_front_surface(f_pos, f_nrm, f_w, f_mw, float(x), float(z))
                     grid_top.append(ps + ns * thk)
-                    grid_base.append(ps + ns * 0.0005)
+                    grid_base.append(ps + ns * 0.0012)
                     g_n.append(ns)
                     g_w.append(ws0)
                     g_mw.append(mws0)
@@ -1327,9 +1368,9 @@ def _add_vest_front_hardware(vp, vn, y_mid, hem, top, vneck, trim_mat=1):
                 quads_p.append((nt_pts + c, nt_pts + d, d, c))
             _append_vest_quads(vp, pts_p, nrms_p, uvs_p, ws_p, mws_p, quads_p, mid)
 
-    add_pocket(x_span * 0.56, top - (top - hem) * 0.42, 0.068, 0.082, thick=0.0034, flap_h=0.013)
+    add_pocket(x_span * 0.56, top - (top - hem) * 0.42, 0.068, 0.082, thick=0.0052, flap_h=0.013)
     for sx in (-1.0, 1.0):
-        add_pocket(sx * x_span * 0.58, hem + (top - hem) * 0.21, 0.094, 0.102, thick=0.0032, flap_h=0.013)
+        add_pocket(sx * x_span * 0.58, hem + (top - hem) * 0.21, 0.094, 0.102, thick=0.0048, flap_h=0.013)
 
 
 def make_hivis_vest(shirt, spec):
@@ -1343,13 +1384,17 @@ def make_hivis_vest(shirt, spec):
     pos, tri, w = vp["pos"], vp["tri"], vp["w"]
 
     top, hem = v["top"], v["hem"]
+    # Build BVH of the original unsmoothed shirt/sweater so the lofted vest is mathematically guaranteed
+    # to maintain positive clearance over chunky knitwear and chest pockets (zero poke-through).
+    shirt_bvh = build_bvh([shirt])
+
     # Strip ONLY folded-over front shirt collar flaps (e.g. male_casualsuit01 lapels) so collar straps never pinch,
     # while preserving 100% of upward-facing shoulder-top and back armhole triangles!
     tn0, ctr0 = tri_normals(vp)
     cx0 = float(np.median(pos[:, 0]))
     cy0 = float(np.median(pos[:, 1]))
-    collar_zone = (ctr0[:, 2] > top - 0.11) & (ctr0[:, 1] < cy0 - 0.015) & (np.abs(ctr0[:, 0] - cx0) < 0.135)
-    bad_collar = collar_zone & ((tn0[:, 2] < -0.18) | (tn0[:, 1] > 0.15))
+    collar_zone = (ctr0[:, 2] > top - 0.115) & (ctr0[:, 1] < cy0 - 0.012) & (np.abs(ctr0[:, 0] - cx0) < 0.140)
+    bad_collar = collar_zone & ((tn0[:, 2] < -0.18) | (tn0[:, 1] > 0.14))
     if np.any(bad_collar):
         keep_t = ~bad_collar
         vp["tri"] = vp["tri"][keep_t]
@@ -1388,15 +1433,40 @@ def make_hivis_vest(shirt, spec):
         vn = vn_smooth / np.maximum(np.linalg.norm(vn_smooth, axis=1, keepdims=True), 1e-9)
 
     arm_w = w[:, 3] + w[:, 4] + w[:, 5] + w[:, 6]
-    # Slightly extra loft near bottom hem and armholes so the vest hangs visibly clear of the shirt/sweater.
-    hem_flare = np.clip(1.0 - (sm_pos[:, 2] - hem) / 0.14, 0.0, 1.0) * 0.0038
-    arm_flare = np.clip((arm_w - 0.08) / 0.20, 0.0, 1.0) * 0.0058
-    base_off = v.get("offset", 0.010)
-    vp["pos"] = sm_pos + vn * (base_off + hem_flare + arm_flare)[:, None]
+    # Slightly extra loft near bottom hem, front chest pockets, and armholes so the vest hangs visibly clear of knitwear.
+    hem_flare = np.clip(1.0 - (sm_pos[:, 2] - hem) / 0.16, 0.0, 1.0) * 0.0055
+    arm_flare = np.clip((arm_w - 0.08) / 0.20, 0.0, 1.0) * 0.0060
+    front_chest = np.clip((cy0 - sm_pos[:, 1]) / 0.08, 0.0, 1.0) * 0.0032
+    base_off = v.get("offset", 0.011)
+    vp["pos"] = sm_pos + vn * (base_off + hem_flare + arm_flare + front_chest)[:, None]
+
+    # Enforce guaranteed positive BVH clearance against the original unsmoothed shirt/sweater surface.
+    if shirt_bvh is not None:
+        vpos = vp["pos"]
+        used_v = np.unique(tri)
+        for vi in used_v:
+            p_v = vpos[vi]
+            if p_v[2] < hem - 0.04 or p_v[2] > top + 0.04:
+                continue
+            loc, nrm, _idx, dist = shirt_bvh.find_nearest(Vector(p_v))
+            if loc is None or dist > 0.045:
+                continue
+            sd = float((Vector(p_v) - loc).dot(nrm))
+            is_front = p_v[1] < cy0 - 0.01
+            min_clear = (base_off + 0.0040) if is_front else (base_off + 0.0010)
+            if sd < min_clear:
+                push_n = Vector(vn[vi])
+                if push_n.dot(nrm) < 0.35:
+                    push_n = nrm
+                else:
+                    push_n = (push_n * 0.4 + nrm * 0.6).normalized()
+                vpos[vi] = np.array(loc + push_n * min_clear, np.float32)
+
     vp["nrm"] = vn[tri]
 
     y_mid = float(np.median(vp["pos"][:, 1]))
     vneck = v.get("vneck", 0.21)
+    vneck_slope = v.get("vneck_slope", 0.46)
     arm_cut = v.get("arm_cut", 0.28)
     for fn in (
         lambda p, ww: p[:, 2] - hem,
@@ -1405,7 +1475,7 @@ def make_hivis_vest(shirt, spec):
         # Front V-neck tapering cleanly into a narrow 8 mm center front zipper channel (back stays continuous!).
         lambda p, ww: np.where(
             p[:, 1] < y_mid,
-            np.abs(p[:, 0]) - np.maximum(0.004, (p[:, 2] - (top - vneck)) * 0.44),
+            np.abs(p[:, 0]) - np.maximum(0.004, (p[:, 2] - (top - vneck)) * vneck_slope),
             1.0,
         ),
     ):
@@ -1476,10 +1546,11 @@ def hivis_vest_materials(cw, shared):
     rgb = lime[None, None, :] * (weave_lum * drape * wear)[..., None]
 
     # ANSI Class-2 2-inch retroreflective bands (seamless 360-degree horizontal + sleek 2-inch front/back suspenders).
+    # Stop front suspenders cleanly below the top collar-strap pinch (yy <= 0.90) so upper straps stay crisp lime/black-bound.
     h1 = (yy >= 0.155) & (yy <= 0.250)
     h2 = (yy >= 0.340) & (yy <= 0.435)
-    v_fl = (xx >= 0.088) & (xx <= 0.138) & (yy >= 0.435)
-    v_fr = (xx >= 0.862) & (xx <= 0.912) & (yy >= 0.435)
+    v_fl = (xx >= 0.094) & (xx <= 0.136) & (yy >= 0.435) & (yy <= 0.905)
+    v_fr = (xx >= 0.864) & (xx <= 0.906) & (yy >= 0.435) & (yy <= 0.905)
     v_bl = (xx >= 0.394) & (xx <= 0.444) & (yy >= 0.435)
     v_br = (xx >= 0.556) & (xx <= 0.606) & (yy >= 0.435)
     band = h1 | h2 | v_fl | v_fr | v_bl | v_br
@@ -1495,9 +1566,9 @@ def hivis_vest_materials(cw, shared):
     dash = ((np.floor((xx + yy) * 260.0).astype(np.int32)) & 1) == 0
     stitch = stitch_ring & dash
 
-    # Subtle glass-bead retroreflective texture on the silver tape (satin-diffuse under overhead fluorescents, zero white glare).
-    bead = 0.93 + 0.14 * rng.random((n, n)).astype(np.float32)
-    silver = np.array((0.70, 0.73, 0.77), np.float32)[None, None, :] * (bead * drape * (0.94 + 0.06 * wear))[..., None]
+    # Subtle glass-bead retroreflective texture on the silver tape (matte-satin under overhead fluorescents, zero white glare).
+    bead = 0.92 + 0.16 * rng.random((n, n)).astype(np.float32)
+    silver = np.array((0.56, 0.59, 0.63), np.float32)[None, None, :] * (bead * drape * (0.94 + 0.06 * wear))[..., None]
     rgb = np.where(outer_border[..., None], rgb * 0.48, rgb)
     rgb = np.where(band[..., None], silver, rgb)
     rgb = np.where(stitch[..., None], rgb * 0.52, rgb)
@@ -1508,8 +1579,8 @@ def hivis_vest_materials(cw, shared):
     height = np.where(stitch, height - 0.10, height)
     norm_img = pack_image("tex_hivis_vest_norm", cw._height_to_normal(height.astype(np.float32), 2.4), "Non-Color", quality=64)
     img = pack_image("tex_hivis_vest", np.clip(rgb, 0.0, 1.0), "sRGB", quality=76)
-    rough = np.where(band, 0.56, 0.88).astype(np.float32)
-    metal = np.where(band, 0.16, 0.0).astype(np.float32)
+    rough = np.where(band, 0.74, 0.88).astype(np.float32)
+    metal = np.where(band, 0.03, 0.0).astype(np.float32)
     ao_tex = np.where(outer_border, 0.72, np.where(band, 1.0, 0.86 + 0.14 * pore)).astype(np.float32)
     orm = pack_image("tex_hivis_vest_orm", np.stack([ao_tex, rough, metal], axis=-1), "Non-Color", quality=64)
 
@@ -1726,8 +1797,8 @@ def finalize_rig(rig, spec, scale, ground, root):
 _GROOMS_PATCHED = False
 
 
-def _closed_solid_scalp_cap(fit, mesh, hl, pal, *, offset=0.0022, d_theta=6.5, d_psi=9.0, shade=0.72, alpha=0.88, theta_max=168.0, ear_grow=1.08):
-    """Smooth solid scalp underlayer closed at the crown whorl pole (no crown bullseye hole or concentric ring tiles)."""
+def _closed_solid_scalp_cap(fit, mesh, hl, pal, *, offset=0.0022, d_theta=6.5, d_psi=9.0, shade=0.72, alpha=0.88, theta_max=168.0, ear_grow=1.08, inset=0.0):
+    """Smooth solid scalp underlayer closed at the crown whorl pole (no crown bullseye hole, smooth ear contour)."""
     axis = human_hair._norm(fit.whorl - fit.C)
     b1 = human_hair._norm(np.cross(axis, fit.F))
     b2 = np.cross(axis, b1)
@@ -1744,10 +1815,11 @@ def _closed_solid_scalp_cap(fit, mesh, hl, pal, *, offset=0.0022, d_theta=6.5, d
             if hit is not None:
                 P[i, j], N[i, j], ok[i, j] = hit[0], hit[1], True
     flat = P.reshape(-1, 3)
-    rho, _dd = fit.density(flat, hl)
-    al = rho * alpha
+    rho, dd = fit.density(flat, hl)
+    al = (human_hair._smoothstep(inset, inset + 0.055, dd) if inset > 0.0 else rho) * alpha
+    # Smooth feathered ear clearance (zero jagged staircase grid boundary around the ear/temple).
+    al = al * fit.ear_clear(flat, ear_grow, soft=0.30)
     ear_hit = fit.ear_mask(flat, ear_grow)
-    al[ear_hit] = 0.0
     ear_grid = ear_hit.reshape(R, Cn)
     al = (al * ok.reshape(-1)).reshape(R, Cn)
     if fit.cap_bvh is not None:
@@ -1766,7 +1838,7 @@ def _closed_solid_scalp_cap(fit, mesh, hl, pal, *, offset=0.0022, d_theta=6.5, d
             if av.max() < 0.03 or (av < 0).all() or not all(ok[k] for k in idx) or all(ear_grid[k] for k in idx):
                 continue
             q4 = np.array([Po[k] for k in idx])
-            if max(np.linalg.norm(q4[0] - q4[2]), np.linalg.norm(q4[1] - q4[3])) > 0.034 * fit.k * max(d_theta, d_psi) / 10.0:
+            if max(np.linalg.norm(q4[0] - q4[2]), np.linalg.norm(q4[1] - q4[3])) > 0.046 * fit.k * max(d_theta, d_psi) / 10.0:
                 continue
             quads.append([used.setdefault(k, len(used)) for k in idx])
     if not used:
@@ -1796,11 +1868,11 @@ def _closed_solid_scalp_cap(fit, mesh, hl, pal, *, offset=0.0022, d_theta=6.5, d
 
 def _groom_buzz_clean(fit, mesh, rng, pal, hl):
     """worker_packer: smooth close-cropped buzz cut without shiny dome smear or speckled patches."""
-    _closed_solid_scalp_cap(fit, mesh, hl, pal, offset=0.0024, d_theta=4.5, d_psi=6.5, shade=0.82, alpha=1.0)
+    _closed_solid_scalp_cap(fit, mesh, hl, pal, offset=0.0024, d_theta=6.0, d_psi=8.5, shade=0.82, alpha=1.0, ear_grow=1.06, inset=0.006)
     roots = human_hair.scalp_roots(fit, rng, hl)
     human_hair.card_layer(
         fit, mesh, rng, roots, pal, human_hair.flow_whorl(fit, swirl=0.22, down=0.65),
-        radius=0.0095, length=(0.014, 0.020), width=(0.020, 0.026),
+        radius=0.0105, length=(0.014, 0.020), width=(0.020, 0.026),
         tiles=(("dense", 1.0),), jitter=8.0, nseg=2, lift=0.04,
         off=(0.0028, 0.0044), hug=0.99, stiff=0.85, len_rho=0.35, taper=0.05,
         ao=(0.88, 0.98), normal_bend=0.96, root_alpha=0.88,
@@ -1809,11 +1881,11 @@ def _groom_buzz_clean(fit, mesh, rng, pal, hl):
 
 def _groom_fade_coils_clean(fit, mesh, rng, pal, hl):
     """worker_mechanic: smooth clean buzz fade without speckled dither patches or crown hole."""
-    _closed_solid_scalp_cap(fit, mesh, hl, pal, offset=0.0024, d_theta=4.5, d_psi=6.5, shade=0.80, alpha=1.0, ear_grow=1.08)
+    _closed_solid_scalp_cap(fit, mesh, hl, pal, offset=0.0024, d_theta=6.0, d_psi=8.5, shade=0.80, alpha=1.0, ear_grow=1.06, inset=0.006)
     roots = human_hair.scalp_roots(fit, rng, hl)
     human_hair.card_layer(
         fit, mesh, rng, roots, pal, human_hair.flow_whorl(fit, swirl=0.20, down=0.45),
-        radius=0.0095, where=lambda r: r["zn"] > 0.28, length=(0.009, 0.013), width=(0.015, 0.019),
+        radius=0.0105, where=lambda r: r["zn"] > 0.28, length=(0.009, 0.013), width=(0.015, 0.019),
         tiles=(("dense", 0.65), ("coil", 0.35)), jitter=24.0, nseg=2, lift=0.14,
         off=(0.0026, 0.0062), hug=0.92, stiff=0.85, len_rho=0.25, taper=0.04,
         ao=(0.86, 0.98), normal_bend=0.95, root_alpha=0.90, v_span=0.55,
@@ -1821,19 +1893,24 @@ def _groom_fade_coils_clean(fit, mesh, rng, pal, hl):
 
 
 def _groom_bob_clean(fit, mesh, rng, pal, hl):
-    """investor_exec_f: chin-length bob with a seamless sealed crown part and warm undercap safely beneath all cards."""
-    _closed_solid_scalp_cap(fit, mesh, hl, pal, offset=0.0022, d_theta=4.5, d_psi=7.0, shade=0.78, alpha=1.0)
+    """investor_exec_f: chin-length bob with soft side-parted layered bangs, sealed crown part, and clean jawline tips."""
+    _closed_solid_scalp_cap(fit, mesh, hl, pal, offset=0.0022, d_theta=6.0, d_psi=8.5, shade=0.84, alpha=1.0, inset=0.014)
     roots = human_hair.scalp_roots(fit, rng, hl)
-    part_x = -0.026
-    trim = fit.chin_z + 0.012
-    base_part = human_hair.flow_part(fit, part_x, back=0.22, down=1.25)
-    sweep_back = human_hair.flow_vec(fit, fwd=-1.0, up=-0.5, lat=0.9)
+    part_x = -0.024
+    trim = fit.chin_z + 0.014
+    base_part = human_hair.flow_part(fit, part_x, back=0.26, down=1.22, width=0.012)
+    sweep_back = human_hair.flow_vec(fit, fwd=-1.0, up=-0.45, lat=0.95)
     part = human_hair.flow_mix(
         base_part, sweep_back,
-        lambda p: 0.75 * human_hair._smoothstep(0.035, 0.075, (p[1] - fit.ear_y) * fit.fy)
-        * human_hair._smoothstep(0.2, 0.5, (p[2] - fit.eye_z) / fit.H),
+        lambda p: 0.78 * human_hair._smoothstep(0.030, 0.072, (p[1] - fit.ear_y) * fit.fy)
+        * human_hair._smoothstep(0.18, 0.48, (p[2] - fit.eye_z) / fit.H),
     )
-    for radius, where, off1, cols in ((0.017, lambda r: r["zn"] < 0.45, 0.014, 2), (0.0135, lambda r: r["zn"] >= 0.25, 0.020, 2)):
+    # Exclude the immediate front forehead hairline from full-length vertical drop cards so no stiff flat bang ribbon hangs over the eye.
+    not_front_bang = lambda r: ~((r["a"] < 38) & (r["d"] < 0.13))
+    for radius, where, off1, cols in (
+        (0.0165, lambda r: (r["zn"] < 0.46) & not_front_bang(r), 0.012, 2),
+        (0.0132, lambda r: (r["zn"] >= 0.25) & not_front_bang(r), 0.017, 2),
+    ):
         m = where(roots)
         idx = np.where(m & (rng.random(len(m)) < roots["rho"]))[0]
         for i in idx[human_hair.poisson_pick(roots["P"][idx], radius, rng)]:
@@ -1842,56 +1919,64 @@ def _groom_bob_clean(fit, mesh, rng, pal, hl):
             human_hair.grow_card(
                 fit, mesh, rng, roots["P"][i], roots["N"][i], fl,
                 pal.card(rng, roots["a"][i], roots["zn"][i]), length=0.2,
-                width=rng.uniform(0.026, 0.033), nseg=6, lift=0.08, off=(0.0048, off1),
-                hug=0.84, gravity=0.55, stiff=0.45,
-                tile=("dense" if rng.random() < 0.80 else "clumpy"), cols=cols, camber=0.04,
-                ear_stop=False, trim_z=trim + rng.normal(0.0, 0.004), max_off=0.032, taper=0.08, step=0.016,
-                normal_bend=0.95, root_alpha=0.92,
+                width=rng.uniform(0.025, 0.031), nseg=6, lift=0.06, off=(0.0044, off1),
+                hug=0.88, gravity=0.52, stiff=0.45,
+                tile=("dense" if rng.random() < 0.84 else "clumpy"), cols=cols, camber=0.05,
+                ear_stop=False, trim_z=trim + rng.normal(0.0, 0.003), max_off=0.026, taper=0.28, step=0.016,
+                normal_bend=0.96, root_alpha=0.94, alpha=(1.0, 0.35),
             )
-    # Continuous crown layer sitting clearly above the scalp cap (4.6 to 8.8 mm) so zero dark undercap pokes through.
+    # Continuous crown layer sitting clearly above the scalp cap (4.6 to 8.6 mm) closing any crown gap.
     human_hair.card_layer(
-        fit, mesh, rng, roots, pal, part, radius=0.0092, where=lambda r: r["zn"] > 0.46,
+        fit, mesh, rng, roots, pal, part, radius=0.0086, where=lambda r: (r["zn"] > 0.44) & not_front_bang(r),
         length=(0.055, 0.085), width=(0.026, 0.033), len_rho=0.20,
-        tiles=(("dense", 1.0),), jitter=4.0, nseg=4, lift=0.04,
-        off=(0.0046, 0.0088), hug=0.98, ear_stop=False, normal_bend=0.96, root_alpha=0.96, alpha=(1.0, 0.80),
+        tiles=(("dense", 1.0),), jitter=4.0, nseg=4, lift=0.03,
+        off=(0.0046, 0.0086), hug=0.98, ear_stop=False, normal_bend=0.96, root_alpha=0.98, alpha=(1.0, 0.82),
     )
-    # Tight part-bridge layer right along the crown part seam so the part reads as natural chestnut hair without any polygon gap.
+    # Dense overlapping part-bridge layer right along the crown part seam so zero scalp gap shows at the part.
     human_hair.card_layer(
-        fit, mesh, rng, roots, pal, part, radius=0.0076,
-        where=lambda r: (r["zn"] > 0.50) & (r["d"] > 0.04) & (np.abs(r["lat"] - part_x) < 0.036),
-        length=(0.045, 0.068), width=(0.024, 0.030), len_rho=0.15,
-        tiles=(("dense", 1.0),), jitter=3.0, nseg=4, lift=0.03,
-        off=(0.0052, 0.0090), hug=0.98, ear_stop=False, normal_bend=0.96, root_alpha=0.98, alpha=(1.0, 0.86),
+        fit, mesh, rng, roots, pal, part, radius=0.0068,
+        where=lambda r: (r["zn"] > 0.46) & (r["d"] > 0.02) & (np.abs(r["lat"] - part_x) < 0.042),
+        length=(0.044, 0.066), width=(0.024, 0.030), len_rho=0.12,
+        tiles=(("dense", 1.0),), jitter=3.0, nseg=4, lift=0.02,
+        off=(0.0050, 0.0088), hug=0.99, ear_stop=False, normal_bend=0.96, root_alpha=0.99, alpha=(1.0, 0.88),
+    )
+    # Soft side-parted layered bangs: two overlapping curved layers sweeping naturally sideways past the temples (no flat strip!).
+    bang_flow = human_hair.flow_part(fit, part_x, back=0.42, down=0.52, width=0.010)
+    human_hair.card_layer(
+        fit, mesh, rng, roots, pal, bang_flow, radius=0.0078,
+        where=lambda r: (r["a"] < 52) & (r["d"] < 0.16),
+        length=(0.038, 0.056), width=(0.016, 0.022), len_rho=0.35,
+        tiles=(("dense", 0.70), ("clumpy", 0.30)), jitter=6.0, nseg=4, lift=0.06,
+        off=(0.0042, 0.0086), hug=0.94, cols=3, camber=0.07, taper=0.42,
+        wave=(0.0014, 0.9), ear_stop=False, normal_bend=0.96, root_alpha=0.92, alpha=(1.0, 0.48),
     )
     human_hair.card_layer(
-        fit, mesh, rng, roots, pal, part, radius=0.010, where=lambda r: r["d"] < 0.14,
-        length=(0.032, 0.048), width=(0.017, 0.022), len_rho=0.45,
-        tiles=(("dense", 0.72), ("clumpy", 0.28)), jitter=6.0, nseg=3, lift=0.07,
-        off=(0.0042, 0.0078), hug=0.95, ear_stop=False, normal_bend=0.95, root_alpha=0.84,
-    )
-    human_hair.card_layer(
-        fit, mesh, rng, roots, pal, part, radius=0.032, where=lambda r: r["zn"] > 0.3,
-        length=(0.05, 0.09), width=(0.016, 0.02),
-        tiles=(("fly", 1.0),), jitter=20.0, nseg=5, lift=0.24,
-        off=(0.0055, 0.013), hug=0.66, gravity=0.5, wave=(0.003, 1.2), ear_stop=False,
+        fit, mesh, rng, roots, pal, bang_flow, radius=0.0095,
+        where=lambda r: (r["a"] < 46) & (r["d"] < 0.14),
+        length=(0.034, 0.050), width=(0.013, 0.018), len_rho=0.35,
+        tiles=(("clumpy", 0.55), ("wispy", 0.45)), jitter=8.0, nseg=4, lift=0.10,
+        off=(0.0054, 0.0102), hug=0.90, cols=3, camber=0.06, taper=0.50,
+        wave=(0.0018, 1.0), ear_stop=False, normal_bend=0.95, root_alpha=0.82, alpha=(0.95, 0.25),
     )
 
 
 def _groom_short_taper_clean(fit, mesh, rng, pal, hl):
-    """worker_carpenter: clean men's short tapered crop (barber-clean ear contour, smooth hairline, dry natural sides & top)."""
-    _closed_solid_scalp_cap(fit, mesh, hl, pal, offset=0.0022, d_theta=4.5, d_psi=7.0, shade=0.74, alpha=1.0, ear_grow=1.06)
+    """worker_carpenter: clean men's short tapered crop (barber-clean ear contour, tucked interior undercap, zero temple scallops)."""
+    # Keep the solid undercap strictly tucked inside the upper crown/sides so its vertex-alpha ramp NEVER shows on bare temples/ears.
+    hl_cap = dict(hl, f0=hl.get("f0", 0.54) + 0.05, tp=max(hl.get("tp", 0.22) + 0.14, 0.36), sb=0.20, nape=max(hl.get("nape", -0.56) + 0.14, -0.42))
+    _closed_solid_scalp_cap(fit, mesh, hl_cap, pal, offset=0.0022, d_theta=6.0, d_psi=8.5, shade=0.78, alpha=1.0, ear_grow=1.36, inset=0.045)
     roots = human_hair.scalp_roots(fit, rng, hl)
-    # Tapered short sides and back hugging closely above the ear helix and cleanly down the temple in front of the ear.
+    # Overlapping fine strand cards form the entire temple, sideburn, and above-ear hairline cleanly (zero solid-cap scallops!).
     sides_flow = human_hair.flow_mix(
         human_hair.flow_vec(fit, fwd=-0.16, up=-1.0, lat=0.06),
-        human_hair.flow_vec(fit, fwd=0.06, up=-1.0, lat=0.04),
+        human_hair.flow_vec(fit, fwd=0.04, up=-1.0, lat=0.04),
         lambda p: human_hair._smoothstep(-0.005, 0.035, (p[1] - fit.ear_y) * fit.fy),
     )
     human_hair.card_layer(
-        fit, mesh, rng, roots, pal, sides_flow, radius=0.0098, where=lambda r: r["zn"] < 0.48,
-        length=(0.013, 0.019), width=(0.015, 0.019), len_rho=0.55,
-        tiles=(("dense", 1.0),), jitter=5.0, nseg=2, lift=0.03,
-        off=(0.0028, 0.0040), hug=0.99, ao=(0.82, 0.98), normal_bend=0.96, root_alpha=0.82, ear_stop=True,
+        fit, mesh, rng, roots, pal, sides_flow, radius=0.0082, where=lambda r: r["zn"] < 0.48,
+        length=(0.014, 0.020), width=(0.017, 0.022), len_rho=0.45,
+        tiles=(("dense", 1.0),), jitter=4.0, nseg=2, lift=0.02,
+        off=(0.0024, 0.0036), hug=0.99, ao=(0.86, 0.98), normal_bend=0.96, root_alpha=0.92, alpha=(1.0, 0.28), ear_stop=True,
     )
     # Short textured men's crop on top lying smoothly slightly across and back-to-side (clean forehead, zero blocky fringe).
     top_flow = human_hair.flow_mix(
@@ -1900,19 +1985,100 @@ def _groom_short_taper_clean(fit, mesh, rng, pal, hl):
         lambda p: human_hair._smoothstep(-0.02, 0.06, (p[1] - fit.ear_y) * fit.fy),
     )
     human_hair.card_layer(
-        fit, mesh, rng, roots, pal, top_flow, radius=0.0110, where=lambda r: r["zn"] >= 0.30,
-        length=(0.022, 0.033), width=(0.019, 0.024), len_rho=0.45,
-        tiles=(("dense", 0.88), ("clumpy", 0.12)), jitter=6.0, nseg=3, lift=0.04,
-        off=(0.0032, 0.0052), hug=0.97, gravity=0.14, ao=(0.82, 0.98), normal_bend=0.96, root_alpha=0.82, ear_stop=True,
+        fit, mesh, rng, roots, pal, top_flow, radius=0.0112, where=lambda r: r["zn"] >= 0.30,
+        length=(0.022, 0.032), width=(0.019, 0.024), len_rho=0.45,
+        tiles=(("dense", 0.90), ("clumpy", 0.10)), jitter=6.0, nseg=3, lift=0.04,
+        off=(0.0030, 0.0050), hug=0.97, gravity=0.14, ao=(0.84, 0.98), normal_bend=0.96, root_alpha=0.88, ear_stop=True,
     )
     # Clean feathered front hairline flowing gently sideways along the brow-line without dropping jagged teeth onto the forehead.
     fringe_flow = human_hair.flow_part(fit, 0.028, back=0.32, down=0.36)
     human_hair.card_layer(
-        fit, mesh, rng, roots, pal, fringe_flow, radius=0.0096,
+        fit, mesh, rng, roots, pal, fringe_flow, radius=0.0098,
         where=lambda r: (r["a"] < 66) & (r["d"] < 0.13),
-        length=(0.012, 0.018), width=(0.014, 0.018), len_rho=0.40,
-        tiles=(("dense", 0.60), ("wispy", 0.40)), jitter=5.0, nseg=2, lift=0.04,
-        off=(0.0028, 0.0044), hug=0.98, ao=(0.84, 0.98), normal_bend=0.96, root_alpha=0.62, ear_stop=True,
+        length=(0.012, 0.017), width=(0.015, 0.019), len_rho=0.40,
+        tiles=(("dense", 0.85), ("wispy", 0.15)), jitter=5.0, nseg=2, lift=0.03,
+        off=(0.0026, 0.0040), hug=0.98, ao=(0.86, 0.98), normal_bend=0.96, root_alpha=0.80, ear_stop=True,
+    )
+
+
+def _groom_executive_saltpepper_clean(fit, mesh, rng, pal, hl):
+    """plant_manager_m / investor_exec_m: natural combed-back salt-and-pepper executive hair (zero chalky crown or scalp specks)."""
+    _closed_solid_scalp_cap(fit, mesh, hl, pal, offset=0.0024, d_theta=6.0, d_psi=8.5, shade=0.68, alpha=1.0, ear_grow=1.06, inset=0.010)
+    roots = human_hair.scalp_roots(fit, rng, hl)
+    # Full tapered sides and back combed cleanly backward.
+    back_sides = human_hair.flow_vec(fit, fwd=-1.0, up=-0.52, lat=0.10)
+    human_hair.card_layer(
+        fit, mesh, rng, roots, pal, back_sides, radius=0.0122, where=lambda r: r["zn"] < 0.62,
+        length=(0.028, 0.042), width=(0.020, 0.026), len_rho=0.50,
+        tiles=(("dense", 0.78), ("clumpy", 0.22)), jitter=7.0, nseg=3, lift=0.06,
+        off=(0.0030, 0.0058), hug=0.96, ao=(0.76, 0.98), normal_bend=0.96, root_alpha=0.88, ear_stop=True,
+    )
+    # Layered combed-back salt-and-pepper crown sitting cleanly above the undercap (zero scalp specks!).
+    crown_flow = human_hair.flow_vec(fit, fwd=-1.0, up=-0.12, lat=0.18)
+    human_hair.card_layer(
+        fit, mesh, rng, roots, pal, crown_flow, radius=0.0106, where=lambda r: r["zn"] >= 0.42,
+        length=(0.036, 0.052), width=(0.019, 0.025), len_rho=0.32,
+        tiles=(("dense", 0.72), ("clumpy", 0.28)), jitter=6.5, nseg=3, lift=0.08,
+        off=(0.0034, 0.0068), hug=0.95, ao=(0.78, 0.98), normal_bend=0.96, root_alpha=0.92, alpha=(1.0, 0.75), ear_stop=True,
+    )
+    # Fine silver-streaked upper strands for authentic 59-year-old executive texture.
+    human_hair.card_layer(
+        fit, mesh, rng, roots, pal, crown_flow, radius=0.0155, where=lambda r: r["zn"] >= 0.50, prob=0.65,
+        length=(0.038, 0.054), width=(0.014, 0.019), len_rho=0.30,
+        tiles=(("clumpy", 0.45), ("wispy", 0.55)), jitter=9.0, nseg=3, lift=0.14,
+        off=(0.0044, 0.0086), hug=0.90, ao=(0.86, 1.0), normal_bend=0.95, root_alpha=0.78, alpha=(0.95, 0.45), ear_stop=True,
+    )
+
+
+def _groom_messy_clean(fit, mesh, rng, pal, hl):
+    """worker_machinist_young: messy dirty-blond cut with clean inset undercap & tapered nape (zero rear nape brown pixel fringe)."""
+    # Keep the solid undercap inset well above the nape/temple line so low-alpha undercap pixels never show on the neck!
+    hl_cap = dict(hl, nape=max(hl.get("nape", -0.52) + 0.12, -0.42))
+    _closed_solid_scalp_cap(fit, mesh, hl_cap, pal, offset=0.0022, d_theta=6.0, d_psi=8.5, shade=0.80, alpha=1.0, ear_grow=1.10, inset=0.032)
+    roots = human_hair.scalp_roots(fit, rng, hl)
+    sweep = human_hair.flow_mix(
+        human_hair.flow_whorl(fit, swirl=0.45, down=0.55),
+        human_hair.flow_vec(fit, fwd=0.9, up=-0.2, lat=0.5),
+        lambda p: human_hair._smoothstep(0.0, 0.08, (p[1] - fit.ear_y) * fit.fy),
+    )
+    side_len = lambda r, i: 0.48 + 0.52 * float(human_hair._smoothstep(0.12, 0.55, r["zn"][i]))
+    human_hair.card_layer(
+        fit, mesh, rng, roots, pal, sweep, radius=0.0165, length=(0.036, 0.050), width=(0.022, 0.028), len_rho=0.55,
+        length_fn=side_len, tiles=(("dense", 0.62), ("clumpy", 0.38)), jitter=10.0, nseg=3, lift=0.12, off=(0.0028, 0.0065),
+        hug=0.92, wave=(0.0014, 1.2), normal_bend=0.95, root_alpha=0.84,
+    )
+    # Clean tapered downward nape cards so the back hairline ends in natural blond strands instead of undercap pixels.
+    nape_flow = human_hair.flow_vec(fit, fwd=-0.18, up=-1.0, lat=0.04)
+    human_hair.card_layer(
+        fit, mesh, rng, roots, pal, nape_flow, radius=0.0115,
+        where=lambda r: (r["a"] > 115) & (r["zn"] < 0.18),
+        length=(0.016, 0.024), width=(0.015, 0.020), len_rho=0.50,
+        tiles=(("dense", 0.65), ("clumpy", 0.35)), jitter=7.0, nseg=2, lift=0.04,
+        off=(0.0026, 0.0044), hug=0.98, ao=(0.82, 0.98), normal_bend=0.96, root_alpha=0.82, alpha=(1.0, 0.35),
+    )
+    human_hair.card_layer(
+        fit, mesh, rng, roots, pal, sweep, radius=0.0155, where=lambda r: r["zn"] > 0.42, length=(0.040, 0.058), width=(0.018, 0.024),
+        tiles=(("clumpy", 0.6), ("wispy", 0.4)), jitter=18.0, nseg=3, lift=0.28, off=(0.0032, 0.012), hug=0.65, gravity=0.25,
+        wave=(0.0026, 1.4), twist=0.14, normal_bend=0.94,
+    )
+    human_hair.card_layer(
+        fit, mesh, rng, roots, pal, human_hair.flow_vec(fit, fwd=1.0, up=0.25, lat=0.7), radius=0.0105,
+        where=lambda r: (r["a"] < 62) & (r["d"] < 0.14), length=(0.024, 0.036), width=(0.012, 0.017), len_rho=0.4,
+        tiles=(("clumpy", 0.5), ("wispy", 0.5)), jitter=22.0, nseg=3, lift=0.55, off=(0.0022, 0.011), hug=0.35, gravity=0.55,
+        wave=(0.0026, 1.2), twist=0.25, normal_bend=0.94,
+    )
+
+
+def _groom_cap_short_clean(fit, mesh, rng, pal, hl):
+    """worker_machinist: clean barber-tapered sides & nape beneath a raised cap (tucked undercap, crisp temple strands)."""
+    hl_cap = dict(hl, f0=hl.get("f0", 0.56) + 0.05, tp=0.38, sb=0.20, nape=-0.42)
+    _closed_solid_scalp_cap(fit, mesh, hl_cap, pal, offset=0.0021, d_theta=6.0, d_psi=8.5, shade=0.78, alpha=1.0, ear_grow=1.36, inset=0.045)
+    roots = human_hair.scalp_roots(fit, rng, hl)
+    down = human_hair.flow_vec(fit, fwd=-0.20, up=-1.0)
+    human_hair.card_layer(
+        fit, mesh, rng, roots, pal, down, radius=0.0085, length=(0.014, 0.020), width=(0.017, 0.022), len_rho=0.45,
+        tiles=(("dense", 1.0),), jitter=5.0, nseg=2, lift=0.03, off=(0.0024, 0.0036), hug=0.98,
+        ao=(0.86, 0.98), normal_bend=0.96, root_alpha=0.92, alpha=(1.0, 0.28), ear_stop=True,
     )
 
 
@@ -1929,12 +2095,16 @@ def _configure_groom_fixes():
         lashes=dict(length=0.8, density=0.8),
         stubble=dict(parts=("mustache", "chin", "jaw"), density=0.42, sb=-0.08),
     )
+    human_hair.GROOMS["worker_machinist"]["groom"] = _groom_cap_short_clean
+    human_hair.GROOMS["worker_machinist_young"]["groom"] = _groom_messy_clean
     human_hair.GROOMS["worker_mechanic"]["groom"] = _groom_fade_coils_clean
     human_hair.GROOMS["worker_mechanic"]["hl"] = dict(f0=0.57, rec=0.03, sb=-0.12, nape=-0.52, soft=0.04, rough=0.18)
     human_hair.GROOMS["worker_mechanic"]["hair"] = dict(base_srgb=(0.075, 0.068, 0.065), tip_srgb=(0.095, 0.088, 0.084), var=0.02)
     human_hair.GROOMS["worker_packer"]["groom"] = _groom_buzz_clean
     human_hair.GROOMS["worker_packer"]["hl"] = dict(f0=0.56, rec=0.08, sb=-0.20, nape=-0.58, soft=0.045, rough=0.24)
     human_hair.GROOMS["worker_packer"]["hair"] = dict(base_srgb=(0.24, 0.18, 0.13), tip_srgb=(0.29, 0.22, 0.16), gray=0.02, var=0.025)
+    human_hair.GROOMS["plant_manager_m"]["groom"] = _groom_executive_saltpepper_clean
+    human_hair.GROOMS["investor_exec_m"]["groom"] = _groom_executive_saltpepper_clean
     human_hair.GROOMS["investor_exec_f"]["groom"] = _groom_bob_clean
     human_hair.GROOMS["investor_exec_f"]["hl"] = dict(f0=0.495, rec=0.0, tp=0.22, sb=-0.20, nape=-0.56, soft=0.030, rough=0.18)
 
@@ -2157,19 +2327,20 @@ def _square_standing_clavicles(rig, spec):
 
 def _sculpt_tailored_shoulders(gp, joints, pad_cfg):
     """
-    Subtly tailor structured wool suit/blazer shoulder seams over the acromion so tailored jackets
-    hold a natural, squared executive shoulder line without ballooning the deltoids.
+    Tailor structured 1995 wool suit/blazer shoulder seams over the acromion: crisp horizontal shoulder
+    line from collar to acromion seam with a clean vertical deltoid drop (no rounded football pads).
     """
     if not pad_cfg or "l_sh" not in joints or "r_sh" not in joints:
         return
     lift = float(pad_cfg.get("lift", 0.008))
     out = float(pad_cfg.get("out", 0.005))
+    trim_deltoid = float(pad_cfg.get("trim_deltoid", 0.0))
     pos = gp["pos"]
     tri = gp["tri"]
     disp = np.zeros_like(pos)
 
     def sm(e0, e1, x):
-        t = np.clip((x - e0) / max(e1 - e0, 1e-6), 0.0, 1.0)
+        t = np.clip((x - e0) / np.maximum(e1 - e0, 1e-6), 0.0, 1.0)
         return t * t * (3.0 - 2.0 * t)
 
     for sx, sh_key in ((1.0, "l_sh"), (-1.0, "r_sh")):
@@ -2177,14 +2348,18 @@ def _sculpt_tailored_shoulders(gp, joints, pad_cfg):
         side_x = pos[:, 0] * sx
         sh_x = abs(float(sh[0]))
         # Keep neck collar, tie, and chest center (|x| < 7.5 cm) 100% untouched.
-        wx = sm(0.075, sh_x + 0.010, side_x)
-        wy = np.exp(-((pos[:, 1] - sh[1]) / 0.120) ** 2)
-        # Broad smooth vertical shoulder-seam lift (zero localized bump!).
-        wz_lift = np.exp(-((pos[:, 2] - (sh[2] + 0.052)) / 0.074) ** 2) * sm(sh[2] - 0.08, sh[2] + 0.005, pos[:, 2])
-        # Subtle lateral tailored pad line tapering gently down the upper sleeve.
-        wz_out = np.exp(-((pos[:, 2] - (sh[2] + 0.025)) / 0.095) ** 2) * sm(sh[2] - 0.16, sh[2] - 0.02, pos[:, 2])
+        wx = sm(0.075, sh_x + 0.022, side_x)
+        wy = np.exp(-((pos[:, 1] - sh[1]) / 0.115) ** 2)
+        # Horizontal tailored shoulder-seam lift peaking cleanly at the outer acromion corner.
+        wz_lift = np.exp(-((pos[:, 2] - (sh[2] + 0.044)) / 0.056) ** 2) * sm(sh[2] - 0.05, sh[2] + 0.012, pos[:, 2])
+        # Subtle tailored seam corner; if trim_deltoid > 0, trim the rounded lower-deltoid balloon inward.
+        wz_out = np.exp(-((pos[:, 2] - (sh[2] + 0.032)) / 0.058) ** 2) * sm(sh[2] - 0.04, sh[2] + 0.005, pos[:, 2])
         disp[:, 2] += lift * wx * wy * wz_lift
         disp[:, 0] += sx * out * wx * wy * wz_out
+        if trim_deltoid > 0.0:
+            wx_d = sm(sh_x + 0.018, sh_x + 0.068, side_x)
+            wz_d = np.exp(-((pos[:, 2] - (sh[2] - 0.048)) / 0.075) ** 2) * sm(sh[2] - 0.16, sh[2] - 0.08, pos[:, 2]) * (1.0 - sm(sh[2] + 0.018, sh[2] + 0.055, pos[:, 2]))
+            disp[:, 0] -= sx * trim_deltoid * wx_d * wy * wz_d
 
     mag = np.linalg.norm(disp, axis=1)
     if float(mag.max()) < 1e-5:
@@ -2198,7 +2373,168 @@ def _sculpt_tailored_shoulders(gp, joints, pad_cfg):
     blend = np.clip(mag / 0.003, 0.0, 1.0)[tri][..., None]
     new_n = gp["nrm"] * (1.0 - blend) + vn[tri] * blend
     gp["nrm"] = new_n / np.maximum(np.linalg.norm(new_n, axis=-1, keepdims=True), 1e-9)
-    print(f"[mpfb2_humans]   sculpted tailored shoulders on {gp['name']} (lift={lift*100:.1f}cm, out={out*100:.1f}cm)")
+    print(f"[mpfb2_humans]   sculpted tailored shoulders on {gp['name']} (lift={lift*100:.1f}cm, out={out*100:.1f}cm, trim={trim_deltoid*100:.1f}cm)")
+
+
+def _tailor_executive_suit(gp, joints, cfg):
+    """
+    Tailor toigo_male_suit_3 for authentic 1995 single-breasted executive drape:
+      1. Remove the kyphotic rear upper-back shelf hunch in side profile.
+      2. Relax the narrow bodysuit waist taper into a straight-cut jacket silhouette (arms untouched).
+      3. Add subtle 3D sculpted lapel edge relief on the front chest (avoiding shirt V & pocket square).
+    """
+    if not cfg or "l_sh" not in joints or "r_sh" not in joints:
+        return
+    pos = gp["pos"]
+    tri = gp["tri"]
+    w = gp["w"]
+    sh_z = 0.5 * (float(joints["l_sh"][1]) + float(joints["r_sh"][1]))
+    arm_w = w[:, 3] + w[:, 4] + w[:, 5] + w[:, 6]
+    is_torso = np.clip((0.18 - arm_w) / 0.14, 0.0, 1.0)
+    disp = np.zeros_like(pos)
+
+    def sm(e0, e1, x):
+        t = np.clip((x - e0) / np.maximum(e1 - e0, 1e-6), 0.0, 1.0)
+        return t * t * (3.0 - 2.0 * t)
+
+    # 1. Flatten rear upper-back shelf hunch (Blender +Y is back).
+    back_in = float(cfg.get("back_in", 0.0))
+    if back_in > 0.0:
+        wy = sm(0.030, 0.090, pos[:, 1])
+        wx = 1.0 - sm(0.115, 0.215, np.abs(pos[:, 0]))
+        wz = np.exp(-((pos[:, 2] - (sh_z - 0.055)) / 0.095) ** 2) * sm(sh_z - 0.25, sh_z - 0.14, pos[:, 2]) * (1.0 - sm(sh_z + 0.035, sh_z + 0.095, pos[:, 2]))
+        disp[:, 1] -= back_in * wy * wx * wz * is_torso
+
+    # 2. Relax narrow bodysuit waist taper outward on torso-only side panels.
+    waist_out = float(cfg.get("waist_out", 0.0))
+    if waist_out > 0.0:
+        wz_w = np.exp(-((pos[:, 2] - (sh_z - 0.27)) / 0.115) ** 2) * sm(sh_z - 0.48, sh_z - 0.36, pos[:, 2]) * (1.0 - sm(sh_z - 0.14, sh_z - 0.04, pos[:, 2]))
+        ax = np.abs(pos[:, 0])
+        wx_w = sm(0.085, 0.155, ax)
+        disp[:, 0] += np.sign(pos[:, 0]) * waist_out * wx_w * wz_w * is_torso
+        # Slight rear lumbar relaxation so jacket hangs straight instead of hugging the lower back.
+        wy_lb = sm(0.040, 0.105, pos[:, 1]) * (1.0 - sm(0.12, 0.20, ax))
+        disp[:, 1] += (waist_out * 0.35) * wy_lb * wz_w * is_torso
+
+    # 3. Real 3D notched lapel edge relief on the front chest (Blender -Y is front).
+    lapel_relief = float(cfg.get("lapel_relief", 0.0))
+    if lapel_relief > 0.0:
+        z = pos[:, 2]
+        z_bot = sh_z - 0.215
+        z_top = sh_z + 0.048
+        ax = np.abs(pos[:, 0])
+        # Inner V-opening matches the white shirt edge; outer lapel edge steps cleanly outward ~6.2 cm.
+        x_in = 0.014 + np.clip(z - z_bot, 0.0, 0.30) * 0.30
+        notch = 0.011 * np.exp(-((z - (sh_z - 0.005)) / 0.016) ** 2)
+        x_out = x_in + 0.062 - notch
+        front_m = sm(-0.085, -0.145, pos[:, 1])
+        z_m = sm(z_bot, z_bot + 0.025, z) * (1.0 - sm(z_top - 0.025, z_top, z))
+        # Soft step up from inner roll, crisp bevel drop at outer lapel edge.
+        in_m = sm(x_in + 0.004, x_in + 0.016, ax)
+        out_m = 1.0 - sm(x_out - 0.010, x_out + 0.004, ax)
+        # Keep the left-chest pocket square (x > 0.055, z around sh_z - 0.085) clean.
+        ps_excl = 1.0 - (sm(0.050, 0.065, pos[:, 0]) * np.exp(-((z - (sh_z - 0.085)) / 0.028) ** 2))
+        lap_w = front_m * z_m * in_m * out_m * ps_excl * is_torso
+        disp[:, 1] -= lapel_relief * lap_w
+
+    mag = np.linalg.norm(disp, axis=1)
+    if float(mag.max()) < 1e-5:
+        return
+    pos[:] = pos + disp
+    vn = np.zeros_like(pos)
+    tn, _ = tri_normals(gp)
+    for j in range(3):
+        np.add.at(vn, tri[:, j], tn)
+    vn /= np.maximum(np.linalg.norm(vn, axis=1, keepdims=True), 1e-9)
+    blend = np.clip(mag / 0.0022, 0.0, 1.0)[tri][..., None]
+    new_n = gp["nrm"] * (1.0 - blend) + vn[tri] * blend
+    gp["nrm"] = new_n / np.maximum(np.linalg.norm(new_n, axis=-1, keepdims=True), 1e-9)
+    print(f"[mpfb2_humans]   tailored executive suit on {gp['name']} (back_in={back_in*100:.1f}cm, waist_out={waist_out*100:.1f}cm, lapel={lapel_relief*1000:.1f}mm)")
+
+
+def _adjust_cap(gp, cfg):
+    """Raise and gently pitch a baseball cap so the brim sits naturally ~1.8 cm above the eyebrows."""
+    if not cfg:
+        return
+    dz = float(cfg.get("dz", 0.0))
+    pitch = math.radians(float(cfg.get("pitch_deg", 0.0)))
+    scale_xy = float(cfg.get("scale_xy", 1.0))
+    pos = gp["pos"]
+    ctr = pos.mean(axis=0)
+    # Pivot slightly behind the crown center so tilting upward raises the front brim cleanly without floating the back.
+    pivot = np.array([ctr[0], ctr[1] + 0.025, ctr[2] - 0.010], np.float32)
+    rel = pos - pivot[None, :]
+    rel[:, 0] *= scale_xy
+    rel[:, 1] *= scale_xy
+    if abs(pitch) > 1e-6:
+        # Positive pitch lifts front (-Y) upward (+Z): rotate around +X by -pitch.
+        c, s = math.cos(-pitch), math.sin(-pitch)
+        y_new = rel[:, 1] * c - rel[:, 2] * s
+        z_new = rel[:, 1] * s + rel[:, 2] * c
+        rel[:, 1] = y_new
+        rel[:, 2] = z_new
+        nrm = gp["nrm"]
+        ny = nrm[..., 1] * c - nrm[..., 2] * s
+        nz = nrm[..., 1] * s + nrm[..., 2] * c
+        gp["nrm"][..., 1] = ny
+        gp["nrm"][..., 2] = nz
+    pos[:] = pivot[None, :] + rel
+    pos[:, 2] += dz
+    print(f"[mpfb2_humans]   adjusted cap on {gp['name']} (dz=+{dz*100:.2f}cm, pitch={cfg.get('pitch_deg', 0.0):.1f}deg)")
+
+
+def _smooth_deltoid_sleeve(gp, joints, cfg):
+    """Smooth angular outer-deltoid sleeve-cap steps and trim excess shoulder puff on work shirts/sweaters."""
+    if not cfg or "l_sh" not in joints or "r_sh" not in joints:
+        return
+    iters = int(cfg.get("iters", 4))
+    trim = float(cfg.get("trim", 0.0))
+    pos = gp["pos"]
+    tri = gp["tri"]
+
+    def sm(e0, e1, x):
+        t = np.clip((x - e0) / np.maximum(e1 - e0, 1e-6), 0.0, 1.0)
+        return t * t * (3.0 - 2.0 * t)
+
+    mask = np.zeros(len(pos), np.float32)
+    trim_disp = np.zeros_like(pos)
+    for sx, sh_key in ((1.0, "l_sh"), (-1.0, "r_sh")):
+        sh = np.array((joints[sh_key][0], -joints[sh_key][2], joints[sh_key][1]), np.float32)
+        side_x = pos[:, 0] * sx
+        sh_x = abs(float(sh[0]))
+        wx = sm(sh_x - 0.015, sh_x + 0.035, side_x)
+        wz = sm(sh[2] - 0.12, sh[2] - 0.06, pos[:, 2]) * (1.0 - sm(sh[2] + 0.04, sh[2] + 0.09, pos[:, 2]))
+        w_s = wx * wz
+        mask = np.maximum(mask, w_s)
+        if trim > 0.0:
+            trim_disp[:, 0] -= sx * trim * sm(sh_x + 0.02, sh_x + 0.075, side_x) * wz
+
+    if not np.any(mask > 0.02):
+        return
+    orig = pos.copy()
+    for _ in range(iters):
+        acc = np.zeros_like(pos)
+        cnt = np.zeros(len(pos), np.float32)
+        for a, b in ((0, 1), (1, 2), (2, 0)):
+            np.add.at(acc, tri[:, a], pos[tri[:, b]])
+            np.add.at(acc, tri[:, b], pos[tri[:, a]])
+            np.add.at(cnt, tri[:, a], 1.0)
+            np.add.at(cnt, tri[:, b], 1.0)
+        avg = acc / np.maximum(cnt[:, None], 1.0)
+        alpha = (0.35 * mask)[:, None]
+        pos[:] = pos * (1.0 - alpha) + avg * alpha
+    if trim > 0.0:
+        pos[:] = pos + trim_disp
+    mag = np.linalg.norm(pos - orig, axis=1)
+    vn = np.zeros_like(pos)
+    tn, _ = tri_normals(gp)
+    for j in range(3):
+        np.add.at(vn, tri[:, j], tn)
+    vn /= np.maximum(np.linalg.norm(vn, axis=1, keepdims=True), 1e-9)
+    blend = np.clip(mag / 0.0025, 0.0, 1.0)[tri][..., None]
+    new_n = gp["nrm"] * (1.0 - blend) + vn[tri] * blend
+    gp["nrm"] = new_n / np.maximum(np.linalg.norm(new_n, axis=-1, keepdims=True), 1e-9)
+    print(f"[mpfb2_humans]   smoothed deltoid sleeve on {gp['name']} (iters={iters}, trim={trim*100:.1f}cm)")
 
 
 def _close_rear_collar_gap(gp, joints):
@@ -2236,8 +2572,12 @@ def _close_rear_collar_gap(gp, joints):
     print(f"[mpfb2_humans]   snugged rear polo collar on {gp['name']}")
 
 
-def _enforce_hair_skull_clearance(hair_obj, head_obj, min_clearance=0.0018):
-    """Push any scalp/hairline vertex that dips inside the skull outward so forehead skin never pokes through."""
+def _enforce_hair_skull_clearance(hair_obj, head_obj, min_clearance=0.0022):
+    """
+    Push any scalp, temple, sideburn, above-ear, or nape hair vertex that dips inside the skull
+    outward so temple/forehead skin never pokes through hair cards as scalloped tiger-stripe blotches,
+    while leaving front brows, lashes, and facial hair undisturbed.
+    """
     hme = head_obj.data
     skin_mats = {i for i, m in enumerate(hme.materials) if m and "face" in m.name.lower()}
     verts = [v.co.copy() for v in hme.vertices]
@@ -2245,19 +2585,27 @@ def _enforce_hair_skull_clearance(hair_obj, head_obj, min_clearance=0.0018):
     if not polys:
         return
     bvh = BVHTree.FromPolygons(verts, polys)
+    xs = [v.x for v in verts]
+    ys = [v.y for v in verts]
     zs = [v.z for v in verts]
-    # Brows sit near the upper-middle of the head mesh; only lift hair vertices clearly above the brow ridge.
-    z_cut = min(zs) + 0.62 * (max(zs) - min(zs))
+    cx = 0.5 * (min(xs) + max(xs))
+    z_min, z_max = min(zs), max(zs)
+    z_brow = z_min + 0.62 * (z_max - z_min)
+    z_side_min = z_min + 0.34 * (z_max - z_min)
+    # In Blender space, face looks along -Y; back of head is +Y. Keep front brows/lashes/beard untouched.
+    y_front_face = min(ys) + 0.34 * (max(ys) - min(ys))
     pushed = 0
     for v in hair_obj.data.vertices:
-        if v.co.z < z_cut:
+        in_crown = v.co.z >= z_brow
+        in_temple_or_nape = (v.co.z >= z_side_min) and ((abs(v.co.x - cx) > 0.056) or (v.co.y > y_front_face))
+        if not (in_crown or in_temple_or_nape):
             continue
         loc, nrm, _idx, dist = bvh.find_nearest(v.co)
         if loc is None or dist > 0.022:
             continue
         signed = (v.co - loc).dot(nrm)
         if signed < min_clearance:
-            v.co = loc + nrm * (min_clearance + 0.0002)
+            v.co = loc + nrm * (min_clearance + 0.0003)
             pushed += 1
     if pushed:
         hair_obj.data.update()
@@ -2420,8 +2768,14 @@ def build_character(spec, cw, shared):
     for gp in gparts:
         if gp["g"].get("roll_sleeves"):
             roll_sleeves(gp, joints, gp["g"]["roll_sleeves"])
+        if gp["g"].get("cap_adjust"):
+            _adjust_cap(gp, gp["g"]["cap_adjust"])
+        if gp["g"].get("smooth_deltoid"):
+            _smooth_deltoid_sleeve(gp, joints, gp["g"]["smooth_deltoid"])
         if gp["g"].get("tailored_shoulders"):
             _sculpt_tailored_shoulders(gp, joints, gp["g"]["tailored_shoulders"])
+        if gp["g"].get("tailor_suit"):
+            _tailor_executive_suit(gp, joints, gp["g"]["tailor_suit"])
         if gp["g"].get("snug_rear_collar"):
             _close_rear_collar_gap(gp, joints)
         if gp["g"].get("clean_jacket_leg_weights"):
@@ -2579,8 +2933,9 @@ def build_character(spec, cw, shared):
     if USE_HUMAN_HAIR:
         _configure_groom_fixes()
         hair_obj = human_hair.build_hair(spec["name"], head_obj, arm_obj, "head")
-        if spec["name"] in ("investor_exec_f", "worker_carpenter", "worker_packer", "worker_mechanic") and hair_obj is not None:
-            _enforce_hair_skull_clearance(hair_obj, head_obj, min_clearance=0.0018)
+        if spec["name"] in ("investor_exec_f", "worker_carpenter", "worker_packer", "worker_mechanic",
+                            "plant_manager_m", "investor_exec_m", "worker_machinist_young", "worker_machinist") and hair_obj is not None:
+            _enforce_hair_skull_clearance(hair_obj, head_obj, min_clearance=0.0020)
     body_obj, n_body = assemble(cw, spec["name"] + "_body", [p for p in parts if p["kind"] not in head_kinds], mats, arm_obj, bone_names)
 
     hand_y = {}
@@ -2617,21 +2972,22 @@ CHARCOAL, SLATE, NAVY = (0.19, 0.195, 0.21), (0.20, 0.225, 0.26), (0.055, 0.075,
 SPECS = [
     {   # Hispanic machinist (Dale), late 30s, stocky solid build, cap and hi-vis vest over a navy work shirt.
         "name": "worker_machinist", "key": "machinist", "skin_key": "hispanic", "height": 1.74,
-        "macro": {"gender": 1.0, "age": 0.60, "muscle": 0.66, "weight": 0.60, "proportions": 0.64, "race": _race(c=0.55, a=0.25, f=0.20)},
+        "macro": {"gender": 1.0, "age": 0.60, "muscle": 0.58, "weight": 0.58, "proportions": 0.64, "race": _race(c=0.55, a=0.25, f=0.20)},
         "details": {"head-round": 0.45, "nose-width2-incr": 0.35, "nose-scale-vert-decr": 0.2, "chin-width-incr": 0.3,
                     "lr-cheek-volume-incr": 0.25, "mouth-scale-horiz-incr": 0.2, "lr-eye-bag-incr": 0.2,
-                    "measure-shoulder-dist-incr": 0.14, "torso-vshape-incr": 0.14, "lr-upperarm-shoulder-muscle-incr": 0.16,
-                    "lr-lowerarm-muscle-incr": 0.18, "head-scale-horiz-decr": 0.08, "head-scale-vert-decr": 0.08},
-        "skin": "middleage_caucasian_male", "skin_tint": (0.88, 0.75, 0.64), "skin_relief": "standard", "eyes": "brown", "stubble": 0.48,
+                    "measure-shoulder-dist-incr": 0.08, "torso-vshape-incr": 0.10, "lr-upperarm-shoulder-muscle-incr": 0.04,
+                    "lr-lowerarm-muscle-incr": 0.14, "head-scale-horiz-decr": 0.08, "head-scale-vert-decr": 0.08},
+        "skin": "middleage_caucasian_male", "skin_tint": (0.88, 0.75, 0.64), "skin_relief": "standard", "eyes": "brown", "stubble": 0.12,
         "brows": "eyebrow006", "hair": {"color": "dark", "scalp": 0.9, "recede": 1},
         "garments": [
             {"asset": "male_casualsuit01", "mat": "shirt_dickies", "roll_sleeves": 0.075,
-             "recolor": [{"sel": "all", "region": "upper", "to": (0.125, 0.148, 0.22)}]},
+             "recolor": [{"sel": "all", "region": "upper", "to": (0.14, 0.165, 0.24)}]},
             {"asset": "shoes01", "mat": "boot_brown", "kind": "shoes", "res": 256},
             {"asset": "toigo_maga_hat", "mat": "cap_canvas", "kind": "hat", "res": 128,
+             "cap_adjust": {"dz": 0.0185, "pitch_deg": 5.0, "scale_xy": 1.015},
              "recolor": [{"sel": "all", "to": (0.13, 0.135, 0.145), "gain": 1.0}]},
         ],
-        "vest": {"over": "male_casualsuit01", "top": 1.455, "hem": 0.93, "vneck": 0.22, "offset": 0.011},
+        "vest": {"over": "male_casualsuit01", "top": 1.430, "hem": 0.93, "vneck": 0.21, "vneck_slope": 0.48, "offset": 0.0115},
         "pose": {"weight_shift": 0.035, "clavicle_z": 0.005,
                  "arm_l": {"bend": 0.26, "out": 0.080, "curl": (0.26, 0.34, 0.42, 0.50), "spread": -0.11, "thumb": 0.28},
                  "arm_r": {"bend": 0.20, "out": 0.090, "curl": (0.28, 0.36, 0.44, 0.52), "spread": -0.11, "thumb": 0.28}, "leg_l": {"toe_out": 0.22}},
@@ -2658,17 +3014,18 @@ SPECS = [
     },
     {   # Black mechanic (Stan), early 30s, muscular natural broad shoulders, buzz cut, dark bib overalls.
         "name": "worker_mechanic", "key": "mechanic", "skin_key": "deep", "height": 1.84,
-        "macro": {"gender": 1.0, "age": 0.555, "muscle": 0.80, "weight": 0.55, "proportions": 0.66, "race": _race(f=1.0)},
+        "macro": {"gender": 1.0, "age": 0.555, "muscle": 0.72, "weight": 0.55, "proportions": 0.66, "race": _race(f=1.0)},
         "details": {"head-square": 0.3, "chin-prominent-incr": 0.2, "lr-cheek-bones-incr": 0.3,
-                    "measure-shoulder-dist-incr": 0.18, "torso-vshape-incr": 0.18, "lr-upperarm-shoulder-muscle-incr": 0.18,
-                    "lr-lowerarm-muscle-incr": 0.22, "head-scale-vert-decr": 0.06},
+                    "measure-shoulder-dist-incr": 0.12, "torso-vshape-incr": 0.14, "lr-upperarm-shoulder-muscle-incr": 0.08,
+                    "lr-lowerarm-muscle-incr": 0.16, "head-scale-vert-decr": 0.06},
         "skin": "young_african_male", "skin_tint": (0.98, 0.94, 0.92), "skin_gamma": 1.15, "skin_relief": "standard", "eyes": "espresso",
         "stubble": 0.48,
         "brows": "eyebrow009", "hair": {"color": "dark", "scalp": 1.0, "recede": 0},
         "garments": [
-            {"asset": "male_worksuit01", "mat": "pants_mechanic", "subdiv": 1, "inflate": 0.0012,
-             "recolor": [{"sel": "blue", "to": (0.185, 0.205, 0.25), "s": 0.2},
-                         {"sel": "light", "to": (0.48, 0.50, 0.53)}]},
+            {"asset": "male_worksuit01", "mat": "pants_mechanic", "subdiv": 1, "inflate": 0.0018,
+             "recolor": [{"sel": "blue", "to": (0.205, 0.225, 0.275), "s": 0.2},
+                         {"sel": "light", "uv_rect": (0.30, 0.63, 0.72, 0.99), "to": (0.48, 0.50, 0.53)},
+                         {"sel": "all", "uv_rect": (0.04, 0.60, 0.32, 0.82), "to": (0.200, 0.220, 0.268), "contrast": 0.22}]},
             {"asset": "shoes03", "mat": "boot_black", "kind": "shoes", "res": 256},
         ],
         "pose": {"weight_shift": 0.02, "clavicle_z": 0.010,
@@ -2677,16 +3034,17 @@ SPECS = [
     },
     {   # East Asian plant worker (Hector), early 30s, athletic male build, short tapered cut, steel-blue shop polo and tan duck pants.
         "name": "worker_carpenter", "key": "carpenter", "skin_key": "east_asian", "height": 1.75,
-        "macro": {"gender": 1.0, "age": 0.56, "muscle": 0.74, "weight": 0.56, "proportions": 0.70, "race": _race(a=1.0)},
+        "macro": {"gender": 1.0, "age": 0.56, "muscle": 0.64, "weight": 0.54, "proportions": 0.70, "race": _race(a=1.0)},
         "details": {"head-square": 0.35, "chin-width-incr": 0.30, "chin-prominent-incr": 0.22,
                     "lr-cheek-bones-incr": 0.20, "measure-neck-circ-incr": 0.22,
-                    "measure-shoulder-dist-incr": 0.12, "torso-vshape-incr": 0.12, "lr-upperarm-shoulder-muscle-incr": 0.14,
-                    "lr-lowerarm-muscle-incr": 0.14, "head-scale-horiz-decr": 0.08, "head-scale-vert-decr": 0.08},
+                    "measure-shoulder-dist-incr": 0.08, "torso-vshape-incr": 0.09, "lr-upperarm-shoulder-muscle-incr": 0.04,
+                    "lr-lowerarm-muscle-incr": 0.10, "head-scale-horiz-decr": 0.08, "head-scale-vert-decr": 0.08},
         "skin": "young_asian_male", "skin_tint": (0.95, 0.88, 0.78), "skin_relief": "standard", "eyes": "espresso", "stubble": 0.30,
         "brows": "eyebrow010", "hair": {"asset": "short01", "color": "dark", "scalp": 0.9},
         "garments": [
             {"asset": "namuhekam_male_polo_shirt", "mat": "shirt_shop", "subdiv": 1, "cull": False, "snug_rear_collar": True,
-             "inflate": 0.0014, "normal_file": "Polo_Normal_OpenGL.png", "normal_strength": 1.0,
+             "smooth_deltoid": {"iters": 4, "trim": 0.0},
+             "inflate": 0.0038, "normal_file": "Polo_Normal_OpenGL.png", "normal_strength": 1.0,
              "recolor": [{"sel": "light", "v": 0.20, "s": 0.5, "to": (0.21, 0.31, 0.41)}]},
             {"asset": "mindfront_male_trousers_1", "mat": "canvas_duck", "recolor": [{"sel": "all", "to": (0.40, 0.32, 0.21)}]},
             {"asset": "shoes03", "mat": "boot_black", "kind": "shoes", "res": 256},
@@ -2695,44 +3053,44 @@ SPECS = [
                  "arm_l": {"bend": 0.36, "out": 0.080, "curl": (0.26, 0.34, 0.42, 0.48), "spread": -0.11, "thumb": 0.28},
                  "arm_r": {"bend": 0.18, "out": 0.080, "curl": (0.26, 0.34, 0.42, 0.48), "spread": -0.11, "thumb": 0.28}, "leg_l": {"toe_out": 0.26, "fwd": 0.05}},
     },
-    {   # White packer (Marek), early 40s, big broad-shouldered build, brown hair and beard, navy knit work sweater under a vest.
+    {   # White packer (Marek), early 40s, solid adult male build, brown hair and beard, navy knit work sweater under a vest.
         "name": "worker_packer", "key": "packer", "skin_key": "rugged", "height": 1.93,
-        "macro": {"gender": 1.0, "age": 0.63, "muscle": 0.72, "weight": 0.82, "proportions": 0.64, "race": _race(c=1.0)},
+        "macro": {"gender": 1.0, "age": 0.63, "muscle": 0.60, "weight": 0.70, "proportions": 0.64, "race": _race(c=1.0)},
         "details": {"head-rectangular": 0.5, "chin-width-incr": 0.5, "nose-width2-incr": 0.3, "nose-hump-incr": 0.3,
-                    "measure-neck-circ-incr": 0.42, "neck-double-incr": 0.25, "lr-eye-scale-decr": 0.2,
-                    "measure-shoulder-dist-incr": 0.22, "torso-scale-horiz-incr": 0.10, "torso-vshape-incr": 0.12,
-                    "lr-upperarm-shoulder-muscle-incr": 0.18, "lr-upperarm-muscle-incr": 0.16, "lr-lowerarm-muscle-incr": 0.22,
+                    "measure-neck-circ-incr": 0.34, "neck-double-incr": 0.20, "lr-eye-scale-decr": 0.2,
+                    "measure-shoulder-dist-incr": 0.09, "torso-scale-horiz-incr": 0.04, "torso-vshape-incr": 0.06,
+                    "lr-upperarm-shoulder-muscle-incr": 0.02, "lr-upperarm-muscle-incr": 0.04, "lr-lowerarm-muscle-incr": 0.10,
                     "head-scale-horiz-decr": 0.10, "head-scale-vert-decr": 0.12},
         "skin": "jartur69_middleage_slavic_male_with_genitals_and_beard", "skin_tint": (0.97, 0.92, 0.90),
         "skin_relief": "weathered", "eyes": "hazel",
         "brows": "eyebrow012", "hair": {"asset": "short01", "color": "brown", "scalp": 0.9},
         "garments": [
-            {"asset": "toigo_fisherman_sweater", "mat": "hoodie_navy", "cull": False, "inflate": 0.007,
-             "recolor": [{"sel": "all", "to": (0.12, 0.145, 0.215)}]},
-            {"asset": "mindfront_male_trousers_2", "mat": "cargo_dark", "recolor": [{"sel": "all", "to": (0.175, 0.175, 0.17)}]},
+            {"asset": "toigo_fisherman_sweater", "mat": "hoodie_navy", "cull": False, "inflate": 0.0062,
+             "recolor": [{"sel": "all", "to": (0.145, 0.172, 0.245)}]},
+            {"asset": "mindfront_male_trousers_2", "mat": "cargo_dark", "recolor": [{"sel": "all", "to": (0.195, 0.195, 0.190)}]},
             {"asset": "shoes03", "mat": "boot_black", "kind": "shoes", "res": 256},
         ],
-        "vest": {"over": "toigo_fisherman_sweater", "top": 1.660, "hem": 1.07, "vneck": 0.25, "arm_cut": 0.32, "offset": 0.013},
+        "vest": {"over": "toigo_fisherman_sweater", "top": 1.650, "hem": 1.07, "vneck": 0.24, "arm_cut": 0.32, "offset": 0.015},
         "pose": {"weight_shift": 0.025, "clavicle_z": 0.010,
                  "arm_l": {"bend": 0.22, "out": 0.115, "palm_back": 0.78, "curl": (0.30, 0.38, 0.46, 0.54), "spread": -0.11, "thumb": 0.30},
                  "arm_r": {"bend": 0.28, "out": 0.115, "palm_back": 0.78, "curl": (0.30, 0.38, 0.46, 0.54), "spread": -0.11, "thumb": 0.30},
                  "leg_l": {"out": 0.06}, "leg_r": {"out": 0.06}},
     },
-    {   # White senior partner, 59, tailored charcoal suit, gray combed-back hair, navy tie.
+    {   # White senior partner, 59, tailored charcoal suit, salt-and-pepper combed-back hair, navy tie.
         "name": "investor_exec_m", "key": "exec_m", "skin_key": "veteran", "height": 1.82, "seated": True,
-        "macro": {"gender": 1.0, "age": 0.72, "muscle": 0.56, "weight": 0.66, "proportions": 0.72, "race": _race(c=1.0)},
+        "macro": {"gender": 1.0, "age": 0.72, "muscle": 0.50, "weight": 0.62, "proportions": 0.72, "race": _race(c=1.0)},
         "details": {"head-square": 0.5, "chin-prominent-incr": 0.3, "nose-scale-vert-incr": 0.25, "nose-hump-incr": 0.2,
                     "neck-double-incr": 0.28, "lr-eye-bag-incr": 0.4, "mouth-scale-horiz-incr": 0.2,
-                    "measure-shoulder-dist-incr": 0.15, "torso-vshape-incr": 0.14, "torso-scale-horiz-incr": 0.06,
-                    "torso-muscle-pectoral-incr": 0.12, "lr-upperarm-shoulder-muscle-incr": 0.08,
-                    "lr-upperarm-muscle-incr": 0.22, "lr-upperarm-scale-horiz-incr": 0.14, "lr-upperarm-scale-depth-incr": 0.12,
+                    "measure-shoulder-dist-incr": 0.14, "torso-vshape-incr": 0.08, "torso-scale-horiz-incr": 0.06,
+                    "torso-muscle-pectoral-incr": 0.10, "lr-upperarm-muscle-incr": 0.06,
                     "head-scale-horiz-decr": 0.12, "head-scale-vert-decr": 0.14, "head-scale-depth-decr": 0.10},
         "skin": "old_caucasian_male", "skin_tint": (0.93, 0.90, 0.89), "skin_gamma": 1.30, "skin_relief": "weathered", "eyes": "hazel",
         "brows": "eyebrow001", "brow_gain": 0.95, "hair": {"asset": "short04", "color": "saltpepper", "scalp": 0.95, "recede": 0, "gain": 1.0},
         "garments": [
             {"asset": "toigo_male_suit_3", "mat": "suit_charcoal", "subdiv": 1, "cull": False, "res": 1024, "normal_res": 512,
              "clean_jacket_leg_weights": True, "unify_cuff_weights": True,
-             "tailored_shoulders": {"lift": 0.008, "out": 0.003},
+             "tailored_shoulders": {"lift": 0.015, "out": 0.005, "trim_deltoid": 0.009},
+             "tailor_suit": {"back_in": 0.022, "waist_out": 0.015, "lapel_relief": 0.0042},
              "recolor": [{"sel": "blue", "to": CHARCOAL, "vmax": 0.5}, {"sel": "light", "to": (0.90, 0.91, 0.92), "v": 0.5, "s": 0.4},
                          {"sel": "red", "to": (0.07, 0.11, 0.26)}]},
             {"asset": "shoes04", "mat": "dress_shoe_black", "kind": "shoes", "res": 256},
@@ -2742,22 +3100,22 @@ SPECS = [
                  "arm_l": {"rest": "folded", "curl": (0.34, 0.42, 0.48, 0.54), "spread": -0.10, "thumb": 0.24},
                  "arm_r": {"rest": "folded", "curl": (0.38, 0.46, 0.52, 0.58), "spread": -0.10, "thumb": 0.26}},
     },
-    {   # Standing plant manager (Glen Whitlock), 59, natural broad tailored charcoal suit shoulders, gray hair, navy tie.
+    {   # Standing plant manager (Glen Whitlock), 59, crisp 1995 tailored charcoal suit, salt-and-pepper hair, navy tie.
         # Sculpted naturally standing with relaxed arms and anatomically accurate open human hands (zero seated fold distortion).
         "name": "plant_manager_m", "key": "exec_m", "skin_key": "veteran_stand", "height": 1.82, "seated": False,
-        "macro": {"gender": 1.0, "age": 0.72, "muscle": 0.56, "weight": 0.66, "proportions": 0.72, "race": _race(c=1.0)},
+        "macro": {"gender": 1.0, "age": 0.72, "muscle": 0.50, "weight": 0.62, "proportions": 0.72, "race": _race(c=1.0)},
         "details": {"head-square": 0.5, "chin-prominent-incr": 0.3, "nose-scale-vert-incr": 0.25, "nose-hump-incr": 0.2,
                     "neck-double-incr": 0.28, "lr-eye-bag-incr": 0.4, "mouth-scale-horiz-incr": 0.2,
-                    "measure-shoulder-dist-incr": 0.15, "torso-vshape-incr": 0.14, "torso-scale-horiz-incr": 0.06,
-                    "torso-muscle-pectoral-incr": 0.12, "lr-upperarm-shoulder-muscle-incr": 0.08,
-                    "lr-upperarm-muscle-incr": 0.22, "lr-upperarm-scale-horiz-incr": 0.14, "lr-upperarm-scale-depth-incr": 0.12,
+                    "measure-shoulder-dist-incr": 0.14, "torso-vshape-incr": 0.08, "torso-scale-horiz-incr": 0.06,
+                    "torso-muscle-pectoral-incr": 0.10, "lr-upperarm-muscle-incr": 0.06,
                     "head-scale-horiz-decr": 0.12, "head-scale-vert-decr": 0.14, "head-scale-depth-decr": 0.10},
         "skin": "old_caucasian_male", "skin_tint": (0.93, 0.90, 0.89), "skin_gamma": 1.30, "skin_relief": "weathered", "eyes": "hazel",
         "brows": "eyebrow001", "brow_gain": 0.95, "hair": {"asset": "short04", "color": "saltpepper", "scalp": 0.95, "recede": 0, "gain": 1.0},
         "garments": [
             {"asset": "toigo_male_suit_3", "mat": "suit_charcoal", "subdiv": 1, "cull": False, "res": 1024, "normal_res": 512,
              "unify_cuff_weights": True,
-             "tailored_shoulders": {"lift": 0.008, "out": 0.003},
+             "tailored_shoulders": {"lift": 0.015, "out": 0.005, "trim_deltoid": 0.009},
+             "tailor_suit": {"back_in": 0.022, "waist_out": 0.015, "lapel_relief": 0.0042},
              "recolor": [{"sel": "blue", "to": CHARCOAL, "vmax": 0.5}, {"sel": "light", "to": (0.90, 0.91, 0.92), "v": 0.5, "s": 0.4},
                          {"sel": "red", "to": (0.07, 0.11, 0.26)}]},
             {"asset": "shoes04", "mat": "dress_shoe_black", "kind": "shoes", "res": 256},

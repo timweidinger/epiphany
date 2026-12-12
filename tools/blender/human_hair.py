@@ -585,7 +585,8 @@ class HeadFit:
         wh = self.surface(_norm(-0.42 * self.F + 1.0 * self.U))
         self.whorl = wh[0] if wh else np.array([self.cx, self.ear_y - self.fy * 0.03, self.top_z])
         rs = np.random.default_rng(seed)
-        self._noise = [(amp, freq, rs.uniform(0, 6.28)) for amp, freq in ((0.020, 0.19), (0.013, 0.47), (0.008, 1.21), (0.005, 2.9))]
+        # Gentle organic hairline undulation (low degree-space frequencies so temples/ears/nape never form sawtooth scallops).
+        self._noise = [(amp, freq, rs.uniform(0, 6.28)) for amp, freq in ((0.0085, 0.08), (0.0045, 0.17), (0.0022, 0.34))]
         self._face_landmarks()
 
     # -- queries ------------------------------------------------------------
@@ -718,6 +719,24 @@ class HeadFit:
             m |= (lat > 0.70 * abs(e[0] - self.cx)) & ((df / rf) ** 2 + (dz / rz) ** 2 < 1.0)
         return m
 
+    def ear_clear(self, P, grow=1.0, soft=0.26):
+        """Smooth 0..1 ear clearance mask (0 over the ear pinna, feathered smoothly outward without staircase scallops)."""
+        P = np.atleast_2d(P)
+        clr = np.ones(len(P), dtype=np.float64)
+        k = getattr(self, "k", 1.0)
+        for e in self.ears:
+            sgn = 1.0 if e[0] > self.cx else -1.0
+            lat = (P[:, 0] - self.cx) * sgn
+            df = (P[:, 1] - e[1]) * self.fy
+            dz = P[:, 2] - e[2]
+            rf = np.where(df > 0, 0.019, 0.022) * k * grow
+            rz = np.where(dz > 0, 0.026, 0.030) * k * grow
+            r = np.sqrt((df / rf) ** 2 + (dz / rz) ** 2)
+            lat_w = _smoothstep(0.62 * abs(e[0] - self.cx), 0.76 * abs(e[0] - self.cx), lat)
+            ec = 1.0 - lat_w * (1.0 - _smoothstep(0.95, 0.95 + soft, r))
+            clr = np.minimum(clr, ec)
+        return clr
+
     def hairline(self, a_signed, hl):
         a = np.abs(a_signed)
         f0, rec, sb, nape = hl.get("f0", 0.55), hl.get("rec", 0.06), hl.get("sb", -0.12), hl.get("nape", -0.62)
@@ -729,11 +748,11 @@ class HeadFit:
         return h
 
     def density(self, P, hl):
-        """Hair density 0..1 at skin points for a hairline spec (feathered edge, ears excluded)."""
+        """Hair density 0..1 at skin points for a hairline spec (feathered edge, ears smoothly cleared)."""
         a, zn, a_s, _fwd, _lat = self.scalp_coords(P)
         d = zn - self.hairline(a_s, hl)
         rho = _smoothstep(0.0, hl.get("soft", 0.075), d)
-        rho[self.ear_mask(P)] = 0.0
+        rho = rho * self.ear_clear(P, grow=1.04, soft=0.28)
         return rho, d
 
     def sample_surface(self, n, rng, z_min=None, z_max=None):
@@ -984,11 +1003,10 @@ def grow_card(fit, mesh, rng, p0, n0, flow, pal_pair, *, length, width, nseg=4, 
     al = (alpha[0] + (alpha[1] - alpha[0]) * _smoothstep(0.5, 1.0, rt)) * (root_alpha + (1.0 - root_alpha) * _smoothstep(0.0, 0.22, rt))
     al_grid = np.repeat(al[:, None], cols, axis=1)
     if ear_stop:
-        em = fit.ear_mask(P.reshape(-1, 3), 1.08).reshape(m, cols)
-        if em[0].any() or em.mean() > 0.28:
+        ec = fit.ear_clear(P.reshape(-1, 3), 1.06, soft=0.28).reshape(m, cols)
+        if (ec[0] < 0.25).any() or (ec < 0.35).mean() > 0.30:
             return False
-        if em.any():
-            al_grid = np.where(em, 0.0, al_grid)
+        al_grid = al_grid * ec
     col = np.concatenate([np.repeat(rgb[:, None, :], cols, axis=1), al_grid[:, :, None]], axis=2)
     mesh.add_grid(P, N, UV, rt, rng.random(), col, tag)
     return True
@@ -1044,7 +1062,7 @@ def scalp_cap(fit, mesh, rng, hl, pal, *, mode="solid", alpha_fn=None, offset=0.
     rho, dd = fit.density(flat, hl)
     al = _smoothstep(inset, inset + 0.05, dd) if mode == "solid" else rho.copy()
     ear_hit = fit.ear_mask(flat, 1.15)
-    al[ear_hit] = 0.0
+    al = al * fit.ear_clear(flat, 1.12, soft=0.30)
     ear_grid = ear_hit.reshape(R, Cn)
     if alpha_fn is not None:
         al = al * alpha_fn(flat)
@@ -1177,10 +1195,10 @@ def flow_vec(fit, fwd=0.0, up=0.0, lat=0.0):
     return f
 
 
-def flow_part(fit, part_x, back=0.45, down=0.9):
+def flow_part(fit, part_x, back=0.45, down=0.9, width=0.006):
     """Side part: hair leaves the part line sideways, then falls down and slightly back."""
     def f(p, n):
-        s = float(np.clip(((p[0] - fit.cx) - part_x) / 0.006, -1.0, 1.0))
+        s = float(np.clip(((p[0] - fit.cx) - part_x) / width, -1.0, 1.0))
         s *= float(_smoothstep(-0.55, -0.15, (p[1] - fit.ear_y) * fit.fy / fit.Db))
         v = np.array([s, 0.0, 0.0]) - fit.F * back - fit.U * down
         return _proj(v, n)
@@ -1473,6 +1491,43 @@ def build_beard(fit, mesh, rng, pal, *, parts, kind="stubble", sb=-0.12, cheek=0
             surface_patch(fit, mesh, rng, P[i], direction(i), pal.card(rng), length=0.026, width=0.020, tile="sparse",
                           off=(0.0014, 0.0019), rows=3, cols=3, ao=(0.94, 1.0), alpha=0.58 * density, alpha_edge=alpha_edge, tag="beard")
         return
+    if kind == "stranded":
+        # Crisp layered stranded goatee/mustache: individual directional strand cards with zero muddy sheet blur.
+        core = rho > 0.16
+        Pc, rho_c, idx_c = P[core], rho[core], np.where(core)[0]
+        if len(Pc):
+            # Inner denser strand layer hugging the chin/mustache contour cleanly without skin gaps.
+            pick_base = idx_c[poisson_pick(Pc, 0.0048 * fit.k, rng, weight=rho_c)]
+            for i in pick_base:
+                d = direction(i)
+                ang = math.radians(rng.normal(0.0, 7.0))
+                n_i = N[i]
+                d_j = _rot_about(_proj(d, n_i), n_i, ang)
+                is_stache = P[i, 2] > fit.mouth_z
+                ln = (0.0125 if is_stache else 0.0160) * rng.uniform(0.88, 1.14)
+                wd = (0.0086 if is_stache else 0.0102) * rng.uniform(0.90, 1.12)
+                surface_patch(fit, mesh, rng, P[i], d_j, pal.card(rng), length=ln, width=wd, tile="brow",
+                              off=(0.0008, 0.0018), rows=3, cols=2, ao=(0.82, 1.0),
+                              alpha=float(np.clip(0.96 * density, 0.0, 1.0)), alpha_edge=alpha_edge, tag="beard",
+                              u_rng=(0.08, 0.92), v_rng=(0.06, 0.92))
+            # Outer crisp fine strand tufts for dimensional chin/mustache hair texture.
+            hi = rho > 0.34
+            Ph, rho_h, idx_h = P[hi], rho[hi], np.where(hi)[0]
+            if len(Ph):
+                pick_top = idx_h[poisson_pick(Ph, 0.0064 * fit.k, rng, weight=rho_h)]
+                for i in pick_top:
+                    d = direction(i)
+                    ang = math.radians(rng.normal(0.0, 10.0))
+                    n_i = N[i]
+                    d_j = _rot_about(_proj(d, n_i), n_i, ang)
+                    is_stache = P[i, 2] > fit.mouth_z
+                    ln = (0.0110 if is_stache else 0.0165) * rng.uniform(0.86, 1.14)
+                    wd = (0.0072 if is_stache else 0.0090) * rng.uniform(0.86, 1.12)
+                    surface_patch(fit, mesh, rng, P[i], d_j, pal.card(rng), length=ln, width=wd, tile="dense",
+                                  off=(0.0014, 0.0026 + length * 0.24), rows=3, cols=2, ao=(0.86, 1.0),
+                                  alpha=float(np.clip(0.90 * density, 0.0, 1.0)), alpha_edge=alpha_edge, tag="beard",
+                                  u_rng=(0.12, 0.88), v_rng=(0.05, 0.90))
+        return
     # Short beard: cohesive conforming base shell + fine overlapping directional strand layer (zero mottling or gaps).
     _beard_shell(fit, mesh, rng, pal, parts=parts, sb=sb, cheek=cheek, neck=neck, density=density * 0.90, offset=0.0015)
     core = rho > 0.28
@@ -1642,15 +1697,14 @@ def _groom_bob(fit, mesh, rng, pal, hl):
 
 GROOMS = {
     "worker_machinist": dict(
-        groom=_groom_cap_short, hl=dict(f0=0.56, rec=0.05, sb=-0.16, nape=-0.60),
+        groom=_groom_cap_short, hl=dict(f0=0.56, rec=0.05, sb=-0.16, nape=-0.56, rough=0.18),
         hair=dict(base_srgb=(0.105, 0.085, 0.07), tip_srgb=(0.16, 0.125, 0.10), gray=0.04),
         brows=dict(thick=1.05, length=1.05, arch=0.002, density=0.88),
         lashes=dict(length=0.9, density=0.9),
-        beard=dict(parts=("mustache", "goatee", "chin", "soul"), kind="short", length=0.0042, density=0.86, neck=0.016),
-        stubble=dict(parts=("jaw",), density=0.42),
-        beard_srgb=dict(base_srgb=(0.135, 0.108, 0.090), tip_srgb=(0.185, 0.148, 0.122), var=0.02)),
+        beard=dict(parts=("mustache", "goatee", "chin", "soul"), kind="stranded", length=0.0055, density=0.95, neck=0.014),
+        beard_srgb=dict(base_srgb=(0.115, 0.090, 0.072), tip_srgb=(0.175, 0.138, 0.110), var=0.08)),
     "worker_machinist_young": dict(
-        groom=_groom_messy, hl=dict(f0=0.55, rec=0.05, sb=-0.08, nape=-0.58),
+        groom=_groom_messy, hl=dict(f0=0.55, rec=0.05, sb=-0.08, nape=-0.52, soft=0.055, rough=0.16),
         hair=dict(base_srgb=(0.47, 0.36, 0.22), tip_srgb=(0.68, 0.56, 0.37)),
         brows=dict(thick=0.9, length=1.0, arch=0.003, density=0.85), brow_srgb=(0.40, 0.30, 0.19),
         lashes=dict(length=0.9, density=0.8), lash_srgb=(0.2, 0.15, 0.1)),
@@ -1673,17 +1727,15 @@ GROOMS = {
         lashes=dict(length=0.85, density=0.8),
         stubble=dict(parts=("mustache", "chin", "jaw", "soul"), density=0.95, sb=-0.2)),
     "investor_exec_m": dict(
-        groom=_groom_thinning, hl=dict(f0=0.64, rec=0.20, tp=0.34, sb=-0.10, nape=-0.58, soft=0.10),
-        hair=dict(base_srgb=(0.56, 0.56, 0.57), tip_srgb=(0.62, 0.62, 0.62), gray=0.12, gray_srgb=(0.46, 0.46, 0.47)),
-        brows=dict(thick=1.15, length=1.05, arch=0.002, density=0.9, bushy=0.8), brow_srgb=(0.5, 0.5, 0.49),
-        lashes=dict(length=0.75, density=0.6, lower=False), lash_srgb=(0.25, 0.24, 0.23),
-        beard=dict(parts=("mustache",), kind="short", length=0.008, density=1.0)),
+        groom=_groom_thinning, hl=dict(f0=0.62, rec=0.18, tp=0.32, sb=-0.10, nape=-0.54, soft=0.065, rough=0.16),
+        hair=dict(base_srgb=(0.20, 0.21, 0.23), tip_srgb=(0.31, 0.32, 0.34), gray=0.40, gray_srgb=(0.46, 0.47, 0.49), var=0.09),
+        brows=dict(thick=1.12, length=1.05, arch=0.002, density=0.92, bushy=0.55), brow_srgb=(0.34, 0.34, 0.35),
+        lashes=dict(length=0.75, density=0.65, lower=False), lash_srgb=(0.22, 0.21, 0.20)),
     "plant_manager_m": dict(
-        groom=_groom_thinning, hl=dict(f0=0.64, rec=0.20, tp=0.34, sb=-0.10, nape=-0.58, soft=0.10),
-        hair=dict(base_srgb=(0.56, 0.56, 0.57), tip_srgb=(0.62, 0.62, 0.62), gray=0.12, gray_srgb=(0.46, 0.46, 0.47)),
-        brows=dict(thick=1.15, length=1.05, arch=0.002, density=0.9, bushy=0.8), brow_srgb=(0.5, 0.5, 0.49),
-        lashes=dict(length=0.75, density=0.6, lower=False), lash_srgb=(0.25, 0.24, 0.23),
-        beard=dict(parts=("mustache",), kind="short", length=0.008, density=1.0)),
+        groom=_groom_thinning, hl=dict(f0=0.62, rec=0.18, tp=0.32, sb=-0.10, nape=-0.54, soft=0.065, rough=0.16),
+        hair=dict(base_srgb=(0.20, 0.21, 0.23), tip_srgb=(0.31, 0.32, 0.34), gray=0.40, gray_srgb=(0.46, 0.47, 0.49), var=0.09),
+        brows=dict(thick=1.12, length=1.05, arch=0.002, density=0.92, bushy=0.55), brow_srgb=(0.34, 0.34, 0.35),
+        lashes=dict(length=0.75, density=0.65, lower=False), lash_srgb=(0.22, 0.21, 0.20)),
     "investor_exec_m2": dict(
         groom=_groom_side_part, hl=dict(f0=0.575, rec=0.14, tp=0.32, sb=-0.22, nape=-0.60),
         hair=dict(base_srgb=(0.36, 0.18, 0.10), tip_srgb=(0.47, 0.26, 0.14), 
