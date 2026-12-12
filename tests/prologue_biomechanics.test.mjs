@@ -540,3 +540,54 @@ test("Iter 14 Track 3 regressions: smoker inter-finger cigarette grip, QC thumb-
   assert.match(proSrc, /if \(g\.userData\.who === "mat_handler"\) \{[\s\S]*?tuckSideThumb\(bones, "l", 0\.78\)/);
   assert.match(proSrc, /whoSeated === "extra_h" \? \[-0\.46, -0\.10, -0\.04\]/);
 });
+
+test("coffee pot interaction is blocked outside the cafeteria and ignores merged static batches", () => {
+  // Corridor, vestibule, outside break-room window, and doorway must all return false.
+  assert.equal(B.isInsideBreakRoomLocal(0.0, -8.5), false, "main corridor is outside cafeteria");
+  assert.equal(B.isInsideBreakRoomLocal(-0.85, -10.5), false, "corridor right outside break window is outside cafeteria");
+  assert.equal(B.isInsideBreakRoomLocal(-1.10, -5.54), false, "break-room doorway threshold is outside cafeteria");
+  assert.equal(B.isInsideBreakRoomLocal(0.0, -2.0), false, "vestibule is outside cafeteria");
+  assert.equal(B.isInsideBreakRoomLocal(22.0, -11.5), false, "locker room is outside cafeteria");
+
+  // Standing inside the cafeteria near the coffee maker counter must return true.
+  assert.equal(B.isInsideBreakRoomLocal(-3.35, -9.8), true, "standing by coffee counter inside cafeteria is allowed");
+  assert.equal(B.isInsideBreakRoomLocal(-2.2, -6.0), true, "standing inside cafeteria doorway interior is allowed");
+
+  // Source guards: hitOn skips __mergedStatic batches and plant_entrance_coffee requires playerInBreakRoom().
+  assert.match(proSrc, /!\(o\.userData && o\.userData\.__mergedStatic\)/, "hitOn skips merged static batch meshes");
+  assert.match(proSrc, /item\("plant_entrance_coffee", "Coffee pot",[\s\S]*?playerInBreakRoom\(\)/, "coffee pot requires player inside cafeteria");
+});
+
+test("Hector clavicles reset every frame and stay anatomically clamped during speaking gestures (zero behind-back arm twist)", () => {
+  // Clavicle base reset must cover .x, .y, and .z every tick so additive gestures never accumulate across frames.
+  assert.match(proSrc, /b\.clavicle_l\.rotation\.x = base\.clavicle_l \? base\.clavicle_l\[0\] : 0;/);
+  assert.match(proSrc, /b\.clavicle_l\.rotation\.y = base\.clavicle_l \? base\.clavicle_l\[1\] : 0;/);
+  assert.match(proSrc, /b\.clavicle_r\.rotation\.y = base\.clavicle_r \? base\.clavicle_r\[1\] : 0;/);
+  assert.match(proSrc, /b\.clavicle_l\.rotation\.y = BIOMECH\.clamp\(b\.clavicle_l\.rotation\.y \+ gest\.clavL\[1\], -0\.12, 0\.12\);/);
+  assert.match(proSrc, /b\.clavicle_r\.rotation\.y = BIOMECH\.clamp\(b\.clavicle_r\.rotation\.y \+ gest\.clavR\[1\], -0\.12, 0\.12\);/);
+
+  // Hector speaking gesture keeps clavicles gently protracted forward (clavL.y <= 0, clavR.y >= 0) and forearms forward.
+  for (let t = 0; t < 10; t += 0.25) {
+    const g = B.computeSpeakerGesture("hector", t, 1.3, 1.0, {});
+    assert.ok(g.clavL[1] <= 0 && Math.abs(g.clavL[1]) <= 0.05, `hector clavL.y stays gentle forward (${g.clavL[1]})`);
+    assert.ok(g.clavR[1] >= 0 && Math.abs(g.clavR[1]) <= 0.05, `hector clavR.y stays gentle forward (${g.clavR[1]})`);
+    assert.ok(g.armL[0] < 0 && g.armR[0] < 0, "hector upper arms stay forward of torso");
+    assert.ok(g.elbL[0] < -0.4 && g.elbR[0] < -0.6, "hector elbows stay cleanly flexed forward");
+  }
+});
+
+test("Prologue dialogue engine prevents locker-room freeze and Glen all-hands stalls", () => {
+  const gameSrc = readFileSync(new URL("../game.html", import.meta.url), "utf8");
+  // AudioMgr emits keyed epiphany:voice-ended, ends superseded lines, and runs bounded playback watchdog.
+  assert.match(gameSrc, /let voiceKey = null;/);
+  assert.match(gameSrc, /function endLineIfPlaying\(\)/);
+  assert.match(gameSrc, /new CustomEvent\("epiphany:voice-ended", \{ detail: \{ key: endedVoiceKey \} \}\)/);
+  assert.match(gameSrc, /voiceWatchdog = GameTime\.after\(buf\.duration \+ 1\.5,/);
+
+  // Prologue play() guards double-fire, checks detail.key, caps retries, and has per-line safety watchdog.
+  assert.match(proSrc, /let settled = false;/);
+  assert.match(proSrc, /if \(e && e\.detail && e\.detail\.key && e\.detail\.key !== id\) return;/);
+  assert.match(proSrc, /const maxWait = Math\.max\(9\.0, Math\.min\(22\.0,/);
+  assert.match(proSrc, /local\.flyerTalkCanceled = true;/);
+  assert.match(proSrc, /if \(id === "locker_room" \|\| id === "all_hands" \|\| id === "take_envelope" \|\| id === "walk_out"\)/);
+});

@@ -77,6 +77,12 @@
 
   function clamp(v, lo, hi) { return v < lo ? lo : v > hi ? hi : v; }
   function smooth01(t) { t = clamp(t, 0, 1); return t * t * (3 - 2 * t); }
+  function wrapAngle(a) {
+    if (!Number.isFinite(a)) return 0;
+    while (a > Math.PI) a -= 2 * Math.PI;
+    while (a < -Math.PI) a += 2 * Math.PI;
+    return a;
+  }
 
   // ===================== Navigation map =====================
 
@@ -363,14 +369,61 @@
     const eye = { x: s.x, y: T.eyeStand, z: s.z };
     const pose = {
       x: 0, z: 0, eyeX: 0, eyeY: 0, eyeZ: 0, yaw: 0, pitch: 0, roll: 0,
-      crouch: 0, speed: 0, stridePhase: 0.5, sway: 0, breathY: 0, breathPitch: 0
+      crouch: 0, speed: 0, stridePhase: 0.5, sway: 0, breathY: 0, breathPitch: 0,
+      haulYaw: T.spawn.yaw, hauling: false
     };
+    // Optional heavy-load haul constraint (manual pallet jack): disables lateral strafing, restricts
+    // steering to straight push/pull + wide rate-limited turns, and enforces a solid multi-point 2D box.
+    let haul = null;
+    let haulYaw = T.spawn.yaw;
+    let haulHeadOffset = 0;
+
+    function haulFootprintClearance(px, pz, yaw, cfg) {
+      const fn = cfg && typeof cfg.clearanceFn === "function" ? cfg.clearanceFn : nav.distance;
+      const fx = -Math.sin(yaw), fz = -Math.cos(yaw);
+      const rx = Math.cos(yaw), rz = -Math.sin(yaw);
+      const lead = Number.isFinite(cfg.lead) ? cfg.lead : 0.90;
+      const jx = px + fx * lead, jz = pz + fz * lead;
+      const samples = Array.isArray(cfg.samples) && cfg.samples.length ? cfg.samples : [[0, -0.86]];
+      let mn = Infinity;
+      for (let i = 0; i < samples.length; i++) {
+        const lx = samples[i][0], lz = samples[i][1];
+        const sx = jx + rx * lx - fx * lz;
+        const sz = jz + rz * lx - fz * lz;
+        const c = fn(sx, sz);
+        if (c < mn) mn = c;
+      }
+      return mn;
+    }
+
+    function setHaulConstraint(cfg) {
+      if (!cfg) {
+        haul = null;
+        haulHeadOffset = 0;
+        pose.hauling = false;
+        pose.haulYaw = s.yaw;
+        return;
+      }
+      haul = Object.assign({}, cfg);
+      haulYaw = Number.isFinite(cfg.initialYaw) ? wrapAngle(cfg.initialYaw) : wrapAngle(s.yaw);
+      const lim = Number.isFinite(haul.headLookLimit) ? haul.headLookLimit : 0.78;
+      haulHeadOffset = clamp(wrapAngle(s.yaw - haulYaw), -lim, lim);
+      s.yaw = wrapAngle(haulYaw + haulHeadOffset);
+      s.crouching = false;
+      pose.hauling = true;
+      pose.haulYaw = haulYaw;
+    }
 
     function look(dxPixels, dyPixels) {
       const k = T.radPerPixel * settings.sensitivity;
-      s.yaw -= dxPixels * k;
-      while (s.yaw > Math.PI) s.yaw -= 2 * Math.PI;
-      while (s.yaw < -Math.PI) s.yaw += 2 * Math.PI;
+      if (haul) {
+        const lim = Number.isFinite(haul.headLookLimit) ? haul.headLookLimit : 0.78;
+        haulHeadOffset = clamp(haulHeadOffset - dxPixels * k, -lim, lim);
+        s.yaw = wrapAngle(haulYaw + haulHeadOffset);
+        s.pitch = clamp(s.pitch - dyPixels * k * (settings.invertY ? -1 : 1), -T.pitchLimit, T.pitchLimit);
+        return;
+      }
+      s.yaw = wrapAngle(s.yaw - dxPixels * k);
       s.pitch = clamp(s.pitch - dyPixels * k * (settings.invertY ? -1 : 1), -T.pitchLimit, T.pitchLimit);
     }
 
@@ -419,22 +472,99 @@
 
     function step(dt) {
       dt = clamp(dt, 0, 0.25); // a long frame moves the player in real time, but a stalled tab cannot teleport them
+      if (haul) s.crouching = false;
       s.crouch += ((s.crouching ? 1 : 0) - s.crouch) * (1 - Math.exp(-dt / T.crouchTau));
 
-      let f = input.f, r = input.r;
-      const len = Math.hypot(f, r);
-      if (len > 1) { f /= len; r /= len; }
-      const top = maxSpeed() * (f < 0 ? T.backpedal + (1 - T.backpedal) * Math.abs(r) : 1);
-      const sin = Math.sin(s.yaw), cos = Math.cos(s.yaw);
-      const wishX = (-sin * f + cos * r) * top, wishZ = (-cos * f - sin * r) * top;
-      // Exact integral of an exponential approach to the wished velocity, so the path does not depend on frame rate.
-      const tau = len > 0 ? T.accelTau : T.stopTau, decay = Math.exp(-dt / tau);
-      const dx = wishX * dt + (s.vx - wishX) * tau * (1 - decay), dz = wishZ * dt + (s.vz - wishZ) * tau * (1 - decay);
-      s.vx = wishX + (s.vx - wishX) * decay;
-      s.vz = wishZ + (s.vz - wishZ) * decay;
-      if (len === 0 && Math.hypot(s.vx, s.vz) < 0.01) { s.vx = 0; s.vz = 0; }
       const beforeX = s.x, beforeZ = s.z;
-      nav.move(s, dx, dz, T.bodyRadius);
+      if (haul) {
+        const f = input.f, r = input.r;
+        const moving = Math.abs(f) > 0.05;
+        const minCl = Number.isFinite(haul.minClearance) ? haul.minClearance : 0.12;
+        const turnMoving = Number.isFinite(haul.turnRateMoving) ? haul.turnRateMoving : 0.88;
+        const turnIdle = Number.isFinite(haul.turnRateIdle) ? haul.turnRateIdle : 0.42;
+        const maxMouseTurn = Number.isFinite(haul.maxMouseTurnRate) ? haul.maxMouseTurnRate : 0.88;
+        const keySteer = Math.abs(r) > 0.01;
+        let wantDYaw = 0;
+        if (keySteer) {
+          const rate = moving ? turnMoving : turnIdle;
+          wantDYaw = -r * rate * dt;
+          if (dt > 0) haulHeadOffset *= Math.exp(-dt / 0.28);
+        } else if (Math.abs(haulHeadOffset) > 0.10 && (moving || Math.abs(haulHeadOffset) > 0.42)) {
+          const limRate = moving ? maxMouseTurn : turnIdle;
+          const gain = moving ? 1.65 : 0.85;
+          wantDYaw = clamp(haulHeadOffset * gain, -limRate, limRate) * dt;
+        }
+        // Collision-check wide turns before rotating the pallet jack + box footprint.
+        if (Math.abs(wantDYaw) > 1e-6) {
+          const rotSteps = Math.max(1, Math.min(6, Math.ceil(Math.abs(wantDYaw) / 0.04)));
+          const stepDYaw = wantDYaw / rotSteps;
+          for (let rs = 0; rs < rotSteps; rs++) {
+            const curCl = haulFootprintClearance(s.x, s.z, haulYaw, haul);
+            const candYaw = wrapAngle(haulYaw + stepDYaw);
+            const rotCl = haulFootprintClearance(s.x, s.z, candYaw, haul);
+            if (rotCl >= minCl || (curCl < minCl && rotCl >= curCl - 1e-4)) {
+              haulYaw = candYaw;
+              if (!keySteer) haulHeadOffset = wrapAngle(haulHeadOffset - stepDYaw);
+            } else {
+              break;
+            }
+          }
+        }
+        const limHead = Number.isFinite(haul.headLookLimit) ? haul.headLookLimit : 0.78;
+        haulHeadOffset = clamp(haulHeadOffset, -limHead, limHead);
+        s.yaw = wrapAngle(haulYaw + haulHeadOffset);
+
+        // Straight push/pull ONLY along haulYaw (zero lateral strafe).
+        const fwdSpeed = f > 0 ? (haul.forwardSpeed || 1.45) : f < 0 ? (haul.reverseSpeed || 0.92) : 0;
+        const hSin = Math.sin(haulYaw), hCos = Math.cos(haulYaw);
+        const dirX = -hSin, dirZ = -hCos;
+        // Project existing velocity onto the jack axis so turns never carry sideways slip.
+        const alongV = s.vx * dirX + s.vz * dirZ;
+        const wishV = f * fwdSpeed;
+        const tau = Math.abs(f) > 0.01 ? 0.16 : 0.12;
+        const decay = Math.exp(-dt / tau);
+        const ds = wishV * dt + (alongV - wishV) * tau * (1 - decay);
+        let nextV = wishV + (alongV - wishV) * decay;
+        if (Math.abs(f) < 0.01 && Math.abs(nextV) < 0.01) nextV = 0;
+        s.vx = dirX * nextV;
+        s.vz = dirZ * nextV;
+
+        const dx = dirX * ds, dz = dirZ * ds;
+        const steps = Math.max(1, Math.ceil(Math.hypot(dx, dz) / 0.03));
+        const sx = dx / steps, sz = dz / steps;
+        for (let st = 0; st < steps; st++) {
+          const curCl = haulFootprintClearance(s.x, s.z, haulYaw, haul);
+          const curBody = nav.distance(s.x, s.z);
+          const tx = s.x + sx, tz = s.z + sz;
+          const nextBody = nav.distance(tx, tz);
+          const nextCl = haulFootprintClearance(tx, tz, haulYaw, haul);
+          const bodyOk = nextBody >= T.bodyRadius - 0.005 || (curBody < T.bodyRadius - 0.005 && nextBody >= curBody - 1e-4);
+          const boxOk = nextCl >= minCl || (curCl < minCl && nextCl >= curCl - 1e-4);
+          if (bodyOk && boxOk) {
+            s.x = tx;
+            s.z = tz;
+          } else {
+            s.vx = 0;
+            s.vz = 0;
+            break;
+          }
+        }
+      } else {
+        let f = input.f, r = input.r;
+        const len = Math.hypot(f, r);
+        if (len > 1) { f /= len; r /= len; }
+        const top = maxSpeed() * (f < 0 ? T.backpedal + (1 - T.backpedal) * Math.abs(r) : 1);
+        const sin = Math.sin(s.yaw), cos = Math.cos(s.yaw);
+        const wishX = (-sin * f + cos * r) * top, wishZ = (-cos * f - sin * r) * top;
+        // Exact integral of an exponential approach to the wished velocity, so the path does not depend on frame rate.
+        const tau = len > 0 ? T.accelTau : T.stopTau, decay = Math.exp(-dt / tau);
+        const dx = wishX * dt + (s.vx - wishX) * tau * (1 - decay), dz = wishZ * dt + (s.vz - wishZ) * tau * (1 - decay);
+        s.vx = wishX + (s.vx - wishX) * decay;
+        s.vz = wishZ + (s.vz - wishZ) * decay;
+        if (len === 0 && Math.hypot(s.vx, s.vz) < 0.01) { s.vx = 0; s.vz = 0; }
+        nav.move(s, dx, dz, T.bodyRadius);
+      }
+      const sin = Math.sin(s.yaw), cos = Math.cos(s.yaw);
       const movedX = s.x - beforeX, movedZ = s.z - beforeZ;
       const walked = Math.hypot(movedX, movedZ);
       const speed = dt > 0 ? walked / dt : 0;
@@ -521,6 +651,8 @@
     function getPose() {
       pose.x = s.x; pose.z = s.z; pose.eyeX = eye.x; pose.eyeY = eye.y; pose.eyeZ = eye.z;
       pose.yaw = s.yaw; pose.pitch = s.pitch; pose.crouch = s.crouch;
+      pose.haulYaw = haul ? haulYaw : s.yaw;
+      pose.hauling = !!haul;
       return pose;
     }
 
@@ -530,6 +662,8 @@
       const src = ok ? p : nav.spawn || T.spawn;
       s.x = src.x; s.z = src.z; s.vx = 0; s.vz = 0;
       s.yaw = Number.isFinite(src.yaw) ? src.yaw : T.spawn.yaw;
+      haulYaw = wrapAngle(s.yaw);
+      haulHeadOffset = 0;
       s.pitch = clamp(Number.isFinite(src.pitch) ? src.pitch : T.spawn.pitch, -T.pitchLimit, T.pitchLimit);
       s.crouching = !!(ok && p.crouch);
       s.crouch = s.crouching ? 1 : 0;
@@ -547,6 +681,8 @@
     step(0);
     return {
       tuning: T, settings: settings, look: look, setMove: setMove, step: step, getPose: getPose, setPose: setPose, getSavePose: getSavePose,
+      setHaulConstraint: setHaulConstraint,
+      getHaulConstraint: function () { return haul; },
       getStridePhase: function () { return s.stride; },
       getSpeed: function () { return pose.speed; },
       setReducedMotion: function (flag) { reducedMotion = !!flag; if (reducedMotion) resetMotion(); },
@@ -557,6 +693,8 @@
         const ry = rangeYaw || 0, rp = rangePitch === undefined ? ry : rangePitch;
         const dy = Math.atan2(Math.sin(s.yaw - yaw), Math.cos(s.yaw - yaw));
         s.yaw = yaw + clamp(dy, -ry, ry);
+        haulYaw = wrapAngle(s.yaw);
+        haulHeadOffset = 0;
         s.pitch = clamp(clamp(s.pitch, pitch - rp, pitch + rp), -T.pitchLimit, T.pitchLimit);
         if (!ry && !rp) {
           s.breathTime = 0;
@@ -1158,6 +1296,7 @@
       doors.clear();
       next.setBlockers([]);
       next.setDynamicColliders(null);
+      ctl.setHaulConstraint(null);
       ctl.setNav(next);
       api.nav = next;
       blend = 1;
@@ -1309,6 +1448,8 @@
       nav: nav,
       setSpace: setSpace,
       setDynamicColliders: function (fnOrList) { api.nav.setDynamicColliders(fnOrList); },
+      setHaulConstraint: ctl.setHaulConstraint,
+      getHaulConstraint: ctl.getHaulConstraint,
       sitIn: sitIn,
       setDoor: setDoor,
       setDoorOpen: setDoorOpen,

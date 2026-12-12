@@ -501,18 +501,18 @@
         out.wristR = [0.06 + 0.04 * lift, -0.14 - 0.06 * lift, 0.03];
       } else if (who === "hector") {
         // Worried, anxious gesture: left hand stays tucked close at belt level while right forearm rises toward
-        // mid-chest in an inward pleading beat, keeping both elbows tight to the torso with zero outward splay.
+        // mid-chest in an inward pleading beat, keeping both shoulders & elbows naturally forward with zero twist.
         const rub = Math.sin(t * 4.2 + sd);
         const plead = 0.5 + 0.5 * Math.sin(t * 3.1 + sd);
         out.spineX = 0.040 * tb;
         out.headPitch = (0.06 + 0.04 * c1) * tb;
-        out.clavL = [0, 0.03 * tb, 0.028 * tb];
-        out.clavR = [0, -0.03 * tb, -0.028 * tb];
-        out.armL = [-0.12 - 0.03 * plead, -0.04, -0.05];
-        out.elbL = [-0.66 - 0.08 * plead, -0.82 - 0.04 * rub, 0.02];
+        out.clavL = [0, -0.025 * tb, 0.024 * tb];
+        out.clavR = [0, 0.025 * tb, -0.024 * tb];
+        out.armL = [-0.14 - 0.03 * plead, -0.04, -0.04];
+        out.elbL = [-0.62 - 0.08 * plead, -0.74 - 0.04 * rub, 0.02];
         out.wristL = [0.03, -0.04, -0.02];
-        out.armR = [-0.20 - 0.06 * plead, 0.05, 0.05];
-        out.elbR = [-1.06 - 0.16 * wave, 0.62 - 0.10 * plead, -0.02];
+        out.armR = [-0.24 - 0.06 * plead, 0.06, 0.04];
+        out.elbR = [-0.96 - 0.14 * wave, 0.56 - 0.08 * plead, -0.02];
         out.wristR = [0.08 + 0.04 * plead, -0.14, 0.03];
       } else if (who === "glen") {
         // Measured asymmetric standing executive speaking gestures on plant_manager_m (natural standing rest):
@@ -757,6 +757,13 @@
       return { l: l, r: r };
     }
 
+    // Strict interior bounds of the plant_entrance cafeteria / break room in plant-local coords (x in [-8.0, -1.0],
+    // z in [-11.0, -4.2], with a 0.25 m margin past the corridor wall/door jamb at x = -1.0 so corridor players
+    // outside the cafeteria can never trigger interior break-room interactions like the coffee pot).
+    function isInsideBreakRoomLocal(lx, lz) {
+      return isFinite(lx) && isFinite(lz) && lx >= -8.0 && lx <= -1.25 && lz >= -11.0 && lz <= -4.25;
+    }
+
     return Object.freeze({
       STRIDE_LEN: STRIDE_LEN,
       STANCE_FRAC: STANCE_FRAC,
@@ -782,7 +789,8 @@
       computePressCycle: computePressCycle,
       computeSmokerCycle: computeSmokerCycle,
       rectOutsideDist: rectOutsideDist,
-      resolvePalletJackPose: resolvePalletJackPose
+      resolvePalletJackPose: resolvePalletJackPose,
+      isInsideBreakRoomLocal: isInsideBreakRoomLocal
     });
   })();
 
@@ -976,8 +984,9 @@
       plant_floor_office_desk: "plant_floor_envelope" // the envelope lies on the desk
     };
     function node(name) {
+      if (local.dynamicNodes && local.dynamicNodes[name]) return local.dynamicNodes[name];
       const n = space && space.mount.nodes;
-      return (n && (n[name] || (FALLBACK[name] && n[FALLBACK[name]]))) || (local.dynamicNodes && local.dynamicNodes[name]) || null;
+      return (n && (n[name] || (FALLBACK[name] && n[FALLBACK[name]]))) || null;
     }
     function wp(name) { const o = node(name); const v = new THREE.Vector3(); if (o) o.getWorldPosition(v); return v; }
     function yawTo(from, to) { return Math.atan2(-(to.x - from.x), -(to.z - from.z)); }
@@ -990,6 +999,7 @@
       if (local.staticTub) { local.staticTub.visible = true; local.staticTub = null; }
       local.dynamicNodes = null;
       if (local.clockFocus) { local.clockFocus = false; if (FP() && FP().isFocused()) FP().exitFocus(); }
+      if (FP() && FP().setHaulConstraint) FP().setHaulConstraint(null);
       if (FP() && FP().setDynamicColliders) FP().setDynamicColliders(null);
       if (drive) {
         ["tempLamp", "tempLampLight", "hazardL", "hazardR", "hazardIcon", "hazardLight"].forEach(function (k) {
@@ -1153,14 +1163,29 @@
       } else ready(window.EPIPHANY_PROLOGUE_STANDINS.mount(id, { THREE: THREE, scene: K.scene }), false);
     }
     // An invisible E target covering a node's meshes (or several nodes') in world space, padded by pad meters; null
-    // if none has a mesh.
+    // if none has a mesh. Skips merged static batches (__mergedStatic) so a single named prop that was batched with
+    // other rooms never expands into a building-wide hitbox.
     function hitOn(props, name, pad) {
       const bb = new THREE.Box3();
-      [].concat(name).forEach(function (n) { const o = node(n); if (o && meshUnder(o)) { o.updateWorldMatrix(true, true); bb.expandByObject(o); } });
+      [].concat(name).forEach(function (n) {
+        const o = node(n);
+        if (o && !(o.userData && o.userData.__mergedStatic) && meshUnder(o)) {
+          o.updateWorldMatrix(true, true);
+          bb.expandByObject(o);
+        }
+      });
       if (bb.isEmpty()) return null;
       bb.expandByScalar(pad);
       const size = bb.getSize(new THREE.Vector3()), c = bb.getCenter(new THREE.Vector3());
       const hb = box(size.x, size.y, size.z, 0x000000, c.x, c.y, c.z, props); hb.material.visible = false; hb.castShadow = false;
+      return hb;
+    }
+    // An invisible E target at an explicit plant-local coordinate, sized w x h x d.
+    function hitAtLocal(props, lx, ly, lz, w, h, d) {
+      const p = toSpaceWorld(lx, lz, ly);
+      const hb = box(w, h, d, 0x000000, p.x, p.y, p.z, props);
+      hb.material.visible = false;
+      hb.castShadow = false;
       return hb;
     }
     // An invisible E target at a node, offset, sized w x h x d.
@@ -1528,9 +1553,12 @@
         hits.plant_entrance_locker = hitOn(props, "plant_entrance_locker", 0.25) || hitAt(props, "plant_entrance_locker", 0.7, 1.8, 0.7, 0.9);
         hits.plant_entrance_flyer = hitOn(props, "plant_entrance_flyer", 0.14) || hitAt(props, "plant_entrance_flyer", 0.36, 0.42, 0.2, 0);
         // Optional non-blocking entrance & locker micro-interactions.
-        hits.plant_entrance_safety = hitOn(props, ["plant_entrance_safety_board", "plant_entrance_safety_board_text"], 0.10);
-        hits.plant_entrance_coffee = hitOn(props, ["plant_brk_coffee_pot", "plant_brk_coffee_body"], 0.12);
-        hits.plant_entrance_break_window = hitOn(props, "plant_int_break_window_glass", 0.08);
+        hits.plant_entrance_safety = hitOn(props, ["plant_entrance_safety_board", "plant_entrance_safety_board_text"], 0.10) ||
+          (node("plant_entrance_bulletin_board") ? hitAt(props, "plant_entrance_bulletin_board", 0.24, 0.56, 1.36, 0.82) : null);
+        hits.plant_entrance_coffee = hitOn(props, ["plant_brk_coffee_pot", "plant_brk_coffee_body"], 0.12) ||
+          hitAtLocal(props, -3.35, 1.05, -10.64, 0.42, 0.44, 0.42);
+        hits.plant_entrance_break_window = hitOn(props, "plant_int_break_window_glass", 0.08) ||
+          hitAtLocal(props, -1.10, 1.55, -8.50, 0.22, 1.16, 2.46);
         if (node("plant_entrance_locker_photo")) hits.plant_entrance_locker_photo = hitOn(props, "plant_entrance_locker_photo", 0.06) || hitAt(props, "plant_entrance_locker_photo", 0.18, 0.2, 0.14);
         if (node("plant_entrance_locker_thermos")) hits.plant_entrance_locker_thermos = hitOn(props, "plant_entrance_locker_thermos", 0.06) || hitAt(props, "plant_entrance_locker_thermos", 0.16, 0.26, 0.16);
         if (phase === "locker_room") buildLockerCrew(props);
@@ -1608,13 +1636,14 @@
         local.tubGroup = buildPartsBox(props, rawTubPos);
         local.dynamicNodes.plant_floor_parts_box = local.tubGroup;
 
-        // Staging drop-off bay: snap to GLB plant_floor_staging_bay / plant_floor_staging_drop when present,
-        // else use our verified collision-free east-side bay ~7 m from Press 4's tub.
+        // Cross-plant Shipping / Staging drop-off bay: placed across the far west side of the main aisle
+        // (-14.8, -30.2, ~34.6 m from Press 4's tub) so hauling the loaded pallet jack carries Roger right past
+        // Press 3 (Hector), Press 2 (Marek), Press 1 (Devon), Dale's rack patrol, Coil Cradle, Crane, and Forklift.
         const mountNodes = space.mount.nodes || {};
         const glbStagingNode = mountNodes.plant_floor_staging_bay || mountNodes.plant_floor_staging_drop || null;
-        const stagingPos = glbStagingNode
-          ? wp(glbStagingNode === mountNodes.plant_floor_staging_bay ? "plant_floor_staging_bay" : "plant_floor_staging_drop").setY(0)
-          : (real ? toSpaceWorld(21.6, -28.6, 0) : rawTubPos.clone().add(new THREE.Vector3(-4.0, 0, -3.2)).setY(0));
+        const stagingPos = real
+          ? toSpaceWorld(-14.8, -30.2, 0)
+          : rawTubPos.clone().add(new THREE.Vector3(-4.0, 0, -3.2)).setY(0);
 
         // Safety-yellow manual pallet jack: park inside the painted Press 4 parking box [19.2..20.9, -32.7..-31.0]
         // when on the upgraded GLB, else in the verified open aisle clear of Press 4's station and tub.
@@ -1628,13 +1657,12 @@
         local.dynamicNodes.plant_floor_pallet_jack = local.jackGroup;
 
         local.stagingPos = stagingPos;
-        local.stagingGroup = buildStagingBay(props, stagingPos, !glbStagingNode);
+        local.stagingGroup = buildStagingBay(props, stagingPos, true);
         local.dynamicNodes.plant_floor_staging_bay = local.stagingGroup;
 
-        // Wall clock: when GLB plant_floor_wall_clock exists, its bezel & baked hands are merged into static batches
-        // while the dial mesh stays at ck_x - 0.092 (baked cap nut extends to ck_x - 0.116). Place our crisp animated
-        // dial + sleeve + z-separated hands at cb.min.x - 0.026 (2 mm proud of the baked cap nut) so it cleanly
-        // occludes the static baked hands with zero Z-fighting at 12:00 and stays synced across press & follow.
+        // Wall clocks: sync both the east GLB wall clock and a crisp west-wall 9:00 industrial clock facing +X
+        // right ahead of the far west Staging bay so the 9:00 clock-look beat frames cleanly with zero 180-deg spin.
+        local.wallClocks = [];
         const glbClockNode = mountNodes.plant_floor_wall_clock || null;
         const glbHandsNode = mountNodes.plant_floor_wall_clock_hands || null;
         if (glbHandsNode) glbHandsNode.visible = false;
@@ -1652,6 +1680,12 @@
           const clockYaw = glbClockNode ? glbClockNode.rotation.y : (real ? -Math.PI / 2 : 0);
           local.wallClockGroup = buildWallClock(props, clockPos, clockYaw);
           local.dynamicNodes.plant_floor_wall_clock = local.wallClockFace || local.wallClockGroup;
+        }
+        if (real) {
+          // West-bay 9:00 industrial clock mounted cleanly on the west wall directly in Roger's sightline at Staging.
+          const westClockPos = toSpaceWorld(-25.85, -30.2, 3.75);
+          local.westWallClockGroup = buildWallClock(props, westClockPos, Math.PI / 2, { radius: 0.56 });
+          local.dynamicNodes.plant_floor_wall_clock = local.wallClockFace || local.westWallClockGroup;
         }
         syncWallClock(0);
 
@@ -2844,9 +2878,17 @@
             const kneeFix = pfix ? pfix.kneeX : 0;
             if (b.lowerleg01_l) b.lowerleg01_l.rotation.x = (base.lowerleg01_l ? base.lowerleg01_l[0] : 0.02) + kneeFix + Math.max(0, -weightShift) * 0.055 * shiftAmp;
             if (b.lowerleg01_r) b.lowerleg01_r.rotation.x = (base.lowerleg01_r ? base.lowerleg01_r[0] : 0.02) + kneeFix + Math.max(0, weightShift) * 0.055 * shiftAmp;
-            // Clavicle rise on inhale + slight uneasy shoulder drop when staffing cuts hit.
-            if (b.clavicle_l) b.clavicle_l.rotation.z = (base.clavicle_l ? base.clavicle_l[2] : -0.02) + breath * 0.012 - freezeK * 0.018;
-            if (b.clavicle_r) b.clavicle_r.rotation.z = (base.clavicle_r ? base.clavicle_r[2] : 0.02) - breath * 0.012 + freezeK * 0.018;
+            // Reset full clavicle Euler from idle base every frame so additive speaking offsets never accumulate/twist.
+            if (b.clavicle_l) {
+              b.clavicle_l.rotation.x = base.clavicle_l ? base.clavicle_l[0] : 0;
+              b.clavicle_l.rotation.y = base.clavicle_l ? base.clavicle_l[1] : 0;
+              b.clavicle_l.rotation.z = (base.clavicle_l ? base.clavicle_l[2] : -0.02) + breath * 0.012 - freezeK * 0.018;
+            }
+            if (b.clavicle_r) {
+              b.clavicle_r.rotation.x = base.clavicle_r ? base.clavicle_r[0] : 0;
+              b.clavicle_r.rotation.y = base.clavicle_r ? base.clavicle_r[1] : 0;
+              b.clavicle_r.rotation.z = (base.clavicle_r ? base.clavicle_r[2] : 0.02) - breath * 0.012 + freezeK * 0.018;
+            }
           } else if (def && def.stand) {
             if (b.hips && g.userData.hipsRestPos) {
               b.hips.position.set(g.userData.hipsRestPos.x + weightShift * 0.008 * scaleInv, g.userData.hipsRestPos.y, g.userData.hipsRestPos.z);
@@ -3104,8 +3146,14 @@
                   b.spine03.rotation.x += gest.spineX;
                   b.spine03.rotation.y += gest.spineY;
                 }
-                if (b.clavicle_l && gest.clavL) { b.clavicle_l.rotation.y += gest.clavL[1]; b.clavicle_l.rotation.z += gest.clavL[2]; }
-                if (b.clavicle_r && gest.clavR) { b.clavicle_r.rotation.y += gest.clavR[1]; b.clavicle_r.rotation.z += gest.clavR[2]; }
+                if (b.clavicle_l && gest.clavL) {
+                  b.clavicle_l.rotation.y = BIOMECH.clamp(b.clavicle_l.rotation.y + gest.clavL[1], -0.12, 0.12);
+                  b.clavicle_l.rotation.z = BIOMECH.clamp(b.clavicle_l.rotation.z + gest.clavL[2], -0.12, 0.12);
+                }
+                if (b.clavicle_r && gest.clavR) {
+                  b.clavicle_r.rotation.y = BIOMECH.clamp(b.clavicle_r.rotation.y + gest.clavR[1], -0.12, 0.12);
+                  b.clavicle_r.rotation.z = BIOMECH.clamp(b.clavicle_r.rotation.z + gest.clavR[2], -0.12, 0.12);
+                }
                 if (gest.armL) blendBoneRot(b.upperarm01_l, mix(restRef.upperarm01_l, gest.armL), armAlpha, true);
                 if (gest.elbL) blendBoneRot(b.lowerarm01_l, mix(restRef.lowerarm01_l, gest.elbL), armAlpha, true);
                 if (gest.wristL) blendBoneRot(b.wrist_l, mix(restRef.wrist_l, gest.wristL), armAlpha, false);
@@ -3401,6 +3449,8 @@
     }
     // About 75 s of talk; it ends with Stan asking Roger, then Roger's thought, and the locker opens to him.
     function startLockerTalk() {
+      local.flyerTalkCanceled = true;
+      if (ctx.audio && ctx.audio.clearVoiceQueue) ctx.audio.clearVoiceQueue(true);
       chain(["v_lk_stan_doughnuts", 0.3, "v_lk_devon_contract", 0.4, "v_lk_marek_suits", 0.5, "v_lk_hector_house", 0.4,
         "v_lk_stan_bathrooms", 0.5, "v_lk_devon_quarter", 0.4, "v_lk_marek_four", 0.6, "p_lk_suits", 0.4,
         "v_lk_hector_friday", 0.3, "v_lk_marek_friday", 0.8, "v_lk_stan_rog", 0.5, "v_lk_marek_coffee", 0.6, "p_lk_doughnuts",
@@ -3987,6 +4037,33 @@
         mesh(new THREE.BoxGeometry(1.04, 0.022, 0.13), i % 2 === 0 ? woodMat : woodDarkMat, grp).position.set(0, 0.13, dz);
       }
 
+      // Upright industrial yellow-and-black steel STAGING stanchion sign on the far west corner of the bay
+      // so Roger can spot the drop-off bay from 25+ meters down the main plant aisle.
+      const postMat = mat({ color: 0xeab018, metalness: 0.32, roughness: 0.40 });
+      const baseMat = mat({ color: 0x22262b, metalness: 0.55, roughness: 0.52 });
+      const signTex = K.canvasTex(256, 128, function (g, w, h) {
+        g.fillStyle = "#181c20"; g.fillRect(0, 0, w, h);
+        g.strokeStyle = "#eab018"; g.lineWidth = 8; g.strokeRect(5, 5, w - 10, h - 10);
+        g.fillStyle = "#eab018"; g.fillRect(10, 10, w - 20, 42);
+        g.fillStyle = "#14171a"; g.font = "bold 28px sans-serif"; g.textAlign = "center"; g.textBaseline = "middle";
+        g.fillText("STAGING", w / 2, 32);
+        g.fillStyle = "#f2efe6"; g.font = "bold 22px sans-serif";
+        g.fillText("SHIPPING BAY", w / 2, 86);
+      });
+      signTex.anisotropy = 4;
+      const signMat = mat({ color: 0xffffff, map: signTex, roughness: 0.42, metalness: 0.08 });
+      const postX = -1.02, postZ = -1.02;
+      mesh(new THREE.CylinderGeometry(0.16, 0.18, 0.04, 16), baseMat, grp).position.set(postX, 0.02, postZ);
+      mesh(new THREE.CylinderGeometry(0.032, 0.032, 1.43, 12), postMat, grp).position.set(postX, 0.735, postZ);
+      const signBoard = mesh(new THREE.BoxGeometry(0.036, 0.34, 0.68), baseMat, grp);
+      signBoard.position.set(postX, 1.62, postZ);
+      const signFaceE = mesh(new THREE.PlaneGeometry(0.64, 0.30), signMat, grp);
+      signFaceE.rotation.y = Math.PI / 2;
+      signFaceE.position.set(postX + 0.021, 1.62, postZ);
+      const signFaceW = mesh(new THREE.PlaneGeometry(0.64, 0.30), signMat, grp);
+      signFaceW.rotation.y = -Math.PI / 2;
+      signFaceW.position.set(postX - 0.021, 1.62, postZ);
+
       return grp;
     }
 
@@ -4048,11 +4125,11 @@
 
       const zDial = overlay ? 0.0 : 0.086;
       if (!overlay) {
-        // Heavy circular matte-black steel case + raised front rim.
-        const body = mesh(new THREE.CylinderGeometry(0.43, 0.44, 0.085, 36), bezelMat, grp);
+        // Heavy circular matte-black steel case + raised front rim scaled to dial radius.
+        const body = mesh(new THREE.CylinderGeometry(rDial + 0.025, rDial + 0.035, 0.085, 36), bezelMat, grp);
         body.rotation.x = Math.PI / 2;
         body.position.set(0, 0, 0.042);
-        const rim = mesh(new THREE.TorusGeometry(0.425, 0.022, 12, 36), bezelMat, grp);
+        const rim = mesh(new THREE.TorusGeometry(rDial + 0.020, 0.022, 12, 36), bezelMat, grp);
         rim.position.set(0, 0, 0.085);
       } else {
         // Seamless dark-steel trim lip bridging the overlay face back into the GLB spun-steel bezel.
@@ -4113,24 +4190,30 @@
       cap.position.set(0, 0, zDial + 0.011);
       cap.castShadow = false;
 
+      if (!local.wallClocks) local.wallClocks = [];
+      local.wallClocks.push({ hourPivot: hourPivot, minPivot: minPivot, secPivot: secPivot, face: face, group: grp });
       return grp;
     }
 
     function setWallClockTime(totalMinutes, seconds) {
-      if (!local.wallClockHourPivot || !local.wallClockMinPivot) return;
+      const clocks = local.wallClocks && local.wallClocks.length
+        ? local.wallClocks
+        : (local.wallClockHourPivot && local.wallClockMinPivot ? [{ hourPivot: local.wallClockHourPivot, minPivot: local.wallClockMinPivot, secPivot: local.wallClockSecPivot }] : []);
+      if (!clocks.length) return;
       const mins = ((totalMinutes % 720) + 720) % 720;
       const minAngle = -((mins % 60) / 60) * Math.PI * 2;
       const hourAngle = -(mins / 720) * Math.PI * 2;
-      local.wallClockHourPivot.rotation.z = hourAngle;
-      local.wallClockMinPivot.rotation.z = minAngle;
-      if (local.wallClockSecPivot) {
-        const sec = ((Math.floor(seconds || 0) % 60) + 60) % 60;
-        local.wallClockSecPivot.rotation.z = -(sec / 60) * Math.PI * 2;
+      const sec = ((Math.floor(seconds || 0) % 60) + 60) % 60;
+      const secAngle = -(sec / 60) * Math.PI * 2;
+      for (let i = 0; i < clocks.length; i++) {
+        clocks[i].hourPivot.rotation.z = hourAngle;
+        clocks[i].minPivot.rotation.z = minAngle;
+        if (clocks[i].secPivot) clocks[i].secPivot.rotation.z = secAngle;
       }
     }
 
     function syncWallClock(tSec) {
-      if (!local.wallClockHourPivot) return;
+      if (!local.wallClockHourPivot && !(local.wallClocks && local.wallClocks.length)) return;
       let targetMin = (ctx.getState && ctx.getState().clockMin) || 540;
       if (isPress(phase)) {
         if (local.shiftStage === "clock_look") targetMin = 540;
@@ -4176,24 +4259,38 @@
     // A line with no recording yet ends at once: it still holds its reading time (0.055 s a character, about a
     // spoken pace) before the next one, so a conversation stays readable until its clips exist.
     function play(id, done) {
-      const line = STORY.LINES[id], g = gen, thought = line.kind === "p";
+      const line = STORY.LINES[id], g = gen, thought = !!(line && line.kind === "p");
       const ev = thought ? "epiphany:thought-ended" : "epiphany:voice-ended";
       const spKey = !thought && line && line.speaker ? SPEAKER[line.speaker] : null;
       let startedAt = null;
+      let settled = false;
+      let retries = 0;
+      const MAX_RETRIES = 25;
+      const textLen = line && line.text ? line.text.length : 40;
+      const maxWait = Math.max(9.0, Math.min(22.0, textLen * 0.11 + 6.0));
       function clearSp() {
         if (spKey && local.activeLineId === id) { local.activeSpeaker = null; local.activeLineId = null; }
       }
-      function fin(e) {
-        if (thought && e && e.detail && e.detail.key !== id) return;
+      function settle(fromWatchdog) {
+        if (settled) return;
+        settled = true;
         window.removeEventListener(ev, fin);
-        const rest = startedAt === null ? 0 : Math.max(0, line.text.length * 0.055 - (runT - startedAt));
+        const rest = (fromWatchdog || startedAt === null) ? 0 : Math.max(0, textLen * 0.055 - (runT - startedAt));
         const finishLine = function () { clearSp(); if (done && g === gen) done(); };
         if (g === gen) { if (rest > 0.05) later(rest, finishLine); else finishLine(); } else clearSp();
       }
+      function fin(e) {
+        if (e && e.detail && e.detail.key && e.detail.key !== id) return;
+        settle(false);
+      }
       window.addEventListener(ev, fin);
-      // A thought waits its turn behind any line or thought until it plays; only a phase change drops it.
+      // Ironclad per-line safety watchdog so no locker room or all-hands conversation can ever hang.
+      later(maxWait, function () {
+        if (!settled && g === gen) settle(true);
+      });
+      // A thought waits its turn behind any line or thought until it plays; only a phase change or retry cap drops it.
       (function tryPlay() {
-        if (g !== gen) { window.removeEventListener(ev, fin); clearSp(); return; }
+        if (settled || g !== gen) { window.removeEventListener(ev, fin); clearSp(); return; }
         const at = thought ? null : voiceAt(id);
         if (!thought) focusOn(id);
         if (id === "v_ah_mgr_leaner") local.allHandsTensionTarget = Math.max(local.allHandsTensionTarget || 0, 0.55);
@@ -4204,7 +4301,11 @@
         if (spKey) { local.activeSpeaker = spKey; local.activeLineId = id; }
         startedAt = runT;
         const ok = K.line(id, at ? { at: at } : undefined);
-        if (thought && ok === false) after(0.3, tryPlay);
+        if (ok === false) {
+          retries++;
+          if (retries <= MAX_RETRIES) later(0.3, tryPlay);
+          else settle(true);
+        }
       })();
     }
     // Runs a list of line ids, pauses (numbers, seconds) and calls (functions) in order.
@@ -4279,6 +4380,11 @@
       phase = id;
       local.activeSpeaker = null;
       local.activeLineId = null;
+      if (FP() && FP().setHaulConstraint) FP().setHaulConstraint(null);
+      setDriveHint("");
+      if (id === "locker_room" || id === "all_hands" || id === "take_envelope" || id === "walk_out") {
+        if (ctx.audio && ctx.audio.clearVoiceQueue) ctx.audio.clearVoiceQueue(true);
+      }
       dropShot();
       dropClockLook();
       if (id === "lot") {
@@ -4290,7 +4396,7 @@
       } else if (id === "locker_room") {
         // The hallway (the flyer), then the locker room talk; the locker opens once the talk is over (tickZones).
         clockText = hhmm(ctx.getState().clockMin);
-        local.talkStarted = false; local.talkDone = false; local.changing = false;
+        local.talkStarted = false; local.talkDone = false; local.changing = false; local.flyerTalkCanceled = false;
         const go = function (done) { enterSpace("plant_entrance", done); };
         if (resume) go(); else cut(go);
       } else if (id === "clock_in") {
@@ -4566,13 +4672,13 @@
     });
     item("plant_entrance_locker", "Locker", function () { return (phase === "locker_room" && local.talkDone && !local.changing) || (phase === "clear_locker" && !local.bagged); }, function () {
       const pv = local.lockerPivot;
-      const h = local.lockerHome, o = local.lockerOpen;
+      const h = local.lockerHome || 0, o = local.lockerOpen || 0;
       if (phase === "locker_room") {
         // Getting changed: the door opens, a fade, and he is in work clothes; the crew has gone out to the floor.
         local.changing = true;
-        tween(0.5, function (k) { pv.rotation.y = h + o * ease(k); }, function () {
+        tween(0.5, function (k) { if (pv) pv.rotation.y = h + o * ease(k); }, function () {
           fadeOut(function () {
-            pv.rotation.y = h + o * 0.62;
+            if (pv) pv.rotation.y = h + o * 0.62;
             const clothes = node("plant_entrance_locker_clothes"); if (clothes) clothes.visible = false; // he has them on
             Object.keys(local.people || {}).forEach(function (k) { local.people[k].visible = false; });
             poseAfterLockerChange();
@@ -4582,12 +4688,12 @@
         });
         return;
       }
-      tween(0.5, function (k) { pv.rotation.y = h + o * ease(k); }, function () {
+      tween(0.5, function (k) { if (pv) pv.rotation.y = h + o * ease(k); }, function () {
         if (phase === "clear_locker" && !local.bagged) {
           local.bagged = true; play("p_pro_money");
           ["plant_entrance_locker_thermos", "plant_entrance_locker_photo"].forEach(function (n) { const x = node(n); if (x) x.visible = false; });
         }
-        later(1.4, function () { tween(0.5, function (k) { pv.rotation.y = h + o * (1 - ease(k)); }); });
+        later(1.4, function () { tween(0.5, function (k) { if (pv) pv.rotation.y = h + o * (1 - ease(k)); }); });
       });
     }, 2.0); // the locker bank stops the player about 1.5 m from the door
     item("plant_floor_out_conveyor", "Bracket", function () {
@@ -4632,12 +4738,51 @@
         }
       });
     }, 2.2);
+    // Oriented 2D collision footprints for the manual pallet jack (empty forks vs loaded 0.90 x 1.20 m parts box).
+    const PALLET_JACK_EMPTY_SAMPLES = [
+      [-0.28, -1.42], [0, -1.42], [0.28, -1.42],
+      [-0.28, -0.80], [0.28, -0.80],
+      [-0.28, -0.18], [0.28, -0.18],
+      [0, 0.04]
+    ];
+    const PALLET_JACK_LOADED_SAMPLES = [
+      [-0.46, -1.46], [0, -1.46], [0.46, -1.46],
+      [-0.46, -1.06], [0.46, -1.06],
+      [-0.46, -0.66], [0.46, -0.66],
+      [-0.46, -0.26], [0, -0.26], [0.46, -0.26],
+      [-0.26, -0.02], [0.26, -0.02],
+      [0, -0.86], [0, 0.18]
+    ];
+    function syncPalletJackHaulConstraint(initialYaw) {
+      const fp = FP();
+      if (!fp || !fp.setHaulConstraint) return;
+      if (!local.holdingJack) {
+        fp.setHaulConstraint(null);
+        setDriveHint("");
+        return;
+      }
+      const loaded = !!local.carryingBox;
+      fp.setHaulConstraint({
+        initialYaw: isFinite(initialYaw) ? initialYaw : (fp.getPose ? fp.getPose().yaw : 0),
+        forwardSpeed: loaded ? 1.48 : 1.55,
+        reverseSpeed: loaded ? 0.94 : 1.05,
+        turnRateMoving: loaded ? 0.86 : 0.98,
+        turnRateIdle: loaded ? 0.42 : 0.52,
+        maxMouseTurnRate: loaded ? 0.88 : 1.0,
+        headLookLimit: 0.78,
+        lead: loaded ? 0.90 : 0.96,
+        minClearance: loaded ? 0.12 : 0.10,
+        samples: loaded ? PALLET_JACK_LOADED_SAMPLES : PALLET_JACK_EMPTY_SAMPLES,
+        clearanceFn: space && space.navField ? floorClearanceForJack : null
+      });
+    }
     item("plant_floor_pallet_jack", "Pallet jack", function () {
       return isPress(phase) && local.shiftStage === "get_jack" && !local.holdingJack && !local.jackAnimating;
     }, function () {
       local.holdingJack = true;
       local.shiftStage = "lift_box";
       local.jackPrevPose = null;
+      syncPalletJackHaulConstraint();
       sfx("sfx_metal_pick");
       if (local.jackHandle) {
         const h0 = local.jackHandle.rotation.x;
@@ -4699,6 +4844,7 @@
         local.carryingBox = true;
         local.jackAnimating = false;
         local.shiftStage = "drop_box";
+        syncPalletJackHaulConstraint(jack.rotation.y);
         sfx("sfx_torque_click");
       });
     }, 2.8);
@@ -4708,6 +4854,7 @@
       local.jackAnimating = true;
       local.holdingJack = false;
       local.carryingBox = false;
+      syncPalletJackHaulConstraint();
       const jack = local.jackGroup;
       const forks = local.jackForks;
       const handle = local.jackHandle;
@@ -4801,7 +4948,14 @@
       if (phase === "locker_room" && !local.saidFlyer) {
         local.saidFlyer = true;
         startShot(local.flyer);
-        later(0.5, function () { play("p_pro_flyer", function () { later(0.6, function () { play("p_pro_nothing"); }); }); });
+        later(0.5, function () {
+          if (local.flyerTalkCanceled) return;
+          play("p_pro_flyer", function () {
+            later(0.6, function () {
+              if (!local.flyerTalkCanceled) play("p_pro_nothing");
+            });
+          });
+        });
       } else {
         startShot(local.flyer);
       }
@@ -4811,10 +4965,19 @@
       const n = STORY.PROLOGUE_NOTICES && STORY.PROLOGUE_NOTICES.entrance_safety;
       showNotice(n ? (phase === "clear_locker" ? n.leave : n.early) : "");
     }, 2.8);
-    item("plant_entrance_coffee", "Coffee pot", function () { return phase === "locker_room" || phase === "clock_in" || phase === "clear_locker"; }, function () {
+    function playerInBreakRoom() {
+      if (!space || space.id !== "plant_entrance") return false;
+      const p = FP() && FP().getPose ? FP().getPose() : null;
+      if (!p) return false;
+      const o = space.mount && space.mount.toWorld ? space.mount.toWorld(0, 0) : { x: 0, z: 0 };
+      return BIOMECH.isInsideBreakRoomLocal(p.x - o.x, p.z - o.z);
+    }
+    item("plant_entrance_coffee", "Coffee pot", function () {
+      return (phase === "locker_room" || phase === "clock_in" || phase === "clear_locker") && !FP().isFocused() && playerInBreakRoom();
+    }, function () {
       sfx("sfx_metal_pick");
       showNotice(pickNotice("entrance_coffee"));
-    }, 2.2);
+    }, 1.8);
     item("plant_entrance_break_window", "Break room window", function () { return phase === "locker_room" || phase === "clock_in" || phase === "clear_locker"; }, function () {
       sfx("sfx_caliper_tick");
       const n = STORY.PROLOGUE_NOTICES && STORY.PROLOGUE_NOTICES.entrance_break_window;
@@ -4862,7 +5025,14 @@
         local.saidFlyer = true;
         // The close-up (PR20) stays held on the flyer until the player explicitly exits via Back / Esc / E.
         startShot(local.flyer);
-        later(0.5, function () { play("p_pro_flyer", function () { later(0.6, function () { play("p_pro_nothing"); }); }); });
+        later(0.5, function () {
+          if (local.flyerTalkCanceled) return;
+          play("p_pro_flyer", function () {
+            later(0.6, function () {
+              if (!local.flyerTalkCanceled) play("p_pro_nothing");
+            });
+          });
+        });
       }
       // The locker room talk starts as the player comes up to its door (after the flyer close-up, if that is running).
       if (phase === "locker_room" && space.id === "plant_entrance" && !local.talkStarted && !shot && runT - space.at > 2 && local.people && local.people.stan) {
@@ -5008,7 +5178,7 @@
         shotTo.setFromRotationMatrix(shotM.lookAt(shotEye, shotAt, UP));
         cl.dist = shotEye.distanceTo(shotAt);
         const e = ease(cl.k);
-        const fovTo = Math.max(24, Math.min(cl.fov0, 2 * Math.atan(CLOCK_FRAME_M / 2 / Math.max(1.2, cl.dist)) * 180 / Math.PI));
+        const fovTo = Math.max(14, Math.min(cl.fov0, 2 * Math.atan(CLOCK_FRAME_M / 2 / Math.max(1.2, cl.dist)) * 180 / Math.PI));
         cam.position.copy(shotEye);
         cam.quaternion.slerpQuaternions(clockStartQuat, shotTo, e);
         cam.fov = cl.fov0 + (fovTo - cl.fov0) * e;
@@ -5398,17 +5568,18 @@
           }
         }
 
-        // Drive the held pallet jack smoothly ahead of Roger with live obstacle-clearance steering so the carried
-        // parts box NEVER clips diagonally through adjacent static tubs/bins (e.g. plant_floor_full_tubs).
+        // Drive the held pallet jack smoothly ahead of Roger along his locked haul heading (straight + wide turns)
+        // while keeping the dynamic haul control hint visible.
         if (local.holdingJack && !local.jackAnimating && local.jackGroup && FP()) {
           const p = FP().getPose();
+          const haulPose = { x: p.x, z: p.z, yaw: isFinite(p.haulYaw) ? p.haulYaw : p.yaw };
           const curJack = { x: local.jackGroup.position.x, z: local.jackGroup.position.z, yaw: local.jackGroup.rotation.y };
-          const solved = BIOMECH.resolvePalletJackPose(p, curJack, !!local.carryingBox, space && space.navField ? floorClearanceForJack : null);
-          const alpha = Math.min(1, dt * 14);
+          const solved = BIOMECH.resolvePalletJackPose(haulPose, curJack, !!local.carryingBox, space && space.navField ? floorClearanceForJack : null);
+          const alpha = Math.min(1, dt * 16);
           local.jackGroup.position.x += (solved.x - local.jackGroup.position.x) * alpha;
           local.jackGroup.position.y = 0;
           local.jackGroup.position.z += (solved.z - local.jackGroup.position.z) * alpha;
-          local.jackGroup.rotation.y += wrapA(solved.yaw - local.jackGroup.rotation.y) * Math.min(1, dt * 12);
+          local.jackGroup.rotation.y += wrapA(solved.yaw - local.jackGroup.rotation.y) * Math.min(1, dt * 14);
           let moveSpeed = 0;
           if (local.jackPrevPose && dt > 1e-4) {
             moveSpeed = Math.hypot(p.x - local.jackPrevPose.x, p.z - local.jackPrevPose.z) / dt;
@@ -5417,6 +5588,11 @@
           if (local.jackHandle) {
             local.jackHandle.rotation.x = 0.42 + Math.sin(runT * 7.5) * Math.min(0.03, moveSpeed * 0.015);
           }
+          if (isPress(phase)) {
+            setDriveHint('<kbd>W</kbd><kbd>S</kbd><span>Push &amp; Pull</span><kbd>A</kbd><kbd>D</kbd><span>Wide Turn</span>');
+          }
+        } else if (isPress(phase)) {
+          setDriveHint("");
         }
 
         // Keep wall clock hands synced across press (6:00 -> 9:00) and follow (9:08) with proud non-Z-fighting second hand.
@@ -5764,7 +5940,16 @@
           waypoints = [toSpaceWorld(18.75, -11.5, 1.38), toSpaceWorld(0.0, -11.5, 1.38), toSpaceWorld(0.0, -4.2, 1.38)];
         }
       } else if (space && space.real && space.id === "plant_floor") {
-        if (phase === "walk_out" && local.standing) {
+        if (isPress(phase) && local.shiftStage === "drop_box") {
+          // Guide Roger down the wide central plant aisle past Press 3 (Hector), Press 2 (Marek),
+          // Press 1 (Devon), Dale's rack patrol, Coil Cradle, Crane, and Forklift to the far west Staging bay.
+          waypoints = [
+            toSpaceWorld(17.5, -28.8, 1.38),
+            toSpaceWorld(8.0, -28.8, 1.38),
+            toSpaceWorld(-2.0, -28.8, 1.38),
+            toSpaceWorld(-10.5, -29.4, 1.38)
+          ];
+        } else if (phase === "walk_out" && local.standing) {
           waypoints = [toSpaceWorld(21.4, -19.75, 1.38)];
         }
       }

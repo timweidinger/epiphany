@@ -904,3 +904,75 @@ test("pointer-lock mouse look is 1:1 with zero lag on the very next frame", () =
   assert.ok(Math.abs(cam.quaternion.euler.y - expectedYaw) < 1e-9, "mouse yaw applies 1:1 on the immediate frame");
   assert.ok(Math.abs(cam.quaternion.euler.x - expectedPitch) < 1e-9, "mouse pitch applies 1:1 on the immediate frame");
 });
+
+test("pallet-jack haul constraint locks movement to straight push/pull + wide turns with solid 2D box collision", () => {
+  // Open rectangular room x in [-8, 8], z in [-8, 8]
+  const nav = FP.createNav(FP.roomCollision(-8, -8, 8, 8), { x: 0, z: 0 });
+  const ctl = FP.createController(nav);
+  assert.ok(ctl.setPose({ x: 0, z: 2, yaw: 0, pitch: 0 }));
+
+  const samples = [
+    [-0.46, -1.46], [0, -1.46], [0.46, -1.46],
+    [-0.46, -0.26], [0.46, -0.26],
+    [0, -0.86], [0, 0.02]
+  ];
+  ctl.setHaulConstraint({
+    initialYaw: 0,
+    forwardSpeed: 1.48,
+    reverseSpeed: 0.94,
+    turnRateMoving: 0.86,
+    turnRateIdle: 0.42,
+    maxMouseTurnRate: 0.88,
+    headLookLimit: 0.78,
+    lead: 0.90,
+    minClearance: 0.12,
+    samples: samples,
+    clearanceFn: nav.distance
+  });
+
+  // 1. Pure lateral input (A/D) must NOT strafe sideways: it only executes a slow wide turn in place.
+  const p0 = Object.assign({}, ctl.getPose());
+  ctl.setMove(0, 1); // D held without W/S
+  for (let i = 0; i < 30; i++) ctl.step(1 / 60); // 0.5 s
+  const pTurn = Object.assign({}, ctl.getPose());
+  assert.ok(Math.hypot(pTurn.x - p0.x, pTurn.z - p0.z) < 1e-4, "A/D while hauling produces zero sideways strafe");
+  const yawDelta = Math.abs(pTurn.haulYaw - p0.haulYaw);
+  assert.ok(yawDelta > 0.10 && yawDelta <= 0.30, `idle wide-turn rate stays capped (0.5 s delta=${yawDelta.toFixed(3)} rad)`);
+
+  // 2. Sudden 90-degree mouse flick in one frame cannot snap-spin haulYaw.
+  ctl.setPose({ x: 0, z: 2, yaw: 0, pitch: 0 });
+  ctl.setMove(1, 0);
+  ctl.look(800, 0); // massive single-frame mouse flick
+  ctl.step(1 / 60);
+  const pFlick = Object.assign({}, ctl.getPose());
+  assert.ok(Math.abs(pFlick.haulYaw) <= 0.05, `single-frame mouse flick cannot snap-spin haulYaw (got ${pFlick.haulYaw.toFixed(4)} rad)`);
+
+  // 3. Solid 2D collision box blocks pushing carried parts box into the north wall (z = -8).
+  // Front edge of box is 0.90 + 1.46 = 2.36 m ahead of player, plus 0.12 m clearance -> player must stop at z >= -5.52!
+  ctl.setPose({ x: 0, z: -4.5, yaw: 0, pitch: 0 });
+  ctl.setMove(1, 0);
+  for (let i = 0; i < 180; i++) ctl.step(1 / 60);
+  const pWall = Object.assign({}, ctl.getPose());
+  assert.ok(pWall.z >= -5.60, `solid pallet-jack collision box stops carried box before north wall (player z=${pWall.z.toFixed(3)})`);
+
+  // 4. Backing straight out (S) from contact always works cleanly.
+  ctl.setMove(-1, 0);
+  for (let i = 0; i < 60; i++) ctl.step(1 / 60);
+  const pBack = Object.assign({}, ctl.getPose());
+  assert.ok(pBack.z > pWall.z + 0.5, `pulling straight back (S) backs cleanly out of wall contact (z ${pWall.z.toFixed(2)} -> ${pBack.z.toFixed(2)})`);
+
+  // 5. Turning into a close side wall is blocked when the box front corner would clip it.
+  ctl.setPose({ x: 7.2, z: 0, yaw: 0, pitch: 0 }); // parallel to east wall (x = 8.0), box right edge at x = 7.66
+  const yawBefore = ctl.getPose().haulYaw;
+  ctl.setMove(0, 1); // D tries to swing front of box RIGHT into the east wall (x = 8.0)
+  for (let i = 0; i < 60; i++) ctl.step(1 / 60);
+  const yawBlocked = ctl.getPose().haulYaw;
+  assert.ok(Math.abs(yawBlocked - yawBefore) < 0.20, `swinging carried box corner into side wall is blocked (delta=${Math.abs(yawBlocked - yawBefore).toFixed(3)} rad)`);
+
+  // 6. Clearing haul constraint restores normal FPS lateral strafing immediately.
+  ctl.setHaulConstraint(null);
+  ctl.setPose({ x: 0, z: 0, yaw: 0, pitch: 0 });
+  ctl.setMove(0, 1);
+  for (let i = 0; i < 30; i++) ctl.step(1 / 60);
+  assert.ok(ctl.getPose().x > 0.35, "normal FPS lateral strafing resumes immediately after clearing haul constraint");
+});

@@ -99,18 +99,43 @@ test("Pallet jack -> parts box -> Staging -> 9:00 wall clock -> cut to all_hands
   assert.match(proSrc, /place = "Wheel box to Staging"/);
 });
 
-test("Pallet jack park spot, Staging bay, and east-aisle haul route are 100% collision-free on plant_floor", () => {
+test("Cross-plant pallet-jack haul route (>= 18 m) and far west Staging bay are 100% collision-free on plant_floor", () => {
+  const press4Tub = [19.55, -34.75];
+  const stagingBay = [-14.8, -30.2];
+  const haulDist = Math.hypot(stagingBay[0] - press4Tub[0], stagingBay[1] - press4Tub[1]);
+  assert.ok(haulDist >= 18.0, `cross-plant haul distance must be >= 18 m (got ${haulDist.toFixed(2)} m)`);
+
+  // Verify full 2.2 m radius around the far west Staging bay is completely open concrete.
+  for (let dx = -2.2; dx <= 2.2; dx += 0.25) {
+    for (let dz = -2.2; dz <= 2.2; dz += 0.25) {
+      if (dx * dx + dz * dz <= 2.2 * 2.2) {
+        const cl = clearanceAt(stagingBay[0] + dx, stagingBay[1] + dz);
+        assert.ok(cl >= 0.45, `staging bay area (${(stagingBay[0] + dx).toFixed(2)}, ${(stagingBay[1] + dz).toFixed(2)}) clear (got ${cl.toFixed(3)} m)`);
+      }
+    }
+  }
+
+  // Verify entire cross-plant haul route from Press 4 past Press 3, Press 2, Press 1, QC, Crane & Forklift is clear.
   const waypoints = [
-    ["pallet_jack_park", 21.45, -36.25],
-    ["aisle_north", 23.6, -35.8],
-    ["aisle_mid", 23.6, -32.0],
-    ["staging_approach", 23.2, -28.6],
-    ["staging_bay", 21.6, -28.6]
+    ["pallet_jack_park", 20.05, -31.85],
+    ["aisle_entry", 17.5, -28.8],
+    ["past_press_3", 8.0, -28.8],
+    ["past_press_2", -2.0, -28.8],
+    ["past_press_1", -10.5, -29.4],
+    ["staging_bay", stagingBay[0], stagingBay[1]]
   ];
   for (const [label, x, z] of waypoints) {
     const cl = clearanceAt(x, z);
     assert.ok(cl >= 0.45, `${label} (${x}, ${z}) must be open floor (clearance=${cl.toFixed(3)} m)`);
   }
+
+  // Verify far Staging bay, west 9:00 wall clock, haul constraint wiring, and HUD hint exist in act1_prologue.js.
+  assert.match(proSrc, /toSpaceWorld\(-14\.8, -30\.2, 0\)/);
+  assert.match(proSrc, /local\.westWallClockGroup = buildWallClock\(/);
+  assert.match(proSrc, /function syncPalletJackHaulConstraint\(/);
+  assert.match(proSrc, /fp\.setHaulConstraint\(/);
+  assert.match(proSrc, /Push &amp; Pull/);
+  assert.match(proSrc, /Wide Turn/);
 });
 
 test("Break room all-hands packed 12-worker layout has zero adjacent clone twins, vending clearance, and clear sightline", () => {

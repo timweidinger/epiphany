@@ -2355,7 +2355,9 @@ window.EPI_BOOT = (function () {
     let activeVoiceToken = 0;
     // A "line" is the narrator or a phone voice; a "thought" is the player's inner voice (p_*).
     let voiceKind = null;
+    let voiceKey = null;
     let thoughtKey = null;
+    let voiceWatchdog = null;
     let lineBusyUntil = 0;
     let pendingThought = null;
     const THOUGHT_WAIT_IDS = new Set(["p_six_weeks", "p_wait_a_second", "p_still_works", "p_eureka_82", "p_it_works"]);
@@ -2647,12 +2649,21 @@ window.EPI_BOOT = (function () {
       if (pendingThought) { GameTime.cancel(pendingThought); pendingThought = null; }
     }
 
+    function cancelVoiceWatchdog() {
+      if (voiceWatchdog) { GameTime.cancel(voiceWatchdog); voiceWatchdog = null; }
+    }
+
     function endVoice(kind) {
+      cancelVoiceWatchdog();
       const wasLine = voiceKind === "line";
+      const endedVoiceKey = wasLine ? voiceKey : null;
       voiceSource = null;
       voiceKind = null;
+      if (wasLine) voiceKey = null;
       syncOpeningDuck();
-      if (wasLine && kind === "line") window.dispatchEvent(new CustomEvent("epiphany:voice-ended"));
+      if (wasLine && kind === "line") {
+        window.dispatchEvent(new CustomEvent("epiphany:voice-ended", { detail: { key: endedVoiceKey } }));
+      }
       if (kind === "thought" && thoughtKey) {
         const key = thoughtKey;
         thoughtKey = null;
@@ -2660,9 +2671,12 @@ window.EPI_BOOT = (function () {
       }
     }
 
-    // A thought cut off by the next clip still reports its end, so nothing waiting on it stalls.
+    // A thought or line cut off by the next clip still reports its end, so nothing waiting on it stalls.
     function endThoughtIfPlaying() {
       if (voiceKind === "thought") endVoice("thought");
+    }
+    function endLineIfPlaying() {
+      if (voiceKind === "line") endVoice("line");
     }
 
     // A voice heard from a spot in the room (opts.at: a position, or a function returning one for a speaker who
@@ -2702,13 +2716,23 @@ window.EPI_BOOT = (function () {
     function startVoiceClip(key, kind, onMissing, at) {
       const p = audioPath(key);
       endThoughtIfPlaying();
+      endLineIfPlaying();
+      cancelVoiceWatchdog();
       stopNode(voiceSource);
       voiceSource = null;
       voiceKind = kind;
+      if (kind === "line") voiceKey = key;
       if (kind === "thought") thoughtKey = key;
       syncOpeningDuck();
       const token = ++activeVoiceToken;
       if (!p) { onMissing(); return; }
+      const loadWatchSec = Math.max(8.0, (clipSeconds[key] || 6.0) + 6.0);
+      voiceWatchdog = GameTime.after(loadWatchSec, function () {
+        if (token === activeVoiceToken && voiceKind === kind) {
+          stopNode(voiceSource);
+          endVoice(kind);
+        }
+      });
       loadBuffer(p).then(function (buf) {
         if (token !== activeVoiceToken) return;
         if (!buf || muted) { onMissing(); return; }
@@ -2722,10 +2746,21 @@ window.EPI_BOOT = (function () {
         voiceStartedAt = ctx.currentTime;
         voiceBuf = buf;
         holdSubtitle(buf.duration * 1000 + 600);
+        // Bounded safety fallback once playback begins: guarantees endVoice fires even if WebAudio
+        // onended stalls (for example, suspended AudioContext or tab-switch quirk).
+        cancelVoiceWatchdog();
+        voiceWatchdog = GameTime.after(buf.duration + 1.5, function () {
+          if (token === activeVoiceToken && voiceSource === handle) {
+            handle.cleanup();
+            endVoice(kind);
+          }
+        });
         handle.src.onended = function () {
           handle.cleanup();
           if (voiceSource === handle) endVoice(kind);
         };
+      }).catch(function () {
+        if (token === activeVoiceToken) onMissing();
       });
     }
 
@@ -2738,7 +2773,7 @@ window.EPI_BOOT = (function () {
       cancelPendingThought();
       lineBusyUntil = GameTime.now() + Math.max(4, String(text || "").length * 0.065);
       if (muted) { startMutedClip(key, text, "line"); return; }
-      startVoiceClip(key, "line", function () { if (voiceKind === "line") endVoice("line"); }, at);
+      startVoiceClip(key, "line", function () { if (voiceKind === "line" && voiceKey === key) endVoice("line"); }, at);
     }
 
     // While muted a line or thought still takes its recorded length: the subtitle stays that
@@ -2747,15 +2782,18 @@ window.EPI_BOOT = (function () {
     function startMutedClip(key, text, kind) {
       const seconds = clipSeconds[key] || Math.max(kind === "line" ? 4 : 1.5, String(text || "").length * 0.065);
       endThoughtIfPlaying();
+      endLineIfPlaying();
+      cancelVoiceWatchdog();
       stopNode(voiceSource);
       voiceSource = null;
       voiceKind = kind;
+      if (kind === "line") voiceKey = key;
       if (kind === "thought") thoughtKey = key;
       syncOpeningDuck();
       const token = ++activeVoiceToken;
       if (kind === "line") lineBusyUntil = GameTime.now() + seconds;
       holdSubtitle(seconds * 1000 + 600);
-      GameTime.after(seconds, function () {
+      voiceWatchdog = GameTime.after(seconds, function () {
         if (token === activeVoiceToken && voiceKind === kind) endVoice(kind);
       });
     }
