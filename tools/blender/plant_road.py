@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
 """
 Epiphany prologue: the drive home (Blender 5.2). The two-lane road in front of Halvorsen Stamping continues east
-from where plant_lot.glb ends (x = 180) to a signalized crossroad at x = 560, past a tool and die shop, a few
-houses and tree lines, to a gas station on the far corner. The drive ends at the red light.
+from where plant_lot.glb ends (x = 180) to a signalized crossroad at x = 560, transitioning from the industrial edge
+through a living 1990s Metro Detroit working-class residential corridor (brick and clapboard Michigan ranch/bungalow
+houses, driveways, mailboxes, utility poles, autumn trees) to a busy commercial intersection with Oakland Auto Parts,
+Macomb Service gas station (with 1990s fuel prices), and Mill Rd Hardware.
 
 Run:   blender --background --python tools/blender/plant_road.py
 Writes assets/plant_road.glb and assets/plant_road.json.
@@ -17,6 +19,7 @@ import sys
 
 import bpy
 import numpy as np
+from mathutils import Vector
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import gw_common as gw  # noqa: E402
@@ -29,390 +32,1385 @@ OUT_JSON = os.path.join(gw.REPO_ROOT, "assets", "plant_road.json")
 X0, X1 = 180.0, 660.0           # this GLB's stretch of the road
 RZ0, RZ1, RC = 50.0, 57.5, 53.65  # road edges and center line (as in the lot)
 LANE_E = 55.6                   # eastbound lane center
+LANE_W = 51.7                   # westbound lane center
 CROSS_X = 560.0                 # cross road centerline (runs north-south along z)
 CW = 3.75                       # half its width
-STOP_X = CROSS_X - CW - 2.4     # eastbound stop line
+STOP_X = CROSS_X - CW - 2.4     # eastbound stop line (553.85)
 RNG = np.random.default_rng(945)
+
+# Working-class Michigan ranch/bungalow houses lining both sides of the corridor.
+# (x_center, z_center, side_sign: -1 north facing +z / +1 south facing -z, wall_kind, wall_hex, roof_hex, trim_hex, garage_side, dormer)
+HOUSES = [
+    # North side (facing south toward road, z ~ 32.5..33.8)
+    (380.0, 33.5, -1, "brick", "#8a4a38", "#3a3836", "#e4e0d5", -1, False),
+    (412.0, 32.5, -1, "clap",  "#929b94", "#3d3935", "#eae7de",  1, True),
+    (444.0, 33.5, -1, "brick", "#9b7e62", "#473c33", "#e8e3d6",  1, False),
+    (476.0, 33.0, -1, "clap",  "#7c8b96", "#35383c", "#ebeae2", -1, True),
+    # South side (facing north toward road, z ~ 74.5..76.0)
+    (330.0, 75.0,  1, "brick", "#874736", "#383635", "#e5e2d8", -1, False),
+    (364.0, 75.8,  1, "clap",  "#c2b599", "#463d35", "#ece9e0",  1, True),
+    (398.0, 74.8,  1, "clap",  "#8e9699", "#373a3d", "#e9e7df", -1, False),
+    (432.0, 74.5,  1, "clap",  "#b8ab8e", "#49413b", "#eceae2",  1, False),
+    (466.0, 75.5,  1, "brick", "#7c4234", "#3a3532", "#e4e0d5",  1, True),
+    # SW corner neighborhood brick bungalow (west of crossroad sidewalk)
+    (524.0, 77.5,  1, "brick", "#94785d", "#3f3833", "#e6e2d7",  1, False),
+    # Beyond-intersection continuation houses so looking past the red light never hits empty horizon
+    (638.0, 33.5, -1, "brick", "#854b3a", "#3a3734", "#e5e2d8",  1, False),
+    (638.0, 75.5,  1, "clap",  "#9b9888", "#3e3b37", "#eae7df", -1, True),
+]
 
 
 def quad_xz(bm, xa, xb, za, zb, y, uv=1 / 2.6):
     pc.bm_quad(bm, (xa, y, zb), (xb, y, zb), (xb, y, za), (xa, y, za), uv_scale=uv)
 
 
-def box(bm, x0, x1, y0, y1, z0, z1):
-    gw.bm_box(bm, ((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2), (abs(x1 - x0), abs(y1 - y0), abs(z1 - z0)), uv_scale=1.0)
+def box(bm, x0, x1, y0, y1, z0, z1, uv=1.0):
+    gw.bm_box(bm, ((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2),
+              (abs(x1 - x0), abs(y1 - y0), abs(z1 - z0)), uv_scale=uv)
+
+
+def sign_quad(bm, bl, br, tr, tl, uv_rect, mat=0):
+    """Single textured quad mapped to uv_rect=(u0, v0, u1, v1); vertices ordered BL, BR, TR, TL seen from front."""
+    u0, v0, u1, v1 = uv_rect
+    vs = [bm.verts.new(gw.g2b(*p)) for p in (bl, br, tr, tl)]
+    f = bm.faces.new(vs)
+    f.material_index = mat
+    uv = bm.loops.layers.uv.verify()
+    coords = ((u0, v0), (u1, v0), (u1, v1), (u0, v1))
+    for lp, (uu, vv) in zip(f.loops, coords):
+        lp[uv].uv = (uu, vv)
+    gw.keep_winding(bm, [f])
+    return f
+
+
+def diamond_sign_quad(bm, x, y, z, h, uv_rect, mat=0):
+    """45-degree diamond sign facing -x (toward approaching eastbound driver), mapped onto its atlas square."""
+    u0, v0, u1, v1 = uv_rect
+    um, vm = 0.5 * (u0 + u1), 0.5 * (v0 + v1)
+    # Bottom, right (+z), top, left (-z) -> CCW from -x
+    pts = ((x, y - h, z), (x, y, z + h), (x, y + h, z), (x, y, z - h))
+    uvs = ((um, v0), (u1, vm), (um, v1), (u0, vm))
+    vs = [bm.verts.new(gw.g2b(*p)) for p in pts]
+    f = bm.faces.new(vs)
+    f.material_index = mat
+    uv = bm.loops.layers.uv.verify()
+    for lp, (uu, vv) in zip(f.loops, uvs):
+        lp[uv].uv = (uu, vv)
+    gw.keep_winding(bm, [f])
+    return f
+
+
+# ---------------------------------------------------------------------------
+# Procedural textures: 1990s Michigan signage atlas + asphalt roof shingles
+# ---------------------------------------------------------------------------
+def build_sign_atlas(size=1024):
+    """Single 1024x1024 atlas containing all 1990s roadside, business, pylon, street-blade, and pedestrian signs."""
+    img = np.full((size, size, 3), 0.12, dtype=np.float32)
+    gc = pl.lot_glyphs()
+    grime = gw.fbm((size, size), 26, 71, 3)
+
+    # Palette (sRGB floats)
+    white = np.array([0.92, 0.91, 0.87], dtype=np.float32)
+    cream = np.array([0.93, 0.89, 0.78], dtype=np.float32)
+    ink = np.array([0.07, 0.08, 0.09], dtype=np.float32)
+    navy = np.array([0.09, 0.19, 0.39], dtype=np.float32)
+    red = np.array([0.74, 0.14, 0.11], dtype=np.float32)
+    yel = np.array([0.90, 0.71, 0.12], dtype=np.float32)
+    grn = np.array([0.11, 0.36, 0.20], dtype=np.float32)
+    mutcd_grn = np.array([0.09, 0.39, 0.21], dtype=np.float32)
+    amber = np.array([0.92, 0.56, 0.07], dtype=np.float32)
+    orange_ped = np.array([0.96, 0.34, 0.06], dtype=np.float32)
+    slate = np.array([0.13, 0.14, 0.15], dtype=np.float32)
+
+    regions = {}
+
+    def reg(name, x0, y0, x1, y1):
+        regions[name] = (x0 / size, 1.0 - y1 / size, x1 / size, 1.0 - y0 / size)
+        return img[y0:y1, x0:x1]
+
+    def frame(sub, col, thick=8, inset=4):
+        sub[inset:inset + thick, inset:-inset] = col
+        sub[-inset - thick:-inset, inset:-inset] = col
+        sub[inset:-inset, inset:inset + thick] = col
+        sub[inset:-inset, -inset - thick:-inset] = col
+
+    # 1. OAKLAND AUTO PARTS fascia (0..640, 0..176)
+    p = reg("oakland_fascia", 0, 0, 640, 176)
+    p[:, :] = navy
+    p[118:, :] = cream
+    p[114:120, :] = yel
+    frame(p, cream, thick=6, inset=4)
+    gc.draw(p, "OAKLAND AUTO PARTS", 320, 88, 56, yel, bold=True, align="center", max_w=596)
+    gc.draw(p, "TIRES  *  BATTERIES  *  BRAKES  *  HARDWARE", 320, 152, 23, navy, bold=True, align="center", max_w=596)
+
+    # 2. MERRICK TOOL & DIE fascia (640..1024, 0..176)
+    p = reg("merrick_fascia", 640, 0, 1024, 176)
+    p[:, :] = white
+    frame(p, navy, thick=8, inset=6)
+    p[112:118, 22:-22] = red
+    gc.draw(p, "MERRICK", 192, 62, 42, navy, bold=True, align="center", max_w=340)
+    gc.draw(p, "TOOL & DIE CO.", 192, 102, 34, navy, bold=True, align="center", max_w=340)
+    gc.draw(p, "STAMPING DIES & FIXTURES", 192, 148, 20, ink, bold=True, align="center", max_w=340)
+
+    # 3. MACOMB SERVICE station fascia (0..512, 176..352)
+    p = reg("macomb_fascia", 0, 176, 512, 352)
+    p[:, :] = white
+    p[:18, :] = red
+    p[18:26, :] = navy
+    p[-20:, :] = navy
+    gc.draw(p, "MACOMB SERVICE", 256, 104, 52, red, bold=True, align="center", max_w=476)
+    gc.draw(p, "GAS  *  TIRES  *  AUTO REPAIR", 256, 144, 24, navy, bold=True, align="center", max_w=464)
+
+    # 4. MILL RD HARDWARE corner fascia (512..1024, 176..352)
+    p = reg("hardware_fascia", 512, 176, 1024, 352)
+    p[:, :] = grn
+    frame(p, cream, thick=7, inset=6)
+    p[116:122, 20:-20] = yel
+    gc.draw(p, "MILL RD HARDWARE", 256, 94, 48, cream, bold=True, align="center", max_w=470)
+    gc.draw(p, "TOOLS  *  PAINT  *  PLUMBING  *  KEYS", 256, 152, 21, yel, bold=True, align="center", max_w=464)
+
+    # 5. MACOMB SERVICE 1990s gas price pylon (0..416, 352..768)
+    p = reg("pylon_sign", 0, 352, 416, 768)
+    p[:, :] = slate
+    # Top brand lightbox (0..124)
+    p[:124, :] = white
+    p[:16, :] = red
+    p[114:124, :] = navy
+    frame(p[:124, :], navy, thick=5, inset=3)
+    gc.draw(p, "MACOMB", 208, 66, 48, red, bold=True, align="center", max_w=380)
+    gc.draw(p, "SERVICE", 208, 106, 34, navy, bold=True, align="center", max_w=360)
+    # Price rows on dark backlit acrylic board
+    rows = [
+        (146, "UNLEADED", "1.19", white, red),
+        (232, "PLUS",     "1.29", white, red),
+        (318, "DIESEL",   "1.24", yel,   grn),
+    ]
+    for (ry, label, price, lcol, badge) in rows:
+        p[ry - 8:ry + 68, 14:402] = np.array([0.92, 0.90, 0.84], dtype=np.float32)
+        p[ry - 8:ry + 68, 14:198] = badge
+        gc.draw(p, label, 106, ry + 44, 28, lcol, bold=True, align="center", max_w=172)
+        gc.draw(p, price, 282, ry + 54, 58, ink, bold=True, align="center", max_w=150)
+        gc.draw(p, "9/10", 374, ry + 26, 22, ink, bold=True, align="center", max_w=52)
+    p[392:, :] = navy
+    gc.draw(p, "SELF SERVE  *  AIR  *  SERVICE BAYS", 208, 412, 16, white, bold=True, align="center", max_w=390)
+
+    # 6. MUTCD SPEED LIMIT 35 (416..608, 352..608)
+    p = reg("speed_35", 416, 352, 608, 608)
+    p[:, :] = white
+    frame(p, ink, thick=8, inset=8)
+    gc.draw(p, "SPEED", 96, 64, 34, ink, bold=True, align="center", max_w=160)
+    gc.draw(p, "LIMIT", 96, 102, 34, ink, bold=True, align="center", max_w=160)
+    gc.draw(p, "35", 96, 212, 108, ink, bold=True, align="center", max_w=164)
+    gc.draw(p, "M.P.H.", 96, 240, 18, ink, bold=True, align="center", max_w=140)
+
+    # 7. MUTCD STOP AHEAD diamond (608..816, 352..560)
+    p = reg("stop_ahead", 608, 352, 816, 560)
+    p[:, :] = yel
+    yy, xx = np.mgrid[0:208, 0:208].astype(np.float32)
+    cx = cy = 104.0
+    dd = np.abs(xx - cx) / cx + np.abs(yy - cy) / cy
+    p[(dd >= 0.87) & (dd <= 0.94)] = ink
+    # Red octagon icon + upward arrow inside diamond
+    oct_m = (np.abs(xx - cx) <= 28) & (np.abs(yy - 110) <= 28) & (np.abs(xx - cx) + np.abs(yy - 110) <= 40)
+    p[oct_m] = red
+    oct_b = (np.abs(xx - cx) <= 30) & (np.abs(yy - 110) <= 30) & (np.abs(xx - cx) + np.abs(yy - 110) <= 43) & (~oct_m)
+    p[oct_b] = white
+    # Upward arrow above octagon
+    p[56:78, 99:109] = ink
+    arr_m = (yy >= 34) & (yy <= 58) & (np.abs(xx - cx) <= (yy - 32) * 0.85)
+    p[arr_m] = ink
+    gc.draw(p, "STOP", 104, 118, 17, white, bold=True, align="center", max_w=48)
+    gc.draw(p, "AHEAD", 104, 166, 20, ink, bold=True, align="center", max_w=88)
+
+    # 8. MUTCD SIGNAL AHEAD diamond (816..1024, 352..560)
+    p = reg("signal_ahead", 816, 352, 1024, 560)
+    p[:, :] = yel
+    p[(dd >= 0.87) & (dd <= 0.94)] = ink
+    p[48:152, 86:122] = ink
+    for (ly, lcol) in ((68, red), (100, amber), (132, mutcd_grn)):
+        p[(xx - 104) ** 2 + (yy - ly) ** 2 <= 11 ** 2] = lcol
+    gc.draw(p, "SIGNAL", 104, 172, 16, ink, bold=True, align="center", max_w=76)
+
+    # 9. Street name blades (608..1024, 560..768)
+    p = reg("blade_vandyke", 608, 560, 1024, 664)
+    p[:, :] = mutcd_grn
+    frame(p, white, thick=5, inset=4)
+    gc.draw(p, "VAN DYKE AVE", 208, 72, 48, white, bold=True, align="center", max_w=386)
+
+    p = reg("blade_mill", 608, 664, 1024, 768)
+    p[:, :] = mutcd_grn
+    frame(p, white, thick=5, inset=4)
+    gc.draw(p, "MILL RD", 208, 74, 54, white, bold=True, align="center", max_w=370)
+
+    # 10. Pedestrian DON'T WALK box (0..256, 768..1024)
+    p = reg("ped_dont_walk", 0, 768, 256, 1024)
+    p[:, :] = np.array([0.04, 0.04, 0.04], dtype=np.float32)
+    frame(p, np.array([0.16, 0.17, 0.17], dtype=np.float32), thick=8, inset=2)
+    gc.draw(p, "DONT", 128, 106, 62, orange_ped, bold=True, align="center", max_w=216)
+    gc.draw(p, "WALK", 128, 198, 62, orange_ped, bold=True, align="center", max_w=216)
+
+    # 11. SERVICE BAYS plaque (256..640, 768..896)
+    p = reg("service_bay", 256, 768, 640, 896)
+    p[:, :] = white
+    frame(p, red, thick=6, inset=4)
+    gc.draw(p, "SERVICE BAYS", 192, 66, 40, red, bold=True, align="center", max_w=352)
+    gc.draw(p, "OIL CHANGE  *  BRAKES  *  TUNE-UP", 192, 106, 19, navy, bold=True, align="center", max_w=356)
+
+    # 12. Canopy fascia valance (256..640, 896..1024)
+    p = reg("canopy_valance", 256, 896, 640, 1024)
+    p[:, :] = red
+    p[:16, :] = white
+    p[-16:, :] = navy
+    gc.draw(p, "MACOMB SERVICE", 192, 82, 42, white, bold=True, align="center", max_w=360)
+
+    # 13. Storefront OPEN sign (640..832, 768..896)
+    p = reg("open_neon", 640, 768, 832, 896)
+    p[:, :] = np.array([0.05, 0.06, 0.12], dtype=np.float32)
+    frame(p, np.array([0.22, 0.62, 0.96], dtype=np.float32), thick=6, inset=8)
+    gc.draw(p, "OPEN", 96, 86, 56, np.array([0.98, 0.20, 0.14], dtype=np.float32), bold=True, align="center", max_w=154)
+
+    # 14. 1990s gas pump front panel (832..1024, 768..1024)
+    p = reg("pump_face", 832, 768, 1024, 1024)
+    p[:, :] = white
+    p[:36, :] = red
+    gc.draw(p, "MACOMB", 96, 26, 22, white, bold=True, align="center", max_w=168)
+    p[46:112, 18:174] = ink
+    gc.draw(p, "$14.28", 96, 82, 26, np.array([0.88, 0.95, 0.84], dtype=np.float32), bold=True, align="center", max_w=140)
+    gc.draw(p, "12.00 GAL", 96, 104, 15, np.array([0.72, 0.80, 0.72], dtype=np.float32), bold=True, align="center", max_w=140)
+    for idx, (gx, gcol, gtxt) in enumerate(((20, navy, "87"), (72, red, "89"), (124, yel, "93"))):
+        p[128:176, gx:gx + 44] = gcol
+        gc.draw(p, gtxt, gx + 22, 162, 22, white if idx < 2 else ink, bold=True, align="center", max_w=38)
+    p[188:, :] = navy
+
+    # Subtle outdoor weathering across painted signs (skip emissive ped_dont_walk & open_neon)
+    weather = (0.93 + 0.07 * grime)[:, :, None]
+    img[:768, :] *= weather[:768, :]
+    img[768:, 256:640] *= weather[768:, 256:640]
+    img[768:, 832:] *= weather[768:, 832:]
+    return np.clip(img[::-1].copy(), 0.0, 1.0), regions
+
+
+def build_shingle_material(size=512):
+    """Matte 3-tab architectural asphalt roof shingle texture (neutral grayscale for vertex-color tinting)."""
+    yy, xx = np.mgrid[0:size, 0:size].astype(np.float32) / size
+    rows, cols = 16.0, 8.0
+    row = np.floor(yy * rows)
+    fy = (yy * rows) % 1.0
+    fx = (xx * cols + (row % 2) * 0.5) % 1.0
+    tab_shadow = np.clip(1.0 - fy / 0.14, 0.0, 1.0)
+    slot = (fx < 0.035).astype(np.float32) * (fy > 0.10).astype(np.float32)
+    granule = gw.fbm((size, size), 120, 61, 3, periodic=True)
+    patch = gw.fbm((size, size), 7, 67, 4, periodic=True)
+    tab_var = 0.92 + 0.08 * np.sin((np.floor(xx * cols + (row % 2) * 0.5) * 5.7 + row * 11.3))
+    lum = (0.64 + 0.16 * granule + 0.12 * (patch - 0.5)) * tab_var
+    lum *= (1.0 - 0.34 * tab_shadow) * (1.0 - 0.42 * slot)
+    col = np.stack([lum, lum * 0.99, lum * 0.97], -1).astype(np.float32)
+    h = 0.002 * (1.0 - tab_shadow) - 0.0018 * slot + 0.0005 * granule
+    nrm = gw.height_to_normal(h, 1.0)
+    orm = np.ones((size, size, 3), dtype=np.float32)
+    orm[:, :, 0] = np.clip(1.0 - 0.30 * tab_shadow - 0.30 * slot, 0.4, 1.0)
+    orm[:, :, 1] = np.clip(0.90 + 0.08 * granule, 0.88, 0.98)
+    orm[:, :, 2] = 0.0
+    mat = gw.pbr_material("pr_shingle", color=gw.np_image("pr_shingle_color", col),
+                          normal=gw.np_image("pr_shingle_normal", nrm, "Non-Color"),
+                          orm=gw.np_image("pr_shingle_orm", orm[::2, ::2], "Non-Color"),
+                          vertex_color=True)
+    return pl.set_matte_foliage(mat, roughness=0.92, specular_ior_level=0.14)
+
+
+# ---------------------------------------------------------------------------
+# Road surface, curbing, sidewalks, markings, manholes & storm drains
+# ---------------------------------------------------------------------------
+def _driveway_gaps(side_sgn):
+    """Sorted list of (x_lo, x_hi) curb openings along main road for house driveways and commercial aprons."""
+    gaps = []
+    if side_sgn < 0:
+        # North side: Merrick Tool & Die apron + house driveways + Oakland Auto Parts + Macomb Service
+        gaps.append((300.0, 354.0))
+        gaps.append((511.0, 523.0))
+        gaps.append((535.0, 545.0))
+        gaps.append((569.0, 578.0))
+        gaps.append((589.0, 605.0))
+    else:
+        # South side: Mill Rd Hardware apron
+        gaps.append((576.0, 594.0))
+    for (hx, hz, sgn, _wk, _wc, _rc, _tc, gside, _dorm) in HOUSES:
+        if sgn != side_sgn:
+            continue
+        dx = hx + gside * 8.4
+        gaps.append((dx - 2.1, dx + 2.1))
+    gaps.sort()
+    return gaps
+
+
+def _subtract_intervals(a, b, holes):
+    segs = [(a, b)]
+    for (h0, h1) in holes:
+        nxt = []
+        for (s0, s1) in segs:
+            if h1 <= s0 or h0 >= s1:
+                nxt.append((s0, s1))
+            else:
+                if s0 < h0:
+                    nxt.append((s0, h0))
+                if h1 < s1:
+                    nxt.append((h1, s1))
+        segs = nxt
+    return [(s0, s1) for (s0, s1) in segs if s1 - s0 > 0.6]
 
 
 def build_ground(m, root):
+    # Subdivided road asphalt so vertex colors carry realistic tire-track darkening in both travel lanes.
     def road(bm):
-        quad_xz(bm, X0, X1, RZ0, RZ1, -0.01)
-        quad_xz(bm, CROSS_X - CW, CROSS_X + CW, -160.0, RZ0, -0.01)
-        quad_xz(bm, CROSS_X - CW, CROSS_X + CW, RZ1, 260.0, -0.01)
+        zs = [RZ0, 50.65, 51.15, 52.25, 52.75, RC, 54.55, 55.05, 56.15, 56.65, RZ1]
+        xs = list(np.arange(X0, X1, 16.0)) + [X1]
+        for xa, xb in zip(xs[:-1], xs[1:]):
+            for za, zb in zip(zs[:-1], zs[1:]):
+                quad_xz(bm, xa, xb, za, zb, -0.01)
+        cxs = [CROSS_X - CW, 557.2, 558.15, 559.1, CROSS_X, 560.9, 561.85, 562.8, CROSS_X + CW]
+        for (z_start, z_end) in ((-160.0, RZ0), (RZ1, 260.0)):
+            czs = list(np.arange(z_start, z_end, 20.0)) + [z_end]
+            for za, zb in zip(czs[:-1], czs[1:]):
+                for xa, xb in zip(cxs[:-1], cxs[1:]):
+                    quad_xz(bm, xa, xb, za, zb, -0.01)
 
     r = pc.bm_obj("plant_road_asphalt", road, [m["asphalt"]], parent=root, smooth_angle=None)
-    pc.tint(r, (0.7, 0.7, 0.7))
 
-    # Gravel shoulders, then grass out to the tree lines.
+    def asphalt_wear(q):
+        # Match plant_lot.glb edge color cleanly at x = 180, then blend in realistic wheel-track & braking wear.
+        fade = np.clip((q[:, 0] - X0) / 14.0, 0.0, 1.0)
+        on_main = (q[:, 2] >= RZ0 - 0.05) & (q[:, 2] <= RZ1 + 0.05)
+        w_e1 = np.exp(-((q[:, 2] - (LANE_E - 0.72)) / 0.42) ** 2)
+        w_e2 = np.exp(-((q[:, 2] - (LANE_E + 0.72)) / 0.42) ** 2)
+        w_w1 = np.exp(-((q[:, 2] - (LANE_W - 0.72)) / 0.42) ** 2)
+        w_w2 = np.exp(-((q[:, 2] - (LANE_W + 0.72)) / 0.42) ** 2)
+        track = np.where(on_main, (w_e1 + w_e2 + w_w1 + w_w2) * 0.14 * fade, 0.0)
+        brake = np.where(on_main & (q[:, 2] > RC), np.exp(-((q[:, 0] - (STOP_X - 7.0)) / 10.0) ** 2) * 0.10, 0.0)
+        cross_wear = np.where(~on_main, (np.exp(-((q[:, 0] - 558.15) / 0.75) ** 2) + np.exp(-((q[:, 0] - 561.85) / 0.75) ** 2)) * 0.09, 0.0)
+        patch = 0.04 * np.sin(q[:, 0] * 0.09) * np.cos(q[:, 2] * 0.35) * fade
+        return np.clip(1.0 - track - brake - cross_wear + patch, 0.72, 1.04)
+
+    pc.tint(r, (0.7, 0.7, 0.7), grime=asphalt_wear)
+
+    # Gravel shoulders seamlessly meeting plant_lot.glb at x = 180 (same color tone as plant_lot_road_shoulders).
     def shoulders(bm):
+        # Rural gravel shoulders from x=180..308, plus crossroad rural shoulders beyond commercial zone.
         for (za, zb) in ((RZ0 - 1.4, RZ0), (RZ1, RZ1 + 1.4)):
-            for (xa, xb) in ((X0, CROSS_X - CW), (CROSS_X + CW, X1)):
-                quad_xz(bm, xa, xb, za, zb, -0.015, uv=1 / 2.0)
+            quad_xz(bm, X0, 308.0, za, zb, -0.015, uv=1 / 2.0)
+            quad_xz(bm, 624.0, X1, za, zb, -0.015, uv=1 / 2.0)
         for (xa, xb) in ((CROSS_X - CW - 1.4, CROSS_X - CW), (CROSS_X + CW, CROSS_X + CW + 1.4)):
-            for (za, zb) in ((-160.0, RZ0 - 1.4), (RZ1 + 1.4, 260.0)):
+            for (za, zb) in ((-160.0, 20.0), (88.0, 260.0)):
                 quad_xz(bm, xa, xb, za, zb, -0.015, uv=1 / 2.0)
 
     s = pc.bm_obj("plant_road_shoulders", shoulders, [m["concrete"]], parent=root, smooth_angle=None)
-    pc.tint(s, (0.5, 0.47, 0.42))
+    pc.tint(s, (0.34, 0.32, 0.28), grime=lambda q: 0.82 + 0.18 * np.sin(q[:, 0] * 0.7 + q[:, 2] * 2.1))
 
+    # Raised concrete curb & gutter + commercial/intersection sidewalks + expansion scoring.
+    def curbs_and_walks(bm):
+        # Main road concrete gutter pan & 14 cm vertical curb from x = 308..624 (gapped at driveways & intersection).
+        for (sgn, z_edge) in ((-1, RZ0), (1, RZ1)):
+            gaps = _driveway_gaps(sgn) + [(CROSS_X - CW - 1.6, CROSS_X + CW + 1.6)]
+            # Gutter pan (flat concrete apron at road edge, continuous except intersection)
+            for (xa, xb) in _subtract_intervals(308.0, 624.0, [(CROSS_X - CW - 1.4, CROSS_X + CW + 1.4)]):
+                za, zb = (z_edge - 0.42, z_edge) if sgn < 0 else (z_edge, z_edge + 0.42)
+                quad_xz(bm, xa, xb, za, zb, -0.008, uv=1 / 1.8)
+            # Raised curb stone (gapped cleanly at driveways & commercial entrances)
+            for (xa, xb) in _subtract_intervals(308.0, 624.0, gaps):
+                zc0, zc1 = (z_edge - 0.62, z_edge - 0.40) if sgn < 0 else (z_edge + 0.40, z_edge + 0.62)
+                box(bm, xa, xb, -0.02, 0.14, zc0, zc1, uv=1 / 1.5)
+            # Dropped apron lip across driveway openings
+            for (ga, gb) in _driveway_gaps(sgn):
+                if 308.0 <= ga and gb <= 624.0:
+                    zc0, zc1 = (z_edge - 0.62, z_edge - 0.40) if sgn < 0 else (z_edge + 0.40, z_edge + 0.62)
+                    box(bm, ga, gb, -0.02, 0.035, zc0, zc1, uv=1 / 1.5)
+
+        # Crossroad concrete curbs around the intersection corners (z = 20..48.2 and 59.3..88)
+        for (x_edge, sgn) in ((CROSS_X - CW, -1), (CROSS_X + CW, 1)):
+            xc0, xc1 = (x_edge - 0.58, x_edge - 0.36) if sgn < 0 else (x_edge + 0.36, x_edge + 0.58)
+            xg0, xg1 = (x_edge - 0.38, x_edge) if sgn < 0 else (x_edge, x_edge + 0.38)
+            for (za, zb) in ((20.0, 48.2), (59.3, 88.0)):
+                quad_xz(bm, xg0, xg1, za, zb, -0.008, uv=1 / 1.8)
+                box(bm, xc0, xc1, -0.02, 0.14, za, zb, uv=1 / 1.5)
+
+        # Concrete sidewalks around all 4 intersection corners & commercial frontages (y = 0.11)
+        walks = [
+            # North main-road sidewalk (west & east of crossroad)
+            (496.0, 554.4, 46.8, 48.6),
+            (565.6, 622.0, 46.8, 48.6),
+            # South main-road sidewalk (west & east of crossroad)
+            (496.0, 554.4, 58.9, 60.7),
+            (565.6, 622.0, 58.9, 60.7),
+            # Crossroad sidewalks along all 4 corners
+            (553.0, 555.0, 22.0, 47.0),
+            (565.0, 567.0, 22.0, 47.0),
+            (553.0, 555.0, 60.5, 86.0),
+            (565.0, 567.0, 60.5, 86.0),
+        ]
+        for (xa, xb, za, zb) in walks:
+            box(bm, xa, xb, -0.02, 0.11, za, zb, uv=1 / 2.2)
+
+        # Concrete residential driveways connecting every house garage smoothly to the road apron!
+        for (hx, hz, sgn, _wk, _wc, _rc, _tc, gside, _dorm) in HOUSES:
+            dx = hx + gside * 8.4
+            if sgn < 0:
+                quad_xz(bm, dx - 1.9, dx + 1.9, hz + 3.0, RZ0 - 0.4, 0.015, uv=1 / 2.2)
+            else:
+                quad_xz(bm, dx - 1.9, dx + 1.9, RZ1 + 0.4, hz - 3.0, 0.015, uv=1 / 2.2)
+
+        # Curb-inlet storm drain concrete throats along gutters
+        for x in (348.0, 420.0, 486.0, 548.5, 571.5):
+            for z in (RZ0 - 0.35, RZ1 + 0.35):
+                box(bm, x - 0.55, x + 0.55, -0.012, 0.02, z - 0.22, z + 0.22, uv=1 / 1.2)
+
+    cw_obj = pc.bm_obj("plant_road_curbs_walks", curbs_and_walks, [m["concrete"]], parent=root, smooth_angle=None)
+    cw_v = pc.world_verts(cw_obj)
+    # Weathered dark-gray Michigan road curbs/gutters, slightly lighter sidewalks & driveways
+    near_road = (cw_v[:, 2] > RZ0 - 0.75) & (cw_v[:, 2] < RZ1 + 0.75)
+    cw_col = np.where(near_road[:, None], np.array([0.44, 0.43, 0.40], dtype=np.float32)[None, :],
+                      np.array([0.55, 0.53, 0.50], dtype=np.float32)[None, :])
+    pc.tint(cw_obj, cw_col, grime=lambda q: 0.86 + 0.14 * np.sin(q[:, 0] * 0.45 + q[:, 2] * 0.7))
+
+    # Cast-iron manhole covers & storm-drain grates along road & gutters.
+    def iron_drainage(bm):
+        for (mx, mz) in ((238.0, 54.4), (312.0, 53.0), (384.0, 54.8), (456.0, 52.8),
+                         (518.0, 54.6), (560.0, 53.7), (596.0, 54.5)):
+            gw.bm_cyl(bm, (mx, -0.015, mz), (mx, -0.002, mz), 0.38, segs=16)
+            gw.bm_cyl(bm, (mx, -0.002, mz), (mx, 0.001, mz), 0.33, segs=16)
+        for x in (348.0, 420.0, 486.0, 548.5, 571.5):
+            for z in (RZ0 - 0.28, RZ1 + 0.28):
+                box(bm, x - 0.42, x + 0.42, -0.009, 0.004, z - 0.18, z + 0.18)
+
+    dr = pc.bm_obj("plant_road_drainage", iron_drainage, [m["cast_iron"]], parent=root, smooth_angle=35)
+    pc.tint(dr, (0.75, 0.72, 0.68))
+
+    # Grass & lawn terrain: ditch profile in rural stretch (180..308), gentle residential/commercial lawns beyond.
     def grass(bm):
-        prof = [(0.0, -0.03), (1.2, -0.3), (2.4, -0.55), (3.6, -0.32), (5.4, -0.06), (7.0, -0.03)]
-        for (xa, xb) in ((X0, CROSS_X - CW - 1.4), (CROSS_X + CW + 1.4, X1 + 40.0)):
-            for (edge, sgn, far) in ((RZ1 + 1.4, 1, 260.0), (RZ0 - 1.4, -1, -160.0)):
-                pts = [(edge + sgn * d, y) for (d, y) in prof] + [(far, -0.03)]
-                for (z0, y0), (z1, y1) in zip(pts[:-1], pts[1:]):
-                    q = [(xa, y0, z0), (xb, y0, z0), (xb, y1, z1), (xa, y1, z1)]
-                    pc.bm_quad(bm, *(q if sgn > 0 else q[::-1]), uv_scale=1 / 3.0)
+        prof = [(0.0, -0.03), (1.2, -0.28), (2.4, -0.48), (3.8, -0.26), (5.6, -0.05), (7.2, -0.02)]
+        for (edge, sgn, far) in ((RZ1 + 1.4, 1, 260.0), (RZ0 - 1.4, -1, -160.0)):
+            pts = [(edge + sgn * d, y) for (d, y) in prof] + [(far, -0.02)]
+            for (z0, y0), (z1, y1) in zip(pts[:-1], pts[1:]):
+                q = [(X0, y0, z0), (308.0, y0, z0), (308.0, y1, z1), (X0, y1, z1)]
+                pc.bm_quad(bm, *(q if sgn > 0 else q[::-1]), uv_scale=1 / 3.0)
+        # Residential & commercial lawns (x = 308..555 and 565..700), subdivided for autumn leaf & lawn tonal variation.
+        for (xa, xb) in ((308.0, CROSS_X - CW - 0.5), (CROSS_X + CW + 0.5, X1 + 40.0)):
+            xs = list(np.arange(xa, xb, 24.0)) + [xb]
+            for x0, x1 in zip(xs[:-1], xs[1:]):
+                for (za, zb) in ((RZ1 + 0.55, 86.0), (86.0, 260.0), (-160.0, 22.0), (22.0, RZ0 - 0.55)):
+                    quad_xz(bm, x0, x1, za, zb, -0.025, uv=1 / 3.2)
 
     g = pc.bm_obj("plant_road_grass", grass, [m["grass"]], parent=root, smooth_angle=None)
-    pc.tint(g, (0.55, 0.55, 0.5), grime=lambda q: 0.75 + 0.25 * np.sin(q[:, 0] * 0.11) * np.sin(q[:, 2] * 0.17))
+    pc.tint(g, (0.55, 0.55, 0.50),
+            grime=lambda q: 0.78 + 0.22 * np.sin(q[:, 0] * 0.11) * np.sin(q[:, 2] * 0.17))
 
-    # Lines: dashed yellow center, white edge lines, the stop lines at the crossroad.
+    # Yellow traffic markings: dashed rural center, double yellow approaching & leaving the intersection.
     def yellow(bm):
         x = X0
-        while x < CROSS_X - CW - 6.0:
-            pc.bm_strip_on_ground(bm, (x, RC), (x + 3.0, RC), 0.1, 0.0, uv_len=0.9)
+        while x < 492.0:
+            pc.bm_strip_on_ground(bm, (x, RC), (x + 3.0, RC), 0.11, 0.0, uv_len=0.9)
             x += 9.0
-        for (za, zb) in ((-160.0, RZ0 - 8.0), (RZ1 + 8.0, 260.0)):
+        for dz in (-0.11, 0.11):
+            pc.bm_strip_on_ground(bm, (492.0, RC + dz), (STOP_X, RC + dz), 0.10, 0.001, uv_len=0.9)
+            pc.bm_strip_on_ground(bm, (CROSS_X + CW + 2.4, RC + dz), (X1, RC + dz), 0.10, 0.001, uv_len=0.9)
+            pc.bm_strip_on_ground(bm, (CROSS_X + dz, 10.0), (CROSS_X + dz, RZ0 - 3.2), 0.10, 0.001, uv_len=0.9)
+            pc.bm_strip_on_ground(bm, (CROSS_X + dz, RZ1 + 3.2), (CROSS_X + dz, 96.0), 0.10, 0.001, uv_len=0.9)
+        for (za, zb) in ((-160.0, 10.0), (96.0, 260.0)):
             z = za
             while z < zb - 3.0:
-                pc.bm_strip_on_ground(bm, (CROSS_X, z), (CROSS_X, z + 3.0), 0.1, 0.0, uv_len=0.9)
+                pc.bm_strip_on_ground(bm, (CROSS_X, z), (CROSS_X, z + 3.0), 0.11, 0.0, uv_len=0.9)
                 z += 9.0
-        # Double yellow on the approach.
-        for dz in (-0.1, 0.1):
-            pc.bm_strip_on_ground(bm, (CROSS_X - CW - 60.0, RC + dz), (STOP_X, RC + dz), 0.1, 0.001, uv_len=0.9)
 
     yl = pc.bm_obj("plant_road_lines_yellow", yellow, [m["line"]], parent=root, smooth_angle=None)
     pc.tint(yl, pl.C["line"])
 
+    # White markings: fog lines, thick stop bars on all 4 legs, weathered zebra crosswalks, lane arrow.
     def white(bm):
         for z in (RZ0 + 0.25, RZ1 - 0.25):
-            for (xa, xb) in ((X0, CROSS_X - CW - 1.0), (CROSS_X + CW + 1.0, X1)):
-                pc.bm_strip_on_ground(bm, (xa, z), (xb, z), 0.1, 0.0, uv_len=0.9)
-        pc.bm_strip_on_ground(bm, (STOP_X, RC + 0.2), (STOP_X, RZ1 - 0.1), 0.5, 0.002, uv_len=0.9)
-        pc.bm_strip_on_ground(bm, (CROSS_X + CW + 2.4, RZ0 + 0.1), (CROSS_X + CW + 2.4, RC - 0.2), 0.5, 0.002, uv_len=0.9)
+            for (xa, xb) in ((X0, STOP_X - 0.4), (CROSS_X + CW + 2.8, X1)):
+                pc.bm_strip_on_ground(bm, (xa, z), (xb, z), 0.10, 0.0, uv_len=0.9)
+        for x in (CROSS_X - CW + 0.25, CROSS_X + CW - 0.25):
+            for (za, zb) in ((-160.0, RZ0 - 3.5), (RZ1 + 3.5, 260.0)):
+                pc.bm_strip_on_ground(bm, (x, za), (x, zb), 0.10, 0.0, uv_len=0.9)
+        # Thick white stop bars (0.55 m wide)
+        pc.bm_strip_on_ground(bm, (STOP_X, RC + 0.2), (STOP_X, RZ1 - 0.15), 0.55, 0.002, uv_len=0.9)
+        pc.bm_strip_on_ground(bm, (CROSS_X + CW + 2.4, RZ0 + 0.15), (CROSS_X + CW + 2.4, RC - 0.2), 0.55, 0.002, uv_len=0.9)
+        pc.bm_strip_on_ground(bm, (CROSS_X - CW + 0.15, RZ0 - 3.2), (CROSS_X - 0.2, RZ0 - 3.2), 0.50, 0.002, uv_len=0.9)
+        pc.bm_strip_on_ground(bm, (CROSS_X + 0.2, RZ1 + 3.2), (CROSS_X + CW - 0.15, RZ1 + 3.2), 0.50, 0.002, uv_len=0.9)
+        # Continental zebra crosswalk bars on all 4 intersection legs
+        for x_cw in (CROSS_X - CW - 1.15, CROSS_X + CW + 1.15):
+            for z_bar in np.arange(RZ0 + 0.55, RZ1 - 0.35, 0.95):
+                pc.bm_strip_on_ground(bm, (x_cw - 0.85, z_bar), (x_cw + 0.85, z_bar), 0.42, 0.002, uv_len=0.9)
+        for z_cw in (RZ0 - 1.45, RZ1 + 1.45):
+            for x_bar in np.arange(CROSS_X - CW + 0.55, CROSS_X + CW - 0.35, 0.95):
+                pc.bm_strip_on_ground(bm, (x_bar, z_cw - 0.80), (x_bar, z_cw + 0.80), 0.42, 0.002, uv_len=0.9)
+        # Subtle straight-ahead pavement arrow in eastbound lane ahead of the stop bar
+        pc.bm_strip_on_ground(bm, (535.5, LANE_E), (538.2, LANE_E), 0.22, 0.002, uv_len=0.9)
+        for (p0, p1) in (((538.0, LANE_E - 0.42), (539.5, LANE_E)), ((538.0, LANE_E + 0.42), (539.5, LANE_E))):
+            pc.bm_strip_on_ground(bm, p0, p1, 0.20, 0.002, uv_len=0.9)
 
     wl = pc.bm_obj("plant_road_lines_white", white, [m["line"]], parent=root, smooth_angle=None)
     pc.tint(wl, pl.C["white"])
-    pc.marker("plant_road_stop_line", (STOP_X, 0.0, LANE_E), -90.0, parent=root, extras={"note": "eastbound stop line; the car's front stops here"})
+    pc.marker("plant_road_stop_line", (STOP_X, 0.0, LANE_E), -90.0, parent=root,
+              extras={"note": "eastbound stop line; the car's front stops here"})
 
 
-def build_signal(m, root):
-    """Mast arm on the far right (southeast) corner over the eastbound lane, the head facing the driver (-x)."""
-    px, pz = CROSS_X + CW + 3.0, RZ1 + 3.2
-    hx, hy, hz = px - 0.15, 5.9, LANE_E
+# ---------------------------------------------------------------------------
+# Detailed galvanized steel mast-arm traffic signal & pedestrian controls
+# ---------------------------------------------------------------------------
+def build_signal(m, uv_reg, root):
+    """Galvanized steel mast-arm signal assembly on SE and NW corners; preserves exact signal node contract."""
+    px, pz = CROSS_X + CW + 3.0, RZ1 + 3.2   # (566.75, 60.7) SE corner
+    nx, nz = CROSS_X - CW - 3.0, RZ0 - 3.2   # (553.25, 46.8) NW corner
+    hx, hy, hz = px - 0.15, 5.95, LANE_E     # primary eastbound head over Roger's lane
+    # Secondary eastbound signal head mounted on same mast arm over right edge (authentic MUTCD dual-head!)
+    east_heads = [(hx, hy, hz), (hx, hy, hz + 2.35)]
 
-    def pole(bm):
-        gw.bm_cyl(bm, (px, 0.0, pz), (px, 7.2, pz), 0.17, segs=14, radius2=0.12)
-        gw.bm_cyl(bm, (px, 0.0, pz), (px, 0.5, pz), 0.3, segs=14)
-        gw.bm_cyl(bm, (px, 6.8, pz), (px, 6.9, hz - 1.6), 0.08, segs=10, radius2=0.05)
-        gw.bm_cyl(bm, (px, 6.6, pz), (px, 6.75, pz - 2.4), 0.03, segs=6)
-        gw.bm_cyl(bm, (hx + 0.15, 6.86, hz), (hx + 0.15, hy + 0.55, hz), 0.025, segs=6)
-        # A pedestrian push-button box and a street-name blade.
-        box(bm, px - 0.22, px - 0.16, 1.05, 1.3, pz - 0.08, pz + 0.08)
+    # Galvanized steel poles, flanged bases, tapered mast arms, streetlamp arms, gussets, controller cabinet
+    def galv_steel(bm):
+        for (sx, sz, arm_z, lamp_z) in ((px, pz, hz - 1.2, pz - 2.6), (nx, nz, RC - 0.2, nz + 2.6)):
+            # Bolted steel base flange + 4 anchor bolts
+            gw.bm_cyl(bm, (sx, 0.42, sz), (sx, 0.48, sz), 0.29, segs=12)
+            for ang in (0.4, 1.97, 3.54, 5.11):
+                gw.bm_cyl(bm, (sx + 0.22 * math.cos(ang), 0.46, sz + 0.22 * math.sin(ang)),
+                          (sx + 0.22 * math.cos(ang), 0.56, sz + 0.22 * math.sin(ang)), 0.022, segs=6)
+            # Tapered galvanized vertical mast shaft + top finial cap
+            gw.bm_cyl(bm, (sx, 0.48, sz), (sx, 7.6, sz), 0.175, segs=14, radius2=0.12)
+            gw.bm_cyl(bm, (sx, 7.6, sz), (sx, 7.72, sz), 0.135, segs=12, radius2=0.04)
+            # Mast-arm mounting collar & flange plate
+            gw.bm_cyl(bm, (sx, 6.72, sz), (sx, 7.12, sz), 0.195, segs=12)
+            # Tapered horizontal mast arm spanning the traffic lanes
+            gw.bm_cyl(bm, (sx, 6.92, sz), (sx, 6.98, arm_z), 0.11, segs=12, radius2=0.055)
+            # Curved luminaire extension arm at top of signal pole
+            gw.bm_tube(bm, [(sx, 7.55, sz), (sx, 8.35, (sz + lamp_z) * 0.5), (sx, 8.65, lamp_z)], 0.036, segs=8)
+            gw.bm_box(bm, (sx, 8.62, lamp_z), (0.34, 0.14, 0.62), bevel=0.02, segs=1)
+        # Mounting astro-brackets for both eastbound heads
+        for (ex, ey, ez) in east_heads:
+            gw.bm_cyl(bm, (ex + 0.15, 6.95, ez), (ex + 0.15, ey + 0.58, ez), 0.032, segs=8)
+            box(bm, ex + 0.08, ex + 0.22, 6.86, 7.06, ez - 0.09, ez + 0.09)
+        # Pedestrian push-button plate & housing on SE pole + short SW push-button bollard (clear of sightline)
+        box(bm, px - 0.24, px - 0.16, 1.05, 1.38, pz - 0.09, pz + 0.09)
+        gw.bm_cyl(bm, (px - 0.26, 1.15, pz), (px - 0.23, 1.15, pz), 0.028, segs=10)
+        # NE pedestrian stub pole (with pedestrian box) + low 1.15 m SW push-button bollard (never blocks Mill Rd Hardware)
+        gw.bm_cyl(bm, (px, 0.0, nz), (px, 3.55, nz), 0.085, segs=10)
+        gw.bm_cyl(bm, (nx, 0.0, pz + 0.2), (nx, 1.18, pz + 0.2), 0.055, segs=10)
+        box(bm, nx - 0.08, nx + 0.08, 0.92, 1.15, pz + 0.12, pz + 0.28)
+        # NEMA brushed-galvanized traffic controller cabinet on SE corner behind pole
+        box(bm, px + 2.0, px + 2.95, 0.25, 1.82, pz + 1.1, pz + 1.78)
+        box(bm, px + 1.96, px + 2.99, 1.82, 1.92, pz + 1.06, pz + 1.82)
+        # Overhead diagonal span wire supporting crossroad heads
+        gw.bm_tube(bm, gw.sag_curve((nx, 7.05, nz), (px, 7.05, pz), 0.42, n=12), 0.012, segs=4)
 
-    p = pc.bm_obj("plant_road_signal_pole", pole, [m["paint"]], parent=root, smooth_angle=40)
-    pc.tint(p, pc.hexc("#7d8284"))
+    pc.bm_obj("plant_road_signal_pole", galv_steel, [m["galv"]], parent=root, smooth_angle=35)
 
-    def blade(bm):
-        box(bm, px - 0.02, px + 0.02, 6.25, 6.5, pz - 2.3, pz - 0.9)
+    # Concrete pedestal bases for signal poles + controller cabinet pad
+    def pedestals(bm):
+        for (sx, sz) in ((px, pz), (nx, nz)):
+            gw.bm_cyl(bm, (sx, -0.1, sz), (sx, 0.44, sz), 0.34, segs=14)
+        box(bm, px + 1.88, px + 3.07, -0.05, 0.25, pz + 0.98, pz + 1.90)
 
-    b = pc.bm_obj("plant_road_street_blade", blade, [m["paint"]], parent=root, smooth_angle=None)
-    pc.tint(b, pc.hexc("#1f6b3a"))
-    t = pc.text_object("plant_road_street_blade_text", "HOLLOWAY RD", 0.17, m["paint"], (px - 0.025, 6.33, pz - 1.6), (0, 0, 1), (0, 1, 0),
-                       depth=0.002, parent=root, max_width=1.3)
-    pc.tint(t, pl.C["white"])
+    ped_obj = pc.bm_obj("plant_road_signal_pedestals", pedestals, [m["concrete"]], parent=root, smooth_angle=35)
+    pc.tint(ped_obj, (0.62, 0.60, 0.56))
 
+    # Warm intersection cobra-head lenses
+    def lamp_lenses(bm):
+        for (sx, lamp_z) in ((px, pz - 2.6), (nx, nz + 2.6)):
+            quad_xz(bm, sx - 0.13, sx + 0.13, lamp_z - 0.22, lamp_z + 0.22, 8.54)
+
+    pc.bm_obj("plant_road_signal_lamps", lamp_lenses, [m["sodium"]], parent=root, smooth_angle=None)
+
+    # Street-name blade backings + pedestrian signal box housings
+    def blade_and_ped_boxes(bm):
+        # VAN DYKE AVE blade hanging cleanly along SE mast arm (z = 58.65..60.45, unobstructed by cross heads)
+        box(bm, px - 0.04, px + 0.04, 6.22, 6.72, pz - 2.05, pz - 0.20)
+        # MILL RD cross-street blade mounted on SE pole facing +z/-z
+        box(bm, px - 1.45, px - 0.15, 6.22, 6.68, pz - 0.04, pz + 0.04)
+        # Pedestrian signal housings on SE pole & NE stub pole (mounted at y=3.0..3.52 so DONT WALK reads clearly above steam)
+        box(bm, px - 0.44, px - 0.16, 3.00, 3.52, pz - 0.25, pz + 0.25)
+        box(bm, px - 0.44, px - 0.16, 3.00, 3.52, nz - 0.25, nz + 0.25)
+        # Black hoods on pedestrian boxes
+        box(bm, px - 0.60, px - 0.44, 3.48, 3.52, pz - 0.25, pz + 0.25)
+        box(bm, px - 0.60, px - 0.44, 3.48, 3.52, nz - 0.25, nz + 0.25)
+
+    bp = pc.bm_obj("plant_road_street_blade", blade_and_ped_boxes, [m["paint"]], parent=root, smooth_angle=None)
+    v = pc.world_verts(bp)
+    pc.tint(bp, np.where((v[:, 1] > 5.0)[:, None], np.array(pc.hexc("#155a30"))[None, :],
+                         np.array(pc.hexc("#1c1e1d"))[None, :]))
+
+    # Textured street-blade faces (VAN DYKE AVE + MILL RD)
+    def blade_faces(bm):
+        sign_quad(bm, (px - 0.045, 6.22, pz - 2.05), (px - 0.045, 6.22, pz - 0.20),
+                  (px - 0.045, 6.72, pz - 0.20), (px - 0.045, 6.72, pz - 2.05), uv_reg["blade_vandyke"])
+        sign_quad(bm, (px - 1.45, 6.22, pz + 0.045), (px - 0.15, 6.22, pz + 0.045),
+                  (px - 0.15, 6.68, pz + 0.045), (px - 1.45, 6.68, pz + 0.045), uv_reg["blade_mill"])
+        sign_quad(bm, (px - 0.15, 6.22, pz - 0.045), (px - 1.45, 6.22, pz - 0.045),
+                  (px - 1.45, 6.68, pz - 0.045), (px - 0.15, 6.68, pz - 0.045), uv_reg["blade_mill"])
+
+    pc.bm_obj("plant_road_street_blade_faces", blade_faces, [m["signs"]], parent=root, smooth_angle=None)
+
+    # Glowing pedestrian DON'T WALK faces
+    def ped_faces(bm):
+        for zp in (pz, nz):
+            sign_quad(bm, (px - 0.445, 3.03, zp - 0.22), (px - 0.445, 3.03, zp + 0.22),
+                      (px - 0.445, 3.49, zp + 0.22), (px - 0.445, 3.49, zp - 0.22), uv_reg["ped_dont_walk"])
+
+    pc.bm_obj("plant_road_ped_faces", ped_faces, [m["signs_lit"]], parent=root, smooth_angle=None)
+
+    # REQUIRED contract empty: plant_road_signal + exact red/yellow/green children
     head = gw.empty("plant_road_signal", (hx, hy, hz), root)
 
-    def housing(bm):
-        box(bm, hx - 0.15, hx + 0.15, hy - 0.55, hy + 0.55, hz - 0.18, hz + 0.18)
-        box(bm, hx - 0.03, hx - 0.01, hy - 0.75, hy + 0.75, hz - 0.36, hz + 0.36)     # backplate
-        for k in range(3):
-            y = hy + 0.36 - k * 0.36
-            gw.bm_cyl(bm, (hx - 0.15, y + 0.02, hz), (hx - 0.4, y + 0.09, hz), 0.16, segs=16, cap=False)   # visor
+    # Yellow signal housings (authentic Michigan DOT yellow signal bodies)
+    def signal_bodies(bm):
+        for (ex, ey, ez) in east_heads:
+            box(bm, ex - 0.16, ex + 0.16, ey - 0.56, ey + 0.56, ez - 0.19, ez + 0.19)
+            # Yellow retroreflective border rim on the backplate perimeter
+            box(bm, ex - 0.035, ex - 0.015, ey - 0.74, ey + 0.74, ez - 0.36, ez + 0.36)
 
-    hs = pc.bm_obj("plant_road_signal_housing", housing, [m["paint"]], parent=root, smooth_angle=None)
-    pc.tint(hs, pc.hexc("#20221f"))
+    sb = pc.bm_obj("plant_road_signal_body", signal_bodies, [m["paint"]], parent=root, smooth_angle=None)
+    pc.tint(sb, pc.hexc("#d8a112"))
+
+    # Matte black backplates + deep hooded tunnel visors for both eastbound heads
+    def housing_black(bm):
+        for (ex, ey, ez) in east_heads:
+            box(bm, ex - 0.04, ex - 0.01, ey - 0.70, ey + 0.70, ez - 0.32, ez + 0.32)
+            for k in range(3):
+                y = ey + 0.36 - k * 0.36
+                gw.bm_cyl(bm, (ex - 0.16, y + 0.02, ez), (ex - 0.44, y + 0.08, ez), 0.165, segs=16, cap=False)
+
+    hs = pc.bm_obj("plant_road_signal_housing", housing_black, [m["paint"]], parent=root, smooth_angle=None)
+    pc.tint(hs, pc.hexc("#1b1d1b"))
+
+    # Exact contract lenses: red, yellow, green (both eastbound heads live inside each color mesh so they switch together)
     for k, name in enumerate(("red", "yellow", "green")):
-        y = hy + 0.36 - k * 0.36
-
-        def lens(bm, y=y):
-            gw.bm_cyl(bm, (hx - 0.16, y, hz), (hx - 0.17, y, hz), 0.15, segs=20)
+        def lens(bm, k=k):
+            for (ex, ey, ez) in east_heads:
+                y = ey + 0.36 - k * 0.36
+                gw.bm_cyl(bm, (ex - 0.165, y, ez), (ex - 0.18, y, ez), 0.145, segs=20)
 
         o = pc.bm_obj(f"plant_road_signal_{name}", lens, [m["signal_" + name]], parent=root, smooth_angle=None)
         bpy.context.view_layer.update()
         o.parent = head
         o.matrix_parent_inverse = head.matrix_world.inverted()
 
-    # The head for the westbound approach and the cross road's heads, from behind and the side (dressing).
+    # Westbound & crossroad signal heads (positioned cleanly over crossroad lanes so VAN DYKE AVE blade stays 100% clear)
     def other_heads(bm):
-        for (x, y, z, ax) in ((CROSS_X - CW - 3.0, 5.9, RC - 1.9, "x"), (CROSS_X + CW + 0.6, 5.9, RZ1 + 1.0, "z"), (CROSS_X - CW - 0.6, 5.9, RZ0 - 1.0, "z")):
+        for (x, y, z, ax) in ((nx, 5.95, LANE_W, "x"), (nx, 5.95, LANE_W - 2.1, "x"),
+                              (CROSS_X + 1.85, 5.95, RZ1 + 0.3, "z"),
+                              (CROSS_X - 1.85, 5.95, RZ0 - 0.3, "z")):
             if ax == "x":
                 box(bm, x - 0.15, x + 0.15, y - 0.55, y + 0.55, z - 0.18, z + 0.18)
             else:
                 box(bm, x - 0.18, x + 0.18, y - 0.55, y + 0.55, z - 0.15, z + 0.15)
-            gw.bm_cyl(bm, (x, y + 0.55, z), (x, 6.9, z), 0.025, segs=6)
-        gw.bm_cyl(bm, (CROSS_X - CW - 3.0, 0.0, RZ0 - 3.2), (CROSS_X - CW - 3.0, 7.2, RZ0 - 3.2), 0.17, segs=14, radius2=0.12)
-        gw.bm_cyl(bm, (CROSS_X - CW - 3.0, 6.8, RZ0 - 3.2), (CROSS_X - CW - 3.0, 6.9, RC - 0.2), 0.08, segs=10, radius2=0.05)
-        # Span wire for the cross road's heads.
-        gw.bm_tube(bm, gw.sag_curve((CROSS_X - CW - 3.0, 6.9, RZ0 - 3.2), (px, 6.9, pz), 0.4, n=12), 0.01, segs=4)
+            gw.bm_cyl(bm, (x, y + 0.55, z), (x, 6.96, z), 0.028, segs=6)
 
     oh = pc.bm_obj("plant_road_signal_others", other_heads, [m["paint"]], parent=root, smooth_angle=30)
     pc.tint(oh, pc.hexc("#2a2c29"))
 
 
-def build_roadside(m, root):
-    # Utility poles continue on the south side, with three sagging conductors.
+# ---------------------------------------------------------------------------
+# Timber utility poles, crossarms, insulators, transformers, power lines,
+# highway W-beam guardrails, and MUTCD roadside signs
+# ---------------------------------------------------------------------------
+def build_roadside(m, uv_reg, root):
+    # Utility pole positions continuing seamlessly from plant_lot.glb (spacing 42 m, clear of intersection & driveways)
+    pole_xs = [189.0, 231.0, 273.0, 315.0, 355.0, 396.0, 444.0, 486.0, 528.0, 598.0, 640.0]
+    pole_z = 59.5
+
     def poles(bm):
-        xs = np.arange(189.0, X1, 42.0)
-        xs = xs[np.abs(xs - CROSS_X) > 8.0]
-        for x in xs:
-            gw.bm_cyl(bm, (x, -0.5, 59.5), (x, 11.0, 59.5), 0.14, segs=10, radius2=0.11)
-            gw.bm_box(bm, (x, 10.4, 59.5), (0.1, 0.1, 2.4), uv_scale=1.0)
-        for off in (-1.05, 0.0, 1.05):
-            for xa, xb in zip(xs[:-1], xs[1:]):
-                gw.bm_tube(bm, gw.sag_curve((xa, 10.5, 59.5 + off), (xb, 10.5, 59.5 + off), 0.7, n=10), 0.008, segs=4)
+        for x in pole_xs:
+            # Tapered creosote timber pole
+            gw.bm_cyl(bm, (x, -0.5, pole_z), (x, 11.2, pole_z), 0.155, segs=10, radius2=0.11)
+            # Double timber crossarms bolted near top
+            for dx in (-0.11, 0.11):
+                gw.bm_box(bm, (x + dx, 10.45, pole_z), (0.09, 0.11, 2.55), uv_scale=1.0)
+            # Diagonal steel V-braces
+            for sz in (-0.75, 0.75):
+                gw.bm_cyl(bm, (x, 9.75, pole_z), (x, 10.42, pole_z + sz), 0.016, segs=6)
+            # Lower telecom bracket
+            gw.bm_box(bm, (x, 7.8, pole_z - 0.15), (0.08, 0.08, 0.36), uv_scale=1.0)
+        # Three primary sagging power conductors + lower telecom cable bundle
+        for off in (-1.08, 0.0, 1.08):
+            for xa, xb in zip(pole_xs[:-1], pole_xs[1:]):
+                sag = 0.75 if (xb - xa) < 55.0 else 1.05
+                gw.bm_tube(bm, gw.sag_curve((xa, 10.66, pole_z + off), (xb, 10.66, pole_z + off), sag, n=10), 0.010, segs=4)
+        for xa, xb in zip(pole_xs[:-1], pole_xs[1:]):
+            sag = 0.55 if (xb - xa) < 55.0 else 0.80
+            gw.bm_tube(bm, gw.sag_curve((xa, 7.8, pole_z - 0.25), (xb, 7.8, pole_z - 0.25), sag, n=10), 0.014, segs=4)
 
     up = pc.bm_obj("plant_road_utility_poles", poles, [m["paint"]], parent=root, smooth_angle=30)
-    pc.tint(up, pc.hexc("#3d3226"))
+    pc.tint(up, pc.hexc("#3d3226"), grime=lambda q: pc.ground_dirt(q, 1.4, 0.35))
 
-    # Signs: the speed limit leaving the plant, SIGNAL AHEAD before the crossroad.
-    def sign_posts(bm):
-        for x in (205.0, CROSS_X - 160.0):
-            box(bm, x - 0.03, x + 0.03, -0.3, 2.4, RZ1 + 1.8, RZ1 + 1.86)
+    # Glazed ceramic pin insulators, pole-mounted transformers, and cobra-head streetlamps
+    def pole_hardware(bm):
+        for x in pole_xs:
+            for off in (-1.08, 0.0, 1.08):
+                gw.bm_cyl(bm, (x, 10.50, pole_z + off), (x, 10.66, pole_z + off), 0.042, segs=8, radius2=0.028)
+        for tx in (273.0, 396.0, 528.0):
+            gw.bm_cyl(bm, (tx, 8.2, pole_z - 0.45), (tx, 9.25, pole_z - 0.45), 0.24, segs=12)
+            for dz in (-0.09, 0.09):
+                gw.bm_cyl(bm, (tx, 9.25, pole_z - 0.45 + dz), (tx, 9.52, pole_z - 0.45 + dz), 0.030, segs=8, radius2=0.020)
+        for sx in (355.0, 444.0, 528.0, 598.0):
+            gw.bm_tube(bm, [(sx, 8.8, pole_z - 0.1), (sx, 9.3, 58.6), (sx, 9.55, 57.5)], 0.032, segs=8)
+            gw.bm_box(bm, (sx, 9.52, 57.25), (0.32, 0.14, 0.56), bevel=0.02, segs=1)
 
-    sp = pc.bm_obj("plant_road_sign_posts", sign_posts, [m["paint"]], parent=root, smooth_angle=None)
-    pc.tint(sp, pc.hexc("#8a8c8a"))
+    pc.bm_obj("plant_road_utility_hardware", pole_hardware, [m["galv"]], parent=root, smooth_angle=35)
+
+    def street_lamp_lenses(bm):
+        for sx in (355.0, 444.0, 528.0, 598.0):
+            quad_xz(bm, sx - 0.12, sx + 0.12, 57.05, 57.45, 9.44)
+
+    pc.bm_obj("plant_road_street_lamps", street_lamp_lenses, [m["sodium"]], parent=root, smooth_angle=None)
+
+    # Galvanized W-beam highway guardrail along rural transition (x = 182..302, continuing plant_lot.glb)
+    def guardrails(bm):
+        for (x0, x1, z0, face_sgn) in ((182.0, 300.0, 58.65, -1.0), (184.0, 290.0, 48.85, 1.0)):
+            w_prof = [
+                (0.0, 0.42), (0.045 * face_sgn, 0.45), (0.045 * face_sgn, 0.52),
+                (0.008 * face_sgn, 0.56), (0.008 * face_sgn, 0.60),
+                (0.045 * face_sgn, 0.64), (0.045 * face_sgn, 0.71), (0.0, 0.74),
+                (-0.025 * face_sgn, 0.74), (-0.025 * face_sgn, 0.42),
+            ]
+            gw.bm_sweep(bm, [(x0, 0.0, z0), (x1, 0.0, z0)], [(-a, b) for (a, b) in w_prof], (0, 1, 0), closed_profile=True)
+            for xe in (x0, x1):
+                gw.bm_box(bm, (xe, 0.58, z0 - 0.02 * face_sgn), (0.24, 0.31, 0.11), bevel=0.02, segs=1)
+            px_ = x0 + 1.0
+            while px_ < x1 - 0.5:
+                gw.bm_box(bm, (px_, 0.34, z0 - 0.07 * face_sgn), (0.08, 0.78, 0.10))
+                px_ += 2.5
+
+    pc.bm_obj("plant_road_guardrails", guardrails, [m["guardrail"]], parent=root, smooth_angle=30)
+
+    # Roadside MUTCD signs: SPEED LIMIT 35 (x=205 & x=346), SIGNAL AHEAD (x=426), STOP AHEAD (x=496)
+    sign_specs = [
+        (205.0, RZ1 + 1.45, "rect", "speed_35"),
+        (346.0, RZ1 + 1.25, "rect", "speed_35"),
+        (426.0, RZ1 + 1.25, "diam", "signal_ahead"),
+        (496.0, RZ1 + 1.25, "diam", "stop_ahead"),
+    ]
+
+    def sign_posts_and_backs(bm):
+        for (sx, sz, kind, _key) in sign_specs:
+            box(bm, sx - 0.028, sx + 0.028, -0.25, 2.55, sz - 0.028, sz + 0.028)
+            if kind == "rect":
+                box(bm, sx - 0.036, sx - 0.020, 1.55, 2.48, sz - 0.34, sz + 0.34)
+            else:
+                # Diamond backing plate behind the face
+                h = 0.46
+                x = sx - 0.026
+                pc.bm_quad(bm, (x, 2.08 - h, sz), (x, 2.08, sz - h), (x, 2.08 + h, sz), (x, 2.08, sz + h))
+
+    pc.bm_obj("plant_road_sign_posts", sign_posts_and_backs, [m["galv"]], parent=root, smooth_angle=None)
 
     def sign_faces(bm):
-        box(bm, 205.0 - 0.012, 205.0 - 0.0, 1.55, 2.45, RZ1 + 1.53, RZ1 + 2.13)
-        # A diamond: a square turned 45 degrees about x.
-        x, y, z, h = CROSS_X - 160.0 - 0.012, 2.05, RZ1 + 1.83, 0.45
-        pc.bm_quad(bm, (x, y - h, z), (x, y, z + h), (x, y + h, z), (x, y, z - h))
+        for (sx, sz, kind, key) in sign_specs:
+            if kind == "rect":
+                sign_quad(bm, (sx - 0.040, 1.55, sz - 0.34), (sx - 0.040, 1.55, sz + 0.34),
+                          (sx - 0.040, 2.48, sz + 0.34), (sx - 0.040, 2.48, sz - 0.34), uv_reg[key])
+            else:
+                diamond_sign_quad(bm, sx - 0.036, 2.08, sz, 0.46, uv_reg[key])
 
-    sf = pc.bm_obj("plant_road_sign_faces", sign_faces, [m["paint"]], parent=root, smooth_angle=None)
-    pc.tint(sf, np.where((pc.world_verts(sf)[:, 0] > 300.0)[:, None], np.array(pc.hexc("#e0b31a"))[None, :], np.array(pl.C["white"])[None, :]))
-    for (txt, size, y, x) in (("SPEED", 0.13, 2.27, 205.0), ("LIMIT", 0.13, 2.1, 205.0), ("45", 0.36, 1.68, 205.0),
-                              ("SIGNAL", 0.1, 2.1, CROSS_X - 160.0), ("AHEAD", 0.1, 1.94, CROSS_X - 160.0)):
-        t = pc.text_object(f"plant_road_sign_text_{txt.lower()}", txt, size, m["paint"], (x - 0.014, y, RZ1 + 1.83), (0, 0, 1), (0, 1, 0),
-                           depth=0.001, parent=root)
-        pc.tint(t, pc.hexc("#111111"))
+    pc.bm_obj("plant_road_sign_faces", sign_faces, [m["signs"]], parent=root, smooth_angle=None)
+
+    # Corner red cast-iron Michigan fire hydrant (SE corner, x=568.0, z=60.1) & blue USPS corner drop box (x=570.4, z=60.35)
+    def street_furniture(bm):
+        # Fire hydrant
+        hx_, hz_ = 568.0, 60.15
+        gw.bm_cyl(bm, (hx_, 0.10, hz_), (hx_, 0.68, hz_), 0.105, segs=12)
+        gw.bm_cyl(bm, (hx_, 0.68, hz_), (hx_, 0.80, hz_), 0.125, segs=12, radius2=0.04)
+        gw.bm_cyl(bm, (hx_, 0.80, hz_), (hx_, 0.86, hz_), 0.032, segs=6)
+        gw.bm_cyl(bm, (hx_, 0.54, hz_ - 0.16), (hx_, 0.54, hz_ + 0.16), 0.045, segs=8)
+        gw.bm_cyl(bm, (hx_ - 0.15, 0.52, hz_), (hx_, 0.52, hz_), 0.055, segs=8)
+        # Blue USPS mailbox collection box
+        mx_, mz_ = 570.4, 60.45
+        box(bm, mx_ - 0.28, mx_ + 0.28, 0.32, 1.22, mz_ - 0.26, mz_ + 0.26)
+        gw.bm_cyl(bm, (mx_ - 0.28, 1.22, mz_), (mx_ + 0.28, 1.22, mz_), 0.26, segs=10)
+        for lx in (-0.22, 0.22):
+            for lz in (-0.20, 0.20):
+                box(bm, mx_ + lx - 0.03, mx_ + lx + 0.03, 0.08, 0.34, mz_ + lz - 0.03, mz_ + lz + 0.03)
+
+    sf = pc.bm_obj("plant_road_street_furniture", street_furniture, [m["paint"]], parent=root, smooth_angle=35)
+    v = pc.world_verts(sf)
+    pc.tint(sf, np.where((v[:, 0] < 569.2)[:, None], np.array(pc.hexc("#b52018"))[None, :],
+                         np.array(pc.hexc("#1c3f7a"))[None, :]))
 
 
-HOUSES = ((420.0, 74.0, "#b7aa8c", "#4a4440", True), (452.0, 76.0, "#9aa4a6", "#3b3632", False))
+# ---------------------------------------------------------------------------
+# Buildings: Industrial annex, Merrick Tool & Die, 10 Michigan Ranch/Bungalow
+# Houses, Oakland Auto Parts (NW), Macomb Service Gas Station (NE), Mill Rd
+# Hardware (SE)
+# ---------------------------------------------------------------------------
+def build_buildings(m, uv_reg, root):
+    glass = gw.pbr_material("pr_window_glass", base=(0.035, 0.045, 0.055), roughness=0.09, metallic=0.22)
 
+    # --- 1. Brick walls (weathered running-bond Michigan brick, vertex-tinted per building) ---
+    def brick_walls(bm):
+        # Industrial annex pump house (south side, x=242..252, z=66..73)
+        box(bm, 242.0, 252.0, 0.0, 3.6, 66.0, 73.0, uv=1 / 1.4)
+        # Merrick Tool & Die brick office wing front
+        box(bm, 336.0, 352.0, 0.0, 4.2, 30.0, 40.0, uv=1 / 1.4)
+        # Brick houses + brick lower wainscot on clapboard houses + brick chimneys on all houses
+        for (hx, hz, sgn, wk, _wc, _rc, _tc, gside, _dorm) in HOUSES:
+            if wk == "brick":
+                box(bm, hx - 6.0, hx + 6.0, 0.42, 3.0, hz - 4.5, hz + 4.5, uv=1 / 1.4)
+                box(bm, hx + gside * 6.0, hx + gside * 11.4, 0.35, 2.7, hz - 3.6, hz + 3.6, uv=1 / 1.4)
+            else:
+                # Brick wainscot on front facade of clapboard houses
+                zf = hz + 4.5 if sgn < 0 else hz - 4.5
+                box(bm, hx - 6.03, hx + 6.03, 0.42, 1.15, zf - 0.05, zf + 0.05, uv=1 / 1.4)
+            # Brick chimney on every house
+            box(bm, hx - 3.3, hx - 2.5, 3.3, 5.7, hz - sgn * 1.4, hz - sgn * 0.6, uv=1 / 1.2)
+        # Oakland Auto Parts (NW corner, x=510..547, z=24.5..37.5): brick pilasters, west bay wall, parapet piers
+        box(bm, 510.0, 520.2, 0.0, 4.7, 24.5, 37.5, uv=1 / 1.5)
+        box(bm, 545.6, 547.2, 0.0, 5.3, 24.5, 37.65, uv=1 / 1.5)
+        box(bm, 519.6, 521.0, 0.0, 5.3, 36.8, 37.65, uv=1 / 1.5)
+        box(bm, 510.0, 547.2, 0.0, 0.95, 37.1, 37.62, uv=1 / 1.4)
+        # Macomb Service (NE corner, x=591..614, z=22..36): weathered brick base & end walls
+        box(bm, 591.0, 614.0, 0.0, 1.1, 22.0, 36.05, uv=1 / 1.4)
+        box(bm, 612.8, 614.2, 0.0, 4.5, 22.0, 36.1, uv=1 / 1.5)
+        box(bm, 591.0, 592.4, 0.0, 4.5, 22.0, 26.2, uv=1 / 1.5)
+        # Mill Rd Hardware (SE corner, x=574..612, z=70..81.5): full weathered brick commercial shell
+        box(bm, 574.0, 612.0, 0.0, 4.7, 70.0, 81.5, uv=1 / 1.5)
+        box(bm, 573.8, 612.2, 4.7, 5.35, 69.9, 71.0, uv=1 / 1.5)
+        # Distant crossroad commercial brick building north of intersection (fills far-left horizon past gas station!)
+        box(bm, 576.0, 610.0, 0.0, 5.4, -14.0, 6.0, uv=1 / 1.6)
+        box(bm, 514.0, 544.0, 0.0, 5.0, -10.0, 8.0, uv=1 / 1.6)
 
-def build_buildings(m, root):
-    """A tool and die shop on the north side, two ranch houses on the south side, a gas station on the far corner."""
-    glass = gw.pbr_material("pr_window_glass", base=(0.04, 0.05, 0.06), roughness=0.08, metallic=0.2)
+    br_obj = pc.bm_obj("plant_road_brick_walls", brick_walls, [m["brick"]], parent=root, smooth_angle=None)
+    bv = pc.world_verts(br_obj)
+    bcol = np.tile(np.array(pc.hexc("#8c4a38")), (len(bv), 1))
+    # Vary brick tone per house & commercial building
+    for (hx, hz, sgn, wk, wc, _rc, _tc, _g, _d) in HOUSES:
+        if wk == "brick":
+            mask = (np.abs(bv[:, 0] - hx) < 12.2) & (np.abs(bv[:, 2] - hz) < 6.0) & (bv[:, 1] < 3.2)
+            bcol[mask] = pc.hexc(wc)
+    bcol[(bv[:, 0] > 508) & (bv[:, 0] < 549) & (bv[:, 2] < 42)] = pc.hexc("#8a4b3a")   # Oakland Auto Parts brick
+    bcol[(bv[:, 0] > 589) & (bv[:, 2] < 42)] = pc.hexc("#965c46")                      # Macomb Service brick
+    bcol[(bv[:, 0] > 572) & (bv[:, 2] > 68)] = pc.hexc("#7e4535")                      # Mill Rd Hardware brick
+    pc.tint(br_obj, bcol, grime=lambda q: pc.ground_dirt(q, 0.85, 0.28))
 
-    def shells(bm):
-        box(bm, 300.0, 336.0, 0.0, 6.2, 22.0, 40.0)                       # tool and die shop
-        box(bm, 336.0, 352.0, 0.0, 4.2, 30.0, 40.0)                       # its office wing
-        for (x, z, *_r) in HOUSES:
-            box(bm, x - 6.0, x + 6.0, 0.0, 2.9, z - 4.5, z + 4.5)         # houses
-            box(bm, x - 6.2, x + 6.2, 0.0, 0.45, z - 4.6, z + 4.6)        # foundation
-        box(bm, 588.0, 606.0, 0.0, 4.0, 24.0, 36.0)                       # station store
+    # --- 2. Painted CMU cinderblock walls (industrial annex, Merrick wainscot, Oakland Auto Parts, Macomb Service) ---
+    def cmu_walls(bm):
+        # Industrial annex storage warehouse (north side, x=216..252, z=24..37)
+        box(bm, 216.0, 252.0, 0.0, 5.2, 24.0, 37.0, uv=1 / 1.6)
+        # Merrick Tool & Die CMU wainscot
+        box(bm, 299.9, 336.1, 0.0, 2.3, 21.9, 40.1, uv=1 / 1.6)
+        # Oakland Auto Parts main painted block body & upper parapet
+        box(bm, 520.2, 546.8, 0.0, 4.7, 24.5, 37.45, uv=1 / 1.6)
+        box(bm, 510.0, 547.0, 4.65, 5.35, 36.8, 37.55, uv=1 / 1.6)
+        # Macomb Service station painted white cinderblock walls (upper service bays & office)
+        box(bm, 591.1, 613.8, 1.05, 4.45, 22.1, 35.95, uv=1 / 1.6)
+        # Concrete block foundations for all houses
+        for (hx, hz, _sgn, _wk, _wc, _rc, _tc, gside, _d) in HOUSES:
+            box(bm, hx - 6.1, hx + 6.1, -0.05, 0.45, hz - 4.6, hz + 4.6, uv=1 / 1.4)
+            box(bm, hx + gside * 6.0, hx + gside * 11.45, -0.05, 0.38, hz - 3.65, hz + 3.65, uv=1 / 1.4)
 
-    s_ = pc.bm_obj("plant_road_buildings", shells, [m["paint"]], parent=root, smooth_angle=None)
-    tones = np.array([pc.hexc("#8c8678"), pc.hexc(HOUSES[0][2]), pc.hexc(HOUSES[1][2]), pc.hexc("#c9c3b4"), pc.hexc("#7d7a74")])
-    v = pc.world_verts(s_)
-    pick = np.where(v[:, 0] < 360, 0, np.where(v[:, 0] < 440, 1, np.where(v[:, 0] < 500, 2, 3)))
-    pick = np.where((v[:, 0] > 400) & (v[:, 0] < 470) & (v[:, 1] < 0.46), 4, pick)
-    pc.tint(s_, tones[pick])
+    cmu_obj = pc.bm_obj("plant_road_cmu_walls", cmu_walls, [m["cmu"]], parent=root, smooth_angle=None)
+    cv = pc.world_verts(cmu_obj)
+    ccol = np.tile(np.array(pc.hexc("#8d8b83")), (len(cv), 1))
+    ccol[(cv[:, 0] > 508) & (cv[:, 0] < 549) & (cv[:, 2] < 42)] = pc.hexc("#cfc5b0")   # Oakland Auto tan CMU
+    ccol[(cv[:, 0] > 589) & (cv[:, 2] < 42)] = pc.hexc("#dad6cc")                      # Macomb Service white CMU
+    pc.tint(cmu_obj, ccol, grime=lambda q: pc.ground_dirt(q, 0.75, 0.30))
 
-    # Siding: the shop's ribbed steel panels and the houses' lap siding, as thin ribs on the walls facing the road.
-    def ribs(bm):
-        x = 300.15
+    # --- 3. Painted shells (Merrick steel upper walls, clapboard house walls, gas station canopy) ---
+    def painted_shells(bm):
+        # Merrick Tool & Die upper steel bay
+        box(bm, 300.0, 336.0, 2.25, 6.2, 22.0, 40.0)
+        # Clapboard house walls + attached garages
+        for (hx, hz, _sgn, wk, _wc, _rc, _tc, gside, dorm) in HOUSES:
+            if wk == "clap":
+                box(bm, hx - 6.0, hx + 6.0, 0.42, 3.0, hz - 4.5, hz + 4.5)
+                box(bm, hx + gside * 6.0, hx + gside * 11.4, 0.35, 2.7, hz - 3.6, hz + 3.6)
+            if dorm:
+                # Front roof dormer
+                zd = hz + 2.2 if _sgn < 0 else hz - 2.2
+                box(bm, hx - 1.35, hx + 1.35, 3.1, 4.35, zd - 1.0, zd + 1.0)
+        # Macomb Service fuel canopy structural deck & 4 clad steel columns
+        box(bm, 568.5, 586.5, 4.70, 5.42, 31.5, 43.5)
+        for (cx_, cz_) in ((571.0, 33.8), (584.0, 33.8), (571.0, 41.2), (584.0, 41.2)):
+            box(bm, cx_ - 0.24, cx_ + 0.24, 0.0, 4.70, cz_ - 0.24, cz_ + 0.24)
+        # Fuel dispensers (4 detailed 1990s pumps on 2 islands)
+        for cz_ in (35.2, 39.8):
+            for cx_ in (574.0, 581.0):
+                box(bm, cx_ - 0.42, cx_ + 0.42, 0.18, 1.85, cz_ - 0.28, cz_ + 0.28)
+                box(bm, cx_ - 0.45, cx_ + 0.45, 1.85, 2.02, cz_ - 0.30, cz_ + 0.30)
+
+    ps_obj = pc.bm_obj("plant_road_buildings", painted_shells, [m["paint"]], parent=root, smooth_angle=None)
+    pv = pc.world_verts(ps_obj)
+    pcol = np.tile(np.array(pc.hexc("#958f80")), (len(pv), 1))
+    for (hx, hz, _sgn, wk, wc, _rc, _tc, _g, _d) in HOUSES:
+        mask = (np.abs(pv[:, 0] - hx) < 12.2) & (np.abs(pv[:, 2] - hz) < 5.5)
+        pcol[mask] = pc.hexc(wc)
+    pcol[(pv[:, 0] > 566) & (pv[:, 2] < 46)] = pc.hexc("#e2dfd6")                      # Macomb canopy white
+    pcol[(pv[:, 0] > 572) & (pv[:, 0] < 583) & (pv[:, 1] > 1.82) & (pv[:, 1] < 2.05)] = pc.hexc("#b3261e")  # pump caps
+    pc.tint(ps_obj, pcol, grime=lambda q: pc.ground_dirt(q, 0.7, 0.22))
+
+    # --- 4. Siding ribs (Merrick steel R-panel ribs + clapboard horizontal lap courses on clap houses) ---
+    def siding_ribs(bm):
+        x = 300.2
         while x < 336.0:
-            box(bm, x - 0.02, x + 0.02, 0.0, 6.2, 40.0, 40.035)
-            x += 0.305
-        for (x0, *_r) in HOUSES:
-            hx, hz = x0, _r[0]
-            y = 0.55
-            while y < 2.85:
-                box(bm, hx - 6.0, hx + 6.0, y, y + 0.015, hz - 4.52, hz - 4.5)
-                y += 0.2
+            box(bm, x - 0.02, x + 0.02, 2.3, 6.2, 40.0, 40.035)
+            x += 0.32
+        for (hx, hz, sgn, wk, _wc, _rc, _tc, _g, _d) in HOUSES:
+            if wk != "clap":
+                continue
+            zf = hz + 4.51 if sgn < 0 else hz - 4.51
+            y = 1.25
+            while y < 2.95:
+                box(bm, hx - 6.0, hx + 6.0, y, y + 0.018, zf - 0.015, zf + 0.015)
+                y += 0.22
 
-    rb = pc.bm_obj("plant_road_siding", ribs, [m["paint"]], parent=root, smooth_angle=None)
-    v = pc.world_verts(rb)
-    pc.tint(rb, np.where((v[:, 0] < 360)[:, None], np.array(pc.hexc("#7f7a6d"))[None, :], np.array(pc.hexc("#cfc6ae"))[None, :]))
+    rb = pc.bm_obj("plant_road_siding", siding_ribs, [m["paint"]], parent=root, smooth_angle=None)
+    rv = pc.world_verts(rb)
+    pc.tint(rb, np.where((rv[:, 0] < 350)[:, None], np.array(pc.hexc("#827c70"))[None, :],
+                         np.array(pc.hexc("#c8c2b3"))[None, :]))
 
-    def roofs(bm):
-        for (x, z, *_r) in HOUSES:
-            # Gable roof with eave overhang, ridge along x, a brick chimney.
-            for sgn in (-1, 1):
-                pc.bm_quad(bm, (x - 6.5, 2.85, z + sgn * 5.1), (x + 6.5, 2.85, z + sgn * 5.1), (x + 6.5, 4.75, z), (x - 6.5, 4.75, z))
-                pc.bm_quad(bm, (x + 6.5, 2.85, z + sgn * 5.1), (x - 6.5, 2.85, z + sgn * 5.1), (x - 6.5, 4.75, z), (x + 6.5, 4.75, z))
-            for xe in (x - 6.0, x + 6.0):
-                pc.bm_quad(bm, (xe, 2.9, z - 4.5), (xe, 2.9, z + 4.5), (xe, 4.6, z + 0.02), (xe, 4.6, z - 0.02))
-                pc.bm_quad(bm, (xe, 2.9, z + 4.5), (xe, 2.9, z - 4.5), (xe, 4.6, z - 0.02), (xe, 4.6, z + 0.02))
-            if _r[2]:
-                # The attached garage's low gable, ridge along z.
-                for sgn in (-1, 1):
-                    pc.bm_quad(bm, (x + 9.0 + sgn * 3.4, 2.55, z - 3.9), (x + 9.0 + sgn * 3.4, 2.55, z + 3.9), (x + 9.0, 3.6, z + 3.9),
-                               (x + 9.0, 3.6, z - 3.9))
-                    pc.bm_quad(bm, (x + 9.0 + sgn * 3.4, 2.55, z + 3.9), (x + 9.0 + sgn * 3.4, 2.55, z - 3.9), (x + 9.0, 3.6, z - 3.9),
-                               (x + 9.0, 3.6, z + 3.9))
-                for ze in (z - 3.5, z + 3.5):
-                    pc.bm_quad(bm, (x + 6.0, 2.6, ze), (x + 12.0, 2.6, ze), (x + 9.0, 3.55, ze), (x + 9.0, 3.55, ze))
-                    pc.bm_quad(bm, (x + 12.0, 2.6, ze), (x + 6.0, 2.6, ze), (x + 9.0, 3.55, ze), (x + 9.0, 3.55, ze))
-        # Station canopy on four columns over two pump islands.
-        box(bm, 566.0, 584.0, 4.8, 5.4, 32.0, 44.0)
-        for (x, z) in ((568.5, 34.0), (581.5, 34.0), (568.5, 42.0), (581.5, 42.0)):
-            box(bm, x - 0.18, x + 0.18, 0.0, 4.8, z - 0.18, z + 0.18)
-        for z in (36.0, 40.0):
-            box(bm, 569.0, 581.0, 0.0, 0.18, z - 0.6, z + 0.6)
-            for x in (572.0, 578.0):
-                box(bm, x - 0.4, x + 0.4, 0.18, 1.75, z - 0.3, z + 0.3)
-                box(bm, x - 0.42, x + 0.42, 1.75, 1.95, z - 0.32, z + 0.32)
-        # The shop's roof edge and the station store's parapet.
-        box(bm, 299.8, 336.2, 6.2, 6.45, 21.8, 40.2)
-        box(bm, 587.8, 606.2, 4.0, 4.4, 23.8, 36.2)
+    # --- 5. Pitched asphalt-shingle house roofs (gable roofs, overhangs, garage roofs, dormers) ---
+    def shingle_roofs(bm):
+        for (hx, hz, sgn, _wk, _wc, _rc, _tc, gside, dorm) in HOUSES:
+            # Main house gable roof (ridge along x)
+            for rs in (-1, 1):
+                pc.bm_quad(bm, (hx - 6.55, 2.92, hz + rs * 5.15), (hx + 6.55, 2.92, hz + rs * 5.15),
+                           (hx + 6.55, 4.95, hz), (hx - 6.55, 4.95, hz), uv_scale=1 / 1.4)
+                pc.bm_quad(bm, (hx + 6.55, 2.92, hz + rs * 5.15), (hx - 6.55, 2.92, hz + rs * 5.15),
+                           (hx - 6.55, 4.95, hz), (hx + 6.55, 4.95, hz), uv_scale=1 / 1.4)
+            # Porch roof overhang on front side
+            z_porch = hz + 4.5 if sgn < 0 else hz - 4.5
+            z_out = z_porch - sgn * 1.9
+            pc.bm_quad(bm, (hx - 2.4, 2.88, z_porch), (hx + 2.4, 2.88, z_porch),
+                       (hx + 2.4, 2.52, z_out), (hx - 2.4, 2.52, z_out), uv_scale=1 / 1.4)
+            pc.bm_quad(bm, (hx + 2.4, 2.88, z_porch), (hx - 2.4, 2.88, z_porch),
+                       (hx - 2.4, 2.52, z_out), (hx + 2.4, 2.52, z_out), uv_scale=1 / 1.4)
+            # Attached garage low-pitch gable roof (ridge along z)
+            gx_c = hx + gside * 8.7
+            for gs in (-1, 1):
+                pc.bm_quad(bm, (gx_c + gs * 3.1, 2.62, hz - 4.0), (gx_c + gs * 3.1, 2.62, hz + 4.0),
+                           (gx_c, 3.68, hz + 4.0), (gx_c, 3.68, hz - 4.0), uv_scale=1 / 1.4)
+                pc.bm_quad(bm, (gx_c + gs * 3.1, 2.62, hz + 4.0), (gx_c + gs * 3.1, 2.62, hz - 4.0),
+                           (gx_c, 3.68, hz - 4.0), (gx_c, 3.68, hz + 4.0), uv_scale=1 / 1.4)
+            if dorm:
+                zd = hz + 2.2 if sgn < 0 else hz - 2.2
+                for ds in (-1, 1):
+                    pc.bm_quad(bm, (hx + ds * 1.55, 4.30, zd - 1.15), (hx + ds * 1.55, 4.30, zd + 1.15),
+                               (hx, 4.88, zd + 1.15), (hx, 4.88, zd - 1.15), uv_scale=1 / 1.2)
+                    pc.bm_quad(bm, (hx + ds * 1.55, 4.30, zd + 1.15), (hx + ds * 1.55, 4.30, zd - 1.15),
+                               (hx, 4.88, zd - 1.15), (hx, 4.88, zd + 1.15), uv_scale=1 / 1.2)
 
-    r = pc.bm_obj("plant_road_roofs", roofs, [m["paint"]], parent=root, smooth_angle=None)
-    v = pc.world_verts(r)
-    roofc = np.where((v[:, 0] < 440)[:, None], np.array(pc.hexc(HOUSES[0][3]))[None, :], np.array(pc.hexc(HOUSES[1][3]))[None, :])
-    pc.tint(r, np.where((v[:, 0] > 560)[:, None], np.array(pc.hexc("#d9d6cf"))[None, :],
-                        np.where((v[:, 0] < 360)[:, None], np.array(pc.hexc("#5c5a55"))[None, :], roofc)))
+    sr = pc.bm_obj("plant_road_roofs", shingle_roofs, [m["shingle"]], parent=root, smooth_angle=None)
+    sv = pc.world_verts(sr)
+    scol = np.tile(np.array(pc.hexc("#3e3a36")), (len(sv), 1))
+    for (hx, hz, _sgn, _wk, _wc, rc, _tc, _g, _d) in HOUSES:
+        mask = (np.abs(sv[:, 0] - hx) < 12.5) & (np.abs(sv[:, 2] - hz) < 6.5)
+        scol[mask] = pc.hexc(rc)
+    pc.tint(sr, scol)
 
-    # Trim: window and door frames, the shop's overhead doors, gutters, chimneys, the station's red fascia band.
-    def trim(bm):
-        for (x, z, _c, _r, garage) in HOUSES:
-            zf = z - 4.5
-            for wx in (x - 4.2, x - 1.6, x + 3.6):
-                box(bm, wx - 0.68, wx + 0.68, 1.0, 1.08, zf - 0.06, zf)
-                box(bm, wx - 0.66, wx + 0.66, 2.12, 2.2, zf - 0.04, zf)
-                for e in (-0.66, 0.0, 0.66):
-                    box(bm, wx + e - 0.04, wx + e + 0.04, 1.08, 2.12, zf - 0.04, zf)
-                box(bm, wx - 0.66, wx + 0.66, 1.58, 1.62, zf - 0.03, zf)
-                for sh in (-0.86, 0.86):
-                    box(bm, wx + sh - 0.17, wx + sh + 0.17, 1.0, 2.2, zf - 0.04, zf)
-            box(bm, x + 0.75, x + 1.85, 0.45, 2.55, zf - 0.05, zf)                          # front door
-            box(bm, x + 0.6, x + 2.0, 0.0, 0.45, zf - 1.2, zf)                              # stoop
-            box(bm, x - 6.5, x + 6.5, 2.72, 2.85, zf - 0.72, zf - 0.6)                      # gutter
-            box(bm, x + 5.9, x + 6.0, 0.0, 2.75, zf - 0.7, zf - 0.6)                        # downspout
-            box(bm, x - 3.4, x - 2.6, 3.4, 5.6, z + 1.2, z + 2.0)                           # chimney
-            if garage:
-                box(bm, x + 6.0, x + 12.0, 0.0, 2.6, z - 3.5, z + 3.5)
-                box(bm, x + 6.7, x + 11.3, 0.0, 2.2, z - 3.56, z - 3.5)
-        # Shop: two overhead doors with panel joints, a man door, wall packs, a dumpster.
+    # --- 6. Architectural trim: gable ends, porches, windows, shutters, garage doors, parapets, service bay doors, HVAC ---
+    def trim_and_details(bm):
+        for (hx, hz, sgn, _wk, _wc, _rc, _tc, gside, _d) in HOUSES:
+            zf = hz + 4.5 if sgn < 0 else hz - 4.5
+            out = -sgn  # points from facade toward road (+1 north side, -1 south side)
+            # Gable end triangles
+            for xe in (hx - 6.0, hx + 6.0):
+                pc.bm_quad(bm, (xe, 2.98, hz - 4.5), (xe, 2.98, hz + 4.5), (xe, 4.85, hz + 0.02), (xe, 4.85, hz - 0.02))
+                pc.bm_quad(bm, (xe, 2.98, hz + 4.5), (xe, 2.98, hz - 4.5), (xe, 4.85, hz - 0.02), (xe, 4.85, hz + 0.02))
+            # Garage gable triangles
+            gx0, gx1 = (hx + 6.0, hx + 11.4) if gside > 0 else (hx - 11.4, hx - 6.0)
+            gx_c = 0.5 * (gx0 + gx1)
+            for ze in (hz - 3.6, hz + 3.6):
+                pc.bm_quad(bm, (gx0, 2.68, ze), (gx1, 2.68, ze), (gx_c, 3.62, ze), (gx_c, 3.62, ze))
+                pc.bm_quad(bm, (gx1, 2.68, ze), (gx0, 2.68, ze), (gx_c, 3.62, ze), (gx_c, 3.62, ze))
+            # Windows with sills, mullions & shutters on road-facing facade
+            for wx in (hx - 4.1, hx + 3.8):
+                box(bm, wx - 0.72, wx + 0.72, 1.02, 1.10, zf, zf + out * 0.08)
+                box(bm, wx - 0.70, wx + 0.70, 2.18, 2.26, zf, zf + out * 0.06)
+                for e in (-0.68, 0.0, 0.68):
+                    box(bm, wx + e - 0.04, wx + e + 0.04, 1.10, 2.18, zf, zf + out * 0.05)
+                box(bm, wx - 0.68, wx + 0.68, 1.62, 1.66, zf, zf + out * 0.05)
+                for sh in (-0.90, 0.90):
+                    box(bm, wx + sh - 0.18, wx + sh + 0.18, 1.04, 2.24, zf, zf + out * 0.05)
+            # West-facing side gable window (faces approaching driver so side walls never look blank!)
+            xw = hx - 6.02
+            for wz in (hz - 1.6, hz + 1.6):
+                box(bm, xw - 0.06, xw + 0.02, 1.06, 1.14, wz - 0.56, wz + 0.56)
+                box(bm, xw - 0.05, xw + 0.02, 2.12, 2.20, wz - 0.54, wz + 0.54)
+                for e in (-0.52, 0.0, 0.52):
+                    box(bm, xw - 0.04, xw + 0.02, 1.14, 2.12, wz + e - 0.035, wz + e + 0.035)
+                box(bm, xw - 0.04, xw + 0.02, 1.61, 1.65, wz - 0.52, wz + 0.52)
+            # Front door + covered porch slab, steps, columns & top rail
+            box(bm, hx - 0.52, hx + 0.52, 0.45, 2.52, zf, zf + out * 0.06)
+            box(bm, hx - 2.35, hx + 2.35, 0.0, 0.44, zf, zf + out * 1.75)
+            box(bm, hx - 0.95, hx + 0.95, 0.0, 0.22, zf + out * 1.75, zf + out * 2.15)
+            for px_ in (hx - 2.15, hx - 0.95, hx + 0.95, hx + 2.15):
+                box(bm, px_ - 0.06, px_ + 0.06, 0.44, 2.54, zf + out * 1.62, zf + out * 1.74)
+            box(bm, hx - 2.15, hx - 0.95, 1.15, 1.22, zf + out * 1.65, zf + out * 1.71)
+            box(bm, hx + 0.95, hx + 2.15, 1.15, 1.22, zf + out * 1.65, zf + out * 1.71)
+            # Fascia gutter + corner downspout
+            box(bm, hx - 6.55, hx + 6.55, 2.80, 2.94, zf + out * 0.55, zf + out * 0.68)
+            box(bm, hx + 5.85, hx + 5.96, 0.0, 2.82, zf + out * 0.55, zf + out * 0.66)
+            # Sectional white garage door facing the road
+            zg = hz + 3.62 if sgn < 0 else hz - 3.62
+            box(bm, gx_c - 2.15, gx_c + 2.15, 0.0, 2.22, zg, zg + out * 0.06)
+            for k in range(1, 5):
+                box(bm, gx_c - 2.15, gx_c + 2.15, k * 0.52, k * 0.52 + 0.025, zg + out * 0.06, zg + out * 0.08)
+
+        # Industrial annex roof coping & roll-up door
+        box(bm, 215.8, 252.2, 5.18, 5.45, 23.8, 37.2)
+        box(bm, 224.0, 229.0, 0.0, 4.0, 37.0, 37.1)
+        box(bm, 241.8, 252.2, 3.55, 3.85, 65.8, 73.2)
+
+        # Merrick Tool & Die overhead doors, roof coping, HVAC units, dumpster
+        box(bm, 299.8, 336.2, 6.2, 6.48, 21.8, 40.2)
+        box(bm, 336.0, 352.2, 4.2, 4.45, 29.8, 40.2)
         for dx0 in (303.0, 310.0):
             box(bm, dx0, dx0 + 4.3, 0.0, 4.4, 40.04, 40.12)
             for k in range(1, 8):
                 box(bm, dx0, dx0 + 4.3, k * 0.55, k * 0.55 + 0.02, 40.12, 40.14)
-        box(bm, 318.0, 318.95, 0.0, 2.15, 40.04, 40.1)
-        for x in (305.2, 330.0):
-            box(bm, x - 0.18, x + 0.18, 4.9, 5.15, 40.04, 40.22)
-        box(bm, 337.0, 340.0, 0.0, 1.4, 41.0, 42.8)
-        # Station: the red band on the canopy fascia, the store's door frame and mullions.
-        for zz in (32.0, 44.0):
-            box(bm, 566.0, 584.0, 4.95, 5.25, zz - 0.03 if zz > 40 else zz - 0.02, zz + 0.03 if zz > 40 else zz + 0.02)
-        for zz in np.arange(25.0, 36.0, 2.2):
-            box(bm, 587.94, 588.0, 0.0, 3.0, zz - 0.05, zz + 0.05)
+        box(bm, 318.0, 318.95, 0.0, 2.15, 40.04, 40.10)
+        box(bm, 306.0, 309.5, 6.2, 7.25, 29.0, 33.0)  # rooftop HVAC
+        box(bm, 337.0, 340.0, 0.0, 1.4, 41.0, 42.8)   # green dumpster
 
-    tr = pc.bm_obj("plant_road_trim", trim, [m["paint"]], parent=root, smooth_angle=None)
-    v = pc.world_verts(tr)
-    col = np.tile(np.array(pc.hexc("#ecebe4")), (len(v), 1))
-    col[(v[:, 0] > 300) & (v[:, 0] < 345)] = pc.hexc("#c9c7bd")
-    col[(v[:, 1] > 3.3) & (v[:, 0] > 400) & (v[:, 0] < 470)] = pc.hexc("#7a3b2a")
-    col[(v[:, 0] > 336.5) & (v[:, 0] < 340.5) & (v[:, 1] < 1.5)] = pc.hexc("#2f5a3a")
-    col[(v[:, 0] > 565) & (v[:, 0] < 585) & (v[:, 1] > 4.9)] = pc.hexc("#b3261e")
-    pc.tint(tr, col)
+        # Oakland Auto Parts (NW corner): service bay door, aluminum mullions, parapet coping, awning, HVAC, bollards, tire rack
+        box(bm, 509.8, 547.4, 5.32, 5.52, 36.7, 37.75)
+        box(bm, 509.8, 547.4, 4.65, 4.88, 24.3, 37.65)
+        # West service bay overhead door (x=512.0..517.8, facing +z)
+        box(bm, 512.0, 517.8, 0.0, 3.45, 37.48, 37.58)
+        for k in range(1, 7):
+            box(bm, 512.0, 517.8, k * 0.54, k * 0.54 + 0.025, 37.58, 37.61)
+        # Storefront flat metal canopy overhang & vertical mullions (x=521..545)
+        box(bm, 520.5, 546.0, 3.08, 3.38, 37.5, 38.85)
+        for mx in np.arange(521.5, 545.5, 2.4):
+            box(bm, mx - 0.05, mx + 0.05, 0.95, 3.08, 37.44, 37.56)
+        box(bm, 531.5, 533.8, 0.0, 2.35, 37.42, 37.56)  # entry door frame
+        # Rooftop HVAC + yellow corner bollards + outside oil/tire display rack
+        box(bm, 526.0, 530.5, 4.7, 5.65, 29.5, 33.0)
+        for bx in (511.4, 518.4):
+            gw.bm_cyl(bm, (bx, 0.0, 38.1), (bx, 1.05, 38.1), 0.085, segs=10)
+        # Tire rack outside west service bay
+        for tx in np.arange(521.5, 525.0, 0.36):
+            gw.bm_cyl(bm, (tx, 0.36, 38.15), (tx + 0.24, 0.36, 38.15), 0.34, segs=12)
 
-    def panes(bm):
-        for (x, z, *_r) in HOUSES:
-            zf = z - 4.5 - 0.01
-            for wx in (x - 4.2, x - 1.6, x + 3.6):
-                pc.bm_quad(bm, (wx - 0.62, 1.08, zf), (wx + 0.62, 1.08, zf), (wx + 0.62, 2.12, zf), (wx - 0.62, 2.12, zf))
-        for (x0, x1, y0, y1) in ((337.0, 341.0, 1.0, 2.2), (343.0, 347.0, 1.0, 2.2)):
-            pc.bm_quad(bm, (x0, y0, 40.01), (x1, y0, 40.01), (x1, y1, 40.01), (x0, y1, 40.01))
-        pc.bm_quad(bm, (587.98, 0.1, 35.0), (587.98, 0.1, 25.0), (587.98, 3.0, 25.0), (587.98, 3.0, 35.0))
+        # Macomb Service (NE corner): canopy red/navy valance trim, pump islands, hoses, service bay doors, bollards, ice chest
+        box(bm, 590.8, 614.4, 4.45, 4.75, 21.8, 36.2)
+        # Two concrete pump islands
+        for cz_ in (35.2, 39.8):
+            box(bm, 571.0, 584.0, 0.0, 0.18, cz_ - 0.65, cz_ + 0.65)
+        # Yellow protective bollards at canopy columns & island ends
+        for (bx, bz) in ((570.6, 35.2), (584.4, 35.2), (570.6, 39.8), (584.4, 39.8)):
+            gw.bm_cyl(bm, (bx, 0.0, bz), (bx, 1.02, bz), 0.08, segs=10)
+        # Pump black rubber hoses
+        for cz_ in (35.2, 39.8):
+            for cx_ in (574.0, 581.0):
+                gw.bm_tube(bm, [(cx_ - 0.43, 1.55, cz_), (cx_ - 0.56, 0.95, cz_), (cx_ - 0.43, 1.22, cz_)], 0.018, segs=6)
+        # Two service bay roll-up doors on Macomb Service west wall (x=591.0, facing -x toward Roger!)
+        for bz0 in (26.6, 31.2):
+            box(bm, 590.92, 591.08, 0.0, 3.25, bz0, bz0 + 3.8)
+            for k in range(1, 6):
+                box(bm, 590.89, 590.94, k * 0.54, k * 0.54 + 0.025, bz0, bz0 + 3.8)
+        # Storefront door & office window mullions on south face (z=36.0)
+        for mx in np.arange(593.0, 612.0, 2.6):
+            box(bm, mx - 0.05, mx + 0.05, 1.05, 3.15, 35.96, 36.08)
+        # Outside blue ice chest & air/water stand
+        box(bm, 591.2, 592.2, 0.0, 1.25, 22.8, 25.0)
+        gw.bm_cyl(bm, (568.2, 0.0, 44.6), (568.2, 1.35, 44.6), 0.06, segs=8)
+        box(bm, 568.0, 568.4, 1.15, 1.55, 44.45, 44.75)
 
-    pn = pc.bm_obj("plant_road_window_glass", panes, [glass], parent=root, smooth_angle=None)
+        # Mill Rd Hardware (SE corner, x=574..612, z=70..81.5): green metal canopy awning, mullions, coping, HVAC
+        box(bm, 573.7, 612.3, 5.32, 5.52, 69.8, 71.2)
+        box(bm, 573.7, 612.3, 4.65, 4.88, 69.9, 81.7)
+        box(bm, 575.0, 610.5, 3.05, 3.42, 68.5, 70.05)  # storefront awning facing road (-z)
+        for mx in np.arange(576.5, 609.5, 2.8):
+            box(bm, mx - 0.05, mx + 0.05, 0.90, 3.05, 69.92, 70.04)
+        box(bm, 591.0, 593.6, 0.0, 2.40, 69.90, 70.06)  # hardware entry door
+        box(bm, 586.0, 590.5, 4.7, 5.65, 74.5, 78.0)    # rooftop HVAC
+
+        # Concrete parking wheel stops at Oakland Auto Parts & Mill Rd Hardware
+        for wx in (524.0, 534.0, 542.0):
+            box(bm, wx - 0.85, wx + 0.85, 0.0, 0.14, 39.2, 39.42)
+        for wx in (582.0, 594.0, 604.0):
+            box(bm, wx - 0.85, wx + 0.85, 0.0, 0.14, 67.6, 67.82)
+
+    tr = pc.bm_obj("plant_road_trim", trim_and_details, [m["paint"]], parent=root, smooth_angle=None)
+    tv = pc.world_verts(tr)
+    tcol = np.tile(np.array(pc.hexc("#e6e4dc")), (len(tv), 1))
+    # Dark shutters on houses (outer sides of windows)
+    tcol[(tv[:, 0] > 300) & (tv[:, 0] < 345) & (tv[:, 2] < 45)] = pc.hexc("#c5c2b8")
+    tcol[(tv[:, 0] > 336.5) & (tv[:, 0] < 340.5) & (tv[:, 1] < 1.5) & (tv[:, 2] < 45)] = pc.hexc("#2c5838")  # dumpster
+    # Oakland Auto Parts blue awning + black tire rack + yellow bollards
+    tcol[(tv[:, 0] > 520) & (tv[:, 0] < 546.5) & (tv[:, 1] > 3.0) & (tv[:, 1] < 3.45) & (tv[:, 2] > 37.3) & (tv[:, 2] < 39.2)] = pc.hexc("#1b3a6b")
+    tcol[(tv[:, 0] > 521.0) & (tv[:, 0] < 525.5) & (tv[:, 1] < 0.8) & (tv[:, 2] > 37.6) & (tv[:, 2] < 38.8)] = pc.hexc("#18191b")
+    tcol[(tv[:, 0] > 510.8) & (tv[:, 0] < 519.0) & (tv[:, 1] < 1.15) & (tv[:, 2] > 37.7) & (tv[:, 2] < 38.6)] = pc.hexc("#d8a214")
+    # Macomb Service yellow bollards + black pump hoses + concrete islands
+    tcol[(tv[:, 0] > 570) & (tv[:, 0] < 585) & (tv[:, 1] < 1.1) & (tv[:, 2] > 34.4) & (tv[:, 2] < 40.6)] = pc.hexc("#d8a214")
+    tcol[(tv[:, 0] > 570.5) & (tv[:, 0] < 584.5) & (tv[:, 1] < 0.22) & (tv[:, 2] > 34.2) & (tv[:, 2] < 40.8)] = pc.hexc("#9c9a92")
+    tcol[(tv[:, 0] > 573) & (tv[:, 0] < 582) & (tv[:, 1] > 0.8) & (tv[:, 1] < 1.7) & (tv[:, 2] > 34.5) & (tv[:, 2] < 40.5)] = pc.hexc("#161718")
+    # Mill Rd Hardware dark green awning
+    tcol[(tv[:, 0] > 574.5) & (tv[:, 0] < 611.0) & (tv[:, 1] > 3.0) & (tv[:, 1] < 3.5) & (tv[:, 2] > 68.3) & (tv[:, 2] < 70.2)] = pc.hexc("#1c4d2e")
+    pc.tint(tr, tcol)
+
+    # --- 7. Warm interior glow behind commercial storefront windows & select house windows + dark window glazing ---
+    def warm_interiors(bm):
+        # Oakland Auto Parts glowing retail storefront interior
+        pc.bm_quad(bm, (521.0, 0.98, 37.38), (545.0, 0.98, 37.38), (545.0, 3.04, 37.38), (521.0, 3.04, 37.38))
+        # Macomb Service glowing station office interior
+        pc.bm_quad(bm, (592.5, 1.08, 35.90), (612.0, 1.08, 35.90), (612.0, 3.12, 35.90), (592.5, 3.12, 35.90))
+        # Mill Rd Hardware glowing retail storefront interior (facing -z toward road)
+        pc.bm_quad(bm, (609.5, 0.95, 70.08), (576.0, 0.95, 70.08), (576.0, 3.02, 70.08), (609.5, 3.02, 70.08))
+        # Canopy recessed soffit light strips under Macomb Service canopy
+        for cz_ in (34.4, 37.5, 40.6):
+            for cx_ in (572.5, 577.5, 582.5):
+                pc.bm_quad(bm, (cx_ - 0.55, 4.68, cz_ - 0.35), (cx_ - 0.55, 4.68, cz_ + 0.35),
+                           (cx_ + 0.55, 4.68, cz_ + 0.35), (cx_ + 0.55, 4.68, cz_ - 0.35))
+        # Warm morning kitchen/living-room glow in a few house windows
+        for idx, (hx, hz, sgn, *_r) in enumerate(HOUSES):
+            if idx % 2 != 0:
+                continue
+            zf = hz + 4.48 if sgn < 0 else hz - 4.48
+            wx = hx - 4.1
+            if sgn < 0:
+                pc.bm_quad(bm, (wx - 0.64, 1.10, zf), (wx + 0.64, 1.10, zf), (wx + 0.64, 2.18, zf), (wx - 0.64, 2.18, zf))
+            else:
+                pc.bm_quad(bm, (wx + 0.64, 1.10, zf), (wx - 0.64, 1.10, zf), (wx - 0.64, 2.18, zf), (wx + 0.64, 2.18, zf))
+
+    pc.bm_obj("plant_road_warm_interiors", warm_interiors, [m["vestibule_glow"]], parent=root, smooth_angle=None)
+
+    def window_glass(bm):
+        for (hx, hz, sgn, *_r) in HOUSES:
+            zf = hz + 4.52 if sgn < 0 else hz - 4.52
+            for wx in (hx - 4.1, hx + 3.8):
+                pc.bm_quad(bm, (wx - 0.65, 1.10, zf), (wx + 0.65, 1.10, zf), (wx + 0.65, 2.18, zf), (wx - 0.65, 2.18, zf))
+            # West-facing side window glass
+            xw = hx - 6.04
+            for wz in (hz - 1.6, hz + 1.6):
+                pc.bm_quad(bm, (xw, 1.14, wz - 0.50), (xw, 1.14, wz + 0.50), (xw, 2.12, wz + 0.50), (xw, 2.12, wz - 0.50))
+        # Merrick office windows
+        for (x0, x1) in ((337.0, 341.0), (343.0, 347.0)):
+            pc.bm_quad(bm, (x0, 1.0, 40.02), (x1, 1.0, 40.02), (x1, 2.25, 40.02), (x0, 2.25, 40.02))
+        # Storefront glazing over warm interiors
+        pc.bm_quad(bm, (521.0, 0.98, 37.50), (545.0, 0.98, 37.50), (545.0, 3.04, 37.50), (521.0, 3.04, 37.50))
+        pc.bm_quad(bm, (592.5, 1.08, 36.02), (612.0, 1.08, 36.02), (612.0, 3.12, 36.02), (592.5, 3.12, 36.02))
+        pc.bm_quad(bm, (609.5, 0.95, 69.98), (576.0, 0.95, 69.98), (576.0, 3.02, 69.98), (609.5, 3.02, 69.98))
+
+    pn = pc.bm_obj("plant_road_window_glass", window_glass, [m["booth_glass"]], parent=root, smooth_angle=None)
     pn.data.materials[0].use_backface_culling = False
 
-    def lots(bm):
-        quad_xz(bm, 296.0, 356.0, 40.0, RZ0 - 1.4, -0.012)
-        quad_xz(bm, CROSS_X + CW + 1.4, 612.0, 20.0, RZ0 - 1.4, -0.012)
-        # Gravel driveways over the ditch to each house.
-        for (x, z, *_r) in HOUSES:
-            dx_ = x + 9.0 if _r[2] else x + 3.0
-            quad_xz(bm, dx_ - 1.6, dx_ + 1.6, RZ1 + 1.4, z - 3.5, 0.0)
+    # --- 8. Commercial asphalt parking lots & aprons ---
+    def side_lots(bm):
+        quad_xz(bm, 212.0, 286.0, 36.5, RZ0 - 1.4, -0.012)          # industrial annex yard
+        quad_xz(bm, 296.0, 356.0, 40.0, RZ0 - 0.4, -0.012)          # Merrick Tool & Die lot
+        quad_xz(bm, 506.0, 553.0, 37.2, 46.8, -0.010)               # Oakland Auto Parts customer lot
+        quad_xz(bm, 567.0, 620.0, 20.0, 46.8, -0.010)               # Macomb Service station forecourt
+        quad_xz(bm, 567.0, 618.0, 60.7, 70.2, -0.010)               # Mill Rd Hardware customer lot
 
-    lt = pc.bm_obj("plant_road_side_lots", lots, [m["asphalt"]], parent=root, smooth_angle=None)
-    pc.tint(lt, (0.62, 0.62, 0.6))
+    lt = pc.bm_obj("plant_road_side_lots", side_lots, [m["asphalt"]], parent=root, smooth_angle=None)
+    pc.tint(lt, (0.60, 0.60, 0.58))
 
-    # Mailboxes on grounded posts at the roadside.
-    def mail(bm):
-        for (x, z, *_r) in HOUSES:
-            dx_ = x + 9.0 if _r[2] else x + 3.0
-            mx = dx_ - 2.4
-            box(bm, mx - 0.05, mx + 0.05, -0.35, 1.0, RZ1 + 1.75, RZ1 + 1.85)
-            box(bm, mx - 0.25, mx + 0.25, 0.98, 1.0, RZ1 + 1.65, RZ1 + 1.95)
-            gw.bm_lathe(bm, (mx - 0.24, 1.1, RZ1 + 1.8), (1, 0, 0), [(0.0, 0.0), (0.1, 0.0), (0.1, 0.48), (0.0, 0.48)], segs=12)
-            box(bm, mx - 0.24, mx + 0.24, 1.0, 1.1, RZ1 + 1.7, RZ1 + 1.9)
-            box(bm, mx + 0.1, mx + 0.13, 1.1, 1.3, RZ1 + 1.71, RZ1 + 1.72)
+    # --- 9. Wooden residential fences & galvanized rural mailboxes on timber posts ---
+    def wood_fences(bm):
+        # Privacy & split-rail fences separating house yards and wrapping the SW corner yard
+        fence_runs = [
+            # North side lot dividers & backyard rails
+            ((364.0, 22.0), (364.0, 42.0), 1.65),
+            ((396.0, 24.0), (396.0, 40.0), 1.55),
+            ((428.0, 24.0), (428.0, 40.0), 1.55),
+            ((460.0, 24.0), (460.0, 40.0), 1.65),
+            ((496.0, 24.0), (496.0, 44.5), 1.75),
+            # South side lot dividers + SW corner cedar privacy fence
+            ((314.0, 65.0), (314.0, 84.0), 1.55),
+            ((347.0, 66.0), (347.0, 84.0), 1.60),
+            ((381.0, 66.0), (381.0, 84.0), 1.55),
+            ((415.0, 66.0), (415.0, 84.0), 1.60),
+            ((449.0, 66.0), (449.0, 84.0), 1.65),
+            ((486.0, 65.0), (486.0, 84.0), 1.65),
+            ((538.0, 63.0), (549.5, 63.0), 1.75),  # SW corner front cedar fence
+            ((549.5, 63.0), (549.5, 84.0), 1.75),  # SW corner side cedar fence along crossroad
+        ]
+        for (p0, p1, h) in fence_runs:
+            x0_, z0_ = p0
+            x1_, z1_ = p1
+            dx, dz = x1_ - x0_, z1_ - z0_
+            L = math.hypot(dx, dz)
+            if abs(dx) > abs(dz):
+                box(bm, min(x0_, x1_), max(x0_, x1_), 0.05, h, z0_ - 0.04, z0_ + 0.04)
+            else:
+                box(bm, x0_ - 0.04, x0_ + 0.04, 0.05, h, min(z0_, z1_), max(z0_, z1_))
+            steps = max(2, int(L / 2.6))
+            for i in range(steps + 1):
+                f = i / steps
+                px_, pz_ = x0_ + dx * f, z0_ + dz * f
+                box(bm, px_ - 0.06, px_ + 0.06, -0.1, h + 0.08, pz_ - 0.06, pz_ + 0.06)
 
-    ml = pc.bm_obj("plant_road_mailboxes", mail, [m["paint"]], parent=root, smooth_angle=30)
-    v = pc.world_verts(ml)
-    pc.tint(ml, np.where((v[:, 1] > 0.99)[:, None], np.array(pc.hexc("#202224"))[None, :], np.array(pc.hexc("#6e5a44"))[None, :]))
+    fn = pc.bm_obj("plant_road_fences", wood_fences, [m["paint"]], parent=root, smooth_angle=None)
+    pc.tint(fn, pc.hexc("#7b654c"), grime=lambda q: pc.ground_dirt(q, 0.55, 0.30))
 
-    def signs(bm):
-        box(bm, 318.0 - 3.0, 318.0 + 3.0, 4.6, 5.6, 40.01, 40.05)          # shop fascia sign
-        gw.bm_cyl(bm, (610.0, 0.0, 46.0), (610.0, 7.0, 46.0), 0.15, segs=10)
-        box(bm, 608.4, 611.6, 7.0, 9.2, 45.85, 46.15)                       # station pole sign
-        box(bm, 608.6, 611.4, 5.9, 6.9, 45.88, 46.12)                       # price panel
+    # Galvanized rural mailboxes on timber posts along both residential sides
+    def mailbox_posts(bm):
+        for (hx, hz, sgn, _wk, _wc, _rc, _tc, gside, _d) in HOUSES:
+            if hx > 500:
+                continue
+            dx = hx + gside * 8.4
+            mx = dx - gside * 2.5
+            mz = (RZ0 - 1.15) if sgn < 0 else (RZ1 + 1.15)
+            box(bm, mx - 0.055, mx + 0.055, -0.25, 1.04, mz - 0.055, mz + 0.055)
+            box(bm, mx - 0.24, mx + 0.24, 1.00, 1.05, mz - 0.14, mz + 0.14)
 
-    sg = pc.bm_obj("plant_road_business_signs", signs, [m["paint"]], parent=root, smooth_angle=None)
-    v = pc.world_verts(sg)
-    pc.tint(sg, np.where(((v[:, 1] > 5.85) & (v[:, 1] < 6.95) & (v[:, 0] > 608.5))[:, None], np.array(pc.hexc("#151515"))[None, :],
-                         np.array(pc.hexc("#e9e6dc"))[None, :]))
-    for (name, txt, size, org, u, col) in (("plant_road_shop_text", "MERRICK TOOL & DIE", 0.42, (318.0, 4.95, 40.06), (1, 0, 0), "#1f3d7a"),
-                                           ("plant_road_station_text", "SUNWAY", 0.7, (610.0, 7.85, 46.16), (1, 0, 0), "#b3261e"),
-                                           ("plant_road_price_label", "REGULAR", 0.18, (610.0, 6.55, 46.13), (1, 0, 0), "#e9e6dc"),
-                                           ("plant_road_price_text", "3.39 9/10", 0.28, (610.0, 6.08, 46.13), (1, 0, 0), "#d92a1c"),
-                                           ("plant_road_canopy_text", "SUNWAY", 0.36, (575.0, 4.98, 44.04), (1, 0, 0), "#f1efe8")):
-        t = pc.text_object(name, txt, size, m["paint"], org, u, (0, 1, 0), depth=0.002, parent=root,
-                           max_width=5.6 if "shop" in name else 2.6)
-        pc.tint(t, pc.hexc(col))
+    mp = pc.bm_obj("plant_road_mailbox_posts", mailbox_posts, [m["paint"]], parent=root, smooth_angle=None)
+    pc.tint(mp, pc.hexc("#5d4b38"))
+
+    def mailbox_cans(bm):
+        for (hx, hz, sgn, _wk, _wc, _rc, _tc, gside, _d) in HOUSES:
+            if hx > 500:
+                continue
+            dx = hx + gside * 8.4
+            mx = dx - gside * 2.5
+            mz = (RZ0 - 1.15) if sgn < 0 else (RZ1 + 1.15)
+            # Rounded-top galvanized mailbox facing the road
+            gw.bm_lathe(bm, (mx, 1.13, mz - 0.24), (0, 0, 1), [(0.0, 0.0), (0.10, 0.0), (0.10, 0.48), (0.0, 0.48)], segs=12)
+            box(bm, mx - 0.10, mx + 0.10, 1.04, 1.13, mz - 0.24, mz + 0.24)
+
+    pc.bm_obj("plant_road_mailboxes", mailbox_cans, [m["galv"]], parent=root, smooth_angle=35)
+
+    # --- 10. Crisp 1990s business signage cabinets, price pylon, canopy valances & fuel pump faces ---
+    def sign_structures(bm):
+        # Merrick Tool & Die fascia board (facing +z)
+        box(bm, 314.0, 323.0, 4.45, 5.75, 40.02, 40.12)
+        # Oakland Auto Parts main fascia cabinet (facing +z) & east corner sign (facing +x)
+        box(bm, 521.0, 545.0, 3.60, 5.15, 37.55, 37.76)
+        box(bm, 547.1, 547.3, 3.60, 4.95, 29.0, 35.8)
+        # Oakland service bay header plaque
+        box(bm, 512.0, 518.0, 3.55, 4.35, 37.55, 37.65)
+        # Macomb Service building fascia cabinet (facing -x toward Roger & facing +z)
+        box(bm, 590.85, 591.05, 3.55, 4.55, 25.0, 35.2)
+        box(bm, 593.0, 611.5, 3.50, 4.55, 36.02, 36.18)
+        # Macomb Service tall price pylon (x=583.0, z=45.4: frames 100% cleanly inside open windshield at stop bar!)
+        gw.bm_cyl(bm, (583.0, -0.2, 44.65), (583.0, 4.6, 44.65), 0.12, segs=10)
+        gw.bm_cyl(bm, (583.0, -0.2, 46.15), (583.0, 4.6, 46.15), 0.12, segs=10)
+        box(bm, 582.78, 583.22, 4.20, 7.85, 44.15, 46.65)
+        # Mill Rd Hardware fascia cabinet (facing -z toward road & facing -x toward stopped driver!)
+        box(bm, 577.0, 608.0, 3.65, 5.15, 69.74, 69.96)
+        box(bm, 573.76, 573.98, 3.65, 5.05, 71.5, 79.5)
+
+    sg_st = pc.bm_obj("plant_road_sign_cabinets", sign_structures, [m["paint"]], parent=root, smooth_angle=None)
+    pc.tint(sg_st, pc.hexc("#2b2e30"))
+
+    # Painted (non-emissive) sign faces from atlas
+    def painted_sign_faces(bm):
+        # Merrick Tool & Die (facing +z)
+        sign_quad(bm, (314.0, 4.45, 40.13), (323.0, 4.45, 40.13),
+                  (323.0, 5.75, 40.13), (314.0, 5.75, 40.13), uv_reg["merrick_fascia"])
+        # Oakland Auto Parts main fascia (facing +z) & east corner sign (facing +x)
+        sign_quad(bm, (521.0, 3.60, 37.77), (545.0, 3.60, 37.77),
+                  (545.0, 5.15, 37.77), (521.0, 5.15, 37.77), uv_reg["oakland_fascia"])
+        sign_quad(bm, (547.32, 3.60, 35.8), (547.32, 3.60, 29.0),
+                  (547.32, 4.95, 29.0), (547.32, 4.95, 35.8), uv_reg["oakland_fascia"])
+        # Oakland Service Bays plaque (facing +z)
+        sign_quad(bm, (512.0, 3.55, 37.66), (518.0, 3.55, 37.66),
+                  (518.0, 4.35, 37.66), (512.0, 4.35, 37.66), uv_reg["service_bay"])
+        # Macomb Service station fascia (facing -x & facing +z)
+        sign_quad(bm, (590.83, 3.55, 25.0), (590.83, 3.55, 35.2),
+                  (590.83, 4.55, 35.2), (590.83, 4.55, 25.0), uv_reg["macomb_fascia"])
+        sign_quad(bm, (593.0, 3.50, 36.19), (611.5, 3.50, 36.19),
+                  (611.5, 4.55, 36.19), (593.0, 4.55, 36.19), uv_reg["macomb_fascia"])
+        # Macomb Service canopy valance on BOTH west (-x) and south (+z) faces!
+        sign_quad(bm, (568.48, 4.74, 31.5), (568.48, 4.74, 43.5),
+                  (568.48, 5.40, 43.5), (568.48, 5.40, 31.5), uv_reg["canopy_valance"])
+        sign_quad(bm, (568.5, 4.74, 43.52), (586.5, 4.74, 43.52),
+                  (586.5, 5.40, 43.52), (568.5, 5.40, 43.52), uv_reg["canopy_valance"])
+        # Fuel pump front panels (facing -x & +z)
+        for cz_ in (35.2, 39.8):
+            for cx_ in (574.0, 581.0):
+                sign_quad(bm, (cx_ - 0.36, 0.35, cz_ + 0.29), (cx_ + 0.36, 0.35, cz_ + 0.29),
+                          (cx_ + 0.36, 1.78, cz_ + 0.29), (cx_ - 0.36, 1.78, cz_ + 0.29), uv_reg["pump_face"])
+        # Mill Rd Hardware fascia (facing -z toward road AND -x directly toward stopped driver!)
+        sign_quad(bm, (608.0, 3.65, 69.72), (577.0, 3.65, 69.72),
+                  (577.0, 5.15, 69.72), (608.0, 5.15, 69.72), uv_reg["hardware_fascia"])
+        sign_quad(bm, (573.74, 3.65, 71.5), (573.74, 3.65, 79.5),
+                  (573.74, 5.05, 79.5), (573.74, 5.05, 71.5), uv_reg["hardware_fascia"])
+
+    pc.bm_obj("plant_road_business_signs", painted_sign_faces, [m["signs"]], parent=root, smooth_angle=None)
+
+    # Gently backlit signs: Macomb Service gas price pylon (UNLEADED 1.19 / PLUS 1.29 / DIESEL 1.24) + OPEN window signs
+    def lit_sign_faces(bm):
+        # Price pylon facing -x (directly toward approaching/stopped driver, completely clear of A-pillar!) & +x back side
+        sign_quad(bm, (582.76, 4.24, 44.20), (582.76, 4.24, 46.60),
+                  (582.76, 7.80, 46.60), (582.76, 7.80, 44.20), uv_reg["pylon_sign"])
+        sign_quad(bm, (583.24, 4.24, 46.60), (583.24, 4.24, 44.20),
+                  (583.24, 7.80, 44.20), (583.24, 7.80, 46.60), uv_reg["pylon_sign"])
+        # Storefront OPEN neon signs in Oakland Auto Parts & Mill Rd Hardware windows
+        sign_quad(bm, (535.2, 2.05, 37.54), (536.6, 2.05, 37.54),
+                  (536.6, 2.65, 37.54), (535.2, 2.65, 37.54), uv_reg["open_neon"])
+        sign_quad(bm, (588.6, 2.05, 69.94), (587.2, 2.05, 69.94),
+                  (587.2, 2.65, 69.94), (588.6, 2.65, 69.94), uv_reg["open_neon"])
+
+    pc.bm_obj("plant_road_lit_signs", lit_sign_faces, [m["signs_lit"]], parent=root, smooth_angle=None)
 
 
+# ---------------------------------------------------------------------------
+# Parked 1990s Michigan vehicles (spawned from plant_cars.glb via plant_road.json)
+# ---------------------------------------------------------------------------
 ROAD_CARS = [
-    # name, class, paint, (x, z), yawDeg (0 faces -z)
-    ("shop_1", "pickup", "#6d1f1a", (305.0, 45.5), 2.0), ("shop_2", "pickup", "#d8d6cf", (312.0, 45.8), -3.0),
-    ("shop_3", "midsize90", "#3a4a5c", (326.0, 45.2), 1.0), ("shop_4", "workvan", "#e8e6df", (343.5, 46.0), 88.0),
-    ("station_pump", "suv_small", "#56606b", (575.0, 38.0), 90.0), ("station_store", "compact", "#8b8f93", (592.0, 39.0), 178.0),
-    ("house_drive", "minivan", "#7c2c2f", (429.0, 68.0), 0.0),
-    # Waiting at the light across the crossroad, westbound.
-    ("oncoming", "suv_boxy", "#2f3d34", (CROSS_X + CW + 5.2, RC - 1.95), 90.0),
+    # Merrick Tool & Die lot (north side)
+    ("shop_1", "pickup", "#6d1f1a", (305.0, 45.2), 2.0),
+    ("shop_2", "pickup", "#d8d6cf", (312.0, 45.5), -3.0),
+    ("shop_3", "midsize90", "#3a4a5c", (326.0, 45.0), 1.0),
+    ("shop_4", "workvan", "#e8e6df", (343.5, 45.5), 88.0),
+    # Residential house driveways (north & south sides)
+    ("house_n1", "midsize90", "#44515e", (371.6, 42.2), 180.0),
+    ("house_n2", "pickup", "#7c2d25", (420.4, 41.8), 178.0),
+    ("house_n3", "compact", "#c6c1b4", (452.4, 42.2), 182.0),
+    ("house_n4", "suv_small", "#2e463a", (467.6, 42.0), 179.0),
+    ("house_s1", "pickup", "#364654", (321.6, 67.5), 2.0),
+    ("house_s2", "fullsize", "#6b5d4e", (372.4, 67.8), -2.0),
+    ("house_s3", "compact", "#8a2e2a", (389.6, 67.4), 1.0),
+    ("house_drive", "minivan", "#7c2c2f", (440.4, 67.6), 0.0),
+    ("house_s5", "midsize90", "#c8c5bc", (474.4, 67.8), -1.0),
+    ("house_sw", "compact", "#48594e", (532.4, 68.5), 3.0),
+    # Oakland Auto Parts customer parking (NW corner)
+    ("oakland_1", "fullsize", "#2b3d54", (524.0, 41.6), 181.0),
+    ("oakland_2", "pickup", "#8d2b22", (534.0, 41.6), 178.0),
+    ("oakland_3", "compact", "#d2cfc5", (542.0, 41.8), 183.0),
+    # Macomb Service gas station (NE corner)
+    ("station_pump", "suv_small", "#56606b", (577.5, 37.5), 90.0),
+    ("station_store", "compact", "#8b8f93", (594.5, 40.5), 178.0),
+    # Mill Rd Hardware customer parking (SE corner)
+    ("hardware_1", "midsize90", "#3a4c3e", (582.0, 65.2), 2.0),
+    ("hardware_2", "pickup", "#b5a992", (594.0, 65.2), -2.0),
+    # Waiting at the red light across the crossroad, westbound (clear of moving oncoming lane!)
+    ("oncoming", "suv_boxy", "#2f3d34", (CROSS_X + CW + 5.2, LANE_W), 90.0),
 ]
 
 
+# ---------------------------------------------------------------------------
+# Matte autumn Michigan trees & brush (zero specular sheen, zero building clips)
+# ---------------------------------------------------------------------------
 def build_trees(m, root):
-    """Tree lines on both sides, cut for the buildings and the crossroad: crossed cards from the lot's atlas."""
-    # Full matte foliage with zero dielectric specular so edge-on tree cards never flash gray under grazing sky light.
-    mat = gw.pbr_material("pl_trees_cutout", color=gw.np_image("pl_trees_color", pl.tree_atlas_image()), roughness=1.0, alpha=True,
-                          vertex_color=True, double_sided=True, ior=1.0)
+    """Matte October Michigan tree lines and neighborhood yard trees; kept cleanly clear of buildings, drives & signs."""
+    mat = pl.set_matte_foliage(
+        gw.pbr_material("pl_trees_cutout", color=gw.np_image("pl_trees_color", pl.tree_atlas_image()),
+                        roughness=0.97, metallic=0.0, alpha=True, vertex_color=True, double_sided=True, ior=1.0),
+        roughness=0.97, specular_ior_level=0.0,
+    )
     for node in mat.node_tree.nodes:
         if node.type == "BSDF_PRINCIPLED":
             if "Specular IOR Level" in node.inputs:
                 node.inputs["Specular IOR Level"].default_value = 0.0
             if "Specular Tint" in node.inputs:
                 node.inputs["Specular Tint"].default_value = (0.0, 0.0, 0.0, 1.0)
-    weights = np.array([3, 3, 3, 3, 2, 1.2, 1.4, 0.0])
+
+    weights = np.array([3.2, 3.2, 3.0, 3.0, 2.0, 1.2, 1.4, 0.0])
     weights = weights / weights.sum()
-    holes = [(294.0, 358.0, 18.0, 42.0), (410.0, 462.0, 66.0, 84.0), (CROSS_X - 12.0, 616.0, 14.0, 48.0), (CROSS_X - 8.0, CROSS_X + 8.0, -160.0, 260.0)]
+
+    # Strict exclusion boxes for buildings, lots, sidewalks, driveways, intersection, and signs
+    holes = [
+        (210.0, 290.0, 20.0, 50.0),              # industrial annex
+        (238.0, 256.0, 62.0, 77.0),              # county pump house
+        (294.0, 358.0, 18.0, 50.0),              # Merrick Tool & Die
+        (364.0, 496.0, 24.0, 49.0),              # north house row & front lawns
+        (314.0, 488.0, 58.0, 84.0),              # south house row & front lawns
+        (502.0, 555.0, 18.0, 50.0),              # Oakland Auto Parts (NW)
+        (504.0, 555.0, 58.0, 88.0),              # SW corner bungalow & yard
+        (564.0, 624.0, 16.0, 50.0),              # Macomb Service (NE)
+        (564.0, 624.0, 58.0, 86.0),              # Mill Rd Hardware (SE)
+        (626.0, 654.0, 24.0, 49.0),              # far east north house
+        (626.0, 654.0, 58.0, 84.0),              # far east south house
+        (CROSS_X - 10.0, CROSS_X + 10.0, -160.0, 260.0),  # crossroad corridor
+    ]
     V, T, UV, Cc = [], [], [], []
     trunks = []
 
@@ -422,37 +1420,66 @@ def build_trees(m, root):
         for a in (yaw, yaw + math.pi / 3, yaw + 2 * math.pi / 3):
             dx, dz = math.cos(a) * w / 2, math.sin(a) * w / 2
             b = len(V)
-            for (px, py, pz, uu, vv) in ((x - dx, -0.2, z - dz, 0, 0), (x + dx, -0.2, z + dz, 1, 0), (x + dx, h, z + dz, 1, 1), (x - dx, h, z - dz, 0, 1)):
+            for (px, py, pz, uu, vv) in ((x - dx, -0.2, z - dz, 0, 0), (x + dx, -0.2, z + dz, 1, 0),
+                                         (x + dx, h, z + dz, 1, 1), (x - dx, h, z - dz, 0, 1)):
                 V.append((px, py, pz))
                 UV.append((u0 + uu * 0.25, v0 + vv * 0.5))
                 Cc.append((tint, tint, tint))
             T.extend([(b, b + 1, b + 2), (b, b + 2, b + 3)])
 
-    # From the lot's east fence (x 50) on: the lot's own tree line already stands behind the road's south side there.
-    for (za, zb, xs) in ((RZ1 + 8.0, RZ1 + 28.0, X0), (RZ0 - 34.0, RZ0 - 8.0, 56.0)):
+    # Background woodland & treeline behind houses and commercial lots on both sides
+    for (za, zb, xs) in ((RZ1 + 9.0, RZ1 + 36.0, X0), (RZ0 - 42.0, RZ0 - 9.0, 56.0)):
         x = xs + RNG.uniform(0, 3)
         while x < X1 + 30.0:
             z = RNG.uniform(za, zb)
             if not any(h[0] < x < h[1] and h[2] < z < h[3] for h in holes):
                 k = int(RNG.choice(len(pl.TREE_KINDS), p=weights))
-                h = RNG.uniform(9.0, 17.0)
-                card(x, z, h, h * (0.55 if pl.TREE_KINDS[k] == "spruce" else RNG.uniform(0.85, 1.05)), k, RNG.uniform(0.78, 1.05))
-                trunks.append((x, z, h * RNG.uniform(0.28, 0.38), RNG.uniform(0.13, 0.24)))
-            x += RNG.uniform(2.5, 5.0)
-    # Brush in front of the tree lines, kept clear of the shop's and the houses' frontage.
-    holes += [(294.0, 358.0, 38.0, 50.0), (408.0, 466.0, 56.0, 70.0)]
+                h = RNG.uniform(10.0, 18.0)
+                card(x, z, h, h * (0.55 if pl.TREE_KINDS[k] == "spruce" else RNG.uniform(0.85, 1.05)),
+                     k, RNG.uniform(0.76, 1.02))
+                trunks.append((x, z, h * RNG.uniform(0.28, 0.38), RNG.uniform(0.14, 0.24)))
+            x += RNG.uniform(2.8, 5.2)
+
+    # Intentional mature autumn yard trees nestled cleanly between houses & behind corner shops!
+    yard_trees = [
+        # Between north houses & back yards
+        (363.0, 42.0, 11.5, 1), (396.0, 41.5, 12.2, 2), (428.0, 42.0, 11.0, 0),
+        (460.0, 41.5, 12.6, 3), (496.5, 42.2, 11.8, 1),
+        # North backyards behind roofs (frame roofline against sky)
+        (380.0, 21.0, 15.0, 2), (414.0, 20.5, 14.5, 0), (448.0, 21.5, 15.5, 1),
+        (480.0, 21.0, 14.8, 3), (525.0, 18.0, 15.0, 2), (602.0, 15.5, 15.2, 1),
+        # Between south houses & front/side yards (kept clear of driveways and curb sightlines)
+        (312.0, 66.5, 11.8, 0), (347.5, 67.5, 12.4, 2), (381.0, 67.0, 11.2, 1),
+        (415.0, 67.5, 12.8, 3), (450.0, 67.0, 11.6, 0), (491.0, 67.5, 12.5, 2),
+        (544.5, 67.0, 10.6, 1),  # SW corner maple inside cedar fence
+        # South backyards behind roofs & behind Mill Rd Hardware + far east horizon trees
+        (332.0, 88.0, 15.2, 1), (366.0, 89.0, 14.6, 3), (402.0, 88.5, 15.6, 2),
+        (438.0, 88.0, 14.8, 0), (474.0, 89.0, 15.4, 1), (524.0, 91.0, 15.0, 2),
+        (586.0, 89.0, 15.5, 3), (618.0, 74.0, 13.5, 1),
+        (624.0, 41.0, 13.5, 2), (656.0, 42.0, 14.5, 1), (654.0, 68.0, 14.2, 0),
+        (666.0, 46.0, 16.0, 3), (668.0, 62.0, 15.8, 2),
+        # Trees along north crossroad behind gas station (fills far-left horizon cleanly)
+        (568.0, 14.0, 15.0, 1), (588.0, 12.0, 15.8, 2), (546.0, 14.0, 14.8, 0),
+    ]
+    for (tx, tz, th, kind) in yard_trees:
+        card(tx, tz, th, th * RNG.uniform(0.84, 0.98), kind, RNG.uniform(0.80, 1.00))
+        trunks.append((tx, tz, th * 0.34, RNG.uniform(0.16, 0.24)))
+
+    # Low autumn brush ONLY in the rural industrial stretches (x < 306 and x > 654), never inside suburban yards/sidewalks!
     kb = pl.TREE_KINDS.index("brush")
-    for z0 in (RZ1 + 6.0, RZ0 - 6.0):
-        x = 52.0
+    for z0 in (RZ1 + 6.2, RZ0 - 6.2):
+        x = 56.0
         while x < X1 + 30.0:
-            z = z0 + RNG.uniform(-1.0, 1.0)
-            if not any(h[0] < x < h[1] and h[2] < z < h[3] for h in holes):
-                hh = RNG.uniform(2.4, 4.4)
-                card(x, z, hh, hh * RNG.uniform(1.4, 2.0), kb, RNG.uniform(0.7, 0.95))
-            x += RNG.uniform(2.0, 4.0)
+            z = z0 + RNG.uniform(-0.8, 0.8)
+            if (x < 306.0 or x > 654.0) and not any(h[0] < x < h[1] and h[2] < z < h[3] for h in holes):
+                hh = RNG.uniform(2.3, 4.1)
+                card(x, z, hh, hh * RNG.uniform(1.4, 1.9), kb, RNG.uniform(0.70, 0.92))
+            x += RNG.uniform(2.2, 4.2)
+
     Va = np.array(V, dtype=np.float32)
-    me = gw.mesh_from_arrays("plant_road_trees", np.stack([Va[:, 0], -Va[:, 2], Va[:, 1]], 1), np.array(T, dtype=np.int32),
-                             uvs=np.array(UV, dtype=np.float32), colors=np.array(Cc, dtype=np.float32), smooth=False)
+    me = gw.mesh_from_arrays("plant_road_trees", np.stack([Va[:, 0], -Va[:, 2], Va[:, 1]], 1),
+                             np.array(T, dtype=np.int32), uvs=np.array(UV, dtype=np.float32),
+                             colors=np.array(Cc, dtype=np.float32), smooth=False)
     me.materials.append(mat)
     gw.link(bpy.data.objects.new("plant_road_trees", me), root)
 
@@ -474,26 +1501,37 @@ def build_path(root):
     return xs
 
 
-REQUIRED_NODES = ["plant_road_signal", "plant_road_signal_red", "plant_road_signal_yellow", "plant_road_signal_green", "plant_road_stop_line",
-                  "plant_road_path", "plant_road_path_0"]
+REQUIRED_NODES = [
+    "plant_road_signal", "plant_road_signal_red", "plant_road_signal_yellow", "plant_road_signal_green",
+    "plant_road_stop_line", "plant_road_path", "plant_road_path_0",
+]
 
 
 def main():
     gw.reset_scene()
     m = pl.build_materials()
     for k, col in (("red", (1.0, 0.1, 0.06)), ("yellow", (1.0, 0.62, 0.05)), ("green", (0.15, 1.0, 0.55))):
-        m["signal_" + k] = gw.pbr_material("pr_signal_" + k, base=tuple(c * 0.35 for c in col), roughness=0.25, emission=col, emission_strength=12.0)
+        m["signal_" + k] = gw.pbr_material("pr_signal_" + k, base=tuple(c * 0.35 for c in col),
+                                           roughness=0.25, emission=col, emission_strength=12.0)
+
+    sign_arr, uv_reg = build_sign_atlas(1024)
+    sign_img = gw.np_image("pr_signs_atlas", sign_arr, "sRGB")
+    m["signs"] = gw.pbr_material("pr_signs", color=sign_img, roughness=0.45, metallic=0.04)
+    m["signs_lit"] = pl.glow_material("pr_signs_lit", sign_img, (1.0, 0.96, 0.90), 0.62)
+    m["shingle"] = build_shingle_material(512)
+
     root = gw.empty("plant_road")
     build_ground(m, root)
-    build_signal(m, root)
-    build_roadside(m, root)
-    build_buildings(m, root)
+    build_signal(m, uv_reg, root)
+    build_roadside(m, uv_reg, root)
+    build_buildings(m, uv_reg, root)
     build_trees(m, root)
     xs = build_path(root)
+
     missing = [n for n in REQUIRED_NODES if n not in bpy.data.objects]
     assert not missing, f"missing nodes: {missing}"
     tris = sum(len(p.vertices) - 2 for o in bpy.data.objects if o.type == "MESH" for p in o.data.polygons)
-    print(f"[road] total triangles {tris}, path points {len(xs)}")
+    print(f"[road] total triangles {tris}, path points {len(xs)}, parked cars {len(ROAD_CARS)}")
     if os.environ.get("EPIPHANY_NO_EXPORT") != "1":
         data = {
             "glb": "assets/plant_road.glb",

@@ -90,7 +90,7 @@
    "pos": [
     305.0,
     0.0,
-    45.5
+    45.2
    ],
    "yawDeg": 2.0,
    "sets": [
@@ -104,7 +104,7 @@
    "pos": [
     312.0,
     0.0,
-    45.8
+    45.5
    ],
    "yawDeg": -3.0,
    "sets": [
@@ -118,7 +118,7 @@
    "pos": [
     326.0,
     0.0,
-    45.2
+    45.0
    ],
    "yawDeg": 1.0,
    "sets": [
@@ -132,9 +132,191 @@
    "pos": [
     343.5,
     0.0,
-    46.0
+    45.5
    ],
    "yawDeg": 88.0,
+   "sets": [
+    "morning"
+   ]
+  },
+  {
+   "name": "plant_road_car_house_n1",
+   "class": "midsize90",
+   "paint": "#44515e",
+   "pos": [
+    371.6,
+    0.0,
+    42.2
+   ],
+   "yawDeg": 180.0,
+   "sets": [
+    "morning"
+   ]
+  },
+  {
+   "name": "plant_road_car_house_n2",
+   "class": "pickup",
+   "paint": "#7c2d25",
+   "pos": [
+    420.4,
+    0.0,
+    41.8
+   ],
+   "yawDeg": 178.0,
+   "sets": [
+    "morning"
+   ]
+  },
+  {
+   "name": "plant_road_car_house_n3",
+   "class": "compact",
+   "paint": "#c6c1b4",
+   "pos": [
+    452.4,
+    0.0,
+    42.2
+   ],
+   "yawDeg": 182.0,
+   "sets": [
+    "morning"
+   ]
+  },
+  {
+   "name": "plant_road_car_house_n4",
+   "class": "suv_small",
+   "paint": "#2e463a",
+   "pos": [
+    467.6,
+    0.0,
+    42.0
+   ],
+   "yawDeg": 179.0,
+   "sets": [
+    "morning"
+   ]
+  },
+  {
+   "name": "plant_road_car_house_s1",
+   "class": "pickup",
+   "paint": "#364654",
+   "pos": [
+    321.6,
+    0.0,
+    67.5
+   ],
+   "yawDeg": 2.0,
+   "sets": [
+    "morning"
+   ]
+  },
+  {
+   "name": "plant_road_car_house_s2",
+   "class": "fullsize",
+   "paint": "#6b5d4e",
+   "pos": [
+    372.4,
+    0.0,
+    67.8
+   ],
+   "yawDeg": -2.0,
+   "sets": [
+    "morning"
+   ]
+  },
+  {
+   "name": "plant_road_car_house_s3",
+   "class": "compact",
+   "paint": "#8a2e2a",
+   "pos": [
+    389.6,
+    0.0,
+    67.4
+   ],
+   "yawDeg": 1.0,
+   "sets": [
+    "morning"
+   ]
+  },
+  {
+   "name": "plant_road_car_house_drive",
+   "class": "minivan",
+   "paint": "#7c2c2f",
+   "pos": [
+    440.4,
+    0.0,
+    67.6
+   ],
+   "yawDeg": 0.0,
+   "sets": [
+    "morning"
+   ]
+  },
+  {
+   "name": "plant_road_car_house_s5",
+   "class": "midsize90",
+   "paint": "#c8c5bc",
+   "pos": [
+    474.4,
+    0.0,
+    67.8
+   ],
+   "yawDeg": -1.0,
+   "sets": [
+    "morning"
+   ]
+  },
+  {
+   "name": "plant_road_car_house_sw",
+   "class": "compact",
+   "paint": "#48594e",
+   "pos": [
+    532.4,
+    0.0,
+    68.5
+   ],
+   "yawDeg": 3.0,
+   "sets": [
+    "morning"
+   ]
+  },
+  {
+   "name": "plant_road_car_oakland_1",
+   "class": "fullsize",
+   "paint": "#2b3d54",
+   "pos": [
+    524.0,
+    0.0,
+    41.6
+   ],
+   "yawDeg": 181.0,
+   "sets": [
+    "morning"
+   ]
+  },
+  {
+   "name": "plant_road_car_oakland_2",
+   "class": "pickup",
+   "paint": "#8d2b22",
+   "pos": [
+    534.0,
+    0.0,
+    41.6
+   ],
+   "yawDeg": 178.0,
+   "sets": [
+    "morning"
+   ]
+  },
+  {
+   "name": "plant_road_car_oakland_3",
+   "class": "compact",
+   "paint": "#d2cfc5",
+   "pos": [
+    542.0,
+    0.0,
+    41.8
+   ],
+   "yawDeg": 183.0,
    "sets": [
     "morning"
    ]
@@ -144,9 +326,9 @@
    "class": "suv_small",
    "paint": "#56606b",
    "pos": [
-    575.0,
+    577.5,
     0.0,
-    38.0
+    37.5
    ],
    "yawDeg": 90.0,
    "sets": [
@@ -158,9 +340,9 @@
    "class": "compact",
    "paint": "#8b8f93",
    "pos": [
-    592.0,
+    594.5,
     0.0,
-    39.0
+    40.5
    ],
    "yawDeg": 178.0,
    "sets": [
@@ -168,15 +350,29 @@
    ]
   },
   {
-   "name": "plant_road_car_house_drive",
-   "class": "minivan",
-   "paint": "#7c2c2f",
+   "name": "plant_road_car_hardware_1",
+   "class": "midsize90",
+   "paint": "#3a4c3e",
    "pos": [
-    429.0,
+    582.0,
     0.0,
-    68.0
+    65.2
    ],
-   "yawDeg": 0.0,
+   "yawDeg": 2.0,
+   "sets": [
+    "morning"
+   ]
+  },
+  {
+   "name": "plant_road_car_hardware_2",
+   "class": "pickup",
+   "paint": "#b5a992",
+   "pos": [
+    594.0,
+    0.0,
+    65.2
+   ],
+   "yawDeg": -2.0,
    "sets": [
     "morning"
    ]
@@ -188,7 +384,7 @@
    "pos": [
     568.95,
     0.0,
-    51.699999999999996
+    51.7
    ],
    "yawDeg": 90.0,
    "sets": [
