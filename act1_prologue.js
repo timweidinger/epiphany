@@ -543,18 +543,19 @@
         out.wristR = [0.02 * g1, -0.02 + 0.03 * c1, 0.02];
       } else if (who === "linda") {
         // Composed seated HR posture (investor_exec_f): steady direct eye contact onto Roger when speaking,
-        // hands softly curved on desk blotter clear of her mug; right arm reaches LOW forward to slide envelope.
+        // left hand elevated gently OVER her right wrist/dorsum with zero finger-through-knuckle clipping;
+        // right hand rests poised low on the blotter and reaches low forward to slide the severance envelope.
         const g1 = 0.5 + 0.5 * Math.sin(t * 2.4 + sd);
         const g2 = Math.sin(t * 1.7 + 1.2);
         out.spineX = 0.018 * tb + 0.12 * pushK;
         out.spineY = g2 * 0.020 * tb - 0.06 * pushK;
         out.headPitch = (-0.04 + 0.024 * c1) * tb + 0.14 * pushK;
-        out.armR = [-0.02 - 0.03 * tb - 0.15 * pushK, 0.02 - 0.03 * tb - 0.14 * pushK, -0.02 - 0.02 * tb - 0.02 * pushK];
-        out.elbR = [0.0 - 0.04 * tb * g1 + 0.28 * pushK, 0.04 - 0.07 * tb - 0.22 * pushK, 0.015 * tb * g2];
-        out.wristR = [-0.11 - 0.02 * tb * g1 - 0.06 * pushK, 0.05 - 0.03 * tb, -0.05];
-        out.armL = [-0.02 - 0.01 * tb, -0.08, 0.05];
-        out.elbL = [0.02 - 0.02 * tb * (1 - g1 * 0.3), -0.14 + 0.02 * tb, 0.02 - 0.01 * tb * g2];
-        out.wristL = [-0.11, -0.10, 0.05];
+        out.armR = [0.02 - 0.03 * tb - 0.20 * pushK, 0.02 - 0.03 * tb - 0.14 * pushK, -0.02 - 0.02 * tb - 0.02 * pushK];
+        out.elbR = [0.02 - 0.04 * tb * g1 + 0.28 * pushK, 0.05 - 0.07 * tb - 0.22 * pushK, 0.015 * tb * g2];
+        out.wristR = [-0.12 - 0.02 * tb * g1 - 0.06 * pushK, 0.05 - 0.03 * tb, -0.05];
+        out.armL = [-0.09 - 0.01 * tb, -0.06, 0.05];
+        out.elbL = [-0.07 - 0.02 * tb * (1 - g1 * 0.3), -0.10 + 0.02 * tb, 0.02 - 0.01 * tb * g2];
+        out.wristL = [-0.10, -0.08, 0.04];
       }
       return out;
     }
@@ -1881,16 +1882,27 @@
         upperleg01_r: [0.01, 0, -0.008], lowerleg01_r: [0.02, 0, 0],
         fingerCurl: 0.0
       },
-      // Arms folded snugly across lower chest/torso: elbows tucked close to ribs, forearms crossed cleanly in front
-      // of hi-vis vests toward opposite upper arms/elbows with palms flat inward (-Z) resting softly on sleeves.
+      // Arms folded snugly across lower chest/torso: elbows tucked close to ribs, right forearm stacked cleanly
+      // above/ahead of the left forearm so the right fist rests over the left sleeve with zero forearm overlap.
       crossed: {
         hips: [0, 0, -0.012], spine03: [0.03, -0.018, 0.012],
         clavicle_l: [0, 0.05, -0.018], clavicle_r: [0, -0.05, 0.018],
-        upperarm01_l: [-0.48, -0.05, -0.08], lowerarm01_l: [-1.14, -1.24, -0.12], wrist_l: [0.0, 0.48, -0.32],
-        upperarm01_r: [-0.56, 0.05, 0.08], lowerarm01_r: [-1.24, 1.24, 0.12], wrist_r: [0.0, -0.48, 0.32],
+        upperarm01_l: [-0.40, -0.04, -0.07], lowerarm01_l: [-1.06, -1.18, -0.10], wrist_l: [0.02, 0.42, -0.26],
+        upperarm01_r: [-0.62, 0.04, 0.07], lowerarm01_r: [-1.28, 1.16, 0.10], wrist_r: [-0.04, -0.44, 0.24],
         upperleg01_l: [0.01, 0, 0.012], lowerleg01_l: [0.02, 0, 0],
         upperleg01_r: [-0.03, 0, -0.012], lowerleg01_r: [0.05, 0, 0],
         fingerCurl: 0.24,
+        thumbTuck: 0.55
+      },
+      // Compact waiting stance with both hands resting casually on upper hips/belt line (breaks up rear-crowd clones).
+      hands_on_hips: {
+        hips: [0, -0.025, 0.018], spine03: [0.015, 0.022, -0.016],
+        clavicle_l: [0, 0.02, -0.015], clavicle_r: [0, -0.02, 0.015],
+        upperarm01_l: [0.06, 0.06, 0.24], lowerarm01_l: [-0.62, -0.64, -0.26], wrist_l: [0.04, -0.18, -0.04],
+        upperarm01_r: [0.06, -0.06, -0.24], lowerarm01_r: [-0.62, 0.64, 0.26], wrist_r: [0.04, 0.18, 0.04],
+        upperleg01_l: [-0.03, 0.02, 0.016], lowerleg01_l: [0.05, 0, 0],
+        upperleg01_r: [0.01, -0.02, -0.016], lowerleg01_r: [0.02, 0, 0],
+        fingerCurl: 0.20,
         thumbTuck: 0.55
       },
       // Relaxed asymmetrical mechanic stance: right forearm eased casually toward hip/overall pocket with palm
@@ -1973,11 +1985,33 @@
       const sgn = sd === "l" ? -1 : 1;
       for (let f = 2; f <= 5; f++) {
         const w = 0.8 + (f - 2) * 0.12;
-        const b1 = b["finger" + f + "_1_" + sd], b2 = b["finger" + f + "_2_" + sd];
-        if (b1) b1.rotation.z = sgn * amt * w;
-        if (b2) b2.rotation.z = sgn * amt * w * 0.85;
+        const b1 = b["finger" + f + "_1_" + sd], b2 = b["finger" + f + "_2_" + sd], b3 = b["finger" + f + "_3_" + sd];
+        if (b1) b1.rotation.set(0, 0, sgn * amt * w);
+        if (b2) b2.rotation.set(0, 0, sgn * amt * w * 0.85);
+        if (b3) b3.rotation.set(0, 0, sgn * amt * w * 0.45);
       }
       if (thumbAmt !== undefined) tuckSideThumb(b, sd, thumbAmt);
+    }
+    // Full 3-phalanx palmar grip curl for held tools/brackets/clipboards so distal phalanges wrap naturally around
+    // steel flanges or clipboard side rails instead of poking straight out.
+    function curlGripFingers(b, sd, amt, thumbAmt, opts) {
+      const sgn = sd === "l" ? -1 : 1;
+      const idxScale = (opts && isFinite(opts.indexScale)) ? opts.indexScale : 1.0;
+      const idxAdduct = (opts && isFinite(opts.indexAdduct)) ? opts.indexAdduct : 0.0;
+      for (let f = 2; f <= 5; f++) {
+        const baseW = 0.88 + (f - 2) * 0.08;
+        const w = f === 2 ? baseW * idxScale : baseW;
+        const b1 = b["finger" + f + "_1_" + sd], b2 = b["finger" + f + "_2_" + sd], b3 = b["finger" + f + "_3_" + sd];
+        if (b1) b1.rotation.set(f === 2 ? idxAdduct : 0, 0, sgn * amt * w);
+        if (b2) b2.rotation.set(0, 0, sgn * amt * w * 0.92);
+        if (b3) b3.rotation.set(0, 0, sgn * amt * w * 0.72);
+      }
+      if (thumbAmt !== undefined) tuckSideThumb(b, sd, thumbAmt);
+    }
+    // Dedicated clipboard rail grip: curls left index finger cleanly around the clipboard rail alongside middle/ring/pinky
+    // while pressing the thumb pad visibly onto the front rail (eliminates rigid horizontal pointing index finger).
+    function curlClipboardFingers(b, sd) {
+      curlGripFingers(b, sd || "l", 0.72, 0.26, { indexScale: 1.24, indexAdduct: -0.16 });
     }
     function curlFingers(b, amt, thumbAmt) {
       curlSideFingers(b, "l", amt, thumbAmt);
@@ -1986,16 +2020,17 @@
     function curlLindaDeskFingers(b) {
       ["l", "r"].forEach(function (sd) {
         const sgn = sd === "l" ? 1 : -1;
+        const topHand = sd === "l";
         for (let f = 2; f <= 5; f++) {
-          const w = 0.88 + (f - 2) * 0.10;
+          const w = 0.88 + (f - 2) * 0.09;
           const b1 = b["finger" + f + "_1_" + sd], b2 = b["finger" + f + "_2_" + sd], b3 = b["finger" + f + "_3_" + sd];
-          if (b1) b1.rotation.set(0.32 * w, 0, sgn * 0.18 * w);
-          if (b2) b2.rotation.set(0.42 * w, 0, sgn * 0.22 * w);
-          if (b3) b3.rotation.set(0.24 * w, 0, sgn * 0.14 * w);
+          if (b1) b1.rotation.set((topHand ? 0.22 : 0.14) * w, 0, sgn * (topHand ? 0.14 : 0.10) * w);
+          if (b2) b2.rotation.set((topHand ? 0.28 : 0.18) * w, 0, sgn * (topHand ? 0.16 : 0.12) * w);
+          if (b3) b3.rotation.set((topHand ? 0.16 : 0.10) * w, 0, sgn * (topHand ? 0.10 : 0.08) * w);
         }
         const t1 = b["finger1_1_" + sd], t2 = b["finger1_2_" + sd];
-        if (t1) t1.rotation.set(0.16, 0, sgn * 0.12);
-        if (t2) t2.rotation.set(0.14, 0, sgn * 0.10);
+        if (t1) t1.rotation.set(topHand ? 0.14 : 0.10, 0, sgn * 0.10);
+        if (t2) t2.rotation.set(topHand ? 0.12 : 0.08, 0, sgn * 0.08);
       });
     }
     // Upright standing posture compensation: keeps worker_carpenter (Hector) spine strictly neutral (0.00-0.03 rad)
@@ -2041,58 +2076,78 @@
       if (b.hips && g.userData.hipsRestPos) b.hips.position.copy(g.userData.hipsRestPos);
       curlFingers(b, preset.fingerCurl !== undefined ? preset.fingerCurl : 0.0, preset.thumbTuck || 0.0);
       if (g.userData.clipboard) {
-        // Secure side-rail clipboard grip: left fingers curl behind masonite backing while thumb wraps over front rail.
-        curlSideFingers(b, "l", 0.44, 0.36);
+        // Secure side-rail clipboard grip: left index through pinky curl cleanly around masonite rail/backing.
+        curlClipboardFingers(b, "l");
       }
       g.userData.idleBase = preset;
       g.userData.postureFix = pfix;
     }
-    // Printed 1995 Halvorsen Stamping shift roster sheet for supervisor & material-handler clipboards.
-    const clipboardPaperTex = K.canvasTex(256, 340, function (g, w, h) {
-      g.fillStyle = "#f2eee2"; g.fillRect(0, 0, w, h);
-      g.fillStyle = "#23303d"; g.fillRect(16, 18, w - 32, 24);
-      g.fillStyle = "#f2eee2"; g.font = "bold 12px sans-serif"; g.textAlign = "center";
-      g.fillText("HALVORSEN STAMPING - SHIFT 1", w / 2, 34);
-      g.fillStyle = "#2a3036"; g.font = "bold 10px monospace"; g.textAlign = "left";
-      g.fillText("LINE 4 ROSTER   10/17/95", 18, 58);
-      g.strokeStyle = "#8a94a0"; g.lineWidth = 1.5;
-      g.beginPath(); g.moveTo(16, 66); g.lineTo(w - 16, 66); g.stroke();
-      const rows = ["H. RUIZ", "M. NOWAK", "S. DOMBROWSKI", "D. PRICE", "R. HALVORSEN", "K. MEYER", "B. KOWALSKI", "T. NGUYEN"];
-      g.font = "11px monospace";
-      for (let i = 0; i < rows.length; i++) {
-        const y = 88 + i * 28;
-        g.strokeStyle = "#c8c4b8"; g.lineWidth = 1;
-        g.beginPath(); g.moveTo(16, y + 8); g.lineTo(w - 16, y + 8); g.stroke();
-        g.fillStyle = "#22262b"; g.fillText(rows[i], 20, y);
-        g.strokeStyle = "#48525c"; g.strokeRect(w - 42, y - 10, 12, 12);
-        if (i < 5) {
-          g.strokeStyle = i === 4 ? "#9e2a24" : "#22466e"; g.lineWidth = 2;
-          g.beginPath(); g.moveTo(w - 40, y - 4); g.lineTo(w - 36, y); g.lineTo(w - 31, y - 9); g.stroke();
+    // Parameterized 1995 Halvorsen Stamping clipboard paper generator (Shift 1 Roster for Dale, Rack Manifest for Rigger).
+    function makeClipboardPaperTex(spec) {
+      const tex = K.canvasTex(256, 340, function (g, w, h) {
+        g.fillStyle = "#f2eee2"; g.fillRect(0, 0, w, h);
+        g.fillStyle = spec.bannerBg || "#23303d"; g.fillRect(16, 18, w - 32, 24);
+        g.fillStyle = "#f2eee2"; g.font = "bold 11px sans-serif"; g.textAlign = "center";
+        g.fillText(spec.header, w / 2, 34);
+        g.fillStyle = "#2a3036"; g.font = "bold 10px monospace"; g.textAlign = "left";
+        g.fillText(spec.subheader, 18, 58);
+        g.strokeStyle = "#8a94a0"; g.lineWidth = 1.5;
+        g.beginPath(); g.moveTo(16, 66); g.lineTo(w - 16, 66); g.stroke();
+        const rows = spec.rows || [];
+        g.font = "10.5px monospace";
+        for (let i = 0; i < rows.length; i++) {
+          const y = 88 + i * 28;
+          g.strokeStyle = "#c8c4b8"; g.lineWidth = 1;
+          g.beginPath(); g.moveTo(16, y + 8); g.lineTo(w - 16, y + 8); g.stroke();
+          g.fillStyle = "#22262b"; g.fillText(rows[i], 20, y);
+          g.strokeStyle = "#48525c"; g.strokeRect(w - 42, y - 10, 12, 12);
+          if (i < (spec.checkedCount || 0)) {
+            g.strokeStyle = i === spec.redIndex ? "#9e2a24" : "#22466e"; g.lineWidth = 2;
+            g.beginPath(); g.moveTo(w - 40, y - 4); g.lineTo(w - 36, y); g.lineTo(w - 31, y - 9); g.stroke();
+          }
         }
-      }
+      });
+      tex.anisotropy = 4;
+      return tex;
+    }
+    const clipboardPaperTex = makeClipboardPaperTex({
+      header: "HALVORSEN STAMPING - SHIFT 1",
+      subheader: "LINE 4 ROSTER   10/17/95",
+      rows: ["H. RUIZ", "M. NOWAK", "S. DOMBROWSKI", "D. PRICE", "R. HALVORSEN", "K. MEYER", "B. KOWALSKI", "T. NGUYEN"],
+      checkedCount: 5,
+      redIndex: 4
     });
-    clipboardPaperTex.anisotropy = 4;
+    const riggerManifestTex = makeClipboardPaperTex({
+      bannerBg: "#2e3b30",
+      header: "HALVORSEN - RACK MANIFEST",
+      subheader: "BAY E STAGING   10/17/95",
+      rows: ["E-01 BKT-160  250", "E-02 BKT-160  250", "E-03 DIE-LUBE  4D", "E-04 COIL 14GA 2R", "E-05 BKT-160  180", "E-06 SCRAP    CLR", "E-07 PALLET   OK", "E-08 LINE 4  HOLD"],
+      checkedCount: 6,
+      redIndex: 5
+    });
     function attachClipboard(wrist, opts) {
       const cb = new THREE.Group();
       cb.name = "prologue_clipboard";
-      // Closed-form portrait side-rail grip: white printed roster + top steel clip face forward-up cleanly
-      // clear of Dale's hi-vis vest while his left thumb wraps securely over the left side rail and his curled
-      // fingers support behind the brown masonite backing (zero waiter-tray palm-up flatness).
+      const isRigger = !!(opts && opts.rigger);
+      // Closed-form portrait side-rail grip: white printed sheet + top matte steel clip face cleanly clear of hi-vis
+      // vests while left fingers curl securely behind the masonite rail and thumb rests along the front edge.
       if (opts && opts.cradled) {
-        cb.position.set(-0.108, -0.080, 0.078);
+        cb.position.set(-0.111, -0.086, 0.093);
         cb.rotation.set(-1.897, 1.112, 2.586);
-      } else if (opts && opts.rigger) {
-        // Seated cleanly in the rigger's left supporting grip with roster angled toward his gaze and zero thumb pass-through.
-        cb.position.set(-0.086, -0.148, 0.066);
-        cb.rotation.set(-1.62, 0.92, 2.48);
+      } else if (isRigger) {
+        // Printed rack manifest sheet + steel clip face UPWARD toward the rigger's eyes (dotPaperToHead ~ 0.97)
+        // while cradled cleanly in his left supporting grip with zero thumb pass-through.
+        cb.position.set(-0.082, -0.140, 0.068);
+        cb.rotation.set(1.522, -0.920, -0.288);
       } else {
-        cb.position.set(-0.104, -0.076, 0.074);
+        cb.position.set(-0.107, -0.082, 0.089);
         cb.rotation.set(-1.897, 1.112, 2.586);
       }
       // Portrait masonite clipboard backing (0.007 m thick along X, 0.30 m tall along +Y, 0.22 m wide along Z).
       mesh(new THREE.BoxGeometry(0.007, 0.30, 0.22), mat({ color: 0x6e4e30, roughness: 0.84 }), cb);
-      // Crisp portrait off-white printed paper roster sheet resting cleanly on the outward palm-facing (-X) side.
-      const sheet = mesh(new THREE.BoxGeometry(0.003, 0.264, 0.194), mat({ color: 0xffffff, map: clipboardPaperTex, roughness: 0.90 }), cb);
+      // Crisp portrait off-white printed paper sheet resting cleanly on the outward reading (-X) face.
+      const paperTex = isRigger ? riggerManifestTex : clipboardPaperTex;
+      const sheet = mesh(new THREE.BoxGeometry(0.003, 0.264, 0.194), mat({ color: 0xffffff, map: paperTex, roughness: 0.90 }), cb);
       sheet.position.set(-0.0052, -0.008, 0);
       // Matte-satin brushed steel spring clip centered cleanly at the TOP edge (+Y); higher roughness prevents ceiling bloom glare.
       const clipSteel = mat({ color: 0x767f88, metalness: 0.42, roughness: 0.62 });
@@ -2265,11 +2320,11 @@
       if (def.stand) standUp(g);
       else if (g.userData.seatY !== undefined) sitDown(g);
       else if (g.userData.who === "linda") {
-        // Linda Marsh office desk rest pose: forearms converged slightly toward her center-right so her softly
-        // curved hands rest composed on the desk blotter comfortably clear of her ceramic coffee mug.
+        // Linda Marsh office desk rest pose: left hand elevated cleanly OVER her right wrist/dorsum while her right
+        // hand rests composed on the desk blotter (zero finger-through-knuckle interpenetration, clear of coffee mug).
         const lindaDeskBase = {
-          upperarm01_l: [-0.02, -0.08, 0.05], lowerarm01_l: [0.02, -0.14, 0.02], wrist_l: [-0.11, -0.10, 0.05],
-          upperarm01_r: [-0.02, 0.02, -0.02], lowerarm01_r: [0.0, 0.04, 0], wrist_r: [-0.11, 0.05, -0.05]
+          upperarm01_l: [-0.09, -0.06, 0.05], lowerarm01_l: [-0.07, -0.10, 0.02], wrist_l: [-0.10, -0.08, 0.04],
+          upperarm01_r: [0.02, 0.02, -0.02], lowerarm01_r: [0.02, 0.05, 0], wrist_r: [-0.12, 0.05, -0.05]
         };
         ["l", "r"].forEach(function (sd) {
           const ua = bones["upperarm01_" + sd], la = bones["lowerarm01_" + sd], wr = bones["wrist_" + sd];
@@ -2302,9 +2357,13 @@
         g.userData.cigLight = emberLight;
       }
       if (g.userData.pressTend && bones.wrist_r) {
+        // Seat stamped steel L-bracket down inside right palmar thumb-and-index pinch pocket (+X palmar, -Y distal)
+        // with the flat base flange cradled inside the curled fingers and vertical flange extending cleanly outward.
         const hb = mesh(bracketGeo.clone(), bracketMat, bones.wrist_r);
-        hb.position.set(0, -0.09, 0.05);
-        hb.rotation.set(0.4, 0.3, 0);
+        hb.name = "prologue_press_bracket";
+        hb.scale.setScalar(0.92);
+        hb.position.set(0.048, -0.138, 0.014);
+        hb.rotation.set(0.10, 0.14, 1.48);
         hb.visible = false;
         g.userData.handBracket = hb;
       }
@@ -2328,7 +2387,7 @@
       }
       if ((g.userData.rackCheck || g.userData.holdsClipboard) && bones.wrist_l && !g.userData.clipboard) {
         g.userData.clipboard = attachClipboard(bones.wrist_l, { cradled: g.userData.idlePose === "dale_office", rigger: g.userData.who === "mat_handler" });
-        curlSideFingers(bones, "l", 0.44, 0.36);
+        curlClipboardFingers(bones, "l");
         if (g.userData.who === "mat_handler") curlSideFingers(bones, "r", 0.34, 0.42);
       }
       if (g.userData.holdsCoffee && bones.wrist_r && !g.userData.coffeeCup) {
@@ -2515,8 +2574,9 @@
         setBlended(b["wrist_" + sd], s.wrist, "wrist_" + sd, false);
       });
       g.userData.walkNeckCounterYaw = pose.neckCounterYaw;
-      // Preserve natural baked MPFB2 relaxed hand curl while walking; only close grip on a hand carrying a prop.
-      curlSideFingers(b, "l", holdLeft ? 0.18 : 0.0);
+      // Preserve natural baked MPFB2 relaxed hand curl while walking; keep secure side-rail grip on clipboard hand.
+      if (holdLeft) curlClipboardFingers(b, "l");
+      else curlSideFingers(b, "l", 0.0);
       curlSideFingers(b, "r", holdRight ? 0.36 : 0.0);
     }
     // Helper: blends a bone's rotation smoothly toward [rx, ry, rz] (with optional YXZ order).
@@ -2831,6 +2891,13 @@
                 b.spine03.rotation.y = pc.spineY;
               }
               if (g.userData.handBracket) g.userData.handBracket.visible = pc.hasBracket;
+              if (pc.hasBracket) {
+                if (b.wrist_r) b.wrist_r.rotation.set(0.04, 0.14, 0.04);
+                curlGripFingers(b, "r", 0.86, 0.78);
+              } else {
+                if (b.wrist_r) b.wrist_r.rotation.set(0.02, 0.16, 0.02);
+                curlSideFingers(b, "r", 0.16, 0.45);
+              }
               headPitch += pc.headPitch;
               headYawBias += pc.headYaw;
             } else if (!local.running) {
@@ -2988,7 +3055,7 @@
             } else if (!g.userData.badgeSwipeUntil || runT >= g.userData.badgeSwipeUntil) {
               // Smoothly relax arms back to character's natural idle/seated/executive base when done speaking.
               const restRef = who === "linda"
-                ? (g.userData.lindaDeskBase || { upperarm01_l: [-0.02, -0.08, 0.05], lowerarm01_l: [0.02, -0.14, 0.02], wrist_l: [-0.08, -0.08, 0.04], upperarm01_r: [-0.02, 0.02, -0.02], lowerarm01_r: [0.0, 0.04, 0], wrist_r: [-0.08, 0.03, -0.02] })
+                ? (g.userData.lindaDeskBase || { upperarm01_l: [-0.09, -0.06, 0.05], lowerarm01_l: [-0.07, -0.10, 0.02], wrist_l: [-0.10, -0.08, 0.04], upperarm01_r: [0.02, 0.02, -0.02], lowerarm01_r: [0.02, 0.05, 0], wrist_r: [-0.12, 0.05, -0.05] })
                 : (g.userData.seatedBase || g.userData.execBase || base);
               if (restRef) {
                 const relaxAlpha = Math.min(1, stepDt * 4.2);
@@ -3339,20 +3406,20 @@
       // seatOpts (when seated on a blue Break Room chair): { seatY, yaw, atTable: true }
       crowd: [
         // Left flank (staggered standing cluster + 1 worker seated cleanly backed off from South break table edge)
-        ["extra_d", -6.22, -6.58, false, "crossed",   0.14],
-        ["extra_e", -4.13, -4.58, false, "relaxed",   0.0,  { seatY: 0.455, yaw: Math.PI, atTable: true }],
-        ["extra_b", -5.05, -6.80, false, "hip_rest",  0.16],
-        ["marek",   -4.72, -6.02, true,  "relaxed",  -0.10],
-        ["extra_g", -4.08, -6.72, false, "crossed",   0.18],
+        ["extra_d", -6.22, -6.58, false, "clasped",       0.14],
+        ["extra_e", -4.13, -4.58, false, "relaxed",       0.0,  { seatY: 0.455, yaw: Math.PI, atTable: true }],
+        ["extra_b", -5.05, -6.80, false, "relaxed",       0.16],
+        ["marek",   -4.72, -6.02, true,  "relaxed",      -0.10],
+        ["extra_g", -4.08, -6.72, false, "hands_on_hips", 0.18],
         // Right flank (standing cluster + 2 workers seated cleanly backed off from North break table edge)
-        ["extra_a", -6.18, -8.56, false, "crossed",  -0.16],
-        ["extra_f", -5.03, -10.02, true, "relaxed",   0.0,  { seatY: 0.455, yaw: 0, atTable: true }],
-        ["hector",  -5.38, -8.28, false, "crossed",  -0.14],
-        ["extra_c", -4.35, -8.22, false, "hip_rest",  0.15],
+        ["extra_a", -6.18, -8.56, false, "crossed",      -0.16],
+        ["extra_f", -5.03, -10.02, true, "relaxed",       0.0,  { seatY: 0.455, yaw: 0, atTable: true }],
+        ["hector",  -5.38, -8.28, false, "hip_rest",     -0.14],
+        ["extra_c", -4.35, -8.22, false, "relaxed",       0.15],
         // Peripheral & doorway coworkers + second North table seated worker
-        ["stan",    -3.42, -8.62, false, "crossed",  -0.18],
-        ["devon",   -2.42, -7.88, false, "hip_rest",  0.10],
-        ["extra_h", -4.07, -10.02, false, "relaxed",  0.0,  { seatY: 0.455, yaw: 0, atTable: true }]
+        ["stan",    -3.42, -8.62, false, "crossed",      -0.18],
+        ["devon",   -2.42, -7.88, false, "hip_rest",      0.10],
+        ["extra_h", -4.07, -10.02, false, "relaxed",      0.0,  { seatY: 0.455, yaw: 0, atTable: true }]
       ]
     };
     function breakRoomStageSpot() {

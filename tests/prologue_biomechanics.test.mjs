@@ -307,7 +307,7 @@ test("Dale portrait clipboard palm-side grip, QC pinch/caliper, seated bench 90 
   assert.match(proSrc, /clipboardPaperTex/);
   assert.match(proSrc, /BoxGeometry\(0\.007, 0\.30, 0\.22\)/);
   assert.match(proSrc, /clipBase\.position\.set\(-0\.0085, 0\.132, 0\)/);
-  assert.match(proSrc, /cb\.position\.set\(-0\.108, -0\.080, 0\.078\)/);
+  assert.match(proSrc, /cb\.position\.set\(-0\.111, -0\.086, 0\.093\)/);
   // QC bracket mounted cleanly in front of left thumb/fingertip pinch clear of the left palm.
   assert.match(proSrc, /qcB\.position\.set\(-0\.072, -0\.132, 0\.064\)/);
   // Seated locker bench worker rotated 90 degrees (yaw = 0) across X-aligned oak slats.
@@ -389,6 +389,51 @@ test("Iter 11 Track 3 regressions: symmetric Linda binocular vergence, QC calipe
   const mhX = Number(mhMatch[1]), mhZ = Number(mhMatch[2]);
   assert.ok(mhZ >= -39.45, `mat_handler stands >= 0.75 m south of yellow stripe at z=-40.20 (z=${mhZ})`);
   assert.ok(clearanceAt(mhX, mhZ) >= 0.50, `mat_handler (${mhX}, ${mhZ}) floor clearance >= 0.50 m`);
-  assert.match(proSrc, /else if \(opts && opts\.rigger\)/);
+  assert.match(proSrc, /else if \(opts && opts\.rigger\)|else if \(isRigger\)/);
   assert.match(proSrc, /rigger: g\.userData\.who === "mat_handler"/);
+});
+
+test("Iter 12 Track 3 regressions: press-operator bracket pinch grip, Linda hand lift, Dale clipboard curl, rigger manifest & crowd diversity", () => {
+  // 1. Press 1-3 stamped brackets seat inside the right palmar thumb-and-index pinch (+X palmar, -Y distal) with 3-phalanx finger curl.
+  const hbPos = proSrc.match(/hb\.name = "prologue_press_bracket"[\s\S]*?hb\.position\.set\(\s*([-0-9.]+),\s*([-0-9.]+),\s*([-0-9.]+)\s*\)/);
+  assert.ok(hbPos, "pressTend mounts prologue_press_bracket with explicit palmar pinch offset");
+  const [, hbX, hbY, hbZ] = hbPos.map(Number);
+  assert.ok(hbX >= 0.035 && hbX <= 0.065, `press bracket sits inside right palm (+X palmar), not dorsal wrist (x=${hbX})`);
+  assert.ok(hbY <= -0.120 && hbY >= -0.160, `press bracket sits distally inside finger pinch clear of wrist cuff (y=${hbY})`);
+  assert.ok(hbZ >= 0.0 && hbZ <= 0.030, `press bracket sits inside thumb-finger pocket instead of floating dorsally (z=${hbZ})`);
+  assert.match(proSrc, /function curlGripFingers\(/);
+  assert.match(proSrc, /if \(pc\.hasBracket\)[\s\S]*?curlGripFingers\(b, "r", 0\.86, 0\.78\)/);
+
+  // 2. Press 1-3 canonical cast continuity: devon (worker_machinist_young), marek (worker_packer), hector (worker_carpenter) stay distinct.
+  assert.match(proSrc, /devon:\s*\{\s*node:\s*"worker_machinist_young"/);
+  assert.match(proSrc, /marek:\s*\{\s*node:\s*"worker_packer"/);
+  assert.match(proSrc, /hector:\s*\{\s*node:\s*"worker_carpenter"/);
+  assert.match(proSrc, /\["devon", toSpaceWorld\(-10\.85, -33\.42, 0\), "plant_floor_press_1_ram"/);
+  assert.match(proSrc, /\["marek", toSpaceWorld\(-3\.35, -33\.42, 0\), "plant_floor_press_2_ram"/);
+  assert.match(proSrc, /\["hector", toSpaceWorld\(4\.15, -33\.42, 0\), "plant_floor_press_3_ram"/);
+
+  // 3. Linda Marsh elevates left hand cleanly above right wrist/dorsum with zero finger-through-knuckle clipping.
+  const lindaRest = B.computeSpeakerGesture("linda", 2.4, 2.0, 0.5, { pushK: 0 });
+  assert.ok(lindaRest.armL[0] < lindaRest.armR[0] - 0.06, `Linda left upperarm elevates above right (${lindaRest.armL[0]} vs ${lindaRest.armR[0]})`);
+  assert.ok(lindaRest.elbL[0] < lindaRest.elbR[0] - 0.05, `Linda left forearm elevates above right (${lindaRest.elbL[0]} vs ${lindaRest.elbR[0]})`);
+  assert.match(proSrc, /upperarm01_l:\s*\[-0\.09, -0\.06, 0\.05\]/);
+
+  // 4. Dale clipboard grip curls left index finger cleanly around side rail both in HR Office and while walking (never opens to 0.18).
+  assert.match(proSrc, /function curlClipboardFingers\(/);
+  assert.match(proSrc, /indexScale:\s*1\.24/);
+  assert.match(proSrc, /if \(holdLeft\) curlClipboardFingers\(b, "l"\);/);
+
+  // 5. Crane rigger (mat_handler) holds a printed HALVORSEN - RACK MANIFEST clipboard angled up toward his eyes.
+  assert.match(proSrc, /function makeClipboardPaperTex\(/);
+  assert.match(proSrc, /const riggerManifestTex = makeClipboardPaperTex\(/);
+  assert.match(proSrc, /HALVORSEN - RACK MANIFEST/);
+  assert.match(proSrc, /const paperTex = isRigger \? riggerManifestTex : clipboardPaperTex;/);
+  assert.match(proSrc, /cb\.rotation\.set\(1\.522, -0\.920, -0\.288\)/);
+
+  // 6. Break Room crowd pose variety and crossed-arm forearm separation (no duplicate dark-T-shirt crossed clones, zero fist overlap).
+  assert.match(proSrc, /hands_on_hips:\s*\{/);
+  assert.match(proSrc, /upperarm01_l:\s*\[-0\.40, -0\.04, -0\.07\][\s\S]*?upperarm01_r:\s*\[-0\.62, 0\.04, 0\.07\]/);
+  assert.match(proSrc, /\["extra_d", -6\.22, -6\.58, false, "clasped"/);
+  assert.match(proSrc, /\["extra_g", -4\.08, -6\.72, false, "hands_on_hips"/);
+  assert.match(proSrc, /\["hector",\s*-5\.38, -8\.28, false, "hip_rest"/);
 });
