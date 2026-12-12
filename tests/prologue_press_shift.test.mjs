@@ -121,27 +121,29 @@ test("Break room all-hands packed 12-worker layout has zero adjacent clone twins
   const stage = [-6.85, -7.60];
   const player = [-3.20, -7.50];
   const spots = [
-    ["glen", -6.85, -7.60, "plant_manager_m"],
-    ["player", -3.20, -7.50, "player"],
-    ["dale", -2.05, -6.30, "worker_machinist"],
-    ["extra_d", -6.22, -6.58, "worker_machinist_young"],
-    ["extra_e", -5.62, -6.08, "worker_machinist"],
-    ["extra_b", -5.05, -6.80, "worker_mechanic"],
-    ["marek", -4.72, -6.02, "worker_packer"],
-    ["extra_g", -4.08, -6.72, "worker_carpenter"],
-    ["extra_a", -6.18, -8.56, "worker_machinist"],
-    ["extra_f", -6.40, -9.55, "worker_machinist_young"],
-    ["hector", -5.38, -8.28, "worker_carpenter"],
-    ["extra_c", -4.35, -8.22, "worker_packer"],
-    ["stan", -3.42, -8.62, "worker_mechanic"],
-    ["devon", -2.42, -7.88, "worker_machinist_young"],
-    ["extra_h", -2.62, -9.02, "worker_carpenter"]
+    ["glen", -6.85, -7.60, "plant_manager_m", false],
+    ["player", -3.20, -7.50, "player", false],
+    ["dale", -2.05, -6.30, "worker_machinist", false],
+    ["extra_d", -6.22, -6.58, "worker_machinist_young", false],
+    ["extra_e", -4.13, -4.72, "worker_machinist", true],
+    ["extra_b", -5.05, -6.80, "worker_mechanic", false],
+    ["marek", -4.72, -6.02, "worker_packer", false],
+    ["extra_g", -4.08, -6.72, "worker_carpenter", false],
+    ["extra_a", -6.18, -8.56, "worker_machinist", false],
+    ["extra_f", -5.03, -9.88, "worker_machinist_young", true],
+    ["hector", -5.38, -8.28, "worker_carpenter", false],
+    ["extra_c", -4.35, -8.22, "worker_packer", false],
+    ["stan", -3.42, -8.62, "worker_mechanic", false],
+    ["devon", -2.42, -7.88, "worker_machinist_young", false],
+    ["extra_h", -4.07, -9.88, "worker_carpenter", true]
   ];
-  for (const [label, x, z] of spots) {
-    const cl = clearanceIn(entCol, x, z);
-    assert.ok(cl >= 0.35, `break room ${label} (${x}, ${z}) must be clear of tables/walls (clearance=${cl.toFixed(3)} m)`);
-    if (label === "extra_e") {
-      assert.ok(z <= -6.05, `back-left worker extra_e (${z}) must stay >= 0.95 m clear of soda vending machine front (-5.09)`);
+  let seatedCount = 0;
+  for (const [label, x, z, _arch, seated] of spots) {
+    if (seated) {
+      seatedCount++;
+    } else {
+      const cl = clearanceIn(entCol, x, z);
+      assert.ok(cl >= 0.35, `break room ${label} (${x}, ${z}) must be clear of tables/walls (clearance=${cl.toFixed(3)} m)`);
     }
     if (label !== "glen" && label !== "player" && x > stage[0] && x < player[0]) {
       const sx = stage[0] - player[0], sz = stage[1] - player[1];
@@ -150,6 +152,9 @@ test("Break room all-hands packed 12-worker layout has zero adjacent clone twins
       assert.ok(sightDist >= 0.68, `break room ${label} must keep Roger-to-Glen sightline unobstructed (dist=${sightDist.toFixed(2)} m)`);
     }
   }
+  assert.equal(seatedCount, 3, "Break Room seats 3 workers naturally on the blue table chairs");
+  assert.match(proSrc, /seatedAtTable/);
+  assert.match(proSrc, /coffeeSteamEmit/);
   for (let i = 0; i < spots.length; i++) {
     for (let j = i + 1; j < spots.length; j++) {
       const d = Math.hypot(spots[i][1] - spots[j][1], spots[i][2] - spots[j][2]);
@@ -196,9 +201,11 @@ test("Living floor upgrades: mezzanine rack patrol, walk-out coworkers, Press 4 
   assert.match(proSrc, /function ensureWalkoutCoworkers\(/);
   assert.match(proSrc, /walkoutWatcher/);
 
-  // Press 4 belt brackets have realistic yaw/lateral/spacing variance and Drive Home triggers early wisps + red temp warning + engine vibration.
-  assert.match(proSrc, /yaw:\s*r2\s*\*\s*0\.078/);
-  assert.match(proSrc, /const hot = d\.temp >= 0\.76 \|\| d\.t >= 13\.2/);
+  // Press 4 belt brackets have realistic +-1.8 cm lateral & +-4 deg yaw variance and Drive Home syncs red TEMP lamp with E Tap temp gauge.
+  assert.match(proSrc, /const latMag = 0\.008 \+ 0\.010 \* u1/);
+  assert.match(proSrc, /const yawMag = 0\.032 \+ 0\.038 \* u2/);
+  assert.match(proSrc, /const hot = d\.temp >= 0\.64 \|\| d\.t >= 9\.2/);
+  assert.match(proSrc, /else if \(hot\)/);
   assert.match(proSrc, /const earlyCue = smoothStep\(8\.2, 9\.4, d\.t\)/);
   assert.match(proSrc, /const earlyWisp = smoothStep\(0\.74, 0\.90, d\.temp\)/);
   assert.match(proSrc, /prologue_dash_temp_halo/);

@@ -302,15 +302,23 @@ test("Pallet jack haul clearance solver keeps carried parts box clear of static 
 });
 
 test("Dale portrait clipboard palm-side grip, QC pinch/caliper, seated bench 90 deg rotation, Linda clasp, and Glen asymmetry are wired", () => {
-  // Dale clipboard is portrait-oriented (0.30 m tall along +Y, 0.22 m wide along Z) with brushed steel clip at TOP (+Y) edge.
+  // Dale clipboard is portrait-oriented (0.30 m tall along +Y, 0.22 m wide along Z) with brushed steel clip at TOP (+Y) edge,
+  // cradled vertically against his left forearm/ribcage with side-rail grip (zero palm-up waiter-tray hold).
   assert.match(proSrc, /clipboardPaperTex/);
   assert.match(proSrc, /BoxGeometry\(0\.007, 0\.30, 0\.22\)/);
   assert.match(proSrc, /clipBase\.position\.set\(-0\.0085, 0\.132, 0\)/);
-  assert.match(proSrc, /cb\.position\.set\(-0\.066, 0\.020, 0\.010\)/);
-  // QC bracket mounted cleanly on -X thumb/fingertip pinch side with curled grip.
-  assert.match(proSrc, /qcB\.position\.set\(-0\.038, -0\.106, 0\.044\)/);
+  assert.match(proSrc, /cb\.position\.set\(-0\.108, -0\.080, 0\.078\)/);
+  // QC bracket mounted cleanly in front of left thumb/fingertip pinch clear of the left palm.
+  assert.match(proSrc, /qcB\.position\.set\(-0\.072, -0\.132, 0\.064\)/);
   // Seated locker bench worker rotated 90 degrees (yaw = 0) across X-aligned oak slats.
   assert.match(proSrc, /const initYaw = isSeated \? 0 : Math\.atan2/);
+  // Break Room crossed arms tuck elbows inward with relaxed curled fingers (zero floating drooping wrists)
+  // and worker_carpenter (Hector) has upright standing posture compensation.
+  assert.match(proSrc, /crossed:\s*\{[\s\S]*?fingerCurl:\s*0\.24/);
+  assert.match(proSrc, /function uprightPostureFix\(/);
+  // Linda has softly curled desk fingers and lifted eye contact onto Roger when speaking.
+  assert.match(proSrc, /function curlLindaDeskFingers\(/);
+  assert.ok(B.computeSpeakerGesture("linda", 2.4, 2.0, 1.0, { pushK: 0 }).headPitch < 0.01, "Linda lifts gaze onto Roger when speaking");
   // Glen speaking gesture is genuinely asymmetric (right hand leads higher/wider than left).
   const glenG = B.computeSpeakerGesture("glen", 2.4, 1.5, 1.0, {});
   assert.ok(glenG.armR[0] < glenG.armL[0] - 0.12, "Glen right arm leads higher than steadier left arm");
