@@ -831,24 +831,38 @@
       curlWorkerFingers(b, 0.62);
     }
 
-    // Pose the floor crane rigger: walking stride while holding the pendant, standing & looking up while dwelling,
-    // or relaxed standby posture clear of the pendant when the line is stopped.
+    // Pose the floor crane rigger: calibrated biomechanical stride while holding the pendant, standing & looking up
+    // while dwelling, or relaxed standby posture clear of the pendant when the line is stopped.
     function poseCraneOperator(op, walkAmt, walkPhase, holdSide, lookUpAmt, breath) {
       const b = op.bones;
       if (!b) return;
       const w = Math.max(0, Math.min(1, walkAmt));
+      const bio = typeof window !== "undefined" && window.EPIPHANY_PROLOGUE && window.EPIPHANY_PROLOGUE.biomech;
+      const walkPose = (w > 0.01 && bio && bio.computeWalkPose)
+        ? bio.computeWalkPose(walkPhase, w, w, op.walkCalib || null, {})
+        : null;
+      const scaleInv = 1 / ((op.body && op.body.scale && op.body.scale.x > 0.2) ? op.body.scale.x : 1);
+      if (b.hips && op.hipsRestPos) {
+        b.hips.position.set(
+          op.hipsRestPos.x + (walkPose ? walkPose.pelvisShiftX * scaleInv : 0),
+          op.hipsRestPos.y + (walkPose ? walkPose.pelvisBobY * scaleInv : 0),
+          op.hipsRestPos.z
+        );
+      }
       ["l", "r"].forEach(function (sd) {
         const sgn = sd === "l" ? 1 : -1;
-        const p = sd === "l" ? walkPhase : walkPhase + Math.PI;
-        const sp = Math.sin(p);
-        const hipX = w > 0.01 ? (-sp * 0.44 - 0.03) * w : (sd === "l" ? -0.02 : 0.02);
-        const swingKnee = Math.pow(Math.max(0, Math.cos(p - 0.55)), 1.5) * 0.78;
-        const stanceKnee = Math.pow(Math.max(0, Math.sin(p - 1.1)), 2.0) * 0.14;
-        const kneeX = w > 0.01 ? (0.05 + swingKnee + stanceKnee) * w : (sd === "l" ? 0.04 : 0.02);
-        const footX = w > 0.01 ? (-sp * 0.20 + Math.max(0, -Math.sin(p + 0.35)) * 0.22) * w : 0;
-        if (b["upperleg01_" + sd]) b["upperleg01_" + sd].rotation.set(hipX, 0, sgn * 0.015);
-        if (b["lowerleg01_" + sd]) b["lowerleg01_" + sd].rotation.set(kneeX, 0, 0);
-        if (b["foot_" + sd]) b["foot_" + sd].rotation.set(footX, 0, 0);
+        const ws = walkPose ? walkPose[sd] : null;
+        if (ws) {
+          if (b["upperleg01_" + sd]) b["upperleg01_" + sd].rotation.set(ws.upperleg[0], ws.upperleg[1], ws.upperleg[2]);
+          if (b["lowerleg01_" + sd]) b["lowerleg01_" + sd].rotation.set(ws.lowerleg[0], ws.lowerleg[1], ws.lowerleg[2]);
+          if (b["foot_" + sd]) b["foot_" + sd].rotation.set(ws.foot[0], ws.foot[1], ws.foot[2]);
+          if (b["toe1_1_" + sd]) b["toe1_1_" + sd].rotation.set(ws.toe[0], ws.toe[1], ws.toe[2]);
+        } else {
+          if (b["upperleg01_" + sd]) b["upperleg01_" + sd].rotation.set(sd === "l" ? -0.02 : 0.02, 0, sgn * 0.012);
+          if (b["lowerleg01_" + sd]) b["lowerleg01_" + sd].rotation.set(sd === "l" ? 0.04 : 0.02, 0, 0);
+          if (b["foot_" + sd]) b["foot_" + sd].rotation.set(0, 0, 0);
+          if (b["toe1_1_" + sd]) b["toe1_1_" + sd].rotation.set(0, 0, 0);
+        }
 
         const isHolding = holdSide === sd;
         const uArm = b["upperarm01_" + sd], lArm = b["lowerarm01_" + sd];
@@ -863,30 +877,54 @@
             lArm.rotation.set(-0.62, -sgn * 0.04, 0);
           }
           if (b["wrist_" + sd]) b["wrist_" + sd].rotation.set(-0.08, 0, -sgn * 0.06);
-        } else {
-          // Free arm counter-swings while walking or hangs naturally relaxed while standing/stopped.
-          const armX = w > 0.01 ? (sp * 0.38 - 0.03) * w : (sd === "l" ? -0.04 : 0.03);
-          const elbowX = w > 0.01 ? -(0.24 + 0.30 * Math.max(0, -sp)) * w : -0.18;
+          if (b["clavicle_" + sd]) b["clavicle_" + sd].rotation.set(0, 0, -sgn * 0.02);
+        } else if (ws) {
           if (uArm) {
             uArm.rotation.order = "YXZ";
-            uArm.rotation.set(armX, -sgn * 0.04 * w, -sgn * 0.025);
+            uArm.rotation.set(ws.upperarm[0], ws.upperarm[1], ws.upperarm[2]);
           }
           if (lArm) {
             lArm.rotation.order = "YXZ";
-            lArm.rotation.set(elbowX, -sgn * 0.08, sgn * 0.02);
+            lArm.rotation.set(ws.lowerarm[0], ws.lowerarm[1], ws.lowerarm[2]);
           }
-          if (b["wrist_" + sd]) b["wrist_" + sd].rotation.set(0, 0, -sgn * 0.05);
+          if (b["wrist_" + sd]) b["wrist_" + sd].rotation.set(ws.wrist[0], ws.wrist[1], ws.wrist[2]);
+          if (b["clavicle_" + sd]) b["clavicle_" + sd].rotation.set(ws.clavicle[0], ws.clavicle[1], ws.clavicle[2]);
+        } else {
+          // Free arm hangs naturally relaxed beside ribs (compensating baked outward arm clearance).
+          if (uArm) {
+            uArm.rotation.order = "YXZ";
+            uArm.rotation.set(sd === "l" ? -0.02 : 0.02, 0, -sgn * 0.035);
+          }
+          if (lArm) {
+            lArm.rotation.order = "YXZ";
+            lArm.rotation.set(-0.06, -sgn * 0.05, sgn * 0.01);
+          }
+          if (b["wrist_" + sd]) b["wrist_" + sd].rotation.set(0, 0, -sgn * 0.02);
+          if (b["clavicle_" + sd]) b["clavicle_" + sd].rotation.set(0, 0, -sgn * 0.02);
         }
-        if (b["clavicle_" + sd]) b["clavicle_" + sd].rotation.set(0, -sgn * sp * 0.03 * w, -sgn * 0.02);
+        // Only grip fingers on the pendant-holding hand; preserve baked natural relaxed hand curl on the free hand.
+        const fAmt = isHolding ? 0.50 : 0.0;
+        const fSgn = sd === "l" ? -1 : 1;
+        for (let f = 2; f <= 5; f++) {
+          const fw = 0.8 + (f - 2) * 0.12;
+          const b1 = b["finger" + f + "_1_" + sd], b2 = b["finger" + f + "_2_" + sd];
+          if (b1) b1.rotation.z = fSgn * fAmt * fw;
+          if (b2) b2.rotation.z = fSgn * fAmt * fw * 0.85;
+        }
       });
-      const tw = Math.sin(walkPhase) * w, sw = Math.cos(walkPhase) * w;
-      if (b.hips) b.hips.rotation.set(0, tw * 0.075, sw * 0.03);
-      if (b.spine03) b.spine03.rotation.set(0.03 * w - lookUpAmt * 0.08 + breath * 0.014, -tw * 0.09, -sw * 0.03);
-      if (b.spine02) b.spine02.rotation.set(0.015 * w - lookUpAmt * 0.05, -tw * 0.03, 0);
-      if (b.spine01) b.spine01.rotation.set(0, -tw * 0.04, 0);
-      if (b.neck01) b.neck01.rotation.set(-lookUpAmt * 0.18, 0, 0);
-      if (b.head) b.head.rotation.set(-lookUpAmt * 0.26, 0, 0);
-      curlWorkerFingers(b, holdSide ? 0.50 : 0.22);
+      if (walkPose) {
+        if (b.hips) b.hips.rotation.set(walkPose.hips[0], walkPose.hips[1], walkPose.hips[2]);
+        if (b.spine03) b.spine03.rotation.set(walkPose.spine03[0] - lookUpAmt * 0.08 + breath * 0.014, walkPose.spine03[1], walkPose.spine03[2]);
+        if (b.spine02) b.spine02.rotation.set(walkPose.spine02[0] - lookUpAmt * 0.05, walkPose.spine02[1], walkPose.spine02[2]);
+        if (b.spine01) b.spine01.rotation.set(walkPose.spine01[0], walkPose.spine01[1], walkPose.spine01[2]);
+      } else {
+        if (b.hips) b.hips.rotation.set(0, 0, 0.012);
+        if (b.spine03) b.spine03.rotation.set(-lookUpAmt * 0.08 + breath * 0.014, 0, -0.012);
+        if (b.spine02) b.spine02.rotation.set(-lookUpAmt * 0.05, 0, 0);
+        if (b.spine01) b.spine01.rotation.set(0, 0, 0);
+      }
+      if (b.neck01) b.neck01.rotation.set(-lookUpAmt * 0.18, walkPose ? walkPose.neckCounterYaw * 0.5 : 0, 0);
+      if (b.head) b.head.rotation.set(-lookUpAmt * 0.26, walkPose ? walkPose.neckCounterYaw * 0.5 : 0, 0);
     }
 
     function wrapAngle(a) {
@@ -1021,8 +1059,14 @@
         opRoot.position.set(-3.94, 0, -50.62 + 0.19);
         opRoot.rotation.y = -Math.PI / 2;
         spaceRoot.add(opRoot);
+        opRoot.userData.bones = rigger.bones;
+        opRoot.userData.body = rigger.body;
+        const bioCal = typeof window !== "undefined" && window.EPIPHANY_PROLOGUE && window.EPIPHANY_PROLOGUE.biomech && window.EPIPHANY_PROLOGUE.biomech.calibrateSkeleton;
+        const riggerCalib = bioCal ? bioCal(opRoot, THREE) : null;
         floor.craneOperator = {
           root: opRoot, body: rigger.body, bones: rigger.bones, usingCrewGlb: rigger.usingCrewGlb,
+          hipsRestPos: rigger.bones.hips ? rigger.bones.hips.position.clone() : null,
+          walkCalib: riggerCalib,
           walkPhase: 0, walkAmt: 0, walking: false, lookingUp: false, lookUpAmt: 0,
           pendantZ: -50.62, activeX: -4.25, dwellX: -3.94, standbyX: -3.94,
           dwellZOff: 0.19, walkZOff: 0.54, curX: -3.94, curZOff: 0.19, curYaw: -Math.PI / 2
@@ -1451,7 +1495,7 @@
           op.walkAmt += (walkTarget - op.walkAmt) * Math.min(1, step * 6.0);
           if (op.walkAmt < 0.01) op.walkAmt = 0;
           op.walking = op.walkAmt > 0.08;
-          if (op.walking) op.walkPhase += Math.abs(vel) * step * 4.4;
+          if (op.walking) op.walkPhase += (Math.abs(vel) * step / 1.22) * Math.PI * 2;
 
           const lookTarget = isDwelling ? 1 : (C.isMoving ? 0.25 : 0);
           op.lookUpAmt += (lookTarget - op.lookUpAmt) * Math.min(1, step * 3.5);

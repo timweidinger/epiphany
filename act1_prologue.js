@@ -32,9 +32,37 @@
   // ---------- Character Biomechanics Engine (MPFB2 identity-rest rig: +X left, +Y up, +Z forward) ----------
   const BIOMECH = (function () {
     const STRIDE_LEN = 1.22; // meters per full 2-step gait cycle (2 * PI rad)
+    const STANCE_FRAC = 0.59; // 59% stance / 41% swing (normal human double-support gait)
+    const HEEL_END = 0.08;    // heel rocker finishes flat-foot placement by 8% of cycle
+    const PUSH_START = 0.38;  // heel begins lifting onto ball-of-foot rocker at 38% of cycle
     const MAX_TURN_RATE = 4.2; // rad/s grounded turning cap
     const ACCEL_SEC = 0.35;
-    const DECEL_SEC = 0.30;
+    const DECEL_SEC = 0.32;
+
+    // Canonical MPFB2 standing bind-pose calibration fallback (matches average worker_machinist/worker_mechanic).
+    // Live characters compute exact per-side calibration from their own Three.js bind bones in dress().
+    const DEFAULT_SIDE_CALIB = Object.freeze({
+      L1: 0.450,
+      L2: 0.470,
+      hipRestY: 1.000,
+      footRestY: 0.095,
+      hipRestZ: -0.004,
+      hipHalfX: 0.125,
+      footLen: 0.155,
+      heelLen: 0.055,
+      thighRestPitch: 0.165, // +9.5 deg baked backward thigh pitch in MPFB2 standing bind pose
+      shinRestPitch: 0.004,
+      uaRestOut: 0.175,      // +10.0 deg baked outward upper-arm abduction
+      uaRestPitch: -0.035,
+      faRestPitch: 0.195,    // +11.2 deg baked forward forearm pitch
+      faRestOut: 0.025,
+      bakedElbowBend: 0.230
+    });
+    const DEFAULT_CALIB = Object.freeze({
+      l: DEFAULT_SIDE_CALIB,
+      r: DEFAULT_SIDE_CALIB,
+      bodyScale: 1.0
+    });
 
     function clamp(v, lo, hi) {
       if (!isFinite(v)) return lo;
@@ -50,6 +78,10 @@
       if (b <= a) return x >= b ? 1 : 0;
       const t = clamp((x - a) / (b - a), 0, 1);
       return t * t * (3 - 2 * t);
+    }
+    function hermite(p0, m0, p1, m1, t) {
+      const t2 = t * t, t3 = t2 * t;
+      return (2 * t3 - 3 * t2 + 1) * p0 + (t3 - 2 * t2 + t) * m0 + (-2 * t3 + 3 * t2) * p1 + (t3 - t2) * m1;
     }
     function hashSeed(name, idx) {
       const s = String(name || "worker");
@@ -67,68 +99,288 @@
       const delta = Math.abs(d) <= maxStep ? d : Math.sign(d) * maxStep;
       return { yaw: wrapAngle(curYaw + delta), err: wrapAngle(d - delta), turnRate: stepDt > 1e-5 ? delta / stepDt : 0 };
     }
-    // Distance-locked stride phase increment: 2*PI rad per STRIDE_LEN meters moved.
-    function advanceStridePhase(phase, distMoved) {
+    // Distance-locked stride phase increment: 2*PI rad per effective stride length moved.
+    function advanceStridePhase(phase, distMoved, strideLenOverride) {
       const d = Math.max(0, isFinite(distMoved) ? distMoved : 0);
-      return (isFinite(phase) ? phase : 0) + (d / STRIDE_LEN) * Math.PI * 2;
+      const sl = (isFinite(strideLenOverride) && strideLenOverride > 0.5) ? strideLenOverride : STRIDE_LEN;
+      return (isFinite(phase) ? phase : 0) + (d / sl) * Math.PI * 2;
     }
-    // Full biomechanical walking pose at cycle phase (0 = left heel-strike, pi/2 = left mid-stance, pi = right heel-strike).
-    function computeWalkPose(phase, amp, speedRatio) {
+    // Measures exact per-side bind-pose leg & arm geometry from a Three.js figure at identity bone rotation.
+    // Eliminates baked backward thigh tilt (knee hyperextension), contrapposto asymmetry, and outward arm splay.
+    function calibrateSkeleton(g, THREE) {
+      const b = g && g.userData && g.userData.bones;
+      if (!b || !THREE || !b.upperleg01_l || !b.lowerleg01_l || !b.foot_l) return DEFAULT_CALIB;
+      g.updateMatrixWorld(true);
+      const invRoot = g.matrixWorld.clone().invert();
+      const tmp = new THREE.Vector3();
+      function localPos(bn) {
+        if (!bn) return null;
+        return bn.getWorldPosition(tmp).applyMatrix4(invRoot).clone();
+      }
+      function measureSide(sd) {
+        const sgn = sd === "l" ? 1 : -1;
+        const hip = localPos(b["upperleg01_" + sd]);
+        const knee = localPos(b["lowerleg01_" + sd]);
+        const foot = localPos(b["foot_" + sd]);
+        const toe = localPos(b["toe1_1_" + sd]);
+        const sh = localPos(b["upperarm01_" + sd]);
+        const el = localPos(b["lowerarm01_" + sd]);
+        const wr = localPos(b["wrist_" + sd]);
+        if (!hip || !knee || !foot) return DEFAULT_SIDE_CALIB;
+        const L1 = Math.hypot(knee.y - hip.y, knee.z - hip.z);
+        const L2 = Math.hypot(foot.y - knee.y, foot.z - knee.z);
+        const thighRestPitch = Math.atan2(-(knee.z - hip.z), -(knee.y - hip.y));
+        const shinRestPitch = Math.atan2(-(foot.z - knee.z), -(foot.y - knee.y));
+        const footLen = toe ? clamp(toe.z - foot.z, 0.115, 0.185) : 0.155;
+        let uaRestOut = DEFAULT_SIDE_CALIB.uaRestOut;
+        let uaRestPitch = DEFAULT_SIDE_CALIB.uaRestPitch;
+        let faRestPitch = DEFAULT_SIDE_CALIB.faRestPitch;
+        let faRestOut = DEFAULT_SIDE_CALIB.faRestOut;
+        if (sh && el && wr) {
+          uaRestOut = Math.atan2(sgn * (el.x - sh.x), -(el.y - sh.y));
+          uaRestPitch = Math.atan2(el.z - sh.z, -(el.y - sh.y));
+          faRestPitch = Math.atan2(wr.z - el.z, -(wr.y - el.y));
+          faRestOut = Math.atan2(sgn * (wr.x - el.x), -(wr.y - el.y));
+        }
+        return {
+          L1: clamp(L1, 0.34, 0.56),
+          L2: clamp(L2, 0.34, 0.58),
+          hipRestY: hip.y,
+          footRestY: foot.y,
+          hipRestZ: hip.z,
+          hipHalfX: clamp(Math.abs(hip.x), 0.08, 0.18),
+          footLen: footLen,
+          heelLen: 0.055,
+          thighRestPitch: thighRestPitch,
+          shinRestPitch: shinRestPitch,
+          uaRestOut: uaRestOut,
+          uaRestPitch: uaRestPitch,
+          faRestPitch: faRestPitch,
+          faRestOut: faRestOut,
+          bakedElbowBend: clamp(faRestPitch - uaRestPitch, 0, 0.45)
+        };
+      }
+      const scale = g.userData.body && isFinite(g.userData.body.scale.x) && g.userData.body.scale.x > 0.2
+        ? g.userData.body.scale.x : 1.0;
+      const sideL = measureSide("l");
+      const sideR = measureSide("r");
+      // Contrapposto bind poses slightly unload one boot (+3..8 mm); use the grounded boot's ankle height for both feet.
+      const groundFootY = Math.min(sideL.footRestY, sideR.footRestY);
+      sideL.footRestY = groundFootY;
+      sideR.footRestY = groundFootY;
+      return { l: sideL, r: sideR, bodyScale: scale };
+    }
+    // Exact stance-locked sagittal foot trajectory for cycle u in [0, 1):
+    // 0.00..0.08 heel rocker -> 0.08..0.38 zero-slip flat stance -> 0.38..0.59 ball push-off rocker -> 0.59..1.00 swing arch.
+    function sampleFootTrajectory(uIn, strideLen, footLen, heelLen, footRestY, amp) {
+      const u = ((uIn % 1) + 1) % 1;
+      const a = clamp(amp, 0, 1);
+      const sl = strideLen * a;
+      const zStrike = 0.285 * (sl / STRIDE_LEN);
+      const heelAngle0 = -0.18 * a; // -10.3 deg crisp heel contact
+      const pushAngle1 = 0.64 * a;  // +36.7 deg natural push-off onto ball of foot
+
+      const zFlatAt = function (uu) { return zStrike - uu * sl; };
+      const zStrikeActual = (zFlatAt(0) - heelLen) + heelLen * Math.cos(heelAngle0);
+      const yStrikeActual = footRestY + heelLen * Math.sin(-heelAngle0);
+      const zBallOff = zFlatAt(STANCE_FRAC) + footLen;
+      const zOffActual = zBallOff - footLen * Math.cos(pushAngle1);
+      const yOffActual = footRestY + footLen * Math.sin(pushAngle1);
+
+      if (u < HEEL_END) {
+        const t = smoothStep(0, HEEL_END, u);
+        const pitch = heelAngle0 * (1 - t);
+        const zHeel = zFlatAt(u) - heelLen;
+        return {
+          z: zHeel + heelLen * Math.cos(pitch),
+          y: footRestY + heelLen * Math.sin(-pitch),
+          pitch: pitch,
+          toe: 0,
+          stance: true
+        };
+      }
+      if (u < PUSH_START) {
+        return { z: zFlatAt(u), y: footRestY, pitch: 0, toe: 0, stance: true };
+      }
+      if (u < STANCE_FRAC) {
+        const t = (u - PUSH_START) / (STANCE_FRAC - PUSH_START);
+        const s = t * t; // quadratic onset: heel stays low in terminal stance, crisp push-off in pre-swing
+        const pitch = pushAngle1 * s;
+        const zBall = zFlatAt(u) + footLen;
+        return {
+          z: zBall - footLen * Math.cos(pitch),
+          y: footRestY + footLen * Math.sin(pitch),
+          pitch: pitch,
+          toe: -pitch * 0.85,
+          stance: true
+        };
+      }
+      const w = (u - STANCE_FRAC) / (1 - STANCE_FRAC);
+      const swingDur = 1 - STANCE_FRAC;
+      const vOffW = 0.05 * a * swingDur;
+      const vStrikeW = (-sl * 0.45) * swingDur;
+      const z = hermite(zOffActual, vOffW, zStrikeActual, vStrikeW, w);
+      const yBase = yOffActual * (1 - smoothStep(0, 1, w)) + yStrikeActual * smoothStep(0, 1, w);
+      const y = yBase + 0.042 * a * Math.sin(Math.pow(w, 0.85) * Math.PI);
+      const pitch = w < 0.42
+        ? pushAngle1 * (1 - smoothStep(0, 0.42, w))
+        : heelAngle0 * smoothStep(0.42, 1.0, w);
+      const toe = -pushAngle1 * 0.85 * (1 - smoothStep(0, 0.22, w));
+      return { z: z, y: y, pitch: pitch, toe: toe, stance: false };
+    }
+    // Exact 2-bone analytic sagittal leg IK: guarantees zero knee hyperextension & exact foot-ground placement.
+    function solveLegIK(L1, L2, dz, dy) {
+      const maxReach = (L1 + L2) * 0.9985; // enforces >= ~6 deg soft anatomical knee bend (never hyperextended)
+      const minReach = Math.abs(L1 - L2) + 0.05;
+      const d = clamp(Math.hypot(dz, dy), minReach, maxReach);
+      const phi = Math.atan2(-dz, -dy);
+      const cosA = clamp((L1 * L1 + d * d - L2 * L2) / (2 * L1 * d), -1, 1);
+      const cosB = clamp((L1 * L1 + L2 * L2 - d * d) / (2 * L1 * L2), -1, 1);
+      const alpha = Math.acos(cosA);
+      const kneeFlex = Math.PI - Math.acos(cosB);
+      return { thighPitch: phi - alpha, kneeFlex: kneeFlex };
+    }
+    // Full anatomical walking pose at cycle phase (0 = left heel-strike, pi/2 = left mid-stance, pi = right heel-strike).
+    // calib: optional per-side bind-pose calibration from calibrateSkeleton(). opts: { holdLeft, holdRight, style, turnRate }.
+    function computeWalkPose(phase, amp, speedRatio, calib, opts) {
       const ph = isFinite(phase) ? phase : 0;
       const a = clamp(amp, 0, 1);
       const sr = clamp(speedRatio === undefined ? 1 : speedRatio, 0, 1.5);
+      const cal = calib || DEFAULT_CALIB;
+      const cL = cal.l || DEFAULT_SIDE_CALIB;
+      const cR = cal.r || DEFAULT_SIDE_CALIB;
+      const o = opts || {};
+      const style = o.style || {};
+      const strideScale = clamp(style.strideScale || 1.0, 0.90, 1.08);
+      const armScale = clamp(style.armScale || 1.0, 0.82, 1.16);
+      const leanBias = clamp(style.leanBias || 0.0, -0.015, 0.025);
+      const turnBank = clamp((o.turnRate || 0) * 0.022, -0.045, 0.045) * a;
+      const effStride = STRIDE_LEN * strideScale;
+
+      const uL = ((ph / (Math.PI * 2)) % 1 + 1) % 1;
+      const uR = (uL + 0.5) % 1;
       const cph = Math.cos(ph);
       const sph = Math.sin(ph);
-      // Double-frequency vertical pelvis bob: lowest (-0.036 m) at double-support heel-strike, highest (0) at mid-stance.
-      const pelvisBobY = -Math.abs(cph) * 0.036 * a;
-      // Single-frequency lateral weight shift over the stance leg (+X left at ph = pi/2, -X right at ph = 3*pi/2).
-      const pelvisShiftX = sph * 0.022 * a;
-      // Axial counter-rotation: left leg forward (cph > 0) rotates left hip forward (-Y), chest counter-rotates (+Y).
-      const pelvisYaw = -cph * 0.072 * a;
-      // Stance hip drop: left mid-stance (sph > 0) drops unsupported right hip (+Z roll).
-      const pelvisRoll = sph * 0.034 * a;
-      const trunkLean = (0.030 + 0.022 * sr) * a;
 
-      function sidePose(sd) {
+      // Single-frequency lateral weight shift over stance leg (+X left at ph = pi/2, -X right at ph = 3*pi/2).
+      const pelvisShiftX = Math.sin(ph - 0.12) * 0.021 * a;
+      // Axial counter-rotation: left leg forward (cph > 0) rotates left hip forward (-Y), chest counter-rotates (+Y).
+      const pelvisYaw = -cph * 0.068 * a;
+      // Gentle Trendelenburg hip drop over single-support stance leg.
+      const pelvisRoll = Math.sin(ph - 0.10) * 0.028 * a;
+      const trunkLean = (0.026 + 0.020 * sr + leanBias) * a;
+
+      const fL = sampleFootTrajectory(uL, effStride, cL.footLen, cL.heelLen, cL.footRestY, a);
+      const fR = sampleFootTrajectory(uR, effStride, cR.footLen, cR.heelLen, cR.footRestY, a);
+
+      // Smooth C-infinity double-frequency inverted-pendulum pelvis height, capped dynamically by stance reach
+      // so neither planted boot ever sinks into concrete or hovers in mid-air on any worker archetype.
+      const avgHipRestY = 0.5 * (cL.hipRestY + cR.hipRestY);
+      const avgFootRestY = 0.5 * (cL.footRestY + cR.footRestY);
+      const avgLegSum = 0.5 * ((cL.L1 + cL.L2) + (cR.L1 + cR.L2));
+      const crestHipY = avgFootRestY + avgLegSum * 0.9978;
+      const nomHipY = avgHipRestY + ((crestHipY - avgHipRestY) - 0.0175 * (1 + Math.cos(2 * ph - 0.20))) * a;
+
+      let hipY = nomHipY;
+      const sidesForCap = [
+        { f: fL, c: cL, sgn: 1 },
+        { f: fR, c: cR, sgn: -1 }
+      ];
+      for (let i = 0; i < 2; i++) {
+        const sc = sidesForCap[i];
+        if (!sc.f.stance) continue;
+        const maxR = (sc.c.L1 + sc.c.L2) * 0.9985;
+        const dHipZ = -sc.sgn * sc.c.hipHalfX * Math.sin(pelvisYaw);
+        const dHipY = sc.sgn * sc.c.hipHalfX * Math.sin(pelvisRoll);
+        const horiz = sc.f.z - dHipZ;
+        const vertMax = Math.sqrt(Math.max(0.01, maxR * maxR - horiz * horiz));
+        // Convert per-side hip socket ceiling back to center-of-pelvis height.
+        const cap = sc.f.y + vertMax - 0.0012 - dHipY - (sc.c.hipRestY - avgHipRestY);
+        if (cap < hipY) hipY = cap;
+      }
+      const pelvisBobY = (hipY - avgHipRestY) * a;
+
+      function sidePose(sd, f, c) {
         const sgn = sd === "l" ? 1 : -1;
         const p = sd === "l" ? ph : ph + Math.PI;
-        const cp = Math.cos(p);
+        // Slight inertial lag on arm swing makes upper body feel naturally weighted, not bolted to legs.
+        const pArm = p - 0.16;
+        const cpArm = Math.cos(pArm);
         const sp = Math.sin(p);
-        // Thigh: -X forward flexion at heel-strike (p=0), +X extension at toe-off (p=pi).
-        const hipX = (-cp * 0.45 - 0.04) * a;
-        const hipZ = sgn * (0.014 - sp * 0.012 * a);
-        // Knee (+X flexion ONLY): ~0.10-0.14 rad cushion at heel-strike, ~0.05 rad mid-stance, up to ~0.88 rad mid-swing.
-        const swingKnee = Math.pow(Math.max(0, -Math.sin(p + 0.35)), 1.45) * 0.84;
-        const stanceKnee = Math.pow(Math.max(0, Math.cos(p - 0.45)), 3.0) * 0.14;
-        const kneeX = (0.05 + swingKnee + stanceKnee) * a;
-        // Ankle: dorsiflex (-X) on heel-strike -> flat stance -> plantarflex (+X) on toe-off push.
-        const heelDorsi = -Math.pow(Math.max(0, Math.cos(p + 0.18)), 2.0) * 0.22;
-        const toePlantar = Math.pow(Math.max(0, -Math.cos(p - 0.15)), 2.0) * 0.28;
-        const swingDorsi = -Math.max(0, -sp) * 0.08;
-        const footX = (heelDorsi + toePlantar + swingDorsi) * a;
-        const toeX = -Math.pow(Math.max(0, -Math.cos(p - 0.10)), 1.8) * 0.32 * a;
-        // Opposite-phase arm counter-swing with natural outward carry angle (+sgn) clear of hips.
-        const armX = (cp * 0.40 - 0.04) * a;
-        const armY = -sgn * 0.035 * a;
-        const armZ = sgn * (0.048 + 0.014 * a);
-        // Elbow bends more on forward swing (cp < 0) than backswing, always natural flexion (-X).
-        const fwdSwing = Math.max(0, -cp);
-        const elbowX = -(0.18 + 0.36 * fwdSwing) * a;
-        const elbowY = -sgn * (0.06 + 0.08 * fwdSwing) * a;
-        const elbowZ = sgn * 0.02;
-        // Subtle clavicle protraction/retraction follow-through.
-        const clavY = sgn * cp * 0.045 * a;
-        const clavZ = -sgn * 0.015;
-        const wristZ = -sgn * 0.04;
+
+        // Account for hip socket displacement from pelvis yaw & roll so stance boot stays dead-locked on floor.
+        const dHipZ = -sgn * c.hipHalfX * Math.sin(pelvisYaw);
+        const dHipY = sgn * c.hipHalfX * Math.sin(pelvisRoll);
+        const socketY = c.hipRestY + pelvisBobY + dHipY;
+        const dz = f.z - dHipZ;
+        const dy = f.y - socketY;
+        const ik = solveLegIK(c.L1, c.L2, dz, dy);
+
+        // Subtract character's exact baked bind-pose thigh & shin pitches so anatomical angles match 1:1.
+        const hipX = ik.thighPitch - c.thighRestPitch;
+        // Counter-yaw thigh against pelvis yaw so planted boot tracks straight forward (+subtle 2 deg toe-out).
+        const hipYRot = -pelvisYaw * 0.88 + sgn * 0.032 * a;
+        // Counter-adduct against pelvis roll so stance leg stays plumb under body weight.
+        const hipZ = -pelvisRoll * 0.85 + sgn * (0.010 - sp * 0.008 * a);
+        const kneeX = ik.kneeFlex + (c.thighRestPitch - c.shinRestPitch);
+        const shinWorldPitch = ik.thighPitch + ik.kneeFlex;
+        const footX = f.pitch - (shinWorldPitch - c.shinRestPitch);
+        const toeX = f.toe;
+
+        // Upper body arms: compensate baked outward abduction (8..13 deg) & baked forearm bend (6..16 deg)
+        // so arms hang naturally close to the ribs/hips with balanced forward/back pendulum swing.
+        const holding = (sd === "l" && o.holdLeft) || (sd === "r" && o.holdRight);
+        let armX, armY, armZ, elbowX, elbowY, elbowZ, wristX, wristY, wristZ, clavY, clavZ;
+        if (holding) {
+          // Carrying clipboard (left) or coffee cup (right): steady forearm near waist/hip with subtle walk bounce.
+          const bounce = Math.sin(2 * ph - 0.3) * 0.018 * a;
+          const wantArmOut = 0.075;
+          armX = -((0.18 + bounce) - c.uaRestPitch);
+          armY = -sgn * 0.06;
+          armZ = sgn * (wantArmOut - c.uaRestOut);
+          elbowX = -Math.max(0.32, 0.78 - c.bakedElbowBend + bounce * 1.4);
+          elbowY = -sgn * 0.32;
+          elbowZ = -sgn * clamp(c.faRestOut * 0.4, 0, 0.03);
+          wristX = 0.04;
+          wristY = sgn * 0.06;
+          wristZ = -sgn * 0.03;
+          clavY = -sgn * 0.02 * a;
+          clavZ = -sgn * 0.015;
+        } else {
+          // Symmetric relaxed human arm swing: ~15 deg back (-0.25 rad) to ~17 deg forward (+0.29 rad).
+          const fwdBias = 0.02;
+          const armFwdPitch = (-cpArm * 0.27 * armScale + fwdBias) * a;
+          const fwdSwing = Math.max(0, -cpArm);
+          // Natural carry angle (~7.2 deg outward from vertical), clearing thighs cleanly without zombie splay.
+          const hipPassClear = (1 - Math.abs(cpArm)) * 0.018 * a;
+          const wantArmOut = 0.125 + hipPassClear;
+          armX = -(armFwdPitch - c.uaRestPitch);
+          armY = -sgn * (0.018 + 0.030 * fwdSwing) * a;
+          armZ = sgn * (wantArmOut - c.uaRestOut);
+          // Anatomical elbow flexion: soft 14 deg (0.24 rad) on backswing to 33 deg (0.58 rad) on forward swing.
+          const wantElbowFlex = (0.24 + 0.34 * fwdSwing * armScale) * a + 0.16 * (1 - a);
+          elbowX = -Math.max(0.02, wantElbowFlex - c.bakedElbowBend);
+          elbowY = -sgn * (0.025 + 0.040 * fwdSwing) * a;
+          elbowZ = -sgn * clamp(c.faRestOut * 0.45, 0, 0.04);
+          wristX = 0.02 * fwdSwing * a;
+          wristY = 0;
+          wristZ = -sgn * 0.02;
+          clavY = sgn * cpArm * 0.038 * a;
+          clavZ = -sgn * 0.016;
+        }
         return {
-          upperleg: [hipX, 0, hipZ],
+          upperleg: [hipX, hipYRot, hipZ],
           lowerleg: [kneeX, 0, 0],
           foot: [footX, 0, 0],
           toe: [toeX, 0, 0],
           clavicle: [0, clavY, clavZ],
           upperarm: [armX, armY, armZ],
           lowerarm: [elbowX, elbowY, elbowZ],
-          wrist: [0, 0, wristZ]
+          wrist: [wristX, wristY, wristZ],
+          anatomicalKnee: ik.kneeFlex,
+          anatomicalThigh: ik.thighPitch,
+          footTargetZ: f.z,
+          footTargetY: f.y
         };
       }
 
@@ -136,12 +388,12 @@
         pelvisBobY: pelvisBobY,
         pelvisShiftX: pelvisShiftX,
         hips: [0, pelvisYaw, pelvisRoll],
-        spine03: [trunkLean, cph * 0.032 * a, -pelvisRoll * 0.90],
-        spine02: [0.015 * a, cph * 0.048 * a, 0],
-        spine01: [0, cph * 0.052 * a, 0],
-        neckCounterYaw: -cph * 0.048 * a,
-        l: sidePose("l"),
-        r: sidePose("r")
+        spine03: [trunkLean, cph * 0.028 * a, -pelvisRoll * 0.85 + turnBank],
+        spine02: [0.012 * a, cph * 0.042 * a, -pelvisRoll * 0.15 + turnBank * 0.5],
+        spine01: [0, cph * 0.046 * a, 0],
+        neckCounterYaw: -cph * 0.046 * a,
+        l: sidePose("l", fL, cL),
+        r: sidePose("r", fR, cR)
       };
     }
     // Aperiodic human weight-shifting sway (shifts feet every 6-11 s with natural dwells, not a uniform sine wave).
@@ -376,15 +628,20 @@
 
     return Object.freeze({
       STRIDE_LEN: STRIDE_LEN,
+      STANCE_FRAC: STANCE_FRAC,
       MAX_TURN_RATE: MAX_TURN_RATE,
       ACCEL_SEC: ACCEL_SEC,
       DECEL_SEC: DECEL_SEC,
+      DEFAULT_CALIB: DEFAULT_CALIB,
       clamp: clamp,
       wrapAngle: wrapAngle,
       smoothStep: smoothStep,
       hashSeed: hashSeed,
       stepTurn: stepTurn,
       advanceStridePhase: advanceStridePhase,
+      calibrateSkeleton: calibrateSkeleton,
+      sampleFootTrajectory: sampleFootTrajectory,
+      solveLegIK: solveLegIK,
       computeWalkPose: computeWalkPose,
       computeWeightShift: computeWeightShift,
       computeBreathing: computeBreathing,
@@ -1427,16 +1684,18 @@
       "upperleg01_l", "lowerleg01_l", "foot_l", "toe1_1_l",
       "upperleg01_r", "lowerleg01_r", "foot_r", "toe1_1_r"
     ];
+    function curlSideFingers(b, sd, amt) {
+      const sgn = sd === "l" ? -1 : 1;
+      for (let f = 2; f <= 5; f++) {
+        const w = 0.8 + (f - 2) * 0.12;
+        const b1 = b["finger" + f + "_1_" + sd], b2 = b["finger" + f + "_2_" + sd];
+        if (b1) b1.rotation.z = sgn * amt * w;
+        if (b2) b2.rotation.z = sgn * amt * w * 0.85;
+      }
+    }
     function curlFingers(b, amt) {
-      ["l", "r"].forEach(function (sd) {
-        const sgn = sd === "l" ? -1 : 1;
-        for (let f = 2; f <= 5; f++) {
-          const w = 0.8 + (f - 2) * 0.12;
-          const b1 = b["finger" + f + "_1_" + sd], b2 = b["finger" + f + "_2_" + sd];
-          if (b1) b1.rotation.z = sgn * amt * w;
-          if (b2) b2.rotation.z = sgn * amt * w * 0.85;
-        }
-      });
+      curlSideFingers(b, "l", amt);
+      curlSideFingers(b, "r", amt);
     }
     function applyIdlePose(g) {
       const b = g.userData.bones;
@@ -1605,6 +1864,19 @@
       g.add(body); g.userData.body = body; g.userData.bones = bones;
       if (bones.hips) g.userData.hipsRestPos = bones.hips.position.clone();
       if (g.userData.idleSeed === undefined) g.userData.idleSeed = BIOMECH.hashSeed(g.userData.who, people.indexOf(g));
+      // Measure exact per-side bind-pose leg & arm geometry before any idle pose modifies bone rotations.
+      g.userData.walkCalib = BIOMECH.calibrateSkeleton(g, THREE);
+      // Subtle per-archetype / per-worker walking cadence & posture variety so coworkers do not march in lockstep.
+      const sdWalk = g.userData.idleSeed || 1.0;
+      const archNode = def ? def.node : "";
+      const archStride = archNode === "worker_packer" ? 0.96 : archNode === "worker_machinist_young" ? 1.03 : archNode === "worker_carpenter" ? 0.97 : 1.0;
+      const archArm = archNode === "worker_packer" ? 0.92 : archNode === "worker_machinist_young" ? 1.06 : 1.0;
+      const archLean = archNode === "worker_packer" ? 0.008 : archNode === "worker_machinist" ? 0.004 : 0.0;
+      g.userData.walkStyle = {
+        strideScale: BIOMECH.clamp(archStride + ((sdWalk * 0.71) % 0.05) - 0.025, 0.93, 1.06),
+        armScale: BIOMECH.clamp(archArm + ((sdWalk * 1.13) % 0.12) - 0.06, 0.86, 1.12),
+        leanBias: archLean
+      };
       if (def.stand) standUp(g);
       else if (g.userData.seatY !== undefined) sitDown(g);
       else if (g.userData.who === "linda") {
@@ -1751,14 +2023,24 @@
       const f = b.foot_l.getWorldPosition(new THREE.Vector3()), o = g.getWorldPosition(new THREE.Vector3());
       g.userData.body.position.y = o.y + 0.08 - f.y;
     }
-    // Distance-locked biomechanical walk pose driven by BIOMECH.computeWalkPose. amt=0 restores idle pose.
-    function stride(g, ph, amt, speedRatio) {
+    // Distance-locked biomechanical walk pose driven by BIOMECH.computeWalkPose with smooth idle-to-walk blending.
+    function stride(g, ph, amt, speedRatio, turnRate) {
       const b = g.userData.bones; if (!b || (CREW[g.userData.who] && CREW[g.userData.who].stand)) return;
       if (amt <= 0.001) {
         applyIdlePose(g);
         return;
       }
-      const pose = BIOMECH.computeWalkPose(ph, amt, speedRatio === undefined ? 1 : speedRatio);
+      const holdLeft = !!g.userData.clipboard;
+      const holdRight = !!g.userData.coffeeCup;
+      const walkBlend = BIOMECH.smoothStep(0, 1, BIOMECH.clamp(amt, 0, 1));
+      const pose = BIOMECH.computeWalkPose(
+        ph,
+        walkBlend,
+        speedRatio === undefined ? 1 : speedRatio,
+        g.userData.walkCalib,
+        { holdLeft: holdLeft, holdRight: holdRight, style: g.userData.walkStyle, turnRate: turnRate || 0 }
+      );
+      const idleRef = g.userData.idleBase || IDLE_POSES.relaxed;
       const scaleInv = 1 / ((CREW[g.userData.who] && CREW[g.userData.who].scale) || 1);
       if (b.hips && g.userData.hipsRestPos) {
         b.hips.position.set(
@@ -1767,23 +2049,39 @@
           g.userData.hipsRestPos.z
         );
       }
-      if (b.hips) b.hips.rotation.set(pose.hips[0], pose.hips[1], pose.hips[2]);
-      if (b.spine03) b.spine03.rotation.set(pose.spine03[0], pose.spine03[1], pose.spine03[2]);
-      if (b.spine02) b.spine02.rotation.set(pose.spine02[0], pose.spine02[1], pose.spine02[2]);
-      if (b.spine01) b.spine01.rotation.set(pose.spine01[0], pose.spine01[1], pose.spine01[2]);
+      function setBlended(bn, walkArr, idleKey, yxz) {
+        if (!bn) return;
+        if (yxz) bn.rotation.order = "YXZ";
+        if (walkBlend >= 0.999) {
+          bn.rotation.set(walkArr[0], walkArr[1], walkArr[2]);
+          return;
+        }
+        const idl = (idleRef && idleRef[idleKey]) || [0, 0, 0];
+        bn.rotation.set(
+          idl[0] + (walkArr[0] - idl[0]) * walkBlend,
+          idl[1] + (walkArr[1] - idl[1]) * walkBlend,
+          idl[2] + (walkArr[2] - idl[2]) * walkBlend
+        );
+      }
+      setBlended(b.hips, pose.hips, "hips", false);
+      setBlended(b.spine03, pose.spine03, "spine03", false);
+      setBlended(b.spine02, pose.spine02, "spine02", false);
+      setBlended(b.spine01, pose.spine01, "spine01", false);
       ["l", "r"].forEach(function (sd) {
         const s = pose[sd];
-        if (b["upperleg01_" + sd]) b["upperleg01_" + sd].rotation.set(s.upperleg[0], s.upperleg[1], s.upperleg[2]);
-        if (b["lowerleg01_" + sd]) b["lowerleg01_" + sd].rotation.set(s.lowerleg[0], s.lowerleg[1], s.lowerleg[2]);
-        if (b["foot_" + sd]) b["foot_" + sd].rotation.set(s.foot[0], s.foot[1], s.foot[2]);
-        if (b["toe1_1_" + sd]) b["toe1_1_" + sd].rotation.set(s.toe[0], s.toe[1], s.toe[2]);
-        if (b["clavicle_" + sd]) b["clavicle_" + sd].rotation.set(s.clavicle[0], s.clavicle[1], s.clavicle[2]);
-        if (b["upperarm01_" + sd]) { b["upperarm01_" + sd].rotation.order = "YXZ"; b["upperarm01_" + sd].rotation.set(s.upperarm[0], s.upperarm[1], s.upperarm[2]); }
-        if (b["lowerarm01_" + sd]) { b["lowerarm01_" + sd].rotation.order = "YXZ"; b["lowerarm01_" + sd].rotation.set(s.lowerarm[0], s.lowerarm[1], s.lowerarm[2]); }
-        if (b["wrist_" + sd]) b["wrist_" + sd].rotation.set(s.wrist[0], s.wrist[1], s.wrist[2]);
+        setBlended(b["upperleg01_" + sd], s.upperleg, "upperleg01_" + sd, false);
+        setBlended(b["lowerleg01_" + sd], s.lowerleg, "lowerleg01_" + sd, false);
+        setBlended(b["foot_" + sd], s.foot, "foot_" + sd, false);
+        setBlended(b["toe1_1_" + sd], s.toe, "toe1_1_" + sd, false);
+        setBlended(b["clavicle_" + sd], s.clavicle, "clavicle_" + sd, false);
+        setBlended(b["upperarm01_" + sd], s.upperarm, "upperarm01_" + sd, true);
+        setBlended(b["lowerarm01_" + sd], s.lowerarm, "lowerarm01_" + sd, true);
+        setBlended(b["wrist_" + sd], s.wrist, "wrist_" + sd, false);
       });
       g.userData.walkNeckCounterYaw = pose.neckCounterYaw;
-      curlFingers(b, 0.04);
+      // Preserve natural baked MPFB2 relaxed hand curl while walking; only close grip on a hand carrying a prop.
+      curlSideFingers(b, "l", holdLeft ? 0.40 : 0.0);
+      curlSideFingers(b, "r", holdRight ? 0.36 : 0.0);
     }
     // Helper: blends a bone's rotation smoothly toward [rx, ry, rz] (with optional YXZ order).
     function blendBoneRot(bn, target, alpha, yxz) {
@@ -1893,13 +2191,14 @@
         g.userData.dirX = nx;
         g.userData.dirZ = nz;
       }
-      // Strictly distance-locked stride phase: NEVER advances when stationary, NEVER resets between corners!
-      w.phase = BIOMECH.advanceStridePhase(w.phase, stepDist);
+      // Strictly distance-locked stride phase matched to this worker's effective stride length (ZERO skating).
+      const effStride = BIOMECH.STRIDE_LEN * ((g.userData.walkStyle && g.userData.walkStyle.strideScale) || 1.0);
+      w.phase = BIOMECH.advanceStridePhase(w.phase, stepDist, effStride);
       g.userData.walkPhase = w.phase;
       const speedRatio = BIOMECH.clamp(w.curSpeed / Math.max(0.2, w.targetSpeed), 0, 1.2);
       const wantAmp = BIOMECH.clamp(speedRatio * 1.08, 0, 1);
       w.amp += (wantAmp - w.amp) * Math.min(1, stepDt * 9.5);
-      stride(g, w.phase, w.amp, speedRatio);
+      stride(g, w.phase, w.amp, speedRatio, turn.turnRate);
 
       // Advance waypoint when reached (tight tolerance on final stop, smooth cornering radius on intermediate pts).
       const arriveTol = (w.idx === w.pts.length - 1) ? 0.045 : 0.16;

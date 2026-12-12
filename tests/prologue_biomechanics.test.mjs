@@ -46,23 +46,23 @@ test("Distance-locked stride phase advances strictly by distanceMoved / STRIDE_L
   assert.ok(Math.abs(inc - Math.PI * 2) < 1e-6, "incremental stride integration is drift-free");
 });
 
-test("Biomechanical walk pose has double-frequency pelvis bob, lateral weight shift, and axial counter-rotation", () => {
+test("Biomechanical walk pose has smooth double-frequency pelvis bob, lateral weight shift, and axial counter-rotation", () => {
   const heelL = B.computeWalkPose(0, 1.0, 1.0);
   const midStanceL = B.computeWalkPose(Math.PI / 2, 1.0, 1.0);
   const heelR = B.computeWalkPose(Math.PI, 1.0, 1.0);
   const midStanceR = B.computeWalkPose((3 * Math.PI) / 2, 1.0, 1.0);
 
-  // Double-frequency vertical bob: lowest (-0.036 m) at double-support heel-strike, highest (0) at mid-stance.
-  assert.ok(heelL.pelvisBobY < -0.030, `left heel-strike pelvis lowest (${heelL.pelvisBobY})`);
-  assert.ok(heelR.pelvisBobY < -0.030, `right heel-strike pelvis lowest (${heelR.pelvisBobY})`);
-  assert.ok(Math.abs(midStanceL.pelvisBobY) < 1e-6, `left mid-stance pelvis highest (${midStanceL.pelvisBobY})`);
-  assert.ok(Math.abs(midStanceR.pelvisBobY) < 1e-6, `right mid-stance pelvis highest (${midStanceR.pelvisBobY})`);
+  // Double-frequency vertical bob: lowest (~-0.025..-0.042 m) at double-support heel-strike, highest near mid-stance.
+  assert.ok(heelL.pelvisBobY < -0.020 && heelL.pelvisBobY > -0.050, `left heel-strike pelvis dips cleanly (${heelL.pelvisBobY})`);
+  assert.ok(heelR.pelvisBobY < -0.020 && heelR.pelvisBobY > -0.050, `right heel-strike pelvis dips cleanly (${heelR.pelvisBobY})`);
+  assert.ok(midStanceL.pelvisBobY > heelL.pelvisBobY + 0.020, `mid-stance crests smoothly above heel-strike (${midStanceL.pelvisBobY})`);
+  assert.ok(midStanceR.pelvisBobY > heelR.pelvisBobY + 0.020, `right mid-stance crests smoothly above heel-strike (${midStanceR.pelvisBobY})`);
 
   // Single-frequency lateral pelvis shift + hip drop over stance leg.
-  assert.ok(midStanceL.pelvisShiftX > 0.018, "shifts +X over left stance leg");
-  assert.ok(midStanceR.pelvisShiftX < -0.018, "shifts -X over right stance leg");
+  assert.ok(midStanceL.pelvisShiftX > 0.015, "shifts +X over left stance leg");
+  assert.ok(midStanceR.pelvisShiftX < -0.015, "shifts -X over right stance leg");
   assert.ok(midStanceL.hips[2] > 0.02, "positive pelvis roll drops unsupported right hip");
-  assert.ok(midStanceL.spine03[2] < -0.02, "lumbar spine counter-rolls to keep shoulders level");
+  assert.ok(midStanceL.spine03[2] < -0.018, "lumbar spine counter-rolls to keep shoulders level");
 
   // Axial counter-rotation: pelvis yaw opposite to thoracic spine yaw, slight forward trunk lean.
   assert.ok(heelL.hips[1] < -0.05, "left hip rotates forward (-Y) at left heel-strike");
@@ -70,48 +70,66 @@ test("Biomechanical walk pose has double-frequency pelvis bob, lateral weight sh
   assert.ok(heelL.spine03[0] > 0.03, "slight forward trunk lean while walking");
 });
 
-test("Asymmetric leg, knee, ankle, and counter-swing arm cycle never inverts knees or hyperextends elbows", () => {
+test("Stance-locked 2-bone leg IK produces zero flat-stance foot skating, zero knee hyperextension, and natural arms", () => {
   let maxSwingKneeL = 0;
-  let minKneeL = Infinity;
-  let heelFootL = 0;
-  let toeOffFootL = 0;
-  let fwdElbowL = 0;
-  let backElbowL = 0;
+  let minAnatKneeL = Infinity;
+  let maxFlatSlipMm = 0;
+  let prevFlatZ = null;
 
-  for (let i = 0; i <= 72; i++) {
-    const ph = (i / 72) * Math.PI * 2;
+  const N = 72;
+  for (let i = 0; i <= N; i++) {
+    const ph = (i / N) * Math.PI * 2;
+    const u = i / N;
     const p = B.computeWalkPose(ph, 1.0, 1.0);
     assertAllFinite(p, `walkPose@${i}`);
-    // Knee must NEVER hyperextend negative.
-    assert.ok(p.l.lowerleg[0] >= 0, `left knee >= 0 at ph=${ph.toFixed(2)}`);
-    assert.ok(p.r.lowerleg[0] >= 0, `right knee >= 0 at ph=${ph.toFixed(2)}`);
+    // True anatomical knee angle must NEVER hyperextend negative (soft >= 6 deg bend throughout stance).
+    assert.ok(p.l.anatomicalKnee >= 0.10, `left anatomical knee >= 0.10 rad at ph=${ph.toFixed(2)} (got ${p.l.anatomicalKnee.toFixed(3)})`);
+    assert.ok(p.r.anatomicalKnee >= 0.10, `right anatomical knee >= 0.10 rad at ph=${ph.toFixed(2)} (got ${p.r.anatomicalKnee.toFixed(3)})`);
+    // Local knee rotation compensates baked MPFB2 backward thigh tilt and stays strictly >= 0.
+    assert.ok(p.l.lowerleg[0] >= 0, `left knee local >= 0 at ph=${ph.toFixed(2)}`);
+    assert.ok(p.r.lowerleg[0] >= 0, `right knee local >= 0 at ph=${ph.toFixed(2)}`);
     // Elbow must NEVER hyperextend positive.
     assert.ok(p.l.lowerarm[0] <= 0, `left elbow <= 0 at ph=${ph.toFixed(2)}`);
     assert.ok(p.r.lowerarm[0] <= 0, `right elbow <= 0 at ph=${ph.toFixed(2)}`);
-    // Arms stay clear of hips (+sgn carry angle).
-    assert.ok(p.l.upperarm[2] > 0.03, "left arm outward hip clearance");
-    assert.ok(p.r.upperarm[2] < -0.03, "right arm outward hip clearance");
-    if (p.l.lowerleg[0] > maxSwingKneeL) maxSwingKneeL = p.l.lowerleg[0];
-    if (p.l.lowerleg[0] < minKneeL) minKneeL = p.l.lowerleg[0];
+    // Arms compensate MPFB2's baked 10 deg outward abduction instead of adding zombie splay.
+    assert.ok(p.l.upperarm[2] <= 0.01 && p.l.upperarm[2] >= -0.15, `left arm avoids zombie splay (${p.l.upperarm[2].toFixed(3)})`);
+    assert.ok(p.r.upperarm[2] >= -0.01 && p.r.upperarm[2] <= 0.15, `right arm avoids zombie splay (${p.r.upperarm[2].toFixed(3)})`);
+
+    if (p.l.anatomicalKnee > maxSwingKneeL) maxSwingKneeL = p.l.anatomicalKnee;
+    if (p.l.anatomicalKnee < minAnatKneeL) minAnatKneeL = p.l.anatomicalKnee;
+
+    // Flat-foot stance (u in [0.10, 0.36]) must move backward at exact ground speed (zero foot skating).
+    if (u >= 0.10 && u <= 0.36) {
+      if (prevFlatZ !== null) {
+        const expectedDz = -B.STRIDE_LEN / N;
+        const slipMm = Math.abs((p.l.footTargetZ - prevFlatZ) - expectedDz) * 1000;
+        if (slipMm > maxFlatSlipMm) maxFlatSlipMm = slipMm;
+      }
+      prevFlatZ = p.l.footTargetZ;
+    } else {
+      prevFlatZ = null;
+    }
   }
   const atHeel = B.computeWalkPose(0, 1.0, 1.0);
   const atMidStance = B.computeWalkPose(Math.PI / 2, 1.0, 1.0);
-  const atToeOff = B.computeWalkPose(Math.PI, 1.0, 1.0);
-  heelFootL = atHeel.l.foot[0];
-  toeOffFootL = atToeOff.l.foot[0];
-  backElbowL = atHeel.l.lowerarm[0];
-  fwdElbowL = atToeOff.l.lowerarm[0];
+  const atPushOff = B.computeWalkPose(Math.PI * 1.12, 1.0, 1.0);
+  const atOppHeel = B.computeWalkPose(Math.PI, 1.0, 1.0);
 
-  assert.ok(maxSwingKneeL >= 0.78 && maxSwingKneeL <= 1.05, `swing knee peaks near 0.85 rad (got ${maxSwingKneeL.toFixed(3)})`);
-  assert.ok(atHeel.l.lowerleg[0] >= 0.08 && atHeel.l.lowerleg[0] <= 0.22, `heel-strike slight cushion (got ${atHeel.l.lowerleg[0].toFixed(3)})`);
-  assert.ok(atMidStance.l.lowerleg[0] <= 0.10, `mid-stance nearly straight (got ${atMidStance.l.lowerleg[0].toFixed(3)})`);
-  assert.ok(heelFootL < -0.10, `dorsiflexion (-X) on heel-strike (got ${heelFootL.toFixed(3)})`);
-  assert.ok(toeOffFootL > 0.15, `plantarflexion (+X) on toe-off (got ${toeOffFootL.toFixed(3)})`);
-  assert.ok(atToeOff.l.toe[0] < -0.15, "toes extend upward during trailing push-off");
-  // Opposite-phase arm counter-swing: left leg forward (hipX < 0) => left arm back (armX > 0).
-  assert.ok(atHeel.l.upperleg[0] < -0.35 && atHeel.l.upperarm[0] > 0.25, "arm swings opposite same-side leg");
+  assert.ok(maxFlatSlipMm < 0.5, `flat-stance foot slip must be < 0.5 mm (got ${maxFlatSlipMm.toFixed(3)} mm)`);
+  assert.ok(maxSwingKneeL >= 0.84 && maxSwingKneeL <= 1.15, `swing knee peaks near 52-60 deg (got ${(maxSwingKneeL * 180 / Math.PI).toFixed(1)} deg)`);
+  assert.ok(minAnatKneeL >= 0.12 && minAnatKneeL <= 0.24, `minimum stance knee stays softly bent (got ${(minAnatKneeL * 180 / Math.PI).toFixed(1)} deg)`);
+  assert.ok(atHeel.l.anatomicalKnee >= 0.12 && atHeel.l.anatomicalKnee <= 0.30, `heel-strike slight cushion (got ${atHeel.l.anatomicalKnee.toFixed(3)})`);
+  assert.ok(atMidStance.l.anatomicalKnee <= 0.24, `mid-stance nearly straight without hyperextension (got ${atMidStance.l.anatomicalKnee.toFixed(3)})`);
+  const heelWorldFootPitch = atHeel.l.anatomicalThigh + atHeel.l.anatomicalKnee + atHeel.l.foot[0] - B.DEFAULT_CALIB.l.shinRestPitch;
+  assert.ok(heelWorldFootPitch < -0.12, `world boot dorsiflexion (-X, toe up) on heel-strike (got ${heelWorldFootPitch.toFixed(3)})`);
+  assert.ok(atPushOff.l.toe[0] < -0.20, `toes extend upward during trailing push-off (got ${atPushOff.l.toe[0].toFixed(3)})`);
+  // Opposite-phase arm counter-swing: left leg forward (thigh < 0) => left arm back (armX > 0).
+  assert.ok(atHeel.l.anatomicalThigh < -0.28 && atHeel.l.upperarm[0] > 0.12, "arm swings opposite same-side leg");
   // Elbow bends MORE on forward swing than backswing.
-  assert.ok(fwdElbowL < backElbowL - 0.20, `forward swing elbow (${fwdElbowL.toFixed(3)}) bends more than backswing (${backElbowL.toFixed(3)})`);
+  assert.ok(atOppHeel.l.lowerarm[0] < atHeel.l.lowerarm[0] - 0.18, `forward swing elbow (${atOppHeel.l.lowerarm[0].toFixed(3)}) bends more than backswing (${atHeel.l.lowerarm[0].toFixed(3)})`);
+  // Carrying clipboard/coffee steadies the carrying forearm instead of swinging it backward behind hip.
+  const holdPose = B.computeWalkPose(0, 1.0, 1.0, null, { holdLeft: true });
+  assert.ok(holdPose.l.upperarm[0] < -0.10 && holdPose.l.lowerarm[0] < -0.35, "clipboard-carrying left arm stays steadied forward at waist");
 });
 
 test("Smooth grounded turning respects MAX_TURN_RATE and wraps cleanly across +/-PI", () => {
