@@ -878,6 +878,30 @@ def build_face_textures(cw, spec, body, shared, head_mask):
         lip_m = cw._box_blur_2d(rasterize_tris((fh, fw), px, body["extra"]["lips"][tri_h].astype(np.float32)), 3 * px_unit)
         lip_tint = np.array((0.86, 0.52, 0.50), np.float32)[None, None, :]
         face = np.clip(face * (1.0 - 0.32 * lip_m[..., None]) + (face * 0.42 + lip_tint * 0.58) * (0.32 * lip_m[..., None]), 0.0, 1.0)
+
+    # Tame baked photographic specular hotspots on outer ear pinna & earlobes across all heads (prevents bright earlobe dots).
+    tri_ear = body["tri"][head_mask]
+    hp_ear = body["pos"][tri_ear]
+    flat_ear = hp_ear.reshape(-1, 3)
+    cx_e = float(np.median(flat_ear[:, 0]))
+    lat_max_e = max(float(np.percentile(np.abs(flat_ear[:, 0] - cx_e), 99.5)), 0.06)
+    zmin_e, zmax_e = float(flat_ear[:, 2].min()), float(flat_ear[:, 2].max())
+    zspan_e = max(zmax_e - zmin_e, 0.15)
+    sm_e = lambda e0, e1, val: np.clip((val - e0) / max(e1 - e0, 1e-6), 0.0, 1.0) ** 2 * (3.0 - 2.0 * np.clip((val - e0) / max(e1 - e0, 1e-6), 0.0, 1.0))
+    ear_lat = np.abs(hp_ear[..., 0] - cx_e) / lat_max_e
+    ear_zn = (hp_ear[..., 2] - zmin_e) / zspan_e
+    ear_w = sm_e(0.79, 0.90, ear_lat) * sm_e(0.18, 0.28, ear_zn) * (1.0 - sm_e(0.56, 0.66, ear_zn))
+    ear_m = cw._box_blur_2d(rasterize_tris((fh, fw), px, ear_w.astype(np.float32)), 2 * px_unit)
+    cheek_lat_m = (ear_lat < 0.48) & (ear_zn > 0.28) & (ear_zn < 0.55)
+    cheek_m_ref = rasterize_tris((fh, fw), px, cheek_lat_m.astype(np.float32)) > 0.5
+    if np.any(cheek_m_ref) and np.any(ear_m > 0.05):
+        face_lum = luminance(face)
+        cheek_med = float(np.median(face_lum[cheek_m_ref]))
+        cap_lum = max(cheek_med * 0.95, 0.055)
+        over = np.clip((face_lum - cap_lum) / np.maximum(face_lum, 1e-4), 0.0, 0.45)
+        damp = 1.0 - over * np.clip(ear_m * 1.25, 0.0, 1.0)
+        face = np.clip(face * damp[..., None], 0.0, 1.0)
+
     albedo = pack_image("tex_face_" + spec["key"], face, "sRGB", quality=shared["q_face"])
 
     age = spec.get("skin_relief", "standard")
@@ -887,8 +911,10 @@ def build_face_textures(cw, spec, body, shared, head_mask):
         hp = lum - cw._box_blur_2d(lum, 5)
         strength = {"smooth": 2.2, "standard": 3.6, "weathered": 5.2}[age]
         shared[nkey] = pack_image("tex_face_norm_" + age, cw._height_to_normal(hp, strength), "Non-Color", quality=60)
-        # Keep face roughness naturally satin-matte under overhead fluorescent lights (no forehead/cheek hotspot).
+        # Keep face roughness naturally satin-matte under overhead fluorescent lights, and extra matte on earlobes.
+        ear_half = area_resize(ear_m[..., None], fh // 2, fw // 2)[..., 0]
         rough = np.clip(0.84 - hp * 1.0, 0.72, 0.94)
+        rough = np.maximum(rough, 0.94 * np.clip(ear_half * 1.4, 0.0, 1.0))
         orm = np.stack([np.ones_like(rough), rough, np.zeros_like(rough)], axis=-1)
         shared["face_orm_" + age] = pack_image("tex_face_orm_" + age, orm, "Non-Color", quality=50)
     mat = _fresh_material(cw, mat_name, albedo_img=albedo, normal_img=shared[nkey],
@@ -981,10 +1007,10 @@ def build_skin_atlas(cw, spec, body, skin_mask, shared, layout_only=False, rig_b
                 h_dir /= max(float(np.linalg.norm(h_dir)), 1e-6)
                 proj_past = (body["pos"] - wr_p[None, :]) @ h_dir
                 on_side = (body["pos"][:, 0] * sx_arm) > 0.05
-                # Strictly below wrist crease (>= 2.2 cm past wrist bone), strictly hand/finger bones, facing palm-inward.
-                bone_ok = sm(0.82, 0.95, hand_w) * (1.0 - sm(0.02, 0.12, arm_w))
-                dist_ok = sm(0.022, 0.052, proj_past)
-                inward_ok = sm(0.10, 0.45, -sx_arm * vn_b[:, 0] + 0.35 * vn_b[:, 1])
+                # Strictly below wrist crease (>= 3.2 cm past wrist bone), strictly hand/finger bones, facing palm-inward.
+                bone_ok = sm(0.86, 0.96, hand_w) * (1.0 - sm(0.01, 0.08, arm_w))
+                dist_ok = sm(0.032, 0.062, proj_past)
+                inward_ok = sm(0.14, 0.48, -sx_arm * vn_b[:, 0] + 0.35 * vn_b[:, 1])
                 palm_v = np.maximum(palm_v, np.where(on_side, bone_ok * dist_ok * inward_ok, 0.0).astype(np.float32))
 
         # Reference rich dark brown skin tone sampled strictly from Stan's forearm/upper-arm tiles (matched to face).
@@ -1000,11 +1026,12 @@ def build_skin_atlas(cw, spec, body, skin_mask, shared, layout_only=False, rig_b
         if arm_samples:
             deep_ref = np.median(np.concatenate(arm_samples, axis=0), axis=0).astype(np.float32)
         else:
-            deep_ref = np.array((0.258, 0.148, 0.095), np.float32)
-        # Keep forearm/arm reference tone calibrated to Stan's face_mechanic rich dark brown (lum ~ 0.162).
+            deep_ref = np.array((0.218, 0.128, 0.084), np.float32)
+        # Keep forearm/arm reference tone calibrated to Stan's face_mechanic rich dark brown (lum ~ 0.138) so
+        # upward-tilted volar forearms under overhead fluorescents match his face, bicep, and hanging arm seamlessly.
         ref_l0 = float(luminance(deep_ref))
-        if ref_l0 > 0.168:
-            deep_ref = (deep_ref * (0.162 / ref_l0)).astype(np.float32)
+        if ref_l0 > 0.142:
+            deep_ref = (deep_ref * (0.138 / ref_l0)).astype(np.float32)
     for t in tiles:
         x, y, tw, th = t["rect"]
         patch = area_resize(crop_uv(src, (t["lo"][0], t["lo"][1], t["hi"][0], t["hi"][1])), th, tw)
@@ -1019,12 +1046,13 @@ def build_skin_atlas(cw, spec, body, skin_mask, shared, layout_only=False, rig_b
             palm_m = np.clip(palm_m, 0.0, 1.0)
             pl = luminance(graded)
             ref_l = float(luminance(deep_ref))
-            # Forearm/wrist/dorsal hand/arm/neck (palm_m == 0): strictly uniform rich dark brown matching deep_ref.
-            micro = np.clip(pl / np.maximum(np.median(pl), 0.12), 0.88, 1.06)[..., None]
+            # Forearm/wrist/dorsal hand/arm/neck (palm_m == 0): strictly uniform rich dark brown matching deep_ref
+            # with tight micro-grain (never lifting lighter volar UV texels above dorsal skin).
+            micro = np.clip(pl / np.maximum(np.median(pl), 0.12), 0.94, 1.03)[..., None]
             forearm_col = np.clip(deep_ref[None, None, :] * micro, 0.0, 1.0)
             # Palmar pads strictly below wrist crease (palm_m > 0): subtle warm brown palm (never pale pink-tan).
-            crease = np.clip(pl / np.maximum(np.percentile(pl, 78), 0.15), 0.80, 1.06)[..., None]
-            warm_palm = np.clip(deep_ref[None, None, :] * np.array((1.12, 1.09, 1.04), np.float32)[None, None, :] * crease, 0.0, 1.0)
+            crease = np.clip(pl / np.maximum(np.percentile(pl, 78), 0.15), 0.84, 1.04)[..., None]
+            warm_palm = np.clip(deep_ref[None, None, :] * np.array((1.07, 1.05, 1.02), np.float32)[None, None, :] * crease, 0.0, 1.0)
             graded = forearm_col * (1.0 - palm_m) + warm_palm * palm_m
         atlas[y:y + th, x:x + tw] = graded
         uv = body["uv"][t["idx"]]
@@ -1035,7 +1063,7 @@ def build_skin_atlas(cw, spec, body, skin_mask, shared, layout_only=False, rig_b
         return atlas
     albedo = pack_image("tex_skin_" + spec["skin_key"], atlas, "sRGB", quality=shared["q_skin"])
     is_deep = spec.get("skin_key") == "deep"
-    return _fresh_material(cw, name, albedo_img=albedo, roughness=(0.92 if is_deep else 0.85), specular=(0.08 if is_deep else 0.18))
+    return _fresh_material(cw, name, albedo_img=albedo, roughness=(0.95 if is_deep else 0.85), specular=(0.04 if is_deep else 0.18))
 
 
 IRIS_UV_RADIUS = 0.22  # epiphany_human_shaders.js expects the iris at UV (0.5, 0.5) with this radius
@@ -1300,14 +1328,14 @@ def _add_vest_binding_rim(vp, vn, trim_mat=1):
     P = pos[b_verts]
     W = w[b_verts]
     MW = mw[b_verts]
-    # Four rings: outer binding tape on face -> rounded outer bead -> lower thickness lip -> inner return flange.
-    r0 = P + t_in * 0.0082 + N * 0.0017
-    r1 = P - t_in * 0.0014 + N * 0.0022
-    r2 = P - t_in * 0.0018 - N * 0.0018
-    r3 = P + t_in * 0.0068 - N * 0.0065
+    # Four rings: outer binding tape on face -> softly rounded outer bead -> lower thickness lip -> inner return flange.
+    r0 = P + t_in * 0.0076 + N * 0.0014
+    r1 = P - t_in * 0.0008 + N * 0.0014
+    r2 = P - t_in * 0.0012 - N * 0.0014
+    r3 = P + t_in * 0.0064 - N * 0.0058
     n0 = N
-    n1 = N * 0.65 - t_in * 0.76
-    n2 = -N * 0.45 - t_in * 0.89
+    n1 = N * 0.82 - t_in * 0.57
+    n2 = -N * 0.50 - t_in * 0.86
     n3 = -N
     pts = np.concatenate([r0, r1, r2, r3], axis=0)
     nrms = np.concatenate([n0, n1, n2, n3], axis=0)
@@ -1451,7 +1479,7 @@ def _add_vest_front_hardware(vp, vn, y_mid, hem, top, vneck, trim_mat=1):
 
 
 def _build_torso_under_bvh(under_parts):
-    """Build a BVH of underlying garments excluding hanging sleeve triangles so vest projection hugs only the torso."""
+    """Build a BVH of outward-facing underlying torso garments (excluding sleeves and inward-facing medial sleeve walls)."""
     verts, tris, off = [], [], 0
     for p in under_parts:
         sel_mask = p["keep"].copy()
@@ -1460,8 +1488,13 @@ def _build_torso_under_bvh(under_parts):
         t_pos = p["pos"][p["tri"]]
         t_arm = arm_w[p["tri"]].mean(axis=1)
         t_absx = np.abs(t_pos[..., 0]).mean(axis=1)
-        # Drop protruding sleeve tubes (high arm weight outside torso flank) so side-rib raycasts never snag sleeves.
-        sel_mask &= ~((t_arm > 0.36) & (t_absx > 0.165))
+        tn, ctr = tri_normals(p)
+        cx_p = float(np.median(p["pos"][:, 0]))
+        cy_p = float(np.median(p["pos"][:, 1]))
+        radial_out = (ctr[:, 0] - cx_p) * tn[:, 0] + (ctr[:, 1] - cy_p) * tn[:, 1]
+        # Drop protruding sleeve tubes AND inward-facing medial sleeve walls so vest projection NEVER caves inward!
+        sel_mask &= ~((t_arm > 0.25) & (t_absx > 0.135))
+        sel_mask &= (radial_out > 0.002)
         sel = p["tri"][sel_mask]
         if len(sel) == 0:
             continue
@@ -1481,7 +1514,7 @@ def _strip_vest_arm_weights(vp, rig_bones, top):
     arms forward (clipboard/forklift/walk) never pulls or tears the side ribs of the hi-vis vest.
     """
     pos, w, mw = vp["pos"], vp["w"], vp["mw"]
-    below_strap = pos[:, 2] < (top - 0.075)
+    below_strap = pos[:, 2] < (top - 0.045)
     # 7-bone game weights: move arm_l/forearm_l/arm_r/forearm_r (cols 3..6) into torso (col 1).
     arm_sum = w[:, 3] + w[:, 4] + w[:, 5] + w[:, 6]
     hit_w = below_strap & (arm_sum > 1e-4)
@@ -1491,19 +1524,115 @@ def _strip_vest_arm_weights(vp, rig_bones, top):
         w[hit_w] /= np.maximum(w[hit_w].sum(axis=1, keepdims=True), 1e-6)
     if rig_bones is not None and "order" in rig_bones:
         order = rig_bones["order"]
-        arm_cols = [i for i, nm in enumerate(order) if nm.startswith(("upperarm", "lowerarm", "wrist", "metacarpal", "finger"))]
-        sp2 = order.index("spine02") if "spine02" in order else (order.index("spine03") if "spine03" in order else 0)
+        arm_cols = [i for i, nm in enumerate(order) if nm.startswith(("upperarm", "lowerarm", "wrist", "metacarpal", "finger", "shoulder"))]
+        sp1 = order.index("spine01") if "spine01" in order else (order.index("spine02") if "spine02" in order else 0)
+        sp2 = order.index("spine02") if "spine02" in order else sp1
         sp3 = order.index("spine03") if "spine03" in order else sp2
         if arm_cols:
             m_arm = mw[:, arm_cols].sum(axis=1)
             hit_m = below_strap & (m_arm > 1e-4)
             if np.any(hit_m):
                 mw[np.ix_(hit_m, arm_cols)] = 0.0
-                # Blend reassigned weight smoothly between spine02 (upper ribs) and spine03 (lower ribs).
-                hi_t = np.clip((pos[hit_m, 2] - (top - 0.34)) / 0.24, 0.0, 1.0)
-                mw[hit_m, sp2] += m_arm[hit_m] * hi_t
-                mw[hit_m, sp3] += m_arm[hit_m] * (1.0 - hi_t)
+                # MakeHuman spine order from bottom to top: spine05 -> spine04 -> spine03 -> spine02 -> spine01 (chest).
+                z_h = pos[hit_m, 2]
+                t_hi = np.clip((z_h - (top - 0.19)) / 0.14, 0.0, 1.0)
+                t_lo = np.clip(((top - 0.25) - z_h) / 0.14, 0.0, 1.0)
+                t_mid = np.clip(1.0 - t_hi - t_lo, 0.0, 1.0)
+                t_sum = np.maximum(t_hi + t_mid + t_lo, 1e-6)
+                mw[hit_m, sp1] += m_arm[hit_m] * (t_hi / t_sum)
+                mw[hit_m, sp2] += m_arm[hit_m] * (t_mid / t_sum)
+                mw[hit_m, sp3] += m_arm[hit_m] * (t_lo / t_sum)
                 mw[hit_m] /= np.maximum(mw[hit_m].sum(axis=1, keepdims=True), 1e-6)
+
+
+def _tuck_vest_under_garment(shirt, vestp, rig_bones, top, hem, vneck, vneck_slope, armhole_z):
+    """
+    Tuck the hidden side-rib and underarm torso vertices of a garment worn beneath a hi-vis vest cleanly
+    inward and synchronize their torso spine weights with the vest so forward-raised arm poses (e.g. seated
+    forklift steering) never pull the dark underlying shirt out through the upper side of the yellow vest.
+    """
+    pos, w, mw = shirt["pos"], shirt["w"], shirt["mw"]
+    if len(pos) == 0 or len(vestp["tri"]) == 0:
+        return
+    vpos = vestp["pos"]
+    vused = np.unique(vestp["tri"])
+    cx0 = float(np.median(vpos[vused, 0]))
+    cy0 = float(np.median(vpos[vused, 1]))
+    vest_bvh = build_bvh([vestp])
+
+    arm_cols = []
+    sp1 = sp2 = sp3 = 0
+    if rig_bones is not None and "order" in rig_bones:
+        order = rig_bones["order"]
+        arm_cols = [i for i, nm in enumerate(order) if nm.startswith(("upperarm", "lowerarm", "wrist", "metacarpal", "finger", "shoulder"))]
+        sp1 = order.index("spine01") if "spine01" in order else (order.index("spine02") if "spine02" in order else 0)
+        sp2 = order.index("spine02") if "spine02" in order else sp1
+        sp3 = order.index("spine03") if "spine03" in order else sp2
+
+    tucked = 0
+    reweighted = 0
+    for vi in range(len(pos)):
+        p = pos[vi]
+        z = float(p[2])
+        if z < hem + 0.015 or z > armhole_z + 0.055:
+            continue
+        dx = float(p[0] - cx0)
+        dy = float(p[1] - cy0)
+        ax = abs(dx)
+        # Keep the outer sleeve tube untouched; focus strictly on torso / underarm / side-rib under the vest.
+        arm_w_g = float(w[vi, 3] + w[vi, 4] + w[vi, 5] + w[vi, 6])
+        m_arm_w = float(mw[vi, arm_cols].sum()) if arm_cols else arm_w_g
+        if ax > 0.235 or (m_arm_w > 0.72 and ax > 0.195):
+            continue
+        # Keep visible front V-neck chest opening completely untouched.
+        if dy < 0.0:
+            vneck_hw = max(0.012, (z - (top - vneck)) * vneck_slope) + 0.022
+            if ax < vneck_hw:
+                continue
+        # Smooth spatial weight peaking on the lateral side-rib / underarm zone right beneath the vest.
+        z_fade_lo = float(np.clip((z - (hem + 0.015)) / 0.045, 0.0, 1.0))
+        z_fade_hi = float(np.clip(((armhole_z + 0.055) - z) / 0.075, 0.0, 1.0))
+        lat_w = float(np.clip((ax - 0.085) / 0.055, 0.0, 1.0))
+        sleeve_fade = float(np.clip((0.230 - ax) / 0.045, 0.0, 1.0)) * float(np.clip((0.76 - m_arm_w) / 0.30, 0.0, 1.0))
+        tuck_w = z_fade_lo * z_fade_hi * lat_w * sleeve_fade
+        if tuck_w <= 0.02:
+            continue
+        # Confirm vertex lies near or inside the vest shell before tucking.
+        loc, nrm, _idx, dist = vest_bvh.find_nearest(Vector(p))
+        if loc is None or dist > 0.055:
+            continue
+        # Pull hidden torso/underarm shirt vertex cleanly inward toward the torso core.
+        tuck_m = 0.015 * tuck_w
+        r_xy = math.hypot(dx, dy)
+        if r_xy > 1e-4:
+            pos[vi, 0] -= (dx / r_xy) * tuck_m * 1.15
+            pos[vi, 1] -= (dy / r_xy) * tuck_m * 0.70
+            tucked += 1
+        # Transfer arm bone weights on deeply covered torso/underarm shirt vertices into spine01/02/03 so
+        # forward arm flexion (forklift steering) never pulls the shirt's hidden side-ribs through the vest.
+        rw_z = float(np.clip(((armhole_z + 0.015) - z) / 0.055, 0.0, 1.0))
+        rw_x = float(np.clip((0.205 - ax) / 0.040, 0.0, 1.0))
+        rw_blend = z_fade_lo * rw_z * rw_x * float(np.clip((0.68 - m_arm_w) / 0.28, 0.0, 1.0))
+        if rw_blend > 0.02 and (arm_w_g > 1e-4 or m_arm_w > 1e-4):
+            if arm_w_g > 1e-4:
+                shift = arm_w_g * rw_blend
+                w[vi, 1] += shift
+                w[vi, 3:7] *= (1.0 - rw_blend)
+                w[vi] /= max(float(w[vi].sum()), 1e-6)
+            if arm_cols and m_arm_w > 1e-4:
+                shift_m = m_arm_w * rw_blend
+                mw[vi, arm_cols] *= (1.0 - rw_blend)
+                t_hi = float(np.clip((z - (top - 0.19)) / 0.14, 0.0, 1.0))
+                t_lo = float(np.clip(((top - 0.25) - z) / 0.14, 0.0, 1.0))
+                t_mid = max(0.0, 1.0 - t_hi - t_lo)
+                t_sum = max(t_hi + t_mid + t_lo, 1e-6)
+                mw[vi, sp1] += shift_m * (t_hi / t_sum)
+                mw[vi, sp2] += shift_m * (t_mid / t_sum)
+                mw[vi, sp3] += shift_m * (t_lo / t_sum)
+                mw[vi] /= max(float(mw[vi].sum()), 1e-6)
+            reweighted += 1
+    if tucked or reweighted:
+        print(f"[mpfb2_humans]   tucked {tucked} & spine-synced {reweighted} vest-undershirt rib/armpit verts on {shirt['name']}")
 
 
 def make_hivis_vest(shirt, spec, under_parts=None, body_shell=None, rig_bones=None):
@@ -1526,7 +1655,7 @@ def make_hivis_vest(shirt, spec, under_parts=None, body_shell=None, rig_bones=No
     t_pts = pos[tri]
     t_z = t_pts[..., 2].mean(axis=1)
     t_arm = (w[:, 3] + w[:, 4] + w[:, 5] + w[:, 6])[tri].mean(axis=1)
-    in_band = (t_z >= hem - 0.14) & (t_z <= top + 0.12) & (t_arm < 0.58)
+    in_band = (t_z >= hem - 0.14) & (t_z <= top + 0.12) & (t_arm < 0.72)
     if np.any(in_band):
         vp["tri"] = vp["tri"][in_band]
         vp["uv"] = vp["uv"][in_band]
@@ -1561,8 +1690,10 @@ def make_hivis_vest(shirt, spec, under_parts=None, body_shell=None, rig_bones=No
     vn /= np.maximum(np.linalg.norm(vn, axis=1, keepdims=True), 1e-9)
 
     base_off = v.get("offset", 0.012)
+    underarm_clear = float(v.get("underarm_clear", 0.006))
+    armhole_z = float(v.get("armhole_z", top - 0.175))
     # Project watertight torso shell cleanly outside all underlying garments (shirt/sweater + trousers) with
-    # extra side-rib and lower-hem clearance so shirts never tear through the side ribs or rear waistband.
+    # extra side-rib, upper-armhole flank, and lower-hem clearance so shirts never tear through in seated or arm-raise poses.
     if shirt_bvh is not None:
         for vi in used_v:
             p0 = sm_pos[vi]
@@ -1574,8 +1705,9 @@ def make_hivis_vest(shirt, spec, under_parts=None, body_shell=None, rig_bones=No
             n0.normalize()
             is_front = p0[1] < cy0 - 0.01
             near_hem = p0[2] < hem + 0.14
-            side_w = float(np.clip((abs(p0[0] - cx0) - 0.115) / 0.065, 0.0, 1.0)) * float(np.clip(((top - 0.14) - p0[2]) / 0.12, 0.0, 1.0))
-            side_pad = 0.0090 * side_w
+            side_w = float(np.clip((abs(p0[0] - cx0) - 0.105) / 0.065, 0.0, 1.0)) * float(np.clip(((top - 0.04) - p0[2]) / 0.09, 0.0, 1.0))
+            upper_flank = float(np.clip((abs(p0[0] - cx0) - 0.105) / 0.055, 0.0, 1.0)) * float(np.clip((p0[2] - (hem + 0.14)) / 0.08, 0.0, 1.0)) * float(np.clip(((top - 0.04) - p0[2]) / 0.08, 0.0, 1.0))
+            side_pad = 0.0110 * side_w + underarm_clear * upper_flank
             want_clear = base_off + side_pad + (0.0055 if is_front else (0.0105 if near_hem else 0.0040))
             # Cast ray from slightly inside torso outward along vertex normal to find outermost underlying fabric.
             ray_o = Vector(p0) - n0 * 0.020
@@ -1587,11 +1719,12 @@ def make_hivis_vest(shirt, spec, under_parts=None, body_shell=None, rig_bones=No
                 cand = hit[0] + n0 * want_clear
                 if (cand - Vector(p0)).dot(n0) > (best_p - Vector(p0)).dot(n0):
                     best_p = cand
-            if loc_n is not None and dist_n < 0.055:
+            if loc_n is not None and dist_n < 0.055 and n0.dot(nrm_n) > 0.25:
                 sd_n = float((best_p - loc_n).dot(nrm_n))
                 if sd_n < want_clear:
-                    push_n = n0 if n0.dot(nrm_n) > 0.35 else nrm_n
-                    best_p = loc_n + push_n.normalized() * want_clear
+                    cand_n = loc_n + (n0 * 0.5 + nrm_n * 0.5).normalized() * want_clear
+                    if (cand_n - Vector(p0)).dot(n0) > (best_p - Vector(p0)).dot(n0):
+                        best_p = cand_n
             sm_pos[vi] = np.array(best_p, np.float32)
 
     # Smooth the projected outer vest shell so sweater knit/shirt folds drape cleanly without wavy pockets.
@@ -1622,18 +1755,20 @@ def make_hivis_vest(shirt, spec, under_parts=None, body_shell=None, rig_bones=No
             loc, nrm, _idx, dist = shirt_bvh.find_nearest(Vector(p_v))
             if loc is None or dist > 0.055:
                 continue
+            v_out = Vector(vn[vi])
+            if v_out.dot(nrm) <= 0.25:
+                continue
             sd = float((Vector(p_v) - loc).dot(nrm))
             is_front = p_v[1] < cy0 - 0.01
             near_hem = p_v[2] < hem + 0.14
-            side_w = float(np.clip((abs(p_v[0] - cx0) - 0.115) / 0.065, 0.0, 1.0)) * float(np.clip(((top - 0.14) - p_v[2]) / 0.12, 0.0, 1.0))
-            min_clear = base_off + 0.0085 * side_w + (0.0045 if is_front else (0.0095 if near_hem else 0.0035))
+            side_w = float(np.clip((abs(p_v[0] - cx0) - 0.105) / 0.065, 0.0, 1.0)) * float(np.clip(((top - 0.04) - p_v[2]) / 0.09, 0.0, 1.0))
+            upper_flank = float(np.clip((abs(p_v[0] - cx0) - 0.105) / 0.055, 0.0, 1.0)) * float(np.clip((p_v[2] - (hem + 0.14)) / 0.08, 0.0, 1.0)) * float(np.clip(((top - 0.04) - p_v[2]) / 0.08, 0.0, 1.0))
+            min_clear = base_off + 0.0105 * side_w + underarm_clear * upper_flank + (0.0045 if is_front else (0.0095 if near_hem else 0.0035))
             if sd < min_clear:
-                push_n = Vector(vn[vi])
-                if push_n.dot(nrm) < 0.35:
-                    push_n = nrm
-                else:
-                    push_n = (push_n * 0.4 + nrm * 0.6).normalized()
-                vpos[vi] = np.array(loc + push_n * min_clear, np.float32)
+                push_n = (v_out * 0.45 + nrm * 0.55).normalized()
+                cand_v = loc + push_n * min_clear
+                if (cand_v - Vector(p_v)).dot(v_out) > 0.0:
+                    vpos[vi] = np.array(cand_v, np.float32)
 
     vp["nrm"] = vn[tri]
 
@@ -1644,7 +1779,8 @@ def make_hivis_vest(shirt, spec, under_parts=None, body_shell=None, rig_bones=No
     for fn in (
         lambda p, ww: p[:, 2] - hem,
         lambda p, ww: top - p[:, 2],
-        lambda p, ww: arm_cut - (ww[:, 3] + ww[:, 4] + ww[:, 5] + ww[:, 6]),
+        # Keep the side-rib panel solid below armhole_z so blurry latissimus arm weights never carve a canyon down to the stripe.
+        lambda p, ww: (arm_cut + 0.36 * np.clip((armhole_z - p[:, 2]) / 0.085, 0.0, 1.0)) - (ww[:, 3] + ww[:, 4] + ww[:, 5] + ww[:, 6]),
         # Front V-neck tapering cleanly into a narrow 8 mm center front zipper channel (back stays continuous!).
         lambda p, ww: np.where(
             p[:, 1] < y_mid,
@@ -1777,8 +1913,8 @@ def hivis_vest_materials(cw, shared):
         normal_strength=0.80, specular=0.22, double_sided=True,
     )
     mat_trim = _fresh_material(
-        cw, "mat_vest_trim", albedo_rgb=(0.085, 0.092, 0.102),
-        roughness=0.86, specular=0.14, double_sided=True,
+        cw, "mat_vest_trim", albedo_rgb=(0.042, 0.046, 0.054),
+        roughness=0.94, specular=0.05, double_sided=True,
     )
     shared["mat_hivis_vest_3d"] = mat_body
     shared["mat_vest_trim"] = mat_trim
@@ -2002,9 +2138,27 @@ def _closed_solid_scalp_cap(fit, mesh, hl, pal, *, offset=0.0026, d_theta=5.2, d
             hit = fit.surface(d)
             if hit is not None:
                 P[i, j], N[i, j], ok[i, j] = hit[0], hit[1], True
+    # Snap boundary-crossing vertices along the front forehead directly onto the smooth hairline curve dd = inset
+    # so the alpha-test cutoff never zigzags diagonally across polar quads into sawtooth forehead peaks.
+    dd_grid = fit.density(P.reshape(-1, 3), hl)[1].reshape(R, Cn)
+    a_grid = fit.scalp_coords(P.reshape(-1, 3))[0].reshape(R, Cn)
+    for j, ps in enumerate(np.radians(psis)):
+        for i in range(R - 1):
+            if not (ok[i, j] and ok[i + 1, j]):
+                continue
+            d0, d1 = float(dd_grid[i, j]) - inset, float(dd_grid[i + 1, j]) - inset
+            if d0 > 0.0 and d1 <= 0.0 and float(a_grid[i, j]) < 72.0:
+                frac = d0 / max(d0 - d1, 1e-6)
+                th_snap = math.radians(thetas[i] + frac * (thetas[i + 1] - thetas[i]))
+                d_snap = math.cos(th_snap) * axis + math.sin(th_snap) * (math.cos(ps) * b1 + math.sin(ps) * b2)
+                hit_s = fit.surface(d_snap)
+                if hit_s is not None:
+                    P[i + 1, j], N[i + 1, j] = hit_s[0], hit_s[1]
+                break
     flat = P.reshape(-1, 3)
     rho, dd = fit.density(flat, hl)
-    al = (human_hair._smoothstep(inset, inset + 0.026, dd) if inset > 0.0 else human_hair._smoothstep(0.0, 0.024, dd)) * alpha
+    soft_cap = max(0.050, float(hl.get("soft", 0.048)))
+    al = (human_hair._smoothstep(inset, inset + soft_cap * 0.65, dd) if inset > 0.0 else human_hair._smoothstep(0.0, soft_cap, dd)) * alpha
     # Smooth feathered ear clearance (zero jagged staircase grid boundary around the ear/temple).
     al = al * fit.ear_clear(flat, ear_grow, soft=0.30)
     ear_hit = fit.ear_mask(flat, ear_grow)
@@ -2055,16 +2209,16 @@ def _closed_solid_scalp_cap(fit, mesh, hl, pal, *, offset=0.0026, d_theta=5.2, d
 
 
 def _groom_buzz_clean(fit, mesh, rng, pal, hl):
-    """worker_packer: smooth close-cropped buzz cut with cleanly feathered forehead and temple hairline (zero scalloped blobs)."""
-    _closed_solid_scalp_cap(fit, mesh, hl, pal, offset=0.0027, d_theta=5.2, d_psi=7.4, shade=0.82, alpha=0.98, ear_grow=1.05, inset=0.0)
+    """worker_packer: smooth close-cropped buzz cut with matte-satin grain and cleanly feathered hairline (zero leopard-spot stipple)."""
+    _closed_solid_scalp_cap(fit, mesh, hl, pal, offset=0.0027, d_theta=4.8, d_psi=6.8, shade=0.86, alpha=0.98, ear_grow=1.05, inset=0.0)
     roots = human_hair.scalp_roots(fit, rng, hl)
-    # Keep buzz strand cards strictly inside the solid hairline (d > 0.042) so zero choppy scallops overhang the forehead!
+    # Softly overlapping matte "fur"-only clipper cards matched to the solid cap shade (zero isolated dot contrast or specular stipple).
     human_hair.card_layer(
-        fit, mesh, rng, roots, pal, human_hair.flow_whorl(fit, swirl=0.20, down=0.35),
-        radius=0.0112, where=lambda r: r["d"] > 0.042, length=(0.008, 0.012), width=(0.013, 0.017),
-        tiles=(("fur", 0.75), ("dense", 0.25)), jitter=8.0, nseg=2, lift=0.03,
-        off=(0.0030, 0.0040), hug=0.99, stiff=0.88, len_rho=0.35, taper=0.06,
-        ao=(0.88, 0.98), normal_bend=0.96, root_alpha=0.90, alpha=(0.96, 0.52), v_span=0.72,
+        fit, mesh, rng, roots, pal, human_hair.flow_whorl(fit, swirl=0.18, down=0.32),
+        radius=0.0118, where=lambda r: r["d"] > 0.045, length=(0.015, 0.021), width=(0.020, 0.026),
+        tiles=(("fur", 1.0),), jitter=6.0, nseg=2, lift=0.02,
+        off=(0.0029, 0.0036), hug=0.99, stiff=0.92, len_rho=0.25, taper=0.04,
+        ao=(0.93, 0.99), normal_bend=0.99, root_alpha=0.64, alpha=(0.64, 0.22), v_span=0.76,
     )
 
 
@@ -2150,8 +2304,8 @@ def _groom_bob_clean(fit, mesh, rng, pal, hl):
 
 
 def _groom_short_taper_clean(fit, mesh, rng, pal, hl):
-    """worker_carpenter: clean men's short tapered crop with continuous temple/ear undercap and smooth forehead hairline (zero scalloped dots)."""
-    _closed_solid_scalp_cap(fit, mesh, hl, pal, offset=0.0027, d_theta=5.2, d_psi=7.4, shade=0.80, alpha=0.98, ear_grow=1.05, inset=0.0)
+    """worker_carpenter: clean men's short tapered crop with continuous temple/ear undercap and smooth forehead hairline (zero jagged fringe)."""
+    _closed_solid_scalp_cap(fit, mesh, hl, pal, offset=0.0027, d_theta=4.5, d_psi=6.2, shade=0.82, alpha=0.98, ear_grow=1.05, inset=0.0)
     roots = human_hair.scalp_roots(fit, rng, hl)
     # Keep side/temple cards strictly inside the solid hairline (d > 0.045) so zero choppy scallops poke onto temples/ears!
     sides_flow = human_hair.flow_mix(
@@ -2171,16 +2325,16 @@ def _groom_short_taper_clean(fit, mesh, rng, pal, hl):
         lambda p: human_hair._smoothstep(-0.02, 0.06, (p[1] - fit.ear_y) * fit.fy),
     )
     human_hair.card_layer(
-        fit, mesh, rng, roots, pal, top_flow, radius=0.0118, where=lambda r: (r["zn"] >= 0.30) & (r["d"] > 0.048),
+        fit, mesh, rng, roots, pal, top_flow, radius=0.0124, where=lambda r: (r["zn"] >= 0.30) & (r["d"] > 0.072),
         length=(0.018, 0.026), width=(0.016, 0.021), len_rho=0.38,
         tiles=(("dense", 0.88), ("fur", 0.12)), jitter=5.0, nseg=3, lift=0.04,
         off=(0.0033, 0.0052), hug=0.97, gravity=0.10, ao=(0.86, 0.98), normal_bend=0.96, root_alpha=0.90, v_span=0.78, ear_stop=True,
     )
-    # Subtle backward/side-swept crown-front cards well inside hairline (d > 0.045) for texture without forehead teeth!
+    # Subtle backward/side-swept crown-front cards well inside hairline (d > 0.072) for texture without forehead teeth!
     fringe_flow = human_hair.flow_vec(fit, fwd=-0.42, up=0.04, lat=0.82)
     human_hair.card_layer(
-        fit, mesh, rng, roots, pal, fringe_flow, radius=0.0112,
-        where=lambda r: (r["a"] < 64) & (r["d"] > 0.045) & (r["d"] < 0.15),
+        fit, mesh, rng, roots, pal, fringe_flow, radius=0.0120,
+        where=lambda r: (r["a"] < 64) & (r["d"] > 0.072) & (r["d"] < 0.16),
         length=(0.010, 0.014), width=(0.013, 0.017), len_rho=0.30,
         tiles=(("fur", 0.60), ("dense", 0.40)), jitter=4.5, nseg=2, lift=0.02,
         off=(0.0030, 0.0042), hug=0.98, ao=(0.88, 0.98), normal_bend=0.96, root_alpha=0.88, alpha=(0.95, 0.52), v_span=0.72, ear_stop=True,
@@ -2283,31 +2437,31 @@ def _configure_groom_fixes():
     _GROOMS_PATCHED = True
     human_hair.GROOMS["worker_carpenter"] = dict(
         groom=_groom_short_taper_clean,
-        hl=dict(f0=0.54, rec=0.04, tp=0.22, sb=-0.04, nape=-0.56, soft=0.046, rough=0.06),
+        hl=dict(f0=0.54, rec=0.04, tp=0.22, sb=-0.04, nape=-0.56, soft=0.058, rough=0.0),
         hair=dict(base_srgb=(0.115, 0.105, 0.100), tip_srgb=(0.155, 0.142, 0.135)),
         brows=dict(thick=1.15, length=1.0, arch=0.001, density=0.95, tail_drop=0.002),
         lashes=dict(length=0.8, density=0.8),
         stubble=dict(parts=("mustache", "chin", "jaw"), density=0.42, sb=-0.08),
     )
     human_hair.GROOMS["worker_machinist"]["groom"] = _groom_cap_short_clean
-    human_hair.GROOMS["worker_machinist"]["hl"] = dict(f0=0.56, rec=0.05, tp=0.24, sb=-0.10, nape=-0.54, soft=0.046, rough=0.06)
+    human_hair.GROOMS["worker_machinist"]["hl"] = dict(f0=0.56, rec=0.05, tp=0.24, sb=-0.10, nape=-0.54, soft=0.048, rough=0.02)
     human_hair.GROOMS["worker_machinist"]["beard"] = dict(
-        parts=("mustache", "goatee", "chin", "soul"), kind="stranded", length=0.0046, density=0.74, neck=0.013,
+        parts=("mustache", "goatee", "chin", "soul"), kind="stranded", length=0.0042, density=0.82, neck=0.013,
     )
     human_hair.GROOMS["worker_machinist"]["beard_srgb"] = dict(
-        base_srgb=(0.145, 0.115, 0.095), tip_srgb=(0.205, 0.165, 0.138), var=0.09,
+        base_srgb=(0.095, 0.078, 0.068), tip_srgb=(0.145, 0.118, 0.098), var=0.06,
     )
     human_hair.GROOMS["worker_machinist_young"]["groom"] = _groom_messy_clean
-    human_hair.GROOMS["worker_machinist_young"]["hl"] = dict(f0=0.55, rec=0.05, sb=-0.08, nape=-0.52, soft=0.048, rough=0.06)
+    human_hair.GROOMS["worker_machinist_young"]["hl"] = dict(f0=0.55, rec=0.05, sb=-0.08, nape=-0.52, soft=0.050, rough=0.03)
     human_hair.GROOMS["worker_mechanic"]["groom"] = _groom_fade_coils_clean
-    human_hair.GROOMS["worker_mechanic"]["hl"] = dict(f0=0.57, rec=0.03, sb=-0.12, nape=-0.52, soft=0.038, rough=0.08)
+    human_hair.GROOMS["worker_mechanic"]["hl"] = dict(f0=0.57, rec=0.03, sb=-0.12, nape=-0.52, soft=0.044, rough=0.04)
     human_hair.GROOMS["worker_mechanic"]["hair"] = dict(base_srgb=(0.075, 0.068, 0.065), tip_srgb=(0.095, 0.088, 0.084), var=0.02)
     human_hair.GROOMS["worker_mechanic"]["beard"] = dict(
         parts=("mustache", "chin", "jaw"), kind="short", length=0.0032, density=0.66, sb=-0.12, cheek=-0.010, neck=0.017,
     )
     human_hair.GROOMS["worker_packer"]["groom"] = _groom_buzz_clean
-    human_hair.GROOMS["worker_packer"]["hl"] = dict(f0=0.575, peak=0.020, rec=0.11, tp=0.26, sb=-0.18, nape=-0.58, soft=0.048, rough=0.06)
-    human_hair.GROOMS["worker_packer"]["hair"] = dict(base_srgb=(0.24, 0.18, 0.13), tip_srgb=(0.29, 0.22, 0.16), gray=0.02, var=0.025)
+    human_hair.GROOMS["worker_packer"]["hl"] = dict(f0=0.575, peak=0.020, rec=0.11, tp=0.26, sb=-0.18, nape=-0.58, soft=0.054, rough=0.02)
+    human_hair.GROOMS["worker_packer"]["hair"] = dict(base_srgb=(0.24, 0.18, 0.13), tip_srgb=(0.28, 0.21, 0.15), gray=0.02, var=0.014)
     human_hair.GROOMS["plant_manager_m"]["groom"] = _groom_executive_saltpepper_clean
     human_hair.GROOMS["investor_exec_m"]["groom"] = _groom_executive_saltpepper_clean
     human_hair.GROOMS["investor_exec_f"]["groom"] = _groom_bob_clean
@@ -3294,7 +3448,13 @@ def build_character(spec, cw, shared):
         vspec["vest"] = v
         v["top"] = v["top"] + gz0 * k
         v["hem"] = v["hem"] + gz0 * k
+        if "armhole_z" in v:
+            v["armhole_z"] = v["armhole_z"] + gz0 * k
         vestp = make_hivis_vest(base, vspec, under_parts=under_cloth, body_shell=body_vest_base, rig_bones=rig_bones)
+        _tuck_vest_under_garment(
+            base, vestp, rig_bones, v["top"], v["hem"],
+            v.get("vneck", 0.21), v.get("vneck_slope", 0.46), v.get("armhole_z", v["top"] - 0.175),
+        )
         parts.append(vestp)
     for p in parts:
         p["pos"][:, 2] -= gz0 * k
@@ -3535,7 +3695,7 @@ SPECS = [
              "cap_adjust": {"dz": 0.0185, "pitch_deg": 5.0, "scale_xy": 1.015},
              "recolor": [{"sel": "all", "to": (0.13, 0.135, 0.145), "gain": 1.0}]},
         ],
-        "vest": {"over": "male_casualsuit01", "top": 1.430, "hem": 0.945, "vneck": 0.21, "vneck_slope": 0.48, "offset": 0.0125},
+        "vest": {"over": "male_casualsuit01", "top": 1.430, "hem": 0.945, "vneck": 0.21, "vneck_slope": 0.48, "offset": 0.0145, "armhole_z": 1.270, "underarm_clear": 0.008},
         "pose": {"weight_shift": 0.035, "clavicle_z": 0.005,
                  "arm_l": {"bend": 0.26, "out": 0.080, "curl": (0.26, 0.34, 0.42, 0.50), "spread": -0.11, "thumb": 0.28},
                  "arm_r": {"bend": 0.20, "out": 0.090, "curl": (0.28, 0.36, 0.44, 0.52), "spread": -0.11, "thumb": 0.28}, "leg_l": {"toe_out": 0.22}},
@@ -3621,7 +3781,7 @@ SPECS = [
             {"asset": "mindfront_male_trousers_2", "mat": "cargo_dark", "recolor": [{"sel": "all", "to": (0.195, 0.195, 0.190)}]},
             {"asset": "shoes03", "mat": "boot_black", "kind": "shoes", "res": 256},
         ],
-        "vest": {"over": "toigo_fisherman_sweater", "top": 1.650, "hem": 1.135, "vneck": 0.24, "arm_cut": 0.26, "offset": 0.014},
+        "vest": {"over": "toigo_fisherman_sweater", "top": 1.635, "hem": 1.135, "vneck": 0.23, "vneck_slope": 0.42, "arm_cut": 0.26, "offset": 0.014, "armhole_z": 1.470, "underarm_clear": 0.006},
         "pose": {"weight_shift": 0.025, "clavicle_z": 0.010,
                  "arm_l": {"bend": 0.22, "out": 0.115, "palm_back": 0.78, "curl": (0.30, 0.38, 0.46, 0.54), "spread": -0.11, "thumb": 0.30},
                  "arm_r": {"bend": 0.28, "out": 0.115, "palm_back": 0.78, "curl": (0.30, 0.38, 0.46, 0.54), "spread": -0.11, "thumb": 0.30},

@@ -147,7 +147,7 @@
    */
   const HUMAN_SHADER_PATCHES = Object.freeze({
     skin: Object.freeze({
-      globals: "uniform sampler2D uHumanSkinLut;uniform float uHumanDetail;\nvec3 huNg;float huCurv;float huThin;float huPore;float huPoreH;float huPoreFade;float huCav=1.0;\n" +
+      globals: "uniform sampler2D uHumanSkinLut;uniform float uHumanDetail;\nvec3 huNg;float huCurv;float huThin;float huCreaseSpec=1.0;float huPore;float huPoreH;float huPoreFade;float huCav=1.0;\n" +
         "#ifdef HU_SKIN_CT\nuniform sampler2D uHumanSkinCT;\n#endif\n" +
         // Nearest and second-nearest cell distances: plateaus split by furrows, like skin micro-relief.
         "vec2 huCell(vec3 x){vec3 p=floor(x);vec3 f=fract(x);float d1=8.0;float d2=8.0;\n" +
@@ -181,21 +181,23 @@
           "reflectedLight.directDiffuse=huD0+huBase*lut*(1.0-F);\n" +
           // Second, restrained satin specular lobe with a soft roll-off so overhead fluorescents never blow out foreheads or forearms.
           "float huAlum=dot(material.diffuseContribution,vec3(0.2126,0.7152,0.0722));\n" +
-          "float huSpecS=mix(0.16,1.0,smoothstep(0.025,0.16,huAlum));\n" +
+          "float huSpecS=mix(0.16,1.0,smoothstep(0.025,0.16,huAlum))*mix(0.32,1.0,smoothstep(0.012,0.065,huAlum));\n" +
+          "float huPinnaSpec=(1.0-0.55*huThin)*(1.0-0.48*huThin)*huCreaseSpec;\n" +
           "PhysicalMaterial huM2=material;huM2.roughness=clamp(material.roughness*0.88,0.48,1.0);\n" +
           "vec3 huSp2=saturate(nl)*directLight.color*BRDF_GGX(L,geometryViewDir,geometryNormal,huM2)*material.multiScatteringCompensation;\n" +
-          "vec3 huSd=((reflectedLight.directSpecular-huS0)*0.48+huSp2*0.026*huPore)*huSpecS*(1.0-0.55*huThin);\n" +
+          "vec3 huSd=((reflectedLight.directSpecular-huS0)*0.48+huSp2*0.026*huPore)*huSpecS*huPinnaSpec;\n" +
           "reflectedLight.directSpecular=huS0+huSd/(1.0+huSd*1.35);\n" +
-          // Light entering the back of a thin feature leaves warm and saturated toward the viewer.
+          // Light entering the back of a thin feature leaves warm and subtle toward the viewer (clamped so back-lit earlobes never glow white/peach).
           "float huTr=pow(saturate(dot(geometryViewDir,-normalize(L+huNg*0.30))),3.0)*huThin;\n" +
-          "reflectedLight.directDiffuse+=huBase*vec3(1.0,0.24,0.11)*huTr*1.4;\n" +
+          "reflectedLight.directDiffuse+=huBase*vec3(1.0,0.24,0.11)*huTr*0.35;\n" +
           "}\n#undef RE_Direct\n#define RE_Direct RE_Direct_HumanSkin\n",
         normal_fragment_maps:
           "{huNg=normalize(nonPerturbedNormal);vec3 huNx=dFdx(huNg);vec3 huNy=dFdy(huNg);vec3 huPx=dFdx(vViewPosition);vec3 huPy=dFdy(vViewPosition);\n" +
           "float huK=sqrt((dot(huNx,huNx)+dot(huNy,huNy))/max(dot(huPx,huPx)+dot(huPy,huPy),1e-12))*0.001;\n" +
           "huCurv=clamp(sqrt(huK*HU_CURV_SCALE/" + LUT_MAX_CURVATURE.toFixed(2) + "),0.0,HU_CURV_MAX);\n" +
-          // vViewPosition points at the camera, so a convex surface has dN.dP < 0.
-          "huThin=(dot(huNx,huPx)+dot(huNy,huPy))<0.0?smoothstep(0.11,0.30,huK):0.0;\n" +
+          // vViewPosition points at the camera, so a convex surface has dN.dP < 0; catch full ear pinna & lobes (huK >= 0.065) plus concave ear folds.
+          "huThin=(dot(huNx,huPx)+dot(huNy,huPy))<0.0?smoothstep(0.065,0.22,huK):0.0;\n" +
+          "huCreaseSpec=1.0-0.72*smoothstep(0.055,0.18,huK);\n" +
           // Pore micro-relief as a derivative bump on the shading normal.
           "vec3 huR1=cross(huPy,normal);vec3 huR2=cross(normal,huPx);float huDet=dot(huPx,huR1);\n" +
           "vec3 huG=sign(huDet)*(dFdx(huPoreH)*huR1+dFdy(huPoreH)*huR2);\n" +
@@ -211,10 +213,12 @@
         lights_fragment_end:
           // Multiple scattering lifts and reddens ambient light, softening flat fluorescent skin and dark orbital crevices.
           "{float huNdv=saturate(dot(geometryNormal,geometryViewDir));\n" +
+          "float huAlumRaw=dot(material.diffuseContribution,vec3(0.2126,0.7152,0.0722));\n" +
+          "float huDarkLift=mix(0.38,1.0,smoothstep(0.012,0.065,huAlumRaw));\n" +
           "reflectedLight.indirectDiffuse+=material.diffuseContribution*vec3(1.0,0.46,0.30)*" +
-          "(reflectedLight.indirectDiffuse+reflectedLight.directDiffuse*0.44)*(0.135*(1.0-huNdv)+0.068);\n" +
-          // Low-light pre-dawn readability: gate on incident illumination (albedo-independent) so bright indoor rooms never wash dark skin.
-          "float huAlumE=max(dot(material.diffuseContribution,vec3(0.2126,0.7152,0.0722)),0.035);\n" +
+          "(reflectedLight.indirectDiffuse+reflectedLight.directDiffuse*0.44)*(0.135*(1.0-huNdv)+0.068)*huDarkLift;\n" +
+          // Low-light pre-dawn readability: divide by true albedo luminance (>= 0.008) BEFORE any dark-skin clamp so bright indoor rooms NEVER trigger pre-dawn rim on dark skin.
+          "float huAlumE=max(huAlumRaw,0.008);\n" +
           "float huAmbLum=dot((irradiance+iblIrradiance)*RECIPROCAL_PI,vec3(0.2126,0.7152,0.0722));\n" +
           "float huDirLum=dot(reflectedLight.directDiffuse,vec3(0.2126,0.7152,0.0722))/huAlumE;\n" +
           "float huSceneLum=huAmbLum+huDirLum*0.42;\n" +
@@ -222,11 +226,15 @@
           "float huDawnRim=pow(1.0-huNdv,2.0);\n" +
           "vec3 huDawnTint=mix(vec3(0.44,0.295,0.170),max((irradiance+iblIrradiance)*RECIPROCAL_PI,vec3(0.16,0.115,0.078)),0.36);\n" +
           "reflectedLight.indirectDiffuse+=huDim*(max(material.diffuseContribution,vec3(0.090,0.058,0.038))*huDawnTint*(0.82+1.30*huDawnRim)+vec3(0.098,0.068,0.040)*huDawnRim);\n" +
+          // Gently temper bright overhead fluorescent glare on upward-facing dark-melanin forearms without affecting dark-scene detection.
+          "float huNwUp=saturate(inverseTransformDirection(huNg,viewMatrix).y);\n" +
+          "float huDarkUpClamp=1.0-0.14*(1.0-smoothstep(0.012,0.055,huAlumRaw))*smoothstep(0.45,0.95,huNwUp)*(1.0-huDim);\n" +
+          "reflectedLight.directDiffuse*=huDarkUpClamp;\n" +
           // Creases and pores hide both specular lobes and the room reflection; temper env sheen on dark skin so fluorescents never turn forearms pale.
-          "float huSpecE=mix(0.14,1.0,smoothstep(0.025,0.16,huAlumE));\n" +
-          "vec3 huSpecTint=mix(vec3(1.06,0.88,0.74),vec3(1.0),smoothstep(0.025,0.14,huAlumE));\n" +
+          "float huSpecE=mix(0.14,1.0,smoothstep(0.025,0.16,huAlumRaw))*huDarkLift;\n" +
+          "vec3 huSpecTint=mix(vec3(1.06,0.88,0.74),vec3(1.0),smoothstep(0.025,0.14,huAlumRaw));\n" +
           "float huCs=mix(HU_CAV_SPEC,1.0,huCav);reflectedLight.directSpecular*=huCs*huSpecTint;" +
-          "vec3 huIs=reflectedLight.indirectSpecular*huCs*0.24*huSpecE*huSpecTint*(1.0-0.55*huThin);reflectedLight.indirectSpecular=huIs/(1.0+huIs*0.90);}"
+          "vec3 huIs=reflectedLight.indirectSpecular*huCs*0.24*huSpecE*huSpecTint*(1.0-0.55*huThin)*(1.0-0.48*huThin)*huCreaseSpec;reflectedLight.indirectSpecular=huIs/(1.0+huIs*0.90);}"
       }),
       defines: "#define HU_CURV_SCALE 5.0\n#define HU_CURV_MAX 0.62\n#define HU_PORE_BUMP 0.00006\n#define HU_BLOTCH 1.0\n#define HU_CT_CURV 2.236\n#define HU_CAV_SPEC 0.20\n"
     }),

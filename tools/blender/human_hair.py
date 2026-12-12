@@ -283,7 +283,7 @@ def _bake_tile(name, rng, ss=4):
     elif name == "coil":
         strands = _coil_tile_strands(rng, tw, 250)
     elif name == "brow":
-        strands = _fur_tile_strands(rng, tw, 105, 95.0, 150.0, 9.0, 1.5, edge=7.0, top=6.0, band=(6.0, 92.0))
+        strands = _fur_tile_strands(rng, tw, 135, 95.0, 150.0, 8.5, 1.55, edge=5.0, top=4.0, band=(4.0, 96.0))
     elif name == "lash":
         strands = _lash_tile_strands(rng, tw)
     else:
@@ -298,8 +298,9 @@ def _bake_tile(name, rng, ss=4):
     gray = bright[zbuf] * (0.90 + 0.10 * attr["t"]) * (0.78 + 0.22 * depth) * (0.86 + 0.14 * cyl)
     if name == "lash":
         gray = 0.9 * (0.8 + 0.2 * cyl) + 0.0 * depth
-    nx = attr["nx"] * attr["cross"] * 0.8
-    ny = attr["ny"] * attr["cross"] * 0.8
+    n_scale = 0.48 if name == "fur" else 0.8
+    nx = attr["nx"] * attr["cross"] * n_scale
+    ny = attr["ny"] * attr["cross"] * n_scale
 
     def down(a, weight=None):
         a = a.reshape(th, ss, tw, ss)
@@ -311,8 +312,12 @@ def _bake_tile(name, rng, ss=4):
     alpha = down(cover)
     xs_px = np.arange(tw) + 0.5
     alpha = alpha * (_smoothstep(0.5, 5.0, xs_px) * _smoothstep(0.5, 5.0, tw - xs_px))[None, :].astype(np.float32)
-    base_r = 0.84 if name in ("fur", "sparse", "coil", "brow") else 0.72
-    span_r = 0.10 if name in ("fur", "sparse", "coil", "brow") else 0.16
+    if name == "fur":
+        base_r, span_r = 0.90, 0.05
+    elif name in ("sparse", "coil", "brow"):
+        base_r, span_r = 0.85, 0.09
+    else:
+        base_r, span_r = 0.72, 0.16
     res = {"alpha": alpha, "gray": down(gray, cover), "nx": down(nx, cover) * np.minimum(1.0, alpha * 2.0),
            "ny": down(ny, cover) * np.minimum(1.0, alpha * 2.0), "id": down(sid_rand[zbuf], cover),
            "rough": down(base_r + span_r * sid_rand[zbuf], cover)}
@@ -1236,7 +1241,7 @@ def build_brows(fit, mesh, rng, pal, *, thick=1.0, length=1.0, arch=0.003, dz=0.
                     continue
                 x = x_in + (x_out - x_in) * u
                 z = zb + hk * (-0.0025 * (1.0 - u) ** 2 + arch * math.sin(min(1.0, u / 0.68) * math.pi * 0.5) - (tail_drop + arch) * max(0.0, u - 0.68) ** 2 / 0.1)
-                z += (row - 0.5) * 0.0032 * hk * thick * (1.0 - 0.55 * u)
+                z += (row - 0.5) * 0.0022 * hk * thick * (1.0 - 0.55 * u)
                 hit = fit.front_hit(float(x), float(z))
                 if hit is None:
                     continue
@@ -1245,9 +1250,9 @@ def build_brows(fit, mesh, rng, pal, *, thick=1.0, length=1.0, arch=0.003, dz=0.
                 direction = np.array([sgn * math.cos(ang), 0.0, math.sin(ang)])
                 taper = _smoothstep(-0.02, 0.16, u) * (1.0 - 0.55 * _smoothstep(0.62, 1.0, u))
                 ln = (0.0105 + 0.004 * bushy) * thick * (0.75 + 0.25 * taper) * rng.uniform(0.9, 1.12)
-                surface_patch(fit, mesh, rng, hit[0], direction, pal.card(rng), length=ln, width=0.0074, tile="brow",
-                              off=(0.0008, 0.0013 + 0.0012 * bushy), rows=2, cols=2, ao=(0.9, 1.0),
-                              alpha=float(np.clip(density * (0.45 + 0.55 * taper), 0.0, 1.0)), tag="brow")
+                surface_patch(fit, mesh, rng, hit[0], direction, pal.card(rng), length=ln, width=0.0078, tile="brow",
+                              off=(0.0012, 0.0016 + 0.0012 * bushy), rows=3, cols=2, ao=(0.9, 1.0),
+                              alpha=float(np.clip(density * (0.50 + 0.50 * taper), 0.0, 1.0)), tag="brow")
 
 
 def _eye_opening(fit, e):

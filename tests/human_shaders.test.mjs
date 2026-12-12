@@ -516,9 +516,10 @@ test("Skin shader gates pre-dawn lift strictly on incident scene luminance, temp
   const shader = makeShaderSource();
   assert.equal(HUMAN.patchHumanShader(shader, "skin"), true);
   assert.ok(shader.fragmentShader.includes("float huDirLum=dot(reflectedLight.directDiffuse,vec3(0.2126,0.7152,0.0722))/huAlumE;"), "huDirLum must divide by albedo luminance so indoor dark skin never triggers pre-dawn lift");
+  assert.ok(shader.fragmentShader.includes("float huAlumE=max(huAlumRaw,0.008);"), "huAlumE must use true low-albedo floor (0.008) so bright indoor rooms never fire pre-dawn rim on Stan's dark forearm");
   assert.ok(shader.fragmentShader.includes("float huDim=1.0-smoothstep(0.08,0.34,huSceneLum);"), "pre-dawn skin lift must gate cleanly off above 0.34 incident luminance");
   assert.ok(shader.fragmentShader.includes("huSpecTint") && shader.fragmentShader.includes("mix(0.16,1.0,smoothstep(0.025,0.16,huAlum))"), "dark-skin overhead specular must stay restrained and warm-tinted");
-  assert.ok(shader.fragmentShader.includes("*(1.0-0.55*huThin)"), "thin ear-pinna specular must be damped to prevent bright pinpoint dots");
+  assert.ok(shader.fragmentShader.includes("*(1.0-0.55*huThin)") && shader.fragmentShader.includes("huCreaseSpec"), "thin ear-pinna and concave ear-fold specular must be damped globally to prevent bright pinpoint dots");
 
   const groom = makeShaderSource();
   assert.equal(HUMAN.patchHumanShader(groom, "hair", null, "#define HU_GROOM\n"), true);

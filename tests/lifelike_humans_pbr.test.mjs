@@ -171,6 +171,8 @@ test("assets/crew_workers.glb (<= 6.5 MB) contains CC0 anatomical sculpted human
   assert.ok(mpfbPy.includes("_loosen_work_overalls") && mpfbPy.includes("loosen_overalls"), "worker_mechanic must relax tight overall hip/thigh drape");
   assert.ok(mpfbPy.includes("upper_back_flat") && mpfbPy.includes("shoulder_slope") && mpfbPy.includes("snug_cuff"), "plant_manager_m must apply flat upper-back, shoulder-slope, and snug-cuff tailoring");
   assert.ok(mpfbPy.includes("under_parts=under_cloth") && mpfbPy.includes("_build_torso_under_bvh") && mpfbPy.includes("_strip_vest_arm_weights") && mpfbPy.includes("body_shell=body_vest_base"), "make_hivis_vest must build a watertight torso shell with torso BVH side-rib clearance and stripped arm weights");
+  assert.ok(mpfbPy.includes("_tuck_vest_under_garment") && mpfbPy.includes("radial_out > 0.002") && mpfbPy.includes("armhole_z") && mpfbPy.includes("underarm_clear"), "seated forklift hi-vis vest must use outward-only torso BVH, armhole_z rib protection, and _tuck_vest_under_garment");
+  assert.ok(mpfbPy.includes('tiles=(("fur", 1.0),)') && mpfbPy.includes("ear_lat") && mpfbPy.includes("th_snap"), "buzzcut must use matte fur-only overlap (zero leopard stipple), face textures must tame ear highlights, and scalp cap must snap forehead hairline smoothly");
   assert.ok(mpfbPy.includes("_lift_bob_tip_normals") && mpfbPy.includes('"asset": "toigo_female_suit", "mat": "suit_navy", "weld_seams": 0.002'), "investor_exec_f must weld blazer sleeve seams before subdiv and lift lower jawline bob tip normals");
 });
 
