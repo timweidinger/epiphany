@@ -8,14 +8,14 @@
 })(typeof globalThis !== "undefined" ? globalThis : this, function () {
   "use strict";
 
-const SCENE_NAMES = ["garage", "depot_lot", "boardroom", "factory", "muted"];
+const SCENE_NAMES = ["garage", "depot_lot", "boardroom", "factory", "plant_lot", "plant_entrance", "plant_floor", "muted"];
 const CROSSFADE_MS = 600, CROSSFADE_SEC = 0.6;
 const MATS = ["aluminum", "brass", "elastomer", "steel"];
 const PART_MATERIAL_MAP = {};
 "01111233332333203331".split("").forEach((c, i) => { PART_MATERIAL_MAP[i + 1] = MATS[+c]; });
 
-// Presets: t=[w(s=sine,t=tri),f0,f1,dur,gain,delay,atk], n=[dur,gain,ft(bp/hp),ff,ff1,q,pink,delay,atk]
-const W = { s: "sine", t: "triangle", bp: "bandpass", hp: "highpass" };
+// Presets: t=[w(s=sine,t=tri),f0,f1,dur,gain,delay,atk], n=[dur,gain,ft(bp/hp/lp),ff,ff1,q,pink,delay,atk]
+const W = { s: "sine", t: "triangle", bp: "bandpass", hp: "highpass", lp: "lowpass" };
 const SEAT = {
   elastomer: { t: [["s", 162, 68, 0.095, 0.095, 0, 0.005]], n: [[0.055, 0.036, "bp", 380, 210, 1.3, 1, 0, 0.006]] },
   brass: { t: [["t", 980, 955, 0.105, 0.068, 0, 0.002], ["s", 1470, 1450, 0.095, 0.052, 0, 0.002], ["s", 2210, 2160, 0.055, 0.026, 0, 0.002], ["s", 210, 115, 0.048, 0.045, 0.012, 0.003]] },
@@ -35,8 +35,27 @@ const BOARDROOM = {
   pen_click: { pan: -0.14, n: [[0.01, 0.038, "hp", 2600, 0, 1.2, 0, 0, 0.001]], t: [["t", 2950, 1750, 0.014, 0.036, 0, 0.001], ["t", 3680, 2150, 0.016, 0.032, 0.024, 0.001]] }
 };
 
-// Boot sole on a concrete slab: a dull heel thud, then a short gritty scuff as the sole rolls forward.
-const FOOTSTEP = { t: [["s", 150, 68, 0.075, 0.1, 0, 0.004]], n: [[0.06, 0.09, "bp", 430, 260, 0.8, 1, 0, 0.003], [0.09, 0.042, "bp", 2100, 1300, 0.9, 1, 0.02, 0.012]] };
+// Surface-aware leather work-boot profiles: heel thump + sole crunch/tap + room slap reflection.
+const FOOTSTEP_SURFACES = ["asphalt", "vct_tile", "plant_concrete", "garage_concrete"];
+const SPACE_SURFACE = { plant_lot: "asphalt", plant_entrance: "vct_tile", plant_floor: "plant_concrete", garage: "garage_concrete" };
+const FOOTSTEPS = {
+  asphalt: {
+    t: [["s", 95, 48, 0.068, 0.098, 0, 0.003]],
+    n: [[0.048, 0.066, "hp", 2750, 1750, 0.9, 0, 0.002, 0.002], [0.056, 0.072, "bp", 760, 430, 1.0, 1, 0.004, 0.003]]
+  },
+  vct_tile: {
+    t: [["s", 142, 76, 0.05, 0.076, 0, 0.002], ["t", 560, 420, 0.024, 0.048, 0, 0.0015]],
+    n: [[0.034, 0.088, "bp", 620, 460, 2.4, 1, 0, 0.0015], [0.045, 0.03, "bp", 1650, 1050, 1.3, 1, 0.016, 0.006], [0.048, 0.022, "bp", 920, 640, 1.4, 1, 0.038, 0.004]]
+  },
+  plant_concrete: {
+    t: [["s", 110, 52, 0.082, 0.114, 0, 0.0035]],
+    n: [[0.062, 0.086, "bp", 390, 225, 0.9, 1, 0.002, 0.003], [0.076, 0.04, "bp", 2050, 1250, 1.1, 1, 0.02, 0.01], [0.072, 0.019, "bp", 680, 410, 1.1, 1, 0.065, 0.006]]
+  },
+  garage_concrete: {
+    t: [["s", 138, 64, 0.072, 0.098, 0, 0.0035]],
+    n: [[0.058, 0.084, "bp", 440, 265, 0.85, 1, 0, 0.003], [0.082, 0.042, "bp", 2150, 1320, 0.95, 1, 0.018, 0.01]]
+  }
+};
 
 // Friday 5:41 AM Michigan stamping-plant opening score (66 BPM, D minor):
 // Warm Rhodes/Wurlitzer chords, detuned analog dawn pad, deep cello/sub-bass root, and sparse plucked guitar.
@@ -45,46 +64,14 @@ const SCORE_BEAT_MS = Math.round(SCORE_BEAT_SEC * 1000);
 const SCORE_TARGET_GAIN = 0.78;
 const SCORE_DUCK_GAIN = 0.4467; // -7.0 dB under voice narration
 const SCORE_BARS = [
-  { // 0: Dm9
-    b: 73.42, p: [146.83, 220.0], c: [174.61, 220.0, 261.63, 329.63],
-    a: [[1.5, 440.0, 0.92], [3.0, 349.23, 0.82], [3.5, 329.63, 0.72]],
-    b2: [[1.0, 523.25, 0.8], [2.5, 440.0, 0.86], [3.5, 349.23, 0.74]]
-  },
-  { // 1: Bbmaj7
-    b: 58.27, p: [116.54, 174.61], c: [174.61, 220.0, 261.63, 293.66],
-    a: [[1.0, 293.66, 0.84], [2.5, 440.0, 0.76]],
-    b2: [[1.5, 329.63, 0.78], [2.0, 293.66, 0.85], [3.5, 440.0, 0.7]]
-  },
-  { // 2: Gm7(9)
-    b: 98.0, p: [146.83, 196.0], c: [174.61, 220.0, 233.08, 293.66],
-    a: [[1.5, 392.0, 0.86], [3.0, 349.23, 0.8], [3.5, 293.66, 0.76]],
-    b2: [[1.0, 466.16, 0.78], [2.5, 440.0, 0.82], [3.5, 392.0, 0.74]]
-  },
-  { // 3: Asus4 -> A7
-    b: 110.0, p: [164.81, 220.0], c: [164.81, 196.0, 220.0, 293.66],
-    a: [[2.0, 277.18, 0.84], [3.0, 329.63, 0.72]],
-    b2: [[1.5, 329.63, 0.8], [2.5, 277.18, 0.84], [3.5, 220.0, 0.68]]
-  },
-  { // 4: Fmaj7
-    b: 87.31, p: [130.81, 174.61], c: [174.61, 220.0, 261.63, 329.63],
-    a: [[1.5, 329.63, 0.82], [2.5, 349.23, 0.86], [3.5, 440.0, 0.78]],
-    b2: [[1.0, 523.25, 0.76], [2.0, 440.0, 0.84], [3.0, 329.63, 0.74]]
-  },
-  { // 5: C/E
-    b: 82.41, p: [130.81, 196.0], c: [164.81, 196.0, 261.63, 329.63],
-    a: [[1.0, 392.0, 0.82], [2.5, 329.63, 0.76]],
-    b2: [[1.5, 392.0, 0.84], [3.0, 329.63, 0.78], [3.5, 293.66, 0.72]]
-  },
-  { // 6: Gm9
-    b: 98.0, p: [146.83, 196.0], c: [174.61, 220.0, 233.08, 293.66],
-    a: [[1.5, 293.66, 0.82], [3.0, 349.23, 0.8], [3.5, 329.63, 0.7]],
-    b2: [[1.0, 349.23, 0.8], [2.0, 293.66, 0.82], [3.5, 261.63, 0.72]]
-  },
-  { // 7: Dm9 (open breath)
-    b: 73.42, p: [146.83, 220.0], c: [146.83, 220.0, 261.63, 329.63],
-    a: [[2.0, 293.66, 0.78]],
-    b2: [[1.5, 293.66, 0.78], [3.0, 440.0, 0.62]]
-  }
+  { b: 73.42, p: [146.83, 220], c: [174.61, 220, 261.63, 329.63], a: [[1.5, 440, 0.92], [3, 349.23, 0.82], [3.5, 329.63, 0.72]], b2: [[1, 523.25, 0.8], [2.5, 440, 0.86], [3.5, 349.23, 0.74]] },
+  { b: 58.27, p: [116.54, 174.61], c: [174.61, 220, 261.63, 293.66], a: [[1, 293.66, 0.84], [2.5, 440, 0.76]], b2: [[1.5, 329.63, 0.78], [2, 293.66, 0.85], [3.5, 440, 0.7]] },
+  { b: 98, p: [146.83, 196], c: [174.61, 220, 233.08, 293.66], a: [[1.5, 392, 0.86], [3, 349.23, 0.8], [3.5, 293.66, 0.76]], b2: [[1, 466.16, 0.78], [2.5, 440, 0.82], [3.5, 392, 0.74]] },
+  { b: 110, p: [164.81, 220], c: [164.81, 196, 220, 293.66], a: [[2, 277.18, 0.84], [3, 329.63, 0.72]], b2: [[1.5, 329.63, 0.8], [2.5, 277.18, 0.84], [3.5, 220, 0.68]] },
+  { b: 87.31, p: [130.81, 174.61], c: [174.61, 220, 261.63, 329.63], a: [[1.5, 329.63, 0.82], [2.5, 349.23, 0.86], [3.5, 440, 0.78]], b2: [[1, 523.25, 0.76], [2, 440, 0.84], [3, 329.63, 0.74]] },
+  { b: 82.41, p: [130.81, 196], c: [164.81, 196, 261.63, 329.63], a: [[1, 392, 0.82], [2.5, 329.63, 0.76]], b2: [[1.5, 392, 0.84], [3, 329.63, 0.78], [3.5, 293.66, 0.72]] },
+  { b: 98, p: [146.83, 196], c: [174.61, 220, 233.08, 293.66], a: [[1.5, 293.66, 0.82], [3, 349.23, 0.8], [3.5, 329.63, 0.7]], b2: [[1, 349.23, 0.8], [2, 293.66, 0.82], [3.5, 261.63, 0.72]] },
+  { b: 73.42, p: [146.83, 220], c: [146.83, 220, 261.63, 329.63], a: [[2, 293.66, 0.78]], b2: [[1.5, 293.66, 0.78], [3, 440, 0.62]] }
 ];
 
 const clamp = (v, lo, hi) => { const n = +v; return !Number.isFinite(n) ? lo : n < lo ? lo : n > hi ? hi : n; };
@@ -92,6 +79,8 @@ const sFreq = (f, fb) => clamp(Number.isFinite(f) ? f : (fb || 440), 20, 20000);
 const sGain = (g, fb) => clamp(Number.isFinite(g) ? g : (fb || 1e-4), 1e-4, 1);
 const sTime = (t) => Math.max(0, Number.isFinite(t) ? t : 0);
 const normScene = (n) => (n === "pitch_room" ? "boardroom" : SCENE_NAMES.includes(n) ? n : "muted");
+const normTod = (t) => (t === "dawn" || t === "morning" ? "dawn" : "night");
+const normSurface = (s) => (typeof s === "string" && (FOOTSTEPS[s] ? s : SPACE_SURFACE[s])) || "garage_concrete";
 
 function classifyPartMaterial(x) {
   if (typeof x === "string") {
@@ -121,9 +110,10 @@ function createSpatialAudioEngine(options) {
   const setI = o.setIntervalFn || setInterval, clrI = o.clearIntervalFn || clearInterval;
   let ctx = null, wBuf = null, pBuf = null, muted = false, paused = false, scene = "muted", disposed = false, hooked = false;
   let activeBed = null, dynoBed = null, openingMusic = null, lastDynoT = 22, dynoRelief = false, created = 0, disconn = 0;
+  let lineRunning = true, garageTod = "night", lastFootstepSurface = null;
   let openingWanted = false, openingFadeInSec = 1.5, openingBaseGain = 1.0, openingDucked = false, openingResuming = false;
   const fading = [], events = [], nodes = new Set(), shots = new Set(), musicShots = new Set(), timers = new Set(), ints = new Set();
-  const counts = { handFoley: 0, torqueClick: 0, partSeat: 0, caliperSlide: 0, dynoValve: 0, boardroomCue: 0, sceneChanges: 0, openingStarts: 0 };
+  const counts = { handFoley: 0, torqueClick: 0, partSeat: 0, caliperSlide: 0, dynoValve: 0, boardroomCue: 0, footstep: 0, sceneChanges: 0, openingStarts: 0 };
   const dyno = { running: false, tempC: 22, strokeMm: 0, completed: false };
   const fac = { stage: 2, runningCncCount: 1, activeWashCount: 0, activeAssemblyCount: 1, conveyorCount: 4, cameraDistance: 16 };
 
@@ -293,16 +283,31 @@ function createSpatialAudioEngine(options) {
     return { played: true, kind: c.kind };
   }
 
-  // cfg: { speed (m/s), crouched, left }. Louder and brighter at a full walk, softer when careful or crouched.
-  function playFootstep(cfg) {
-    const c = cfg || {}, ac = ensureCtx();
-    if (!ac) return missRes();
-    const level = clamp((c.speed || 1.4) / 1.4, 0.35, 1.15) * (c.crouched ? 0.6 : 1);
-    // No two steps match: the whole step varies by up to 2 dB in level, 3 % in thud pitch and 4 % in filter.
-    const g = level * Math.pow(10, (Math.random() * 4 - 2) / 20), p = 1 + (Math.random() * 2 - 1) * 0.03, f = 1 + (Math.random() * 2 - 1) * 0.04;
-    FOOTSTEP.t.forEach((v) => tone(ac, W[v[0]], v[1] * p, v[2] * p, v[3], v[4] * g, v[5], v[6], c.left ? -0.12 : 0.12));
-    FOOTSTEP.n.forEach((v) => noise(ac, v[0], v[1] * g, W[v[2]] || v[2], v[3] * f * (0.85 + 0.15 * level), v[4] * f, v[5], v[6], v[7], v[8], c.left ? -0.12 : 0.12));
-    return { played: true, level };
+  // playFootstep(surface, opts) or playFootstep({ surface, speed, crouched, left, pitchBias, gainBias }).
+  function playFootstep(surfaceOrCfg, opts) {
+    const isStr = typeof surfaceOrCfg === "string";
+    const c = (isStr ? opts : surfaceOrCfg) || {};
+    const surface = normSurface(isStr ? surfaceOrCfg : c.surface);
+    if (disposed || muted) return missRes({ surface });
+    if (paused) return missRes({ surface, reason: "paused" });
+    const ac = ensureCtx();
+    if (!ac) return missRes({ surface });
+    const m = (c.meta && typeof c.meta === "object") ? c.meta : c;
+    const left = !!c.left;
+    const pitchBias = clamp(Number.isFinite(m.pitchBias) ? m.pitchBias : (left ? 0.985 : 1.015), 0.8, 1.25);
+    const gainBias = clamp(Number.isFinite(m.gainBias) ? m.gainBias : (left ? 0.97 : 1.03), 0.5, 1.5);
+    const level = clamp((Number.isFinite(c.speed) ? c.speed : 1.4) / 1.4, 0.35, 1.15) * (c.crouched ? 0.6 : 1);
+    const g = level * gainBias * (1 + (Math.random() * 2 - 1) * 0.015);
+    const p = pitchBias * (1 + (Math.random() * 2 - 1) * 0.008);
+    const f = (0.5 + 0.5 * pitchBias) * (1 + (Math.random() * 2 - 1) * 0.015);
+    const pan = Number.isFinite(c.pan) ? c.pan : (left ? -0.11 : 0.11);
+    const prof = FOOTSTEPS[surface];
+    prof.t.forEach((v) => tone(ac, W[v[0]] || v[0], v[1] * p, v[2] * p, v[3], v[4] * g, v[5], v[6], pan));
+    prof.n.forEach((v) => noise(ac, v[0], v[1] * g, W[v[2]] || v[2], v[3] * f * (0.88 + 0.12 * level), v[4] * f, v[5], v[6], v[7], v[8], pan));
+    counts.footstep += 1;
+    lastFootstepSurface = surface;
+    logEvt("footstep", { surface, left, pitchBias, gainBias });
+    return { played: true, surface, level, pitchBias, gainBias, left };
   }
 
   function playCaliperSlide(cfg) {
@@ -402,70 +407,36 @@ function createSpatialAudioEngine(options) {
 
   function clearMusicShots() { Array.from(musicShots).forEach((s) => s.cleanup()); }
 
-  function playRhodesNote(ac, dest, freq, t0, dur, vel, pan) {
-    const f = sFreq(freq, 220), d = clamp(dur, 0.4, 4.5), peak = sGain(0.088 * vel, 0.05);
+  function playScoreVoice(ac, dest, f, t0, d, pan, hi, lo, q, parts) {
     const list = [], srcs = [];
     let out = dest;
     if (Number.isFinite(pan) && Math.abs(pan) > 0.001 && ac.createStereoPanner) {
-      const p = track(ac.createStereoPanner());
-      p.pan?.setValueAtTime?.(clamp(pan, -1, 1), t0);
-      p.connect(out); out = p; list.push(p);
+      const p = track(ac.createStereoPanner()); p.pan?.setValueAtTime?.(clamp(pan, -1, 1), t0); p.connect(out); out = p; list.push(p);
     }
     if (ac.createBiquadFilter) {
-      const flt = track(ac.createBiquadFilter());
-      flt.type = "lowpass"; flt.frequency.setValueAtTime(sFreq(Math.min(1750, f * 4.5), 1400), t0);
-      flt.Q?.setValueAtTime?.(0.7, t0);
-      flt.connect(out); out = flt; list.push(flt);
+      const flt = track(ac.createBiquadFilter()); flt.type = "lowpass"; flt.frequency.setValueAtTime(hi, t0);
+      if (lo) flt.frequency.exponentialRampToValueAtTime(lo, t0 + Math.min(0.55, d * 0.45));
+      flt.Q?.setValueAtTime?.(q, t0); flt.connect(out); out = flt; list.push(flt);
     }
-    // Warm Rhodes body (sine fundamental) + soft 2nd harmonic tine + subtle wooden transient
-    const parts = [
-      ["sine", f, peak, 0.018, d],
-      ["sine", f * 2, sGain(peak * 0.22, 0.01), 0.008, Math.min(0.42, d * 0.25)],
-      ["triangle", f * 3, sGain(peak * 0.065, 0.004), 0.004, 0.095]
-    ];
     for (let i = 0; i < parts.length; i++) {
       const p = parts[i], osc = track(ac.createOscillator()), g = track(ac.createGain());
       osc.type = p[0]; osc.frequency.setValueAtTime(sFreq(p[1], f), t0);
-      g.gain.setValueAtTime(1e-4, t0);
-      g.gain.linearRampToValueAtTime(p[2], t0 + p[3]);
-      g.gain.exponentialRampToValueAtTime(1e-4, t0 + p[4]);
-      osc.connect(g); g.connect(out);
-      osc.start(t0); osc.stop(t0 + p[4] + 0.02);
-      srcs.push(osc); list.push(osc, g);
+      g.gain.setValueAtTime(1e-4, t0); g.gain.linearRampToValueAtTime(p[2], t0 + p[3]); g.gain.exponentialRampToValueAtTime(1e-4, t0 + p[4]);
+      osc.connect(g); g.connect(out); osc.start(t0); osc.stop(t0 + p[4] + 0.02); srcs.push(osc); list.push(osc, g);
     }
     regMusicShot(srcs, list, ((t0 - sTime(ac.currentTime)) + d + 0.09) * 1000);
   }
-
+  function playRhodesNote(ac, dest, freq, t0, dur, vel, pan) {
+    const f = sFreq(freq, 220), d = clamp(dur, 0.4, 4.5), pk = sGain(0.088 * vel, 0.05);
+    playScoreVoice(ac, dest, f, t0, d, pan, sFreq(Math.min(1750, f * 4.5), 1400), 0, 0.7, [
+      ["sine", f, pk, 0.018, d], ["sine", f * 2, sGain(pk * 0.22, 0.01), 0.008, Math.min(0.42, d * 0.25)], ["triangle", f * 3, sGain(pk * 0.065, 0.004), 0.004, 0.095]
+    ]);
+  }
   function playGuitarPluck(ac, dest, freq, t0, dur, vel, pan) {
-    const f = sFreq(freq, 330), d = clamp(dur, 0.4, 3.2), peak = sGain(0.072 * vel, 0.04);
-    const list = [], srcs = [];
-    let out = dest;
-    if (Number.isFinite(pan) && Math.abs(pan) > 0.001 && ac.createStereoPanner) {
-      const p = track(ac.createStereoPanner());
-      p.pan?.setValueAtTime?.(clamp(pan, -1, 1), t0);
-      p.connect(out); out = p; list.push(p);
-    }
-    if (ac.createBiquadFilter) {
-      const flt = track(ac.createBiquadFilter()), hi = sFreq(Math.min(2100, f * 4.2), 1600), lo = sFreq(Math.max(260, f * 1.35), 420);
-      flt.type = "lowpass"; flt.frequency.setValueAtTime(hi, t0);
-      flt.frequency.exponentialRampToValueAtTime(lo, t0 + Math.min(0.55, d * 0.45));
-      flt.Q?.setValueAtTime?.(0.85, t0);
-      flt.connect(out); out = flt; list.push(flt);
-    }
-    const osc1 = track(ac.createOscillator()), g1 = track(ac.createGain());
-    osc1.type = "triangle"; osc1.frequency.setValueAtTime(f, t0);
-    g1.gain.setValueAtTime(1e-4, t0);
-    g1.gain.linearRampToValueAtTime(peak, t0 + 0.007);
-    g1.gain.exponentialRampToValueAtTime(1e-4, t0 + d);
-    osc1.connect(g1); g1.connect(out); osc1.start(t0); osc1.stop(t0 + d + 0.02);
-    const osc2 = track(ac.createOscillator()), g2 = track(ac.createGain());
-    osc2.type = "sine"; osc2.frequency.setValueAtTime(sFreq(f * 2, f), t0);
-    g2.gain.setValueAtTime(1e-4, t0);
-    g2.gain.linearRampToValueAtTime(sGain(peak * 0.24, 0.008), t0 + 0.005);
-    g2.gain.exponentialRampToValueAtTime(1e-4, t0 + 0.26);
-    osc2.connect(g2); g2.connect(out); osc2.start(t0); osc2.stop(t0 + 0.28);
-    srcs.push(osc1, osc2); list.push(osc1, g1, osc2, g2);
-    regMusicShot(srcs, list, ((t0 - sTime(ac.currentTime)) + d + 0.09) * 1000);
+    const f = sFreq(freq, 330), d = clamp(dur, 0.4, 3.2), pk = sGain(0.072 * vel, 0.04);
+    playScoreVoice(ac, dest, f, t0, d, pan, sFreq(Math.min(2100, f * 4.2), 1600), sFreq(Math.max(260, f * 1.35), 420), 0.85, [
+      ["triangle", f, pk, 0.007, d], ["sine", f * 2, sGain(pk * 0.24, 0.008), 0.005, 0.26]
+    ]);
   }
 
   function stopOpeningMusicImmediate() {
@@ -530,47 +501,27 @@ function createSpatialAudioEngine(options) {
 
     const padLP = mkFlt(ac, m, "lowpass", 520, 0.7, bus);
     mkLfo(ac, m, 0.11, 120, padLP.frequency);
-    const padVoices = [
-      [mkOsc(ac, m, "triangle", b0.p[0] * 0.9975, 0.052, padLP).osc, 0.9975],
-      [mkOsc(ac, m, "sine", b0.p[0] * 1.0025, 0.048, padLP).osc, 1.0025],
-      [mkOsc(ac, m, "triangle", b0.p[1] * 0.9978, 0.04, padLP).osc, 0.9978],
-      [mkOsc(ac, m, "sine", b0.p[1] * 1.0022, 0.036, padLP).osc, 1.0022]
-    ];
-
+    const padVoices = [[0, "triangle", 0.9975, 0.052], [0, "sine", 1.0025, 0.048], [1, "triangle", 0.9978, 0.04], [1, "sine", 1.0022, 0.036]]
+      .map((v) => [mkOsc(ac, m, v[1], b0.p[v[0]] * v[2], v[3], padLP).osc, v[0], v[2]]);
     const chordPans = [-0.26, -0.09, 0.11, 0.28];
     const scheduleBeat = () => {
       if (m.stopped || m.fadingOut || muted || paused || !ctx || ctx.state === "suspended") return;
-      const now = sTime(ctx.currentTime);
-      const bar = SCORE_BARS[m.bar % SCORE_BARS.length];
-      const beatInBar = m.beat % 4;
+      const now = sTime(ctx.currentTime), bar = SCORE_BARS[m.bar % SCORE_BARS.length], beatInBar = m.beat % 4;
       if (beatInBar === 0) {
-        // Glide bass + analog pad smoothly into new harmony
         bassTri.frequency.setTargetAtTime(sFreq(bar.b, 73.42), now, 0.18);
         bassSub.frequency.setTargetAtTime(sFreq(bar.b, 73.42), now, 0.18);
-        padVoices[0][0].frequency.setTargetAtTime(sFreq(bar.p[0] * padVoices[0][1], 146.83), now, 0.26);
-        padVoices[1][0].frequency.setTargetAtTime(sFreq(bar.p[0] * padVoices[1][1], 146.83), now, 0.26);
-        padVoices[2][0].frequency.setTargetAtTime(sFreq(bar.p[1] * padVoices[2][1], 220), now, 0.26);
-        padVoices[3][0].frequency.setTargetAtTime(sFreq(bar.p[1] * padVoices[3][1], 220), now, 0.26);
-        // Layer B: Soft rolled Rhodes/Wurlitzer chord voicing
-        bar.c.forEach((f, idx) => {
-          playRhodesNote(ctx, bus, f, now + 0.012 + idx * 0.054, SCORE_BEAT_SEC * 3.7, 0.92 - idx * 0.04, chordPans[idx % 4]);
-        });
+        padVoices.forEach((v) => v[0].frequency.setTargetAtTime(sFreq(bar.p[v[1]] * v[2], 146.83), now, 0.26));
+        bar.c.forEach((f, idx) => playRhodesNote(ctx, bus, f, now + 0.012 + idx * 0.054, SCORE_BEAT_SEC * 3.7, 0.92 - idx * 0.04, chordPans[idx % 4]));
       }
-      // Layer C: Sparse Santaolalla-style plucked guitar harmonic notes for this beat window [beatInBar, beatInBar + 1)
       const phrase = (m.cycle % 2 === 0) ? bar.a : bar.b2;
       for (let i = 0; i < phrase.length; i++) {
         const ev = phrase[i];
         if (ev[0] >= beatInBar && ev[0] < beatInBar + 1) {
-          const dt = (ev[0] - beatInBar) * SCORE_BEAT_SEC;
-          const pan = ((m.bar + i) % 2 === 0) ? -0.22 : 0.24;
-          playGuitarPluck(ctx, bus, ev[1], now + dt + 0.015, SCORE_BEAT_SEC * 2.35, ev[2], pan);
+          playGuitarPluck(ctx, bus, ev[1], now + (ev[0] - beatInBar) * SCORE_BEAT_SEC + 0.015, SCORE_BEAT_SEC * 2.35, ev[2], ((m.bar + i) % 2 === 0) ? -0.22 : 0.24);
         }
       }
       m.beat += 1;
-      if (m.beat % 4 === 0) {
-        m.bar += 1;
-        if (m.bar % SCORE_BARS.length === 0) m.cycle += 1;
-      }
+      if (m.beat % 4 === 0) { m.bar += 1; if (m.bar % SCORE_BARS.length === 0) m.cycle += 1; }
     };
 
     scheduleBeat();
@@ -697,9 +648,57 @@ function createSpatialAudioEngine(options) {
     };
 
     if (name === "garage") {
-      // Ultra-subtle 60 Hz warm fluorescent ballast whisper (-38 dB)
+      // Warm 60 Hz fluorescent shop ballast + subtle refrigerator hum + night highway hum / dawn bird hints
       const lp = mkFlt(ac, b, "lowpass", 280, 0.7, master);
       mkOsc(ac, b, "sine", 60, 0.0125, lp); mkOsc(ac, b, "sine", 120, 0.0044, lp); mkOsc(ac, b, "triangle", 180, 0.0014, lp);
+      mkOsc(ac, b, "triangle", 118, 0.0032, mkFlt(ac, b, "lowpass", 220, 0.8, master));
+      const hwy = mkNoise(ac, b, true, "lowpass", 195, 0.65, garageTod === "night" ? 0.0085 : 0.0032, master);
+      if (hwy?.filter?.frequency) mkLfo(ac, b, 0.08, 32, hwy.filter.frequency);
+      let bIdx = 0;
+      b.intervals.push(addI(() => {
+        if (b.stopped || muted || paused || scene !== "garage" || garageTod !== "dawn" || !ctx) return;
+        const pan = (++bIdx % 2 === 0) ? 0.52 : -0.55, f = 3120 + (bIdx % 3) * 165;
+        tone(ctx, "sine", f, f + 540, 0.048, 0.009, 0, 0.008, pan);
+        tone(ctx, "sine", f + 340, f - 150, 0.056, 0.0075, 0.085, 0.008, pan);
+      }, 9200));
+      b.setTod = (tod) => {
+        if (b.stopped || !ctx || !hwy?.gain) return;
+        hwy.gain.gain.setTargetAtTime(sGain(tod === "night" ? 0.0085 : 0.0032, 0.0032), sTime(ctx.currentTime), 0.45);
+      };
+    } else if (name === "plant_lot") {
+      // Pre-dawn Michigan parking-lot cold air breeze + faint distant plant-wall hum
+      const air = mkNoise(ac, b, true, "bandpass", 360, 0.75, 0.0085, master);
+      if (air?.filter?.frequency) mkLfo(ac, b, 0.12, 85, air.filter.frequency);
+      mkOsc(ac, b, "sine", 58, 0.0045, mkFlt(ac, b, "lowpass", 140, 0.7, master));
+    } else if (name === "plant_entrance") {
+      // Break room / hallway: warm 120 Hz fluorescent ballast hum + soft distant ventilation airflow
+      const bLp = mkFlt(ac, b, "lowpass", 260, 0.7, master);
+      mkOsc(ac, b, "sine", 120, 0.0105, bLp); mkOsc(ac, b, "sine", 60, 0.0042, bLp); mkOsc(ac, b, "sine", 240, 0.002, bLp);
+      const vent = mkNoise(ac, b, true, "bandpass", 540, 0.65, 0.0095, master);
+      if (vent?.filter?.frequency) mkLfo(ac, b, 0.09, 45, vent.filter.frequency);
+      mkNoise(ac, b, true, "lowpass", 210, 0.7, 0.0055, master);
+    } else if (name === "plant_floor") {
+      // Wide-bay industrial air-handler + press-line rumble + ~0.33 Hz muffled stamping press thump
+      const airG = mkGain(ac, b, lineRunning ? 0.015 : 0.0065, master);
+      mkNoise(ac, b, true, "lowpass", 290, 0.7, 0.85, airG);
+      mkNoise(ac, b, true, "bandpass", 520, 0.75, 0.36, airG);
+      mkOsc(ac, b, "sine", 120, 0.0058, mkFlt(ac, b, "lowpass", 240, 0.7, master));
+      const lineG = mkGain(ac, b, lineRunning ? 0.016 : 1e-4, master);
+      mkOsc(ac, b, "triangle", 58, 0.55, mkFlt(ac, b, "lowpass", 140, 0.8, lineG));
+      mkNoise(ac, b, true, "bandpass", 145, 1.1, 0.65, lineG);
+      let pStep = 0;
+      b.intervals.push(addI(() => {
+        if (b.stopped || muted || paused || scene !== "plant_floor" || !lineRunning || !ctx) return;
+        const pan = (++pStep % 2 === 0) ? -0.28 : 0.24;
+        tone(ctx, "sine", 74, 38, 0.24, 0.036, 0, 0.012, pan);
+        noise(ctx, 0.16, 0.016, "lowpass", 190, 95, 0.8, 1, 0.008, 0.014, pan);
+      }, 3000));
+      b.setLine = (on) => {
+        if (b.stopped || !ctx) return;
+        const t = sTime(ctx.currentTime);
+        lineG.gain.setTargetAtTime(sGain(on ? 0.016 : 1e-4, 1e-4), t, 0.35);
+        airG.gain.setTargetAtTime(sGain(on ? 0.015 : 0.0065, 0.0065), t, 0.35);
+      };
     } else if (name === "depot_lot") {
       // Michigan 6:00 AM diesel truck idle (62 Hz) + dawn breeze + distant sparrow chirp
       const diesel = mkOsc(ac, b, "sawtooth", 62, 0.022, mkFlt(ac, b, "lowpass", 135, 0.9, master));
@@ -708,7 +707,7 @@ function createSpatialAudioEngine(options) {
       if (wind?.filter?.frequency) mkLfo(ac, b, 0.14, 125, wind.filter.frequency);
       let idx = 0;
       b.intervals.push(addI(() => {
-        if (b.stopped || muted || scene !== "depot_lot" || !ctx) return;
+        if (b.stopped || muted || paused || scene !== "depot_lot" || !ctx) return;
         const pan = (++idx % 2 === 0) ? 0.42 : -0.38, f = 3650 + (idx % 3) * 190;
         tone(ctx, "sine", f, f + 620, 0.055, 0.016, 0, 0.008, pan);
         tone(ctx, "sine", f + 480, f - 140, 0.068, 0.014, 0.095, 0.008, pan);
@@ -729,7 +728,7 @@ function createSpatialAudioEngine(options) {
       mkOsc(ac, b, "sine", 54, 0.45, rG);
       let pIdx = 0;
       b.intervals.push(addI(() => {
-        if (b.stopped || muted || scene !== "factory" || !ctx) return;
+        if (b.stopped || muted || paused || scene !== "factory" || !ctx) return;
         const air = fac.activeAssemblyCount + fac.activeWashCount; if (air <= 0) return;
         const dist = clamp(18 / Math.max(8, fac.cameraDistance), 0.35, 1);
         noise(ctx, 0.16, clamp(0.022 * dist * Math.min(1.4, 0.75 + air * 0.15), 0.006, 0.036), "bandpass", 2750, 1350, 1.8, 0, 0, 0.012, (++pIdx % 2 === 0) ? 0.32 : -0.32);
@@ -764,8 +763,24 @@ function createSpatialAudioEngine(options) {
   const stopAllBeds = () => { if (activeBed) { activeBed.stopImmediate(); activeBed = null; } while (fading.length) fading.pop().stopImmediate(); stopDynoBed(); };
   const startBed = (name) => { if (!muted && !disposed && name !== "muted") { const ac = ensureCtx(); if (ac) activeBed = buildBed(ac, name); } };
 
+  function setLineRunning(flag) {
+    lineRunning = !!flag;
+    if (activeBed?.setLine) activeBed.setLine(lineRunning);
+    logEvt("line_running", { running: lineRunning });
+    return lineRunning;
+  }
+
+  function setTimeOfDay(tod) {
+    garageTod = normTod(tod);
+    if (activeBed?.setTod) activeBed.setTod(garageTod);
+    logEvt("time_of_day", { timeOfDay: garageTod });
+    return garageTod;
+  }
+
   function setScene(name, sOpts) {
     const next = normScene(name), imm = !!sOpts?.immediate;
+    if (sOpts && sOpts.timeOfDay !== undefined) { garageTod = normTod(sOpts.timeOfDay); if (activeBed?.setTod) activeBed.setTod(garageTod); }
+    if (sOpts && sOpts.lineRunning !== undefined) { lineRunning = !!sOpts.lineRunning; if (activeBed?.setLine) activeBed.setLine(lineRunning); }
     if (next === scene && ((next === "muted" && !activeBed) || (next !== "muted" && (activeBed || muted)))) return getStatus();
     scene = next; counts.sceneChanges += 1; logEvt("scene", { scene: next });
     if (next !== "garage") stopDynoBed();
@@ -840,20 +855,21 @@ function createSpatialAudioEngine(options) {
       openingMusicDucked: !!openingDucked,
       openingMusicGain: openingGain,
       totalCreatedNodes: created, totalDisconnectedNodes: disconn, crossfadeMs: CROSSFADE_MS,
-      dynoRunning: !!(dyno.running && dynoBed), factoryTelemetry: { ...fac },
+      dynoRunning: !!(dyno.running && dynoBed), lineRunning, timeOfDay: garageTod, lastFootstepSurface,
+      factoryTelemetry: { ...fac },
       eventCounts: { ...counts }, recentEvents: events.slice()
     };
   }
 
   return {
-    setScene, setMuted, setPaused, isMuted: () => muted, playTorqueClick, playPartSeat, playFoley, playCaliperSlide,
+    setScene, setLineRunning, setTimeOfDay, setMuted, setPaused, isMuted: () => muted, playTorqueClick, playPartSeat, playFoley, playCaliperSlide,
     playFootstep, playDynoValve, playBoardroomCue, updateDynoState, updateFactoryState,
     startOpeningMusic, stopOpeningMusic, setOpeningMusicDucked, dispose, getStatus
   };
 }
 
 return Object.assign(createSpatialAudioEngine(), {
-  SCENE_NAMES: SCENE_NAMES.slice(), CROSSFADE_MS, PART_MATERIAL_MAP: { ...PART_MATERIAL_MAP },
+  SCENE_NAMES: SCENE_NAMES.slice(), FOOTSTEP_SURFACES: FOOTSTEP_SURFACES.slice(), CROSSFADE_MS, PART_MATERIAL_MAP: { ...PART_MATERIAL_MAP },
   classifyPartMaterial, createSpatialAudioEngine
 });
 });

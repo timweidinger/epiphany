@@ -2522,6 +2522,16 @@ window.EPI_BOOT = (function () {
     }
 
     function playAmbience(key) {
+      if (SPATIAL_AUDIO) {
+        if (key === "a_garage_morning" && SPATIAL_AUDIO.setTimeOfDay) SPATIAL_AUDIO.setTimeOfDay("dawn");
+        else if (key === "a_garage_night" && SPATIAL_AUDIO.setTimeOfDay) SPATIAL_AUDIO.setTimeOfDay("night");
+        else if (key === "a_plant_floor") {
+          if (SPATIAL_AUDIO.setLineRunning) SPATIAL_AUDIO.setLineRunning(true);
+          SPATIAL_AUDIO.setScene("plant_floor");
+        } else if (key === "a_plant_stopped" && SPATIAL_AUDIO.setLineRunning) {
+          SPATIAL_AUDIO.setLineRunning(false);
+        }
+      }
       const p = audioPath(key);
       if (!p || muted) return;
       stopNode(ambSource);
@@ -2890,6 +2900,9 @@ window.EPI_BOOT = (function () {
         contextState: ctx ? ctx.state : (sa ? sa.contextState : "idle"),
         activeNodes: activeSfxNodes + activeLoopNodes + spatialNodes,
         spatialActiveNodes: spatialNodes,
+        spatialScene: sa ? sa.scene : "muted",
+        lastFootstepSurface: sa ? sa.lastFootstepSurface : null,
+        footstepCount: sa && sa.eventCounts ? sa.eventCounts.footstep : 0,
         activeSfxNodes: activeSfxNodes,
         activeLoopNodes: activeLoopNodes,
         openingMusicActive: !!(sa && sa.openingMusicActive),
@@ -7801,8 +7814,23 @@ window.EPI_BOOT = (function () {
       // Resume takes the focus, so Enter resumes and Tab moves through the panel without the mouse.
       if (paused) document.getElementById("fpResume").focus({ preventScroll: true });
     },
-    onFootstep: function (speed, crouched, leftFoot) {
-      if (SPATIAL_AUDIO) SPATIAL_AUDIO.playFootstep({ speed: speed, crouched: crouched, left: leftFoot });
+    onFootstep: function (speed, crouched, leftFoot, meta) {
+      if (!SPATIAL_AUDIO || AudioMgr.isMuted() || gamePaused) return;
+      const spId = plantActive && plantSpace ? plantSpace.spaceId : null;
+      const surface = spId === "plant_lot" ? "asphalt"
+        : spId === "plant_entrance" ? "vct_tile"
+        : spId === "plant_floor" ? "plant_concrete"
+        : "garage_concrete";
+      const m = meta || {};
+      SPATIAL_AUDIO.playFootstep(surface, {
+        speed: speed,
+        crouched: crouched,
+        left: leftFoot,
+        pitchBias: m.pitchBias,
+        gainBias: m.gainBias,
+        stridePhase: m.stridePhase,
+        strideLength: m.strideLength
+      });
     }
   });
 
@@ -9318,6 +9346,7 @@ window.EPI_BOOT = (function () {
   // ===================== Sleep -> Golden Dawn Morning Transition & Lighting Shift =====================
   const GARAGE_EXPOSURE = Object.freeze({ night: 3.0, morning: 2.8 });
   function applyTimeOfDayLighting(isMorning) {
+    if (SPATIAL_AUDIO && SPATIAL_AUDIO.setTimeOfDay) SPATIAL_AUDIO.setTimeOfDay(isMorning ? "dawn" : "night");
     markGarageShadowsDirty();
     if (isMorning) {
       // The haze and light-shaft overlays were tuned at exposure 1.06. They add light on top of the scene, so the
@@ -10348,7 +10377,7 @@ window.EPI_BOOT = (function () {
   // (prologue_standins.js, same mount shape and anchor names) until it does.
   function enterPlant(space, opts) {
     if (!SIM.isPrologueEnabled()) return Promise.resolve(null);
-    exitPlant();
+    exitPlant(true);
     if (hybridPathTracer && hybridPathTracer.isEnabled()) hybridPathTracer.disable();
     if (state.phase === "title") beginSession(null);
     leaveGarageGate();
@@ -10357,6 +10386,7 @@ window.EPI_BOOT = (function () {
     if (lookdevPipeline) lookdevPipeline.setGradeParams({ exposure: 1.06 });
     const id = space || "plant_lot";
     if (id !== "plant_lot") AudioMgr.stopOpeningMusic(4.0);
+    if (SPATIAL_AUDIO) SPATIAL_AUDIO.setScene(id);
     // The space stays behind a loading screen until its files are in, it is built, textures are on the GPU,
     // shaders are compiled and a warm-up turn renders steadily.
     let built = false;
@@ -10411,7 +10441,7 @@ window.EPI_BOOT = (function () {
     });
   }
 
-  function exitPlant() {
+  function exitPlant(keepingPlant) {
     if (!plantActive) return;
     if (plantGate) plantGate.leave();
     plantGate = null;
@@ -10422,6 +10452,7 @@ window.EPI_BOOT = (function () {
       plantSpace = null;
       FP.setSpace(null);
     }
+    if (!keepingPlant && SPATIAL_AUDIO) SPATIAL_AUDIO.setScene(getActiveSceneName());
   }
 
   function exitDepotLot() {

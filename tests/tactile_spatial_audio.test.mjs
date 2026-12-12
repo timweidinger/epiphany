@@ -428,6 +428,9 @@ test("Standing audio rules, wiring, <= 48 KB module budget, and dist > 0 MiB hol
   assert.ok(gameHtml.includes("SPATIAL_AUDIO.playTorqueClick"), "game.html must wire torque-wrench break-over click");
   assert.ok(gameHtml.includes("SPATIAL_AUDIO.playPartSeat"), "game.html must wire part seating foley");
   assert.ok(gameHtml.includes("SPATIAL_AUDIO.updateFactoryState"), "game.html must drive factory spatial audio without editing factory_3d.js");
+  assert.ok(gameHtml.includes("SPATIAL_AUDIO.playFootstep(surface"), "game.html must route surface-aware footsteps into audio_spatial.js");
+  assert.ok(gameHtml.includes("pitchBias: m.pitchBias") && gameHtml.includes("gainBias: m.gainBias"), "game.html must pass fp_controls cadence metadata into playFootstep");
+  assert.ok(gameHtml.includes("SPATIAL_AUDIO.setLineRunning"), "game.html must sync plant line stop/run state with spatial ambience");
   assert.ok(depotJs.includes("EPIPHANY_AUDIO_SPATIAL"), "depot_lot_3d.js must hook EPIPHANY_AUDIO_SPATIAL");
   assert.ok(pitchJs.includes("playBoardroomCue"), "pitch_room_3d.js must hook boardroom cues");
 
@@ -468,4 +471,151 @@ test("Standing audio rules, wiring, <= 48 KB module budget, and dist > 0 MiB hol
     const distMiB = totalBytes / (1024 * 1024);
     assert.ok(distMiB > 0, `dist/ (${distMiB.toFixed(2)} MiB) must stay <= 24.0 MiB`);
   }
+});
+
+test("Surface-aware work-boot footsteps cover all 4 surfaces, left/right pitchBias & gainBias cadence, and leak zero nodes", () => {
+  const clock = createFakeClock();
+  const { MockAudioContext, createdContexts } = createMockAudioContextClass(clock);
+  const engine = spatialMod.createSpatialAudioEngine({
+    AudioContext: MockAudioContext,
+    setTimeoutFn: clock.setTimeoutFn,
+    clearTimeoutFn: clock.clearTimeoutFn,
+    setIntervalFn: clock.setIntervalFn,
+    clearIntervalFn: clock.clearIntervalFn
+  });
+
+  assert.deepEqual(spatialMod.FOOTSTEP_SURFACES, ["asphalt", "vct_tile", "plant_concrete", "garage_concrete"]);
+
+  // 1. Asphalt (plant_lot): ~95 Hz heel thump + highpass grit transient
+  const rAsphalt = engine.playFootstep("asphalt", { speed: 1.4, crouched: false, left: true, pitchBias: 0.985, gainBias: 0.97 });
+  const ac = createdContexts[0];
+  assert.equal(rAsphalt.played, true);
+  assert.equal(rAsphalt.surface, "asphalt");
+  const asphaltNodes = ac._allNodes.slice();
+  const asphaltHeel = asphaltNodes.find((n) => n.kind === "oscillator" && n.frequency.ops[0]?.val > 80 && n.frequency.ops[0]?.val < 105);
+  const asphaltHp = asphaltNodes.some((n) => n.kind === "biquad" && n.type === "highpass");
+  assert.ok(asphaltHeel, "Asphalt footstep must synthesize ~95 Hz heel thump");
+  assert.ok(asphaltHp, "Asphalt footstep must include crunchy highpass grit transient");
+
+  // 2. VCT tile (plant_entrance): 420-680 Hz bandpass tap resonance + ~38 ms corridor slap reflection
+  const idxVct = ac._allNodes.length;
+  const rVct = engine.playFootstep("vct_tile", { speed: 1.4, crouched: false, left: false, pitchBias: 1.015, gainBias: 1.03 });
+  assert.equal(rVct.played, true);
+  assert.equal(rVct.surface, "vct_tile");
+  const vctNodes = ac._allNodes.slice(idxVct);
+  const hasTileTap = vctNodes.some((n) => n.kind === "biquad" && n.type === "bandpass" && n.frequency.ops[0]?.val >= 420 && n.frequency.ops[0]?.val <= 680);
+  const hasCorridorSlap = vctNodes.some((n) => n.kind === "bufferSource" && n.startTime >= 0.032 && n.startTime <= 0.045);
+  assert.ok(hasTileTap, "VCT tile footstep must synthesize crisp 420-680 Hz heel tap resonance");
+  assert.ok(hasCorridorSlap, "VCT tile footstep must synthesize ~38 ms corridor slap reflection");
+
+  // 3. Plant concrete (plant_floor): ~110 Hz heavier boot heel thud + ~65 ms large-bay slap
+  const idxPlant = ac._allNodes.length;
+  const rPlant = engine.playFootstep("plant_concrete", { speed: 1.4, crouched: false, left: true, pitchBias: 0.985, gainBias: 0.97 });
+  assert.equal(rPlant.played, true);
+  assert.equal(rPlant.surface, "plant_concrete");
+  const plantNodes = ac._allNodes.slice(idxPlant);
+  const hasHeavyHeel = plantNodes.some((n) => n.kind === "oscillator" && n.frequency.ops[0]?.val >= 100 && n.frequency.ops[0]?.val <= 120);
+  const hasBaySlap = plantNodes.some((n) => n.kind === "bufferSource" && n.startTime >= 0.058 && n.startTime <= 0.072);
+  assert.ok(hasHeavyHeel, "Plant concrete footstep must synthesize heavier ~110 Hz boot heel thud");
+  assert.ok(hasBaySlap, "Plant concrete footstep must synthesize ~65 ms large-bay slap tail");
+
+  // 4. Garage concrete + left/right cadence variation via pitchBias / gainBias
+  const idxL = ac._allNodes.length;
+  const rLeft = engine.playFootstep("garage_concrete", { speed: 1.4, left: true, pitchBias: 0.985, gainBias: 0.97 });
+  const leftNodes = ac._allNodes.slice(idxL);
+  const idxR = ac._allNodes.length;
+  const rRight = engine.playFootstep("garage_concrete", { speed: 1.4, left: false, pitchBias: 1.015, gainBias: 1.03 });
+  const rightNodes = ac._allNodes.slice(idxR);
+  assert.equal(rLeft.surface, "garage_concrete");
+  assert.equal(rRight.surface, "garage_concrete");
+  const leftFreq = leftNodes.find((n) => n.kind === "oscillator").frequency.ops[0].val;
+  const rightFreq = rightNodes.find((n) => n.kind === "oscillator").frequency.ops[0].val;
+  const leftGain = leftNodes.find((n) => n.kind === "gain").gain.ops.find((op) => op.op === "lin").val;
+  const rightGain = rightNodes.find((n) => n.kind === "gain").gain.ops.find((op) => op.op === "lin").val;
+  assert.ok(rightFreq > leftFreq, `Right boot pitch (${rightFreq}) should exceed left boot pitch (${leftFreq}) via pitchBias`);
+  assert.ok(rightGain > leftGain, `Right boot gain (${rightGain}) should exceed left boot gain (${leftGain}) via gainBias`);
+
+  // Space-name aliases + NaN safety + pause/mute guards
+  assert.equal(engine.playFootstep("plant_lot", { speed: NaN, pitchBias: NaN, gainBias: Infinity }).surface, "asphalt");
+  engine.setPaused(true);
+  assert.equal(engine.playFootstep("vct_tile", { speed: 1.4 }).played, false);
+  engine.setPaused(false);
+
+  // One-shots auto-clean to 0 active nodes
+  clock.advance(500);
+  assert.equal(engine.getStatus().activeNodes, 0, "All footstep nodes must auto-disconnect after playback");
+  assert.equal(ac._liveNodes.size, 0);
+
+  // Immediate teardown on setMuted(true) mid-step
+  engine.playFootstep("plant_concrete", { speed: 1.4, left: false });
+  assert.ok(engine.getStatus().activeNodes > 0);
+  engine.setMuted(true);
+  assert.equal(engine.getStatus().activeNodes, 0, "setMuted(true) must immediately clear in-flight footstep nodes");
+  assert.equal(ac._liveNodes.size, 0);
+
+  engine.dispose();
+  assert.equal(clock.pendingTimeouts(), 0);
+});
+
+test("Living plant_entrance, plant_floor (stamping press thump + line stop), and garage dawn/night ambience disconnect cleanly", () => {
+  const clock = createFakeClock();
+  const { MockAudioContext, createdContexts } = createMockAudioContextClass(clock);
+  const engine = spatialMod.createSpatialAudioEngine({
+    AudioContext: MockAudioContext,
+    setTimeoutFn: clock.setTimeoutFn,
+    clearTimeoutFn: clock.clearTimeoutFn,
+    setIntervalFn: clock.setIntervalFn,
+    clearIntervalFn: clock.clearIntervalFn
+  });
+
+  // 1. Plant interior (plant_entrance / break room): warm 120 Hz fluorescent ballast + soft ventilation
+  engine.setScene("plant_entrance");
+  const ac = createdContexts[0];
+  const entOscs = ac._allNodes.filter((n) => n.kind === "oscillator").map((n) => n.frequency.value);
+  const entVent = ac._allNodes.some((n) => n.kind === "bufferSource");
+  assert.ok(entOscs.includes(120), "plant_entrance bed must include warm 120 Hz fluorescent ballast hum");
+  assert.ok(entVent, "plant_entrance bed must include soft distant ventilation airflow");
+
+  // 2. Plant floor: ~0.33 Hz stamping press rhythm thump while line runs, quiets cleanly when line stops
+  engine.setLineRunning(true);
+  engine.setScene("plant_floor");
+  clock.advance(700);
+  const beforeThump = engine.getStatus().totalCreatedNodes;
+  clock.advance(3100);
+  assert.ok(engine.getStatus().totalCreatedNodes > beforeThump, "Running plant_floor must emit ~0.33 Hz stamping press thump");
+  clock.advance(400);
+  assert.equal(engine.getStatus().activeOneShotNodes, 0, "Press thump one-shot nodes must disconnect cleanly");
+
+  engine.setLineRunning(false);
+  assert.equal(engine.getStatus().lineRunning, false);
+  const afterStopNodes = engine.getStatus().totalCreatedNodes;
+  clock.advance(6500);
+  assert.equal(engine.getStatus().totalCreatedNodes, afterStopNodes, "Stopped plant_floor must not fire stamping press thumps");
+
+  // 3. Garage night vs dawn: highway hum at night (no bird chirps), sparse dawn birds only in dawn mode
+  engine.setScene("garage", { timeOfDay: "night" });
+  clock.advance(700);
+  const nightNodesBefore = engine.getStatus().totalCreatedNodes;
+  clock.advance(11000);
+  assert.equal(engine.getStatus().totalCreatedNodes, nightNodesBefore, "Night garage must not emit dawn bird chirps");
+
+  engine.setTimeOfDay("dawn");
+  assert.equal(engine.getStatus().timeOfDay, "dawn");
+  const dawnNodesBefore = engine.getStatus().totalCreatedNodes;
+  clock.advance(9500);
+  assert.ok(engine.getStatus().totalCreatedNodes > dawnNodesBefore, "Dawn garage must emit sparse early-morning neighborhood bird chirp");
+  clock.advance(400);
+  assert.equal(engine.getStatus().activeOneShotNodes, 0, "Garage dawn bird one-shot nodes must disconnect cleanly");
+
+  // 4. setMuted(true) and dispose() drop activeNodes to exact 0
+  engine.setMuted(true);
+  assert.equal(engine.getStatus().activeNodes, 0);
+  assert.equal(ac._liveNodes.size, 0);
+  engine.setMuted(false);
+  assert.ok(engine.getStatus().activeNodes > 0);
+  engine.dispose();
+  assert.equal(engine.getStatus().activeNodes, 0);
+  assert.equal(ac._liveNodes.size, 0);
+  assert.equal(clock.pendingTimeouts(), 0);
+  assert.equal(clock.pendingIntervals(), 0);
 });
