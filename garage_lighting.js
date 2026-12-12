@@ -306,6 +306,7 @@
     let rightBayTubeMat = null;
     let rightBayTubeBaseEmissive = 3.0;
     const rightBayNominal = lights.shop_right_bay ? lights.shop_right_bay.intensity : 0;
+    const rightBayBaseRgb = kelvinRgb(SHOP_LIGHT.kelvin);
     let lastRightBayWritten = rightBayNominal;
     let animElapsed = 0;
     let lastRenderMs = 0;
@@ -339,6 +340,8 @@
     const sunFixture = FIXTURE_LIST.filter(function (f) { return f.kind === "sun"; })[0];
     const dustMotes = createWindowDustMotes(THREE, sunFixture ? sunFixture.aim : [0.942, -0.334, 0.020]);
     if (dustMotes && scene && typeof scene.add === "function") scene.add(dustMotes.object);
+    const shopDustMotes = createShopBeamDustMotes(THREE);
+    if (shopDustMotes && scene && typeof scene.add === "function") scene.add(shopDustMotes.object);
     const sunDapple = createWindowSunDapple(THREE);
     if (sunDapple && scene && typeof scene.add === "function") scene.add(sunDapple.object);
 
@@ -646,6 +649,9 @@
       if (benchLampBulbMat) {
         benchLampBulbMat.emissiveIntensity = benchLampOn ? benchLampBulbBaseEmissive : 0;
       }
+      if (shopDustMotes) {
+        shopDustMotes.setLampOn(benchLampOn);
+      }
     }
 
     function setBenchLamp(on) {
@@ -768,6 +774,7 @@
       updateGarageLife(step);
       updateDynoCondensation(THREE, scene, animElapsed, dynoCondDummy);
       if (dustMotes) dustMotes.update(animElapsed, lastMorning);
+      if (shopDustMotes) shopDustMotes.update(animElapsed, lastMorning, benchLampOn);
       if (sunDapple) sunDapple.update(animElapsed, lastMorning);
       if (exterior && typeof exterior.update === "function") exterior.update(animElapsed, lastMorning);
       const rb = lights.shop_right_bay;
@@ -776,11 +783,22 @@
         const externallyDimmed = rb.intensity < rightBayNominal * 0.5;
         if (!externallyDimmed) {
           const factor = ballastModulation(animElapsed);
+          const warmth = ballastWarmth(animElapsed, factor);
           const nextIntensity = rightBayNominal * factor;
           rb.intensity = nextIntensity;
+          if (rb.color && typeof rb.color.setRGB === "function") {
+            rb.color.setRGB(
+              Math.min(1.0, rightBayBaseRgb[0] * (1.0 + 0.012 * warmth)),
+              rightBayBaseRgb[1] * (1.0 - 0.010 * warmth),
+              rightBayBaseRgb[2] * (1.0 - 0.026 * warmth)
+            );
+          }
           lastRightBayWritten = nextIntensity;
           if (rightBayTubeMat && rightBayTubeMat.emissiveIntensity >= rightBayTubeBaseEmissive * 0.5) {
             rightBayTubeMat.emissiveIntensity = rightBayTubeBaseEmissive * factor;
+            if (rightBayTubeMat.emissive && typeof rightBayTubeMat.emissive.setRGB === "function") {
+              rightBayTubeMat.emissive.setRGB(1.0, 0.945 - 0.012 * warmth, 0.862 - 0.028 * warmth);
+            }
           }
         }
       }
@@ -830,6 +848,7 @@
       syncRadioDialGlow();
       aimBeam(lastMorning);
       if (dustMotes) dustMotes.setTime(lastMorning);
+      if (shopDustMotes) shopDustMotes.setTime(lastMorning, benchLampOn);
       if (sunDapple) sunDapple.setTime(lastMorning);
       if (exterior) exterior.setTime(lastMorning);
       const state = lastMorning ? "dawn" : "night";
@@ -1163,6 +1182,10 @@
         if (dustMotes.object && dustMotes.object.parent) dustMotes.object.parent.remove(dustMotes.object);
         dustMotes.dispose();
       }
+      if (shopDustMotes) {
+        if (shopDustMotes.object && shopDustMotes.object.parent) shopDustMotes.object.parent.remove(shopDustMotes.object);
+        shopDustMotes.dispose();
+      }
       if (sunDapple) {
         if (sunDapple.object && sunDapple.object.parent) sunDapple.object.parent.remove(sunDapple.object);
         sunDapple.dispose();
@@ -1243,6 +1266,7 @@
       setBenchLamp: setBenchLamp, isBenchLampOn: isBenchLampOn,
       update: update, dispose: dispose,
       dustMotes: dustMotes ? dustMotes.object : null,
+      shopDustMotes: shopDustMotes ? shopDustMotes.object : null,
       sunDapple: sunDapple ? sunDapple.object : null,
       lights: lights, isMorning: function () { return lastMorning; }, lightMapScale: LIGHTMAP_SCALE
     };
@@ -1300,20 +1324,206 @@
     });
   }
 
-  // Subtle aged fluorescent ballast variation for shop_right_bay: brief gentle warm-up, faint 60 Hz beat shimmer,
-  // and an occasional brief 240 ms dip every ~16.5 s (never stroby, bounded in [0.88, 1.0]).
+  // Ultra-subtle aged magnetic fluorescent ballast life for shop_right_bay: brief smooth tube warm-up, organic
+  // 1-2% dual-harmonic thermal drift, and a gentle rare ballast sag every ~16.5 s (never stroby, bounded in [0.88, 1.0]).
   function ballastModulation(tSec) {
     const t = Math.max(0, tSec || 0);
-    const warmup = t < 0.5 ? 0.92 + 0.08 * (t / 0.5) : 1.0;
-    const hum = 1.0 - 0.006 * (0.5 + 0.5 * Math.sin(t * 23.0 + Math.sin(t * 3.7)));
+    const warmup = t < 0.5 ? 0.95 + 0.05 * (t / 0.5) : 1.0;
+    const hum = 1.0 - 0.011 * (0.5 + 0.5 * Math.sin(t * 2.15 + 0.4 * Math.sin(t * 0.73)))
+                    - 0.005 * (0.5 + 0.5 * Math.sin(t * 11.4 + 0.8 * Math.cos(t * 1.9)));
     const period = 16.5;
     const phase = t % period;
     let dip = 1.0;
-    if (phase > 11.2 && phase < 11.46) {
-      const u = (phase - 11.2) / 0.26;
-      dip = 1.0 - 0.09 * Math.sin(u * Math.PI) * (0.75 + 0.25 * Math.sin(u * Math.PI * 3.0));
+    if (phase > 11.15 && phase < 11.55) {
+      const u = (phase - 11.15) / 0.40;
+      dip = 1.0 - 0.028 * Math.sin(u * Math.PI);
     }
     return Math.max(0.88, Math.min(1.0, warmup * hum * dip));
+  }
+
+  // Correlated subtle warm-phosphor shift [0..1] for the far-bay aged fluorescent tube as its ballast drifts.
+  function ballastWarmth(tSec, factor) {
+    const t = Math.max(0, tSec || 0);
+    const slowDrift = 0.35 + 0.35 * Math.sin(t * 0.47 + 1.1);
+    const sagLift = Math.max(0, (1.0 - (typeof factor === "number" ? factor : 1.0)) * 8.0);
+    return Math.max(0.0, Math.min(1.0, slowDrift + sagLift));
+  }
+
+  // Photographic slow-drifting warm illuminated dust motes floating inside the three overhead shop fluorescent beams
+  // and the articulated 2700 K workbench lamp cone. Active at both night and dawn, synced to benchLampOn, and cleanly
+  // disposed via rig.dispose() so WebGL teardown remains +0 / +0.
+  function createShopBeamDustMotes(THREE) {
+    if (!THREE || typeof THREE.BufferGeometry !== "function" || typeof THREE.Float32BufferAttribute !== "function" ||
+        typeof THREE.ShaderMaterial !== "function" || typeof THREE.Points !== "function" ||
+        typeof THREE.Color !== "function") {
+      return null;
+    }
+    const LAMP_COUNT = 55;
+    const BENCH_TUBE_COUNT = 42;
+    const CAR_TUBE_COUNT = 38;
+    const RIGHT_TUBE_COUNT = 35;
+    const COUNT = LAMP_COUNT + BENCH_TUBE_COUNT + CAR_TUBE_COUNT + RIGHT_TUBE_COUNT;
+
+    const NIGHT_SHOP_OPACITY = 0.30;
+    const DAWN_SHOP_OPACITY = 0.16;
+    const NIGHT_LAMP_OPACITY = 0.34;
+    const DAWN_LAMP_OPACITY = 0.22;
+
+    let seed = 79193;
+    function rnd() {
+      seed = (seed * 16807) % 2147483647;
+      return (seed - 1) / 2147483646;
+    }
+
+    const positions = new Float32Array(COUNT * 3);
+    const phases = new Float32Array(COUNT);
+    const sizes = new Float32Array(COUNT);
+    const alphas = new Float32Array(COUNT);
+    const drifts = new Float32Array(COUNT);
+    const isLamp = new Float32Array(COUNT);
+
+    let idx = 0;
+    // 1. Articulated 2700 K workbench lamp cone (mouth [0.614, 1.474, -2.648], aim [0.400, -0.916, 0.021])
+    for (let i = 0; i < LAMP_COUNT; i++, idx++) {
+      const along = 0.05 + Math.pow(rnd(), 0.85) * 0.56;
+      const coneR = (0.045 + along * 0.56) * Math.sqrt(rnd());
+      const ang = rnd() * Math.PI * 2;
+      const cx = 0.614 + 0.400 * along + Math.cos(ang) * coneR;
+      const cy = Math.max(0.93, 1.474 - 0.916 * along + (rnd() - 0.5) * 0.04);
+      const cz = -2.648 + 0.021 * along + Math.sin(ang) * coneR;
+      positions[idx * 3] = cx;
+      positions[idx * 3 + 1] = cy;
+      positions[idx * 3 + 2] = cz;
+      phases[idx] = rnd() * Math.PI * 2;
+      sizes[idx] = 0.82 + rnd() * 0.78;
+      alphas[idx] = (0.45 + rnd() * 0.55) * (1.0 - 0.42 * (along / 0.61));
+      drifts[idx] = 0.026 + rnd() * 0.022;
+      isLamp[idx] = 1.0;
+    }
+
+    // 2. Three overhead 4-foot T8 fluorescent beams (shop_bench, shop_car, shop_right_bay)
+    const beams = [
+      { count: BENCH_TUBE_COUNT, x: 0.0, y: 2.52, z: -1.35, minY: 1.58, spanX: 0.88, spanZ: 0.58 },
+      { count: CAR_TUBE_COUNT, x: -1.65, y: 2.52, z: -0.51, minY: 1.72, spanX: 0.76, spanZ: 0.66 },
+      { count: RIGHT_TUBE_COUNT, x: 1.75, y: 2.52, z: 0.30, minY: 1.48, spanX: 0.82, spanZ: 0.72 }
+    ];
+    beams.forEach(function (b) {
+      for (let i = 0; i < b.count; i++, idx++) {
+        const drop = 0.07 + Math.pow(rnd(), 1.15) * (b.y - b.minY - 0.07);
+        const spread = 0.65 + 0.55 * (drop / (b.y - b.minY));
+        positions[idx * 3] = b.x + (rnd() - 0.5) * 2.0 * b.spanX * spread;
+        positions[idx * 3 + 1] = b.y - drop;
+        positions[idx * 3 + 2] = b.z + (rnd() - 0.5) * 2.0 * b.spanZ * spread;
+        phases[idx] = rnd() * Math.PI * 2;
+        sizes[idx] = 0.85 + rnd() * 0.82;
+        // Softly brighter right below the glowing fluorescent strip, fading organically lower in the bay
+        alphas[idx] = (0.42 + rnd() * 0.58) * (1.0 - 0.52 * (drop / (b.y - b.minY)));
+        drifts[idx] = 0.018 + rnd() * 0.018;
+        isLamp[idx] = 0.0;
+      }
+    });
+
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
+    geo.setAttribute("aPhase", new THREE.Float32BufferAttribute(phases, 1));
+    geo.setAttribute("aSize", new THREE.Float32BufferAttribute(sizes, 1));
+    geo.setAttribute("aAlpha", new THREE.Float32BufferAttribute(alphas, 1));
+    geo.setAttribute("aDrift", new THREE.Float32BufferAttribute(drifts, 1));
+    geo.setAttribute("aIsLamp", new THREE.Float32BufferAttribute(isLamp, 1));
+
+    const mat = new THREE.ShaderMaterial({
+      name: "shop_beam_dust_motes_mat",
+      transparent: true,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+      uniforms: {
+        uTime: { value: 0 },
+        uShopOpacity: { value: NIGHT_SHOP_OPACITY },
+        uLampOpacity: { value: NIGHT_LAMP_OPACITY },
+        uLampOn: { value: 1.0 },
+        uShopColor: { value: new THREE.Color(0xfff0d4) },
+        uLampColor: { value: new THREE.Color(0xffd28a) }
+      },
+      vertexShader: [
+        "attribute float aPhase;",
+        "attribute float aSize;",
+        "attribute float aAlpha;",
+        "attribute float aDrift;",
+        "attribute float aIsLamp;",
+        "uniform float uTime;",
+        "uniform float uShopOpacity;",
+        "uniform float uLampOpacity;",
+        "uniform float uLampOn;",
+        "varying float vAlpha;",
+        "varying float vIsLamp;",
+        "void main() {",
+        "  vec3 p = position;",
+        "  float t = uTime * 0.22 + aPhase;",
+        "  float convCycle = fract(aPhase * 0.15915494 + uTime * aDrift);",
+        "  float convFade = sin(convCycle * 3.14159265);",
+        "  float amp = mix(0.036, 0.018, aIsLamp);",
+        "  p.x += sin(t * 0.54 + aPhase) * amp + cos(t * 0.26 + aPhase * 1.9) * (amp * 0.42);",
+        "  p.y += (convCycle - 0.5) * mix(0.14, 0.09, aIsLamp) + sin(t * 0.38 + aPhase * 1.5) * (amp * 0.55);",
+        "  p.z += cos(t * 0.48 + aPhase * 1.2) * amp;",
+        "  vec4 worldPos = modelMatrix * vec4(p, 1.0);",
+        "  vec4 mvPos = viewMatrix * worldPos;",
+        "  float viewDist = max(0.01, -mvPos.z);",
+        "  float nearFade = smoothstep(0.35, 0.90, viewDist);",
+        "  float twinkle = 0.76 + 0.24 * sin(uTime * 0.95 + aPhase * 2.9);",
+        "  float groupOp = mix(uShopOpacity, uLampOpacity * uLampOn, aIsLamp);",
+        "  vAlpha = aAlpha * twinkle * (0.38 + 0.62 * convFade) * nearFade * groupOp;",
+        "  vIsLamp = aIsLamp;",
+        "  gl_PointSize = clamp(aSize * (10.6 / max(1.0, viewDist)), 1.2, 3.4);",
+        "  gl_Position = projectionMatrix * mvPos;",
+        "}"
+      ].join("\n"),
+      fragmentShader: [
+        "uniform vec3 uShopColor;",
+        "uniform vec3 uLampColor;",
+        "varying float vAlpha;",
+        "varying float vIsLamp;",
+        "void main() {",
+        "  vec2 d = gl_PointCoord - vec2(0.5);",
+        "  float r2 = dot(d, d);",
+        "  if (r2 > 0.25) discard;",
+        "  float soft = exp(-r2 * 18.0) * smoothstep(0.25, 0.06, r2);",
+        "  vec3 col = mix(uShopColor, uLampColor, vIsLamp);",
+        "  gl_FragColor = vec4(col, soft * vAlpha);",
+        "}"
+      ].join("\n")
+    });
+
+    const points = new THREE.Points(geo, mat);
+    points.name = "shop_beam_dust_motes";
+    points.frustumCulled = false;
+    points.visible = true;
+    points.userData = { ptIgnore: true, skipLightmap: true };
+
+    function applyState(isMorning, lampOn) {
+      mat.uniforms.uShopOpacity.value = isMorning ? DAWN_SHOP_OPACITY : NIGHT_SHOP_OPACITY;
+      mat.uniforms.uLampOpacity.value = isMorning ? DAWN_LAMP_OPACITY : NIGHT_LAMP_OPACITY;
+      if (typeof lampOn === "boolean") mat.uniforms.uLampOn.value = lampOn ? 1.0 : 0.0;
+      points.visible = true;
+    }
+
+    return {
+      object: points,
+      count: COUNT,
+      setLampOn: function (on) {
+        mat.uniforms.uLampOn.value = on ? 1.0 : 0.0;
+      },
+      setTime: function (isMorning, lampOn) {
+        applyState(!!isMorning, lampOn);
+      },
+      update: function (elapsed, isMorning, lampOn) {
+        mat.uniforms.uTime.value = elapsed || 0;
+        applyState(!!isMorning, lampOn);
+      },
+      dispose: function () {
+        geo.dispose();
+        mat.dispose();
+      }
+    };
   }
 
   // GPU-cheap sunlit dust motes drifting in slow warm-air convection inside the west-window morning shaft.
@@ -3258,48 +3468,54 @@
     return src.replace(sample + " )", sample + ", " + PAINT_MAP_BIAS + " )");
   }
 
-  // The car is a 15-year-old daily driver kept in a Detroit home garage: the clear coat keeps a rich glossy
-  // automotive reflection across the raised open hood, roof, and fenders so overhead shop tubes cast crisp specular
-  // highlights along the stamped hood creases, while subtle top-panel blotch wear adds lived-in depth without
-  // turning the open hood matte or chalky teal.
+  // The car is a 15-year-old daily driver kept in a Detroit home garage: deep dark metallic forest-emerald basecoat
+  // with low diffuse scatter and a crisp glossy clear coat so the raised 52-degree open hood matches the exact luxury
+  // forest-emerald value of the roof and fenders under overhead shop tubes while gleaming sharply along stamped creases.
   function weatherCarPaint(THREE, m) {
     if (!m || m.userData.weathered) return;
     m.userData.weathered = true;
-    m.envMapIntensity = 0.62;
-    if (typeof m.clearcoatRoughness === "number") m.clearcoatRoughness = Math.min(m.clearcoatRoughness, 0.14);
+    m.envMapIntensity = 0.58;
+    if (typeof m.clearcoatRoughness === "number") m.clearcoatRoughness = Math.min(m.clearcoatRoughness, 0.10);
     m.onBeforeCompile = function (shader) {
       shader.vertexShader = shader.vertexShader
-        .replace("#include <common>", "#include <common>\nvarying vec3 vPaintUp;\nvarying vec3 vPaintPos;")
-        .replace("#include <beginnormal_vertex>", "#include <beginnormal_vertex>\nvPaintUp = objectNormal;\nvPaintPos = position;");
+        .replace("#include <common>", "#include <common>\nvarying vec3 vPaintUp;\nvarying vec3 vPaintPos;\nvarying vec3 vPaintWorldN;")
+        .replace("#include <beginnormal_vertex>", "#include <beginnormal_vertex>\nvPaintUp = objectNormal;\nvPaintPos = position;\nvPaintWorldN = normalize( mat3( modelMatrix ) * objectNormal );");
       shader.fragmentShader = shader.fragmentShader
-        .replace("#include <common>", "#include <common>\nvarying vec3 vPaintUp;\nvarying vec3 vPaintPos;\n" + BRICK_NOISE.replace("varying vec3 vBrickWorld;", ""))
+        .replace("#include <common>", "#include <common>\nvarying vec3 vPaintUp;\nvarying vec3 vPaintPos;\nvarying vec3 vPaintWorldN;\n" + BRICK_NOISE.replace("varying vec3 vBrickWorld;", ""))
         .replace("#include <map_fragment>", [
           "#include <map_fragment>",
           "float paintUp = smoothstep(0.35, 0.78, normalize(vPaintUp).y);",
-          "diffuseColor.rgb *= mix(vec3(1.0), vec3(0.30, 0.39, 0.34), paintUp);"
+          "float openHoodTilt = paintUp * smoothstep(0.92, 0.76, normalize(vPaintWorldN).y);",
+          "diffuseColor.rgb *= mix(vec3(1.0), vec3(0.34, 0.58, 0.36), paintUp);",
+          "diffuseColor.rgb *= mix(vec3(1.0), vec3(0.46, 0.66, 0.46), openHoodTilt);"
         ].join("\n"))
         .replace("#include <roughnessmap_fragment>", blurredChunk(THREE, "roughnessmap_fragment", "texture2D( roughnessMap, vRoughnessMapUv"))
-        .replace("#include <metalnessmap_fragment>", blurredChunk(THREE, "metalnessmap_fragment", "texture2D( metalnessMap, vMetalnessMapUv"))
+        .replace("#include <metalnessmap_fragment>", [
+          blurredChunk(THREE, "metalnessmap_fragment", "texture2D( metalnessMap, vMetalnessMapUv"),
+          "metalnessFactor = max(metalnessFactor, mix(0.76, 0.86, max(paintUp, openHoodTilt)));"
+        ].join("\n"))
         .replace("#include <lights_physical_fragment>", [
           blurredChunk(THREE, "lights_physical_fragment", "texture2D( clearcoatMap, vClearcoatMapUv"),
           "float paintBlotch = brickFbm(vPaintPos.xz * 3.0 + vPaintPos.y * 1.7);",
           "float paintSun = paintUp * smoothstep(0.28, 0.74, paintBlotch);",
-          "material.clearcoatRoughness = mix(0.08, 0.18, paintSun);",
-          "material.clearcoat = max(material.clearcoat, mix(0.86, 0.96, 1.0 - paintSun * 0.35));",
-          "material.roughness = mix(max(material.roughness, 0.24), min(0.42, material.roughness + 0.08), paintSun);"
+          "material.clearcoatRoughness = mix(0.048, 0.092, paintSun);",
+          "material.clearcoat = max(material.clearcoat, mix(0.92, 0.99, 1.0 - paintSun * 0.22));",
+          "material.roughness = mix(max(material.roughness, 0.17), min(0.26, material.roughness + 0.04), paintSun);",
+          "material.roughness = mix(material.roughness, 0.14, openHoodTilt * 0.65);"
         ].join("\n"))
         .replace("#include <lights_fragment_end>", [
           "#include <lights_fragment_end>",
           "float paintGrazing = paintUp * pow(1.0 - clamp(dot(geometryNormal, geometryViewDir), 0.0, 1.0), 1.75);",
-          "reflectedLight.indirectSpecular *= (1.0 - 0.42 * paintGrazing);",
-          "reflectedLight.directSpecular *= (1.0 - 0.56 * paintGrazing);",
+          "reflectedLight.indirectSpecular *= (1.0 - 0.40 * paintGrazing) * (1.0 - 0.42 * openHoodTilt);",
+          "reflectedLight.directSpecular *= (1.0 - 0.50 * paintGrazing) * (1.0 - 0.32 * openHoodTilt);",
+          "reflectedLight.directDiffuse *= (1.0 - 0.36 * openHoodTilt);",
           "#ifdef USE_CLEARCOAT",
-          "  clearcoatSpecularIndirect *= (1.0 - 0.38 * paintGrazing);",
-          "  clearcoatSpecularDirect *= (1.0 - 0.52 * paintGrazing);",
+          "  clearcoatSpecularIndirect *= (1.0 - 0.32 * paintGrazing) * (1.0 - 0.12 * openHoodTilt);",
+          "  clearcoatSpecularDirect *= (1.0 - 0.44 * paintGrazing);",
           "#endif"
         ].join("\n"));
     };
-    m.customProgramCacheKey = function () { return "gw_car_paint_weathered_v6"; };
+    m.customProgramCacheKey = function () { return "gw_car_paint_weathered_v7"; };
     m.needsUpdate = true;
   }
 
@@ -3495,7 +3711,9 @@
     rasterIntensity: rasterIntensity,
     areaLuminance: areaLuminance,
     ballastModulation: ballastModulation,
+    ballastWarmth: ballastWarmth,
     createWindowDustMotes: createWindowDustMotes,
+    createShopBeamDustMotes: createShopBeamDustMotes,
     LIGHTMAP_SCALE: LIGHTMAP_SCALE
   };
 });

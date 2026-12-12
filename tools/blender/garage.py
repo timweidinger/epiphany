@@ -537,6 +537,43 @@ def make_oil_stain_mat():
     return mat
 
 
+def make_floor_patina_mat():
+    """Build subtle satin-matte weathered concrete oil-drip and damp-ring patina decal for the shop floor."""
+    S = 256
+    coords = np.linspace(-1.0, 1.0, S, dtype=np.float32)
+    yy, xx = np.meshgrid(coords, coords, indexing="ij")
+    n1 = _fbm(S, [3, 8, 18, 38], 911)
+    n2 = _fbm(S, [4, 12, 24], 919)
+    dx = xx / 0.68 + (n1 - 0.5) * 0.36
+    dy = yy / 0.62 + (n2 - 0.5) * 0.36
+    r = np.sqrt(dx * dx + dy * dy)
+    puddle = _box_blur(np.clip(1.0 - r, 0.0, 1.0), radius=5)
+    # Soft organic feathered concrete darkening (max alpha 0.28 so it reads as authentic aged shop concrete, never a dark sticker)
+    alpha = np.clip((np.clip(puddle, 0.0, 1.0) ** 1.45) * 0.30 * (0.76 + 0.28 * n1), 0.0, 0.28)
+    rgba = np.zeros((S, S, 4), dtype=np.float32)
+    rgba[:, :, 0] = 0.036 + 0.016 * (1.0 - puddle)
+    rgba[:, :, 1] = 0.032 + 0.014 * (1.0 - puddle)
+    rgba[:, :, 2] = 0.026 + 0.012 * (1.0 - puddle)
+    rgba[:, :, 3] = alpha
+
+    mat = bpy.data.materials.new("Mat_Floor_Oil_Stain_Patina")
+    mat.use_nodes = True
+    nt = mat.node_tree
+    nt.nodes.clear()
+    out = nt.nodes.new("ShaderNodeOutputMaterial")
+    bsdf = nt.nodes.new("ShaderNodeBsdfPrincipled")
+    bsdf.inputs["Roughness"].default_value = 0.56
+    bsdf.inputs["Metallic"].default_value = 0.02
+    t_pat = nt.nodes.new("ShaderNodeTexImage")
+    t_pat.image = _make_image_rgba("Mat_Floor_Patina_rgba", rgba, "sRGB")
+    nt.links.new(t_pat.outputs["Color"], bsdf.inputs["Base Color"])
+    nt.links.new(t_pat.outputs["Alpha"], bsdf.inputs["Alpha"])
+    nt.links.new(bsdf.outputs["BSDF"], out.inputs["Surface"])
+    if hasattr(mat, "blend_method"):
+        mat.blend_method = "BLEND"
+    return mat
+
+
 def make_simple_mat(name, color, roughness=0.5, metallic=0.0, emission=None, emission_strength=0.0, alpha=1.0, clearcoat=0.0, coat_roughness=0.08):
     mat = bpy.data.materials.new(name)
     mat.use_nodes = True
@@ -1804,6 +1841,8 @@ def build_materials():
     # Grounded Cycles-baked Contact AO + Wet Oil Stain Puddle Decal Materials
     mats["contact_ao"] = make_contact_ao_mat()
     mats["oil_stain"] = make_oil_stain_mat()
+    mats["floor_patina"] = make_floor_patina_mat()
+    mats["drain_sump"] = make_simple_mat("Mat_Floor_Drain_Sump", (0.008, 0.008, 0.009), roughness=0.96, metallic=0.0)
 
     # 8. CHARCOAL-SLATE SILICONE MAGNETIC ASSEMBLY MAT (1024px with lighter O-ring pockets & crisp top-row slot tags)
     S = 1024
@@ -8914,6 +8953,75 @@ def _build_garage_ceiling_wiring(mats):
     return finish_obj("garage_ceiling_wiring", bm, wire_mats, uv_scale=3.0, smooth_angle=35.0)
 
 
+def _build_garage_floor_drain_and_patina(mats):
+    """Build recessed cast-iron shop floor drain grate and subtle concrete oil-drip patina near the red shop stool and bay."""
+    dx, dz = 1.08, -0.86
+    r_out = 0.114
+    r_mid = 0.104
+    r_in = 0.090
+    segs = 32
+
+    # 1. Recessed 9-inch cast-iron floor drain grate (mat 0: dark_iron, mat 1: drain_sump, mat 2: aged_brass)
+    bm = bmesh.new()
+    # Dark recessed sump cavity floor seated cleanly above garage_contact_ao (y=0.0014)
+    bm_cyl(bm, (dx, 0.0021, dz), r_in + 0.002, r_in + 0.002, 0.0012, axis="Y", segs=segs, mat_idx=1)
+
+    # Outer beveled cast-iron collar ring (open center so the dark sump cavity reads between the grate bars)
+    ring_bot_out, ring_top_out, ring_top_in, ring_bot_in = [], [], [], []
+    for i in range(segs):
+        a = 2.0 * math.pi * i / segs
+        ca, sa = math.cos(a), math.sin(a)
+        ring_bot_out.append(bm.verts.new(g2b(dx + r_out * ca, 0.0018, dz + r_out * sa)))
+        ring_top_out.append(bm.verts.new(g2b(dx + r_mid * ca, 0.0058, dz + r_mid * sa)))
+        ring_top_in.append(bm.verts.new(g2b(dx + r_in * ca, 0.0056, dz + r_in * sa)))
+        ring_bot_in.append(bm.verts.new(g2b(dx + r_in * ca, 0.0024, dz + r_in * sa)))
+    for i in range(segs):
+        j = (i + 1) % segs
+        for quad in (
+            (ring_bot_out[i], ring_bot_out[j], ring_top_out[j], ring_top_out[i]),
+            (ring_top_out[i], ring_top_out[j], ring_top_in[j], ring_top_in[i]),
+            (ring_top_in[i], ring_top_in[j], ring_bot_in[j], ring_bot_in[i]),
+        ):
+            f = bm.faces.new(quad)
+            f.material_index = 0
+
+    # 7 parallel beveled cast-iron drainage grate bars spanning the inner circle + center cross rib
+    for bi in range(-3, 4):
+        oz = bi * 0.024
+        chord_half = math.sqrt(max(0.0, (r_in + 0.002) ** 2 - oz * oz))
+        if chord_half < 0.015:
+            continue
+        bm_beveled_box(bm, (dx, 0.0046, dz + oz), (chord_half * 2.0, 0.0036, 0.0105), bevel_w=0.0012, segs=1, mat_idx=0)
+    bm_beveled_box(bm, (dx, 0.0045, dz), (0.013, 0.0034, (r_in + 0.002) * 2.0), bevel_w=0.0012, segs=1, mat_idx=0)
+
+    # Two countersunk brass/bronze retaining screws seated on opposite rim tabs
+    for sx in (-0.098, +0.098):
+        bm_cyl(bm, (dx + sx, 0.0058, dz), 0.0052, 0.0052, 0.0018, axis="Y", segs=12, mat_idx=2)
+
+    drain_obj = finish_obj("garage_floor_drain", bm, [mats["dark_iron"], mats["drain_sump"], mats["aged_brass"]], uv_scale=4.0, smooth_angle=32.0)
+
+    # 2. Subtle weathered concrete oil-drip and damp-ring floor patina decals (collision-free y=0.0020)
+    pat_bm = bmesh.new()
+    pat_uv = pat_bm.loops.layers.uv.verify()
+    for ox, oz, sx, sz, yaw in (
+        (dx, dz, 0.58, 0.56, 12.0),       # faint damp/silt ring around the recessed cast-iron floor drain
+        (1.26, -1.62, 0.86, 0.72, -18.0), # subtle oil-drip and work-boot patina around the red shop stool
+        (-0.76, -1.24, 0.80, 0.64, 24.0), # faint motor-oil soak darkening along the passenger car-bay work edge
+    ):
+        hw, hd = sx * 0.5, sz * 0.5
+        rad = math.radians(yaw)
+        c_y, s_y = math.cos(rad), math.sin(rad)
+        verts = []
+        for lx, lz in ((-hw, -hd), (+hw, -hd), (+hw, +hd), (-hw, +hd)):
+            verts.append(pat_bm.verts.new(g2b(ox + lx * c_y - lz * s_y, 0.0020, oz + lx * s_y + lz * c_y)))
+        f = pat_bm.faces.new(verts)
+        f.material_index = 0
+        for lp, uv in zip(f.loops, ((0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0))):
+            lp[pat_uv].uv = uv
+    patina_obj = finish_obj("garage_floor_patina", pat_bm, [mats["floor_patina"]], smooth_angle=None, custom_uv=True)
+    return [drain_obj, patina_obj]
+
+
 def build_garage_dressing(mats):
     objs = []
 
@@ -9296,6 +9404,7 @@ def build_garage_dressing(mats):
     objs.append(_build_garage_floor_jack_and_stands(mats))
     objs.append(_build_garage_wall_props(mats))
     objs.append(_build_garage_ceiling_wiring(mats))
+    objs.extend(_build_garage_floor_drain_and_patina(mats))
 
     # 4. Cycles Ray-Traced Contact AO Receiver Mesh (garage_contact_ao: 1024x1024 RGBA atlas covering:
     #    - Bottom-left  (u: 0.0..0.5, v: 0.0..0.5): Concrete Garage Floor
@@ -9369,7 +9478,7 @@ def bake_cycles_ao_maps_and_vcols(all_objs, mats):
 
     obj_by_name = {o.name: o for o in all_objs}
     # Hide decals & translucent fluid during all AO bakes so they never cast fake opaque shadows
-    always_hidden = ["garage_contact_ao", "floor_oil_stains", "dyno_fluid"] + SHIP_BOX_TRANSIENT
+    always_hidden = ["garage_contact_ao", "floor_oil_stains", "garage_floor_patina", "dyno_fluid"] + SHIP_BOX_TRANSIENT
     for nm in always_hidden:
         if nm in obj_by_name:
             obj_by_name[nm].hide_render = True
@@ -9958,7 +10067,7 @@ def bake_cycles_gi_lightmap(all_objs, mats):
     scene.cycles.sample_clamp_indirect = 4.5
 
     # Hide decals & original lightmapped meshes during bake (originals replaced by unified proxy; lamp/window/fluid remain visible!)
-    hide_during_bake = [o.name for o in packed_objs] + ["garage_contact_ao", "floor_oil_stains", "dyno_fluid"] + SHIP_BOX_TRANSIENT
+    hide_during_bake = [o.name for o in packed_objs] + ["garage_contact_ao", "floor_oil_stains", "garage_floor_patina", "dyno_fluid"] + SHIP_BOX_TRANSIENT
     saved_hide = {}
     for nm in hide_during_bake:
         if nm in obj_by_name:

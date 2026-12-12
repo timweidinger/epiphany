@@ -560,3 +560,55 @@ test("garage micro-motion animates pedestal fan spin/oscillation, warm night-to-
   rig.dispose();
   assert.equal(radio.getObjectByName("radio_dial_glow"), undefined, "radio_dial_glow cleanly removed on dispose");
 });
+
+test("night and dawn shop-beam dust motes, workbench lamp cone toggle, ballast warmth, and clean disposal work with real Three.js", async () => {
+  const vm = await import("node:vm");
+  const fs = await import("node:fs");
+  const fakeDoc = {
+    createElement: () => ({ width: 0, height: 0, getContext: () => ({ createLinearGradient: () => ({ addColorStop() {} }), createRadialGradient: () => ({ addColorStop() {} }), clearRect() {}, fillRect() {}, beginPath() {}, closePath() {}, moveTo() {}, lineTo() {}, ellipse() {}, fill() {} }) }),
+    createElementNS: () => ({})
+  };
+  const ctx = { console, performance: { now: () => 0 }, document: fakeDoc, URL, Image: class { set src(_) {} } };
+  ctx.globalThis = ctx; ctx.window = ctx; ctx.self = ctx;
+  vm.runInNewContext(fs.readFileSync(new URL("../dist/vendor/three-bundle.js", import.meta.url), "utf8"), ctx);
+  const T = ctx.THREE;
+
+  const scene = new T.Scene();
+  const rig = GL.install({ THREE: T, scene, lookdev: { applyCleanShadowBias: (l) => { l.castShadow = true; } } });
+
+  assert.ok(rig.shopDustMotes, "shop_beam_dust_motes object created");
+  assert.equal(rig.shopDustMotes.name, "shop_beam_dust_motes");
+  assert.equal(rig.shopDustMotes.userData.ptIgnore, true, "shop dust motes are raster-only");
+  assert.equal(rig.shopDustMotes.visible, true, "shop dust motes visible at night");
+  const count = rig.shopDustMotes.geometry.attributes.position.count;
+  assert.ok(count >= 140 && count <= 200, `shop dust mote count ${count} in photographic range`);
+  assert.ok(rig.shopDustMotes.geometry.attributes.aIsLamp, "shop motes tag workbench lamp cone particles separately");
+
+  const u = rig.shopDustMotes.material.uniforms;
+  const nightShopOp = u.uShopOpacity.value;
+  const nightLampOp = u.uLampOpacity.value;
+  assert.ok(nightShopOp > 0.15 && nightShopOp <= 0.35, `night shop mote opacity ${nightShopOp} stays subtle`);
+  assert.ok(nightLampOp > nightShopOp && nightLampOp <= 0.45, `night lamp cone mote opacity ${nightLampOp} highlights workbench cone`);
+  assert.equal(u.uLampOn.value, 1.0, "lamp cone motes enabled when bench lamp is on");
+
+  rig.setBenchLamp(false);
+  assert.equal(u.uLampOn.value, 0.0, "turning bench lamp off dims lamp cone motes cleanly");
+  rig.setBenchLamp(true);
+  assert.equal(u.uLampOn.value, 1.0, "turning bench lamp back on restores lamp cone motes");
+
+  rig.apply(true);
+  assert.ok(u.uShopOpacity.value > 0 && u.uShopOpacity.value < nightShopOp, "dawn softens overhead shop motes to complement window shaft");
+  rig.update(0.4);
+  assert.ok(u.uTime.value > 0, "update advances shop dust mote uTime");
+
+  // Ballast warmth micro-variance stays bounded in [0, 1] and shifts far-bay color subtly warmer without strobing
+  for (let t = 0; t <= 30; t += 0.25) {
+    const f = GL.ballastModulation(t);
+    const w = GL.ballastWarmth(t, f);
+    assert.ok(w >= 0 && w <= 1, `ballastWarmth ${w} at t=${t} stays within [0, 1]`);
+  }
+
+  // Clean disposal removes shop_beam_dust_motes and leaves zero dangling scene children
+  rig.dispose();
+  assert.equal(scene.getObjectByName("shop_beam_dust_motes"), undefined, "shop_beam_dust_motes removed cleanly on dispose");
+});

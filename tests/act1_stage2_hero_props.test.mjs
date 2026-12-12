@@ -122,4 +122,16 @@ test("garage.glb replaces duplicate pink shelf jugs with varied automotive conta
     assert.ok(node, `garage.glb must contain living micro-motion node ${liveName}`);
     assert.equal(node.extras && node.extras.dynamic, true, `${liveName} must be marked dynamic for runtime animation`);
   }
+
+  // Recessed cast-iron shop floor drain grate & subtle concrete oil-drip patina stay flush and collision-safe (< 0.22 m)
+  const drainNode = nodeByName.get("garage_floor_drain");
+  const patinaNode = nodeByName.get("garage_floor_patina");
+  assert.ok(drainNode && drainNode.mesh !== undefined, "garage.glb must include recessed cast-iron garage_floor_drain");
+  assert.ok(patinaNode && patinaNode.mesh !== undefined, "garage.glb must include garage_floor_patina concrete wear decal");
+  assert.ok(matByName.has("Mat_Floor_Drain_Sump"), "garage.glb must include dark matte Mat_Floor_Drain_Sump material");
+  assert.ok(matByName.has("Mat_Floor_Oil_Stain_Patina"), "garage.glb must include Mat_Floor_Oil_Stain_Patina material");
+  const drainMaxY = Math.max(...gltf.meshes[drainNode.mesh].primitives.map((p) => gltf.accessors[p.attributes.POSITION].max[1]));
+  const patinaMaxY = Math.max(...gltf.meshes[patinaNode.mesh].primitives.map((p) => gltf.accessors[p.attributes.POSITION].max[1]));
+  assert.ok(drainMaxY < 0.05, `garage_floor_drain maxY (${drainMaxY.toFixed(4)} m) must sit flush on floor and below collision band`);
+  assert.ok(patinaMaxY < 0.02, `garage_floor_patina maxY (${patinaMaxY.toFixed(4)} m) must sit flush on floor`);
 });

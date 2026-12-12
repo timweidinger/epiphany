@@ -228,8 +228,8 @@
     "displaced3dBackWall": true,
     "displaced3dReliefMm": 10.0
   },
-  "totalTriangles": 324966,
-  "objectCount": 66,
+  "totalTriangles": 325728,
+  "objectCount": 68,
   "objects": {
     "garage_floor": {
       "positionGltf": [
@@ -770,6 +770,24 @@
       ],
       "triangles": 2922,
       "materials": 7
+    },
+    "garage_floor_drain": {
+      "positionGltf": [
+        0.0,
+        0.0,
+        -0.0
+      ],
+      "triangles": 756,
+      "materials": 3
+    },
+    "garage_floor_patina": {
+      "positionGltf": [
+        0.0,
+        0.0,
+        -0.0
+      ],
+      "triangles": 6,
+      "materials": 1
     },
     "garage_contact_ao": {
       "positionGltf": [

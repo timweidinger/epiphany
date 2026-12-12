@@ -269,10 +269,19 @@ test("open hood exterior preserves glossy clearcoat and stamped longitudinal pow
   assert.match(bodySrc, /for c_idx, weight in \(\(5, 0\.36\), \(9, 0\.36\), \(7, 0\.24\)\)/, "car_body.py must apply Catmull-Clark hood stamp edge creases");
 
   const paintSrc = fs.readFileSync(path.join(ROOT, "tools", "blender", "car_paint.py"), "utf8");
-  assert.match(paintSrc, /coat = np\.where\(up > 0\.45, 0\.84, 0\.92\)/, "car_paint.py must preserve glossy top-panel clearcoat");
+  assert.match(paintSrc, /coat = np\.where\(up > 0\.45, 0\.90, 0\.96\)/, "car_paint.py must preserve glossy top-panel clearcoat");
+  assert.match(paintSrc, /metal = np\.full\(x\.shape, 0\.78/, "car_paint.py must keep high metallic flake basecoat depth >= 0.75");
+  assert.match(paintSrc, /rough = np\.full\(x\.shape, 0\.21/, "car_paint.py must keep tight basecoat metallic roughness <= 0.24");
+  const baseMatch = paintSrc.match(/PAINT_BASE\s*=\s*np\.array\(\[\s*([\d.]+),\s*([\d.]+),\s*([\d.]+)\s*\]\)/);
+  assert.ok(baseMatch, "car_paint.py must define PAINT_BASE linear RGB");
+  const [br, bg, bb] = [Number(baseMatch[1]), Number(baseMatch[2]), Number(baseMatch[3])];
+  assert.ok(bg <= 0.055 && bb / bg <= 0.65 && br < bg * 0.35,
+    `PAINT_BASE (${br}, ${bg}, ${bb}) must stay deep forest-emerald without pastel teal drift`);
 
   const lightingSrc = fs.readFileSync(path.join(ROOT, "garage_lighting.js"), "utf8");
-  assert.match(lightingSrc, /gw_car_paint_weathered_v6/, "garage_lighting.js must use v6 glossy hood clearcoat shader");
+  assert.match(lightingSrc, /gw_car_paint_weathered_v7/, "garage_lighting.js must use v7 open-hood clearcoat value parity shader");
+  assert.match(lightingSrc, /openHoodTilt\s*=\s*paintUp\s*\*\s*smoothstep\(/, "weatherCarPaint must track raised open-hood tilt from world normal");
+  assert.match(lightingSrc, /metalnessFactor\s*=\s*max\(metalnessFactor/, "weatherCarPaint must boost metallic flake depth before lights_physical_fragment");
   assert.doesNotMatch(lightingSrc, /material\.clearcoat \*= 1\.0 - 0\.88 \* paintUp/, "must not strip 88% of open-hood clearcoat");
   assert.doesNotMatch(lightingSrc, /\u2014/, "zero em dashes in garage_lighting.js");
 });
