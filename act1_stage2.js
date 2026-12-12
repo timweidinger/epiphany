@@ -996,7 +996,8 @@
     })();
     saw.position.copy(V(Q.saw)); saw.rotation.set(0, 0, 0);
     K.setRest("saw", saw.position, saw.quaternion);
-    const SAW_HOLD = { pos: [0.14, -0.13, -0.38], rot: [0.1, 0.5, -0.2] };
+    // Ergonomic lower-right carry: pistol grip and hand cleanly framed lower-right, blade angled forward-left.
+    const SAW_HOLD = { pos: [0.17, -0.15, -0.64], rot: [0.05, 2.00, 0.12] };
     K.addItem({ id: "saw", label: "Hacksaw", mesh: saw, station: "any", when: function () { const h = K.held(); return S().done.valve_out && !S().done.sawn && !(h && h.id === "saw") && !sawing; }, action: function () { K.take("saw", saw, SAW_HOLD); } });
 
     // The kerf: dark notches around the seam, cut from the front (+z) back.
@@ -1091,7 +1092,7 @@
       writeShaving(idx);
       shDirty = true;
     }
-    let sawK = 0, sawOff = 0, sawing = false, lastDir = 0, sawDustAcc = 0;
+    let sawK = 0, sawOff = 0, sawing = false, lastDir = 0, sawDustAcc = 0, sawStrokeVel = 0;
     // Pitch the hacksaw frame cleanly upward (~33 deg above horizontal) with the pistol handle on the near-right
     // side so the red tubular spine stays well clear of the clamped valve's side port and Roger's right hand grips
     // the handle ergonomically without reaching across the vise.
@@ -1104,15 +1105,29 @@
       saw.rotateY(Math.PI);
       saw.rotateX(-SAW_FRAME_TILT_X);
     }
+    // Exact anatomical right-hand pistol-grip basis in saw-local coords:
+    // +X up along handle, +Y forward along blade (forearm aim), +Z = X x Y inward-left against grip.
+    const sawGripX = new THREE.Vector3(0.36, 0.93, 0.0).normalize();
+    const sawGripY = new THREE.Vector3(0.93, -0.36, 0.0).normalize();
+    const sawGripZ = new THREE.Vector3().crossVectors(sawGripX, sawGripY).normalize();
     const sawGrip = {
-      pos: new THREE.Vector3(-0.194, 0.022, 0.0),
-      quat: new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(1, 0, 0), new THREE.Vector3(0.42, 0.91, 0).normalize())
+      pos: new THREE.Vector3(-0.198, 0.022, 0.002),
+      quat: new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(sawGripX, sawGripY, sawGripZ))
     };
     if (K.registerHandTarget) {
       K.registerHandTarget(function () {
         const h = K.held();
         if (sawing || (h && h.id === "saw")) {
-          return { object: saw, grip: sawGrip, hand: "handle", side: "r", kind: "saw" };
+          return {
+            object: saw,
+            grip: sawGrip,
+            hand: "handle",
+            side: "r",
+            kind: "saw",
+            sawing: sawing,
+            sawStroke: sawStrokeVel,
+            sawPhase: sawOff / 0.07
+          };
         }
         return null;
       });
@@ -1133,6 +1148,7 @@
           sawOff = Math.max(-lim, Math.min(lim, next));
           sawK = Math.min(1, k - dk + effective); // k already includes dk; only strokes inside the blade travel count
           if (effective > 0) {
+            sawStrokeVel = Math.max(-1, Math.min(1, sawStrokeVel * 0.45 + (dir || 1) * Math.min(1, effective * 42)));
             sawDustAcc += effective;
             if (sawDustAcc >= 0.016) {
               sawDustAcc = 0;
@@ -1142,7 +1158,7 @@
           if (dir && dir !== lastDir) { lastDir = dir; K.burst(0.16, 0.1, "bandpass", 3000 + Math.random() * 800, 1.1); if (effective > 0) spawnShavings(dir, 8); }
           for (let i = 0; i < kerf.length; i++) kerf[i].m.visible = kerf[i].z > 1 - sawK * 2.05;
           if (sawK >= 1) {
-            K.clearDrag(); busyTool = null; sawing = false;
+            K.clearDrag(); busyTool = null; sawing = false; sawStrokeVel = 0;
             K.setRest("saw", V(Q.saw), new THREE.Quaternion());
             K.putDown();
             K.doStep("sawn");
@@ -1152,6 +1168,10 @@
     } });
     K.onTick(function (dt) {
       const stepDt = Math.min(dt, 0.05);
+      if (Math.abs(sawStrokeVel) > 1e-4) {
+        sawStrokeVel *= Math.exp(-stepDt * 12);
+        if (Math.abs(sawStrokeVel) < 1e-3) sawStrokeVel = 0;
+      }
       for (let i = 0; i < MAX_SHAVINGS; i++) {
         const p = shavings[i];
         if (!p.active || p.settled) continue;

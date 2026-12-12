@@ -462,3 +462,140 @@ test("createHands supports left-hand phone cradle, right-hand hacksaw grip, and 
   assert.ok(wL[0] < -0.05 && wR[0] > 0.05, `steering wheel hands split cleanly left/right (${wL[0].toFixed(3)}, ${wR[0].toFixed(3)})`);
   assert.ok(wL[2] < -0.25 && wR[2] < -0.25, "steering wheel hands reach forward onto the wheel rim");
 });
+
+test("steering wheel 10-and-2 grip is symmetrical with both thumbs up, neutral wrists (< 25 deg), and sway only while driving", () => {
+  const derived = H.buildDerivedPoses(POSES.poses);
+  const poseLib = Object.assign({}, POSES.poses, derived);
+  // Both left and right wheel thumb root bones must be exact X-mirrors so neither thumb flips upside down.
+  assert.ok(
+    near(poseLib.wheel.r.bones.finger1_1_r, H.mirrorQuat(poseLib.wheel.l.bones.finger1_1_l), 1e-6),
+    "right wheel thumb must mirror left wheel thumb symmetrically"
+  );
+
+  const eye = { pos: [0.0, 1.21, 0.22], yaw: 0 };
+  const wheelTf = { pos: [0.0, 0.875, -0.43], quat: [0, 0, 0, 1] };
+  const restR = [-0.507144, -0.480291, 0.715629];
+  const restL = [0.507144, -0.480291, 0.715629];
+
+  // Parked in lot (driving: false): exact left/right symmetry across clocks with zero sway.
+  const lotL0 = H.carWheelHandPose("l", wheelTf, eye, poseLib, { driving: false, clock: 0, restAxis: restL });
+  const lotR0 = H.carWheelHandPose("r", wheelTf, eye, poseLib, { driving: false, clock: 0, restAxis: restR });
+  const lotR2 = H.carWheelHandPose("r", wheelTf, eye, poseLib, { driving: false, clock: 1.7, restAxis: restR });
+  assert.ok(near(lotR0.pos, lotR2.pos, 1e-9), "parked car hands in lot must have zero steering sway");
+  assert.ok(Math.abs(lotL0.pos[0] + lotR0.pos[0]) < 1e-5, `symmetric X wrist positions (${lotL0.pos[0]}, ${lotR0.pos[0]})`);
+  assert.ok(Math.abs(lotL0.pos[1] - lotR0.pos[1]) < 1e-5, `symmetric Y wrist positions (${lotL0.pos[1]}, ${lotR0.pos[1]})`);
+  assert.ok(Math.abs(lotL0.pos[2] - lotR0.pos[2]) < 1e-5, `symmetric Z wrist positions (${lotL0.pos[2]}, ${lotR0.pos[2]})`);
+
+  // Both thumbs (socket +X) point upward (+Y) along the upper rim, palms face inward toward center, and wrists stay < 25 deg.
+  const thumbL = H.qrot(H.qmul(lotL0.quat, poseLib.wheel.l.socket.quat), [1, 0, 0]);
+  const thumbR = H.qrot(H.qmul(lotR0.quat, poseLib.wheel.r.socket.quat), [1, 0, 0]);
+  const palmL = H.qrot(H.qmul(lotL0.quat, poseLib.wheel.l.socket.quat), [0, 0, 1]);
+  const palmR = H.qrot(H.qmul(lotR0.quat, poseLib.wheel.r.socket.quat), [0, 0, 1]);
+  assert.ok(thumbL[1] > 0.7 && thumbR[1] > 0.7, `both wheel thumbs point upward along rim (${thumbL[1].toFixed(3)}, ${thumbR[1].toFixed(3)})`);
+  assert.ok(Math.abs(thumbL[1] - thumbR[1]) < 1e-4, "left and right thumb-up elevation match symmetrically");
+  assert.ok(palmL[0] > 0.6 && palmR[0] < -0.6, `palms grip inward so knuckles face outward (${palmL[0].toFixed(3)}, ${palmR[0].toFixed(3)})`);
+
+  const armL = H.placeArm(lotL0, lotL0.elbow, restL);
+  const armR = H.placeArm(lotR0, lotR0.elbow, restR);
+  assert.ok(armL.bend < 25, `left wheel wrist stays neutral (< 25 deg, got ${armL.bend.toFixed(1)})`);
+  assert.ok(armR.bend < 25, `right wheel wrist stays neutral (< 25 deg, got ${armR.bend.toFixed(1)})`);
+
+  // Active drive (driving: true): subtle steering sway + road/overheat vibration moves hand position slightly over time.
+  const drv0 = H.carWheelHandPose("r", wheelTf, eye, poseLib, { driving: true, overheat: 0.8, clock: 0.0, restAxis: restR });
+  const drv1 = H.carWheelHandPose("r", wheelTf, eye, poseLib, { driving: true, overheat: 0.8, clock: 1.4, restAxis: restR });
+  assert.ok(len(sub(drv1.pos, drv0.pos)) > 0.002, "active drive adds subtle steering sway and micro-vibration");
+});
+
+test("workbench Part 1 drag clamps anatomical wrist bend <= 38 deg and shifts right shoulder subtly left", () => {
+  const tl = JSON.parse(fs.readFileSync(path.join(ROOT, "assets/thermolock82.json"), "utf8"));
+  const p1 = tl.parts.part_01;
+  const eye = { pos: [0, 1.34, -1.82], yaw: 0 };
+  const restR = [-0.507144, -0.480291, 0.715629];
+  const sockCan = POSES.poses.can.r.socket;
+  const qAxisY = [0, 0, Math.sin(Math.PI / 4), Math.cos(Math.PI / 4)];
+  const grip = { pos: [0, 0, 0], quat: qAxisY };
+
+  const dragPositions = [
+    p1.trayPos,
+    [p1.trayPos[0], 1.04, p1.trayPos[2]],
+    [-0.36, 1.04, -2.38],
+    [-0.22, 1.02, -2.48]
+  ];
+  for (const pos of dragPositions) {
+    const wrist = H.benchWristFromPart({ pos, quat: [0, 0.1, 0, 0.995] }, grip, sockCan, eye, H.BENCH_SURFACE_Y, H.BENCH_ARM, restR, "r");
+    const solved = H.solveBenchArm("r", wrist, eye, H.BENCH_SURFACE_Y, H.BENCH_ARM);
+    const arm = H.placeArm(solved.hand, solved.elbow, restR, H.BENCH_MAX_WRIST_BEND_DEG);
+    assert.ok(arm.bend <= 38.01, `Part 1 drag wrist bend must stay <= 38 deg (got ${arm.bend.toFixed(1)})`);
+    assert.ok(solved.shoulder[0] < eye.pos[0] + H.BENCH_ARM.shoulder_r[0] - 0.05, "right shoulder follows leftward across mat");
+  }
+
+  // Even an extreme synthetic wrist twist is clamped cleanly to <= 38 deg when maxBendDeg is supplied.
+  const extremeHand = { pos: [-0.30, 1.04, -2.45], quat: axisAngle([1, 0.3, -0.4], 130) };
+  const clamped = H.placeArm(extremeHand, [0.05, 0.98, -2.0], restR, H.BENCH_MAX_WRIST_BEND_DEG);
+  assert.ok(clamped.bend <= 38.01, `clamped bend must stay <= 38 deg (got ${clamped.bend.toFixed(1)})`);
+});
+
+test("workbench torque wrench uses non-inverted overhand/side palm orientation and snug index curl", () => {
+  const tl = JSON.parse(fs.readFileSync(path.join(ROOT, "assets/thermolock82.json"), "utf8"));
+  const derived = H.buildDerivedPoses(POSES.poses);
+  assert.ok(derived.torque_handle && derived.torque_handle.r.bones.finger2_2_r, "derived torque_handle pose exists");
+  assert.ok(
+    !near(derived.torque_handle.r.bones.finger2_2_r, POSES.poses.handle_small.r.bones.finger2_2_r, 1e-3),
+    "torque_handle curls index finger tighter than default handle_small"
+  );
+
+  const ac = [tl.assemblyCenterWorld[0], tl.assemblyCenterWorld[1] + 0.010, tl.assemblyCenterWorld[2]];
+  const eye = { pos: [0, 1.34, -1.82], yaw: 0 };
+  const restR = [-0.507144, -0.480291, 0.715629];
+  const sock = derived.torque_handle.r.socket;
+  const wGrip = { pos: [0.032, 0.17, 0], quat: [0, 0, Math.sin(Math.PI / 4), Math.cos(Math.PI / 4)] };
+
+  // Test across bolt 17/18/19 angles AND carry interpolation from mat rest orientation.
+  const qRest = [0.5, -0.5, -0.5, 0.5]; // handle along +X
+  const qBolt17 = axisAngle([1, 0, 0], 40);
+  const testParts = [
+    ["mat_rest", { pos: [ac[0] - 0.19, 0.915, ac[2] + 0.19], quat: qRest }],
+    ["carry_mid", { pos: [ac[0] - 0.05, 1.02, ac[2] + 0.10], quat: H.qslerp(qRest, qBolt17, 0.5) }],
+    ["bolt17_start", { pos: [ac[0] + 0.08, ac[1] + 0.054, ac[2]], quat: qBolt17 }],
+    ["bolt17_mid", { pos: [ac[0] + 0.08, ac[1] + 0.054, ac[2]], quat: axisAngle([1, 0, 0], 10) }],
+    ["bolt18_mid", { pos: [ac[0] + 0.08, ac[1] + 0.054, ac[2]], quat: axisAngle([1, 0, 0], 55) }],
+    ["bolt19_start", { pos: [ac[0] + 0.08, ac[1] + 0.054, ac[2]], quat: axisAngle([1, 0, 0], -5) }]
+  ];
+  for (const [label, part] of testParts) {
+    const hand = H.wrenchWristFromPart(part, wGrip, sock, eye, H.BENCH_SURFACE_Y, H.BENCH_ARM, restR);
+    const solved = H.solveBenchArm("r", hand, eye, H.BENCH_SURFACE_Y, H.BENCH_ARM);
+    const arm = H.placeArm(solved.hand, solved.elbow, restR, H.BENCH_MAX_WRIST_BEND_DEG);
+    const palmOut = H.qrot(H.qmul(solved.hand.quat, sock.quat), [0, 0, 1]);
+    assert.ok(palmOut[1] <= 0.14, `${label}: palm must not invert palm-up (palmOut.y=${palmOut[1].toFixed(3)})`);
+    assert.ok(palmOut[2] <= 0.35, `${label}: palm must not face backwards toward camera (palmOut.z=${palmOut[2].toFixed(3)})`);
+    assert.ok(arm.bend <= 38.01, `${label}: clamped wrist bend <= 38 deg (got ${arm.bend.toFixed(1)})`);
+  }
+});
+
+test("Beat 10 hacksaw carry pose sits cleanly lower-right with forward-left blade and neutral grip", () => {
+  const src = fs.readFileSync(path.join(ROOT, "act1_stage2.js"), "utf8");
+  const m = src.match(/const\s+SAW_HOLD\s*=\s*\{\s*pos:\s*\[([^\]]+)\],\s*rot:\s*\[([^\]]+)\]\s*\}/);
+  assert.ok(m, "act1_stage2.js must define SAW_HOLD");
+  const pos = m[1].split(",").map(Number);
+  const rot = m[2].split(",").map(Number);
+  assert.ok(pos[0] >= 0.15, `SAW_HOLD sits right of center (${pos[0]})`);
+  assert.ok(pos[1] <= -0.14, `SAW_HOLD sits in lower viewport (${pos[1]})`);
+  assert.ok(pos[2] <= -0.50, `SAW_HOLD keeps saw well clear of camera near-plane (${pos[2]})`);
+  assert.ok(rot[1] > 1.5 && rot[1] < 2.4, `SAW_HOLD angles blade forward-left (rot.y=${rot[1]})`);
+  assert.ok(src.includes("sawStroke: sawStrokeVel"), "Beat 10 hand target exposes synced sawing stroke recoil");
+});
+
+test("Day 2 phone left-hand cradle lifts wrist above the coiled cord and angles inward toward ear/camera", () => {
+  const eye = { pos: [1.46, 1.56, -2.42], yaw: 0 };
+  const part = { pos: [1.62, 1.50, -2.92], quat: [0.09, -0.23, -0.11, 0.96] };
+  const baseGrip = { pos: [0, -0.008, 0.012], quat: [0, 0, Math.sin(Math.PI / 4), Math.cos(Math.PI / 4)] };
+  const sockL = POSES.poses.handle.l.socket;
+  const restL = [0.507144, -0.480291, 0.715629];
+  const oldArm = { shoulder_r: [0.22, -0.24, 0.04], upper: 0.34, forearm: 0.30, pole_r: [0.52, -0.82, 0.14] };
+  const oldHand = H.benchWristFromPart(part, baseGrip, sockL, eye, null, oldArm, restL, "l");
+  const newHand = H.phoneWristFromPart(part, baseGrip, sockL, eye, H.PHONE_ARM, restL);
+  assert.ok(newHand.pos[0] < part.pos[0], `left wrist enters cleanly from left side of handset (${newHand.pos[0].toFixed(3)} < ${part.pos[0]})`);
+  assert.ok(newHand.pos[1] >= oldHand.pos[1] + 0.015, `phone wrist lifted clear of cord (${newHand.pos[1].toFixed(3)} vs ${oldHand.pos[1].toFixed(3)})`);
+  const palmIn = H.qrot(H.qmul(newHand.quat, sockL.quat), [0, 0, 1]);
+  assert.ok(palmIn[0] > 0.5 && palmIn[2] > 0.2, `left palm cradles naturally inward toward handset/ear (${palmIn.map((v) => v.toFixed(2)).join(", ")})`);
+});
