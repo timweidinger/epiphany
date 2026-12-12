@@ -508,6 +508,7 @@
       held = null;
       syncDocReadClass();
       const r = rests[h.id];
+      if (!r) { if (done) done(); return; }
       const p0 = h.obj.position.clone();
       const q0 = h.obj.quaternion.clone();
       tween(0.45, function (k) {
@@ -2437,7 +2438,7 @@
 
     function isActive() { return active; }
     function getHandTarget() {
-      if (!active) return null;
+      if (!active && !held) return null;
       for (let i = 0; i < handTargetProviders.length; i++) {
         const t = handTargetProviders[i]();
         if (t) return t;

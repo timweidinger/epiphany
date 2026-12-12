@@ -121,6 +121,13 @@ test("Every scene HUD is built on the shared kit and the standing hard rules hol
   assert.ok(kit.includes("body.workbenchActive #subtitleBar, body.epiIdle.workbenchActive #subtitleBar { opacity: 1 !important; }"), "workbench subtitles stay full contrast");
   assert.ok(game.includes("grid-template-columns: repeat(2, minmax(0, 1fr))") && game.includes("width: min(374px, calc(100vw - 16px))"), "mobile portrait dyno telemetry bar uses compact 2x2 layout inside viewport");
   assert.ok(game.includes("body.epiProSeated #crosshair") && game.includes("body.epiCinematic #crosshair"), "crosshair suppresses during seated/cinematic prologue beats");
+  assert.ok(game.includes('data-move="fwd" type="button" aria-label="Move forward"><svg'), "touch d-pad uses directional chevron SVGs instead of desktop WASD letters");
+  assert.equal(/data-move="fwd"[^>]*>W</.test(game), false, "touch d-pad does not render desktop W keycap");
+  assert.ok(game.includes('"btnClosePhone"') && game.includes("syncTouchCloseLabels"), "touch Back labels strip [Esc] including wall phone");
+  assert.ok(game.includes("isPortraitPhone"), "portrait mobile phone camera reframes both keypad and handset in view");
+  assert.ok(game.includes("body:has(#act1Ending:not(.hidden)) #touchControls") && kit.includes("body:has(#act1Ending:not(.hidden)) #touchControls"), "touch controls hide cleanly behind Act 1 ending modal");
+  assert.ok(game.includes("const CUE_COLOR = 0xf0a838;"), "workbench highlight uses warm 1995 shop amber #f0a838");
+  assert.equal(/const CUE_COLOR = 0x2ee6ff/.test(game), false, "workbench highlight removes sci-fi cyan");
 });
 
 // The browser pass needs Playwright, Chromium with a GPU and a built dist/, so it is opt-in:

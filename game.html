@@ -302,9 +302,30 @@ button { font: inherit; color: inherit; cursor: pointer; }
 #touchControls, #btnTouchInteract { display: none; }
 @media (pointer: coarse), (max-width: 899px), (max-height: 460px) {
   #touchControls { display: grid; }
-  #btnTouchInteract { display: inline-flex; align-items: center; pointer-events: auto; min-height: 44px; padding: 0 18px; }
-  /* Act 1 touch: the Interact button appears only on a usable target. */
-  body.actsLocked #hud:not(:has(#crosshair.hot)) #btnTouchInteract { display: none; }
+  #btnTouchInteract {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    pointer-events: auto;
+    min-height: 44px;
+    min-width: 92px;
+    max-width: 172px;
+    padding: 0 18px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  /* Act 1 touch: show a calm ready-state Interact button in FP, and brighten to primary amber on a live target. */
+  body.actsLocked #hud:not(:has(#crosshair.hot)) #btnTouchInteract {
+    background: rgba(14, 19, 26, 0.78);
+    color: var(--amber-hi);
+    border: 1px solid var(--line-amber);
+    box-shadow: none;
+  }
+  body.epiCinematic #touchControls,
+  body.epiCinematic #btnTouchInteract,
+  body.epiProSeated #touchControls,
+  body.epiProSeated #btnTouchInteract { display: none !important; }
 }
 /* Act 1 touch screens: no E key cap in the prompt. */
 @media (pointer: coarse) {
@@ -893,7 +914,9 @@ body.fpPaused #controlsCard, body.fpSettingsOpen #controlsCard, body.epiCinemati
   display: flex;
   align-items: center;
   justify-content: center;
+  padding: 0;
 }
+.touchBtn svg { width: 20px; height: 20px; display: block; pointer-events: none; }
 .touchBtn:active { background: rgba(230, 162, 60, 0.3); }
 
 /* First-person settings, shown while the player has released the mouse (Esc) */
@@ -1445,8 +1468,8 @@ body.workbenchActive #wayArrow, body.stationActive #wayArrow, body.epiCinematic 
 body.workbenchActive #wayArrow, body.stationActive #wayArrow { display: none !important; }
 body.workbenchActive #taskWord, body.stationActive #taskWord, body.epiCinematic #taskWord, body.fpPaused #taskWord, body.fpSettingsOpen #taskWord, body:has(#hud .epiNav.open) #taskWord { opacity: 0 !important; }
 @media (min-width: 1800px) and (min-height: 1000px) { body.actsLocked #taskWord { font-size: 17px; } }
-/* Desktop has Esc for the pause sheet; only touch keeps the menu button, and it opens the same sheet. */
-@media not all and (pointer: coarse) { body.actsLocked #hud .epiNavToggle { display: none !important; } }
+/* Desktop has Esc for the pause sheet; touch and compact mobile keep the menu button, which opens the same sheet. */
+@media (hover: hover) and (pointer: fine) and (min-width: 900px) and (min-height: 461px) { body.actsLocked #hud .epiNavToggle { display: none !important; } }
 /* While paused, the pause sheet is the only thing on screen. */
 body.fpPaused #hud, body.fpSettingsOpen #hud { visibility: hidden; }
 #fpSettings .fpMenu { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 12px 0 0; }
@@ -1492,8 +1515,26 @@ body.actsLocked #phoneCallView > .specCard { display: none !important; }
 body.actsLocked #hud:has(#phonePanel:not(.hidden) #phoneCallView:not(.hidden)) #subtitleBar:not(.hidden) { display: block; }
 body.act1EndingOpen #subtitleBar,
 body.act1EndingOpen #noticeLine,
+body.act1EndingOpen #touchControls,
+body.act1EndingOpen #btnTouchInteract,
+body.act1EndingOpen #crosshair,
+body.act1EndingOpen #interactPrompt,
+body.act1EndingOpen #taskWord,
+body.act1EndingOpen #taskPlace,
+body.act1EndingOpen .epiR-top,
+body.act1EndingOpen .epiR-bl,
+body.act1EndingOpen .epiR-br,
 body:has(#act1Ending:not(.hidden)) #subtitleBar,
-body:has(#act1Ending:not(.hidden)) #noticeLine { display: none !important; }
+body:has(#act1Ending:not(.hidden)) #noticeLine,
+body:has(#act1Ending:not(.hidden)) #touchControls,
+body:has(#act1Ending:not(.hidden)) #btnTouchInteract,
+body:has(#act1Ending:not(.hidden)) #crosshair,
+body:has(#act1Ending:not(.hidden)) #interactPrompt,
+body:has(#act1Ending:not(.hidden)) #taskWord,
+body:has(#act1Ending:not(.hidden)) #taskPlace,
+body:has(#act1Ending:not(.hidden)) .epiR-top,
+body:has(#act1Ending:not(.hidden)) .epiR-bl,
+body:has(#act1Ending:not(.hidden)) .epiR-br { display: none !important; }
 /* Distinct, readable disabled state on phone conversation buttons while Arthur Vance speaks. */
 #phoneCallView #btnNextCallLine:disabled,
 #phoneCallView #btnAcceptPO:disabled {
@@ -1924,11 +1965,11 @@ window.EPI_BOOT = (function () {
     </div>
   </div>
 
-    <div class="dpad" id="touchControls">
-      <div></div><button class="touchBtn" data-move="fwd" type="button">W</button><div></div>
-      <button class="touchBtn" data-move="left" type="button">A</button>
-      <button class="touchBtn" data-move="back" type="button">S</button>
-      <button class="touchBtn" data-move="right" type="button">D</button>
+    <div class="dpad" id="touchControls" role="group" aria-label="Movement controls">
+      <div></div><button class="touchBtn" data-move="fwd" type="button" aria-label="Move forward"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 15l6-6 6 6" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg></button><div></div>
+      <button class="touchBtn" data-move="left" type="button" aria-label="Move left"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6l-6 6 6 6" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+      <button class="touchBtn" data-move="back" type="button" aria-label="Move back"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+      <button class="touchBtn" data-move="right" type="button" aria-label="Move right"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
     </div>
   </div>
   <div class="epiR-br"><button id="btnTouchInteract" class="btnPrimary" type="button">Interact</button></div>
@@ -5242,8 +5283,8 @@ window.EPI_BOOT = (function () {
   }, 0, 0, true);
   trayLabelTex.wrapS = trayLabelTex.wrapT = THREE.ClampToEdgeWrapping;
   const trayLabelMat = new THREE.MeshStandardMaterial({ map: trayLabelTex, roughness: 0.9, metalness: 0 });
-  // The card of the part that comes next lights up in the cue color.
-  const trayLabelCueMat = new THREE.MeshStandardMaterial({ map: trayLabelTex, color: 0x2ee6ff, roughness: 0.9, metalness: 0, emissive: 0x2ee6ff, emissiveMap: trayLabelTex, emissiveIntensity: 0.4 });
+  // The card of the part that comes next lights up in warm 1995 shop amber.
+  const trayLabelCueMat = new THREE.MeshStandardMaterial({ map: trayLabelTex, color: 0xf0a838, roughness: 0.9, metalness: 0, emissive: 0xf0a838, emissiveMap: trayLabelTex, emissiveIntensity: 0.4 });
   for (let i = 1; i <= 20; i++) {
     const geo = new THREE.PlaneGeometry(0.017, 0.0145);
     const uv = geo.attributes.uv;
@@ -5679,9 +5720,9 @@ window.EPI_BOOT = (function () {
   // Tim: show what to pick up and where it goes. Once the last part has settled, what comes next glows warm on the
   // mat with a slow pulse and its card brightens, and at the same time its seat shows a warm outline of the part with
   // an arrow along the way in. Both stay while it is carried; the seat marker fades once it is on its hole's axis.
-  // Bright saturated cyan (Tim: the warm orange blended into the wood and the brass). Everything here blends
-  // normally, not additively, so it stays cyan over a bright surface instead of washing out to white.
-  const CUE_COLOR = 0x2ee6ff;
+  // Warm 1995 shop-amber highlight matching Act 1's tungsten workshop palette. Everything blends
+  // normally, not additively, so it stays crisp warm amber over brushed metal and silicone without washing out.
+  const CUE_COLOR = 0xf0a838;
   const CUE_RIM_W = 0.0042, CUE_RIM_HOVER_W = 0.0058; // m, the glow's width round the part, and wider under the cursor
   const handsGhost = new THREE.Group();
   handsGhost.name = "assembly_hands_target";
@@ -7883,6 +7924,8 @@ window.EPI_BOOT = (function () {
     document.getElementById("crosshair").classList.toggle("hot", !!target);
     document.getElementById("interactPrompt").classList.toggle("hidden", !target);
     if (target) document.getElementById("interactText").textContent = target.label;
+    const touchAct = document.getElementById("btnTouchInteract");
+    if (touchAct) touchAct.textContent = target && target.label ? target.label : "Interact";
   }
 
   // Walking, collision, mouse look and the usable target under the crosshair live in fp_controls.js.
@@ -8032,6 +8075,8 @@ window.EPI_BOOT = (function () {
     document.getElementById("interactPrompt").classList.add("hidden");
     const touchEl = document.getElementById("touchControls");
     if (touchEl) touchEl.classList.toggle("hidden", mode !== "fp");
+    const touchActEl = document.getElementById("btnTouchInteract");
+    if (touchActEl) touchActEl.classList.toggle("hidden", mode !== "fp");
     if (mode !== "workbench") {
       hoveredPartIdx = null;
       refreshPartHighlight();
@@ -9150,10 +9195,19 @@ window.EPI_BOOT = (function () {
   });
   document.getElementById("btnGoSleep").addEventListener("click", triggerSleep);
   document.getElementById("btnCloseShip").addEventListener("click", function () { setCameraMode("fp"); });
-  // Touch has no Esc key: its station Back buttons say only "Back" in Act 1.
-  if (ACTS_LOCKED && window.matchMedia && window.matchMedia("(pointer: coarse)").matches) {
-    ["btnCloseDyno", "btnCloseShip", "btnCloseBench"].forEach(function (id) { document.getElementById(id).textContent = "Back"; });
+  // Touch and compact screens have no physical Esc/Tab keys: strip desktop key hints from Back/Close buttons.
+  function syncTouchCloseLabels() {
+    const touchLike = !!(window.matchMedia && (window.matchMedia("(pointer: coarse)").matches || window.matchMedia("(max-width: 899px)").matches));
+    ["btnCloseDyno", "btnCloseShip", "btnCloseBench", "btnClosePhone"].forEach(function (id) {
+      const el = document.getElementById(id);
+      if (el) el.textContent = touchLike ? "Back" : "Back [Esc]";
+    });
+    const closeSave = document.getElementById("btnCloseSaveDrawer");
+    if (closeSave) closeSave.textContent = touchLike ? "Close" : "Close [Esc]";
+    const closeConsole = document.getElementById("btnCloseConsole");
+    if (closeConsole) closeConsole.textContent = touchLike ? "Close" : "Close [Tab]";
   }
+  syncTouchCloseLabels();
 
 
   // ===================== Packing the prototype by hand (SIM.isHandPackEnabled(): localStorage epiphany_dev_handpack) =====================
@@ -11815,8 +11869,9 @@ window.EPI_BOOT = (function () {
       const preset = CAM_PRESETS[cameraMode] || CAM_PRESETS.workbench;
       const portraitAspect = window.innerWidth / Math.max(1, window.innerHeight);
       const isPortraitDyno = cameraMode === "dyno" && portraitAspect < 1.1;
-      const portraitT = isPortraitDyno ? Math.min(1, Math.max(0, (1.1 - portraitAspect) / 0.65)) : 0;
-      const stationTargetFov = isPortraitDyno ? (56 + 12 * portraitT) : 56;
+      const isPortraitPhone = cameraMode === "phone" && portraitAspect < 1.1;
+      const portraitT = (isPortraitDyno || isPortraitPhone) ? Math.min(1, Math.max(0, (1.1 - portraitAspect) / 0.65)) : 0;
+      const stationTargetFov = isPortraitDyno ? (56 + 12 * portraitT) : (isPortraitPhone ? (56 + 10 * portraitT) : 56);
       if (Math.abs(camera.fov - stationTargetFov) > 0.05) {
         camera.fov += (stationTargetFov - camera.fov) * Math.min(1, dt * 8);
         if (Math.abs(camera.fov - stationTargetFov) <= 0.05) camera.fov = stationTargetFov;
@@ -11831,6 +11886,14 @@ window.EPI_BOOT = (function () {
         desiredLook.x += 0.04 * portraitT;
         desiredLook.y -= 0.02 * portraitT;
         desiredCamPos.subVectors(preset.pos, preset.look).multiplyScalar(dynoMul).add(desiredLook);
+      } else if (isPortraitPhone) {
+        // Keep both wall-phone keypad and lifted handset (plus left hand) framed above the portrait bottom card.
+        const portraitHTan = Math.tan(THREE.MathUtils.degToRad(stationTargetFov * 0.5)) * Math.max(0.36, portraitAspect);
+        const baseD = Math.max(0.2, preset.pos.distanceTo(preset.look));
+        const phoneMul = Math.max(1.0, Math.min(1.68, 0.34 / (baseD * portraitHTan)));
+        desiredLook.x += 0.085 * portraitT;
+        desiredLook.y -= 0.085 * portraitT;
+        desiredCamPos.subVectors(preset.pos, preset.look).multiplyScalar(phoneMul).add(desiredLook);
       }
       stationBasePos.lerp(desiredCamPos, Math.min(1, dt * 6.5));
       camera.position.copy(stationBasePos);
@@ -11993,7 +12056,8 @@ window.EPI_BOOT = (function () {
           },
           mode: function () { return cameraMode; },
           seated: function () {
-            if (!FP || !FP.getSeat()) return false;
+            const seat = FP ? FP.getSeat() : null;
+            if (!seat || (seat.userData && seat.userData.isPerch)) return false;
             const p = state && state.phase === "prologue" && state.prologue ? state.prologue.phase : "";
             return (p === "lot" || p === "drive") ? "car" : "chair";
           },
@@ -12046,6 +12110,7 @@ window.EPI_BOOT = (function () {
     }
     renderJourneyRibbon();
     syncDockRealHeight();
+    syncTouchCloseLabels();
   });
 
   // Expose deterministic inspection/control API for automated verification
@@ -12074,6 +12139,7 @@ window.EPI_BOOT = (function () {
         if (!plantSpace) return false;
         const w = plantSpace.toWorld(x, z);
         const seat = new THREE.Object3D();
+        seat.userData = { isPerch: true };
         seat.position.set(w.x, y, w.z);
         seat.rotation.set(pitch || 0, yaw || 0, 0, "YXZ");
         scene.add(seat);

@@ -585,17 +585,96 @@ test("Beat 10 hacksaw carry pose sits cleanly lower-right with forward-left blad
   assert.ok(src.includes("sawStroke: sawStrokeVel"), "Beat 10 hand target exposes synced sawing stroke recoil");
 });
 
-test("Day 2 phone left-hand cradle lifts wrist above the coiled cord and angles inward toward ear/camera", () => {
+test("Day 2 phone left-hand cradle grips middle waist below earpiece and keeps wrist clear of coiled cord", () => {
+  const derived = H.buildDerivedPoses(POSES.poses);
+  assert.ok(derived.phone_cradle && derived.phone_cradle.l.bones.finger1_2_l, "derived phone_cradle pose exists");
+  assert.ok(
+    !near(derived.phone_cradle.l.bones.finger1_2_l, POSES.poses.handle_small.l.bones.finger1_2_l, 1e-3),
+    "phone_cradle curls thumb snugly around the handset shaft"
+  );
   const eye = { pos: [1.46, 1.56, -2.42], yaw: 0 };
   const part = { pos: [1.62, 1.50, -2.92], quat: [0.09, -0.23, -0.11, 0.96] };
   const baseGrip = { pos: [0, -0.008, 0.012], quat: [0, 0, Math.sin(Math.PI / 4), Math.cos(Math.PI / 4)] };
-  const sockL = POSES.poses.handle.l.socket;
+  const sockL = derived.phone_cradle.l.socket;
   const restL = [0.507144, -0.480291, 0.715629];
-  const oldArm = { shoulder_r: [0.22, -0.24, 0.04], upper: 0.34, forearm: 0.30, pole_r: [0.52, -0.82, 0.14] };
-  const oldHand = H.benchWristFromPart(part, baseGrip, sockL, eye, null, oldArm, restL, "l");
   const newHand = H.phoneWristFromPart(part, baseGrip, sockL, eye, H.PHONE_ARM, restL);
+  const socketWorld = newHand.pos.map((v, i) => v + H.qrot(newHand.quat, sockL.pos)[i]);
   assert.ok(newHand.pos[0] < part.pos[0], `left wrist enters cleanly from left side of handset (${newHand.pos[0].toFixed(3)} < ${part.pos[0]})`);
-  assert.ok(newHand.pos[1] >= oldHand.pos[1] + 0.015, `phone wrist lifted clear of cord (${newHand.pos[1].toFixed(3)} vs ${oldHand.pos[1].toFixed(3)})`);
+  assert.ok(socketWorld[1] < part.pos[1], `handset grip stays on middle waist below top earpiece cup (${socketWorld[1].toFixed(3)} < ${part.pos[1]})`);
+  assert.ok(newHand.pos[1] > part.pos[1] - 0.09, `phone wrist remains well above bottom cord entry (${newHand.pos[1].toFixed(3)})`);
   const palmIn = H.qrot(H.qmul(newHand.quat, sockL.quat), [0, 0, 1]);
   assert.ok(palmIn[0] > 0.5 && palmIn[2] > 0.2, `left palm cradles naturally inward toward handset/ear (${palmIn.map((v) => v.toFixed(2)).join(", ")})`);
+});
+
+test("steering wheel hands require proximity < 0.95 m and never float during exterior perched lot views", () => {
+  assert.equal(H.STEERING_WHEEL_MAX_DIST, 0.95, "steering wheel proximity gate is 0.95 m");
+  const mkBone = (name, pos, parent = null) => ({
+    isBone: true, name, parent,
+    position: { _a: pos.slice(), toArray() { return this._a.slice(); }, fromArray(a) { this._a = a.slice(); } },
+    quaternion: { _q: [0, 0, 0, 1], fromArray(a) { this._q = a.slice(); } }
+  });
+  const foreL = mkBone("forearm_l", [0.363, 1.243, 0.021]);
+  const lowL = mkBone("lowerarm01_l", [0, 0, 0], foreL);
+  const wrL = mkBone("wrist_l", [0.133, -0.126, 0.188], lowL);
+  const foreR = mkBone("forearm_r", [-0.363, 1.243, 0.021]);
+  const lowR = mkBone("lowerarm01_r", [0, 0, 0], foreR);
+  const wrR = mkBone("wrist_r", [-0.133, -0.126, 0.188], lowR);
+  const nodes = [foreL, lowL, wrL, foreR, lowR, wrR];
+  const hands = { visible: true, traverse: (fn) => nodes.forEach(fn) };
+  const mkV3 = (a = [0, 0, 0]) => ({ _a: a.slice(), get x() { return this._a[0]; }, get y() { return this._a[1]; }, get z() { return this._a[2]; }, toArray() { return this._a.slice(); } });
+  const mkQ = (q = [0, 0, 0, 1]) => ({ _q: q.slice(), toArray() { return this._q.slice(); } });
+  const THREE = { Vector3: function () { return mkV3(); }, Quaternion: function () { return mkQ(); } };
+
+  const wheelNode = {
+    name: "steering_wheel",
+    visible: true,
+    parent: null,
+    updateWorldMatrix() {},
+    getWorldPosition(out) { out._a = [0.0, 0.875, -0.43]; return out; },
+    getWorldQuaternion(out) { out._q = [0, 0, 0, 1]; return out; }
+  };
+  const scene = { add: () => {}, remove: () => {}, getObjectByName: () => null, traverse: (fn) => { fn(wheelNode); } };
+  let curEye = { pos: [2.4, 1.65, 3.2], yaw: 0 };
+
+  const ctrl = H.createHands({
+    THREE, scene, hands, poses: POSES,
+    active: () => true,
+    mode: () => "fp",
+    seated: () => "car",
+    eye: () => curEye,
+    held: () => null
+  });
+
+  // Perched exterior view (> 0.95 m away from steering_wheel): hands drop to relaxed low side idle.
+  ctrl.update(0.016);
+  const wR_far = H.qrot(foreR.quaternion._q, [-0.133, -0.126, 0.188]).map((v, i) => v + foreR.position.toArray()[i]);
+  assert.ok(wR_far[1] < curEye.pos[1] - 0.70, `far perched view drops hands low at sides (${wR_far[1].toFixed(3)} vs eye ${curEye.pos[1]})`);
+
+  // Seated in driver seat (~0.73 m from steering_wheel): hands engage steering wheel.
+  curEye = { pos: [0.0, 1.21, 0.22], yaw: 0 };
+  ctrl.update(0.016);
+  const wR_near = H.qrot(foreR.quaternion._q, [-0.133, -0.126, 0.188]).map((v, i) => v + foreR.position.toArray()[i]);
+  assert.ok(wR_near[2] < -0.25 && wR_near[1] > curEye.pos[1] - 0.45, `driver seat engages wheel rim (${wR_near.map((v) => v.toFixed(3)).join(", ")})`);
+});
+
+test("inspectWristFromPart pins pinch hand cleanly onto inspected valve component bottom edge with low wrist bend", () => {
+  const eye = { pos: [0.2, 1.66, -1.4], yaw: 0.35 };
+  const part = { pos: [0.09, 1.63, -1.68], quat: [0.18, 0.11, 0.10, 0.97] };
+  const grip = { pos: [0.004, -0.017, 0.002], quat: [0, 0, 0, 1] };
+  const sockR = POSES.poses.pinch.r.socket;
+  const restR = [-0.507144, -0.480291, 0.715629];
+  const hand = H.inspectWristFromPart(part, grip, sockR, eye, H.INSPECT_ARM, restR);
+  const gripWorld = part.pos.map((v, i) => v + H.qrot(part.quat, grip.pos)[i]);
+  const sockWorld = hand.pos.map((v, i) => v + H.qrot(hand.quat, sockR.pos)[i]);
+  assert.ok(near(sockWorld, gripWorld, 1e-5), "pinch socket lands directly on inspected component bottom edge");
+  assert.ok(hand.pos[1] < gripWorld[1] - 0.04, `wrist sits below inspected part so valve stays unobstructed (${hand.pos[1].toFixed(3)} vs ${gripWorld[1].toFixed(3)})`);
+  const shWorld = [
+    eye.pos[0] + H.INSPECT_ARM.shoulder_r[0] * Math.cos(eye.yaw) + H.INSPECT_ARM.shoulder_r[2] * Math.sin(eye.yaw),
+    eye.pos[1] + H.INSPECT_ARM.shoulder_r[1],
+    eye.pos[2] - H.INSPECT_ARM.shoulder_r[0] * Math.sin(eye.yaw) + H.INSPECT_ARM.shoulder_r[2] * Math.cos(eye.yaw)
+  ];
+  const yq = [0, Math.sin(eye.yaw / 2), 0, Math.cos(eye.yaw / 2)];
+  const elbow = H.solveElbow(shWorld, hand.pos, H.INSPECT_ARM.upper, H.INSPECT_ARM.forearm, H.qrot(yq, H.INSPECT_ARM.pole_r));
+  const arm = H.placeArm(hand, elbow, restR);
+  assert.ok(arm.bend <= 25, `inspection pinch wrist stays anatomical (< 25 deg, got ${arm.bend.toFixed(1)})`);
 });

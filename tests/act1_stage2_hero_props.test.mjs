@@ -61,4 +61,6 @@ test("Beat 10 rusted spring and lathe-turned C26000 brass wax core inspect at tr
   assert.match(stage2Src, /inspectable\("core"[\s\S]*-0\.30/, "brass wax core inspects at realistic arm's-length distance");
   assert.match(stage2Src, /new THREE\.LatheGeometry\(corePts,\s*36\)/, "wax core uses lathe-turned brass geometry");
   assert.match(stage2Src, /act1_core_pin_stainless/, "wax core actuator pin uses crisp brushed stainless steel material");
+  assert.match(stage2Src, /rippleMat\s*=\s*K\.own\(new THREE\.MeshPhysicalMaterial\(/, "coolant ripple uses MeshPhysicalMaterial so clearcoat emits zero Three.js warnings");
+  assert.match(stage2Src, /const\s+inspectGrips\s*=\s*\{[\s\S]*core:[\s\S]*spring:[\s\S]*top_half:/, "inspected valve components register bottom-edge pinch hand grips");
 });

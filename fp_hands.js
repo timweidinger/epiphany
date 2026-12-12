@@ -20,6 +20,7 @@
   const BENCH_SHOULDER_CLEARANCE = 0.072;
   const BENCH_MAX_WRIST_BEND_DEG = 38;
   const CAR_MAX_WRIST_BEND_DEG = 24;
+  const STEERING_WHEEL_MAX_DIST = 0.95;
   const PHONE_WRIST_LIFT_Y = 0.016;
   // Right forearm rest direction in fp_hands.glb (from lowerarm01_r to wrist_r).
   const DEFAULT_REST_AXIS_R = [-0.507144, -0.480291, 0.715629];
@@ -59,12 +60,21 @@
     pole_r: [0.85, -0.45, -0.05]
   };
 
-  // Phone-call left-hand cradle anchor: raised shoulder and natural left-side elbow so wrist and cuff clear the coiled cord.
+  // Phone-call left-hand cradle anchor: raised shoulder and high left elbow so forearm clears the coiled cord
+  // while Roger's hand grips the middle waist of the handset shaft cleanly below the top earpiece cup.
   const PHONE_ARM = {
-    shoulder_r: [0.22, -0.13, 0.06],
+    shoulder_r: [0.22, -0.09, 0.06],
     upper: 0.34,
     forearm: 0.30,
-    pole_r: [0.54, -0.54, 0.18]
+    pole_r: [0.54, -0.40, 0.18]
+  };
+
+  // Small-component inspection arm anchor: right hand enters naturally from lower-right to hold valve parts up to the light.
+  const INSPECT_ARM = {
+    shoulder_r: [0.22, -0.24, 0.08],
+    upper: 0.34,
+    forearm: 0.30,
+    pole_r: [0.64, -0.58, 0.16]
   };
 
   const SLEEVE_STYLES = {
@@ -263,6 +273,20 @@
         r: { bones: tBonesR, socket: baseSmall.r.socket }
       };
     }
+    if (baseSmall && baseSmall.l) {
+      // Snug left-hand handset waist cradle: thumb wraps inward across the middle shaft instead of extending onto the earpiece.
+      const pBonesL = Object.assign({}, baseSmall.l.bones);
+      if (pBonesL.finger1_1_l) pBonesL.finger1_1_l = qPow(pBonesL.finger1_1_l, 0.72);
+      if (pBonesL.finger1_2_l) pBonesL.finger1_2_l = qPow(pBonesL.finger1_2_l, 1.85);
+      if (pBonesL.finger1_3_l) pBonesL.finger1_3_l = qPow(pBonesL.finger1_3_l, 1.60);
+      if (pBonesL.finger2_2_l) pBonesL.finger2_2_l = qPow(pBonesL.finger2_2_l, 1.25);
+      if (pBonesL.finger2_3_l) pBonesL.finger2_3_l = qPow(pBonesL.finger2_3_l, 1.15);
+      if (pBonesL.finger3_2_l) pBonesL.finger3_2_l = qPow(pBonesL.finger3_2_l, 1.18);
+      out.phone_cradle = {
+        l: { bones: pBonesL, socket: baseSmall.l.socket },
+        r: baseSmall.r
+      };
+    }
     return out;
   }
 
@@ -364,19 +388,18 @@
     return bestHand;
   }
 
-  // Left-hand wall-phone cradle solver: grips higher along the cream handset shaft, maintains natural
-  // left-side forearm entry angled slightly inward toward the ear/camera, and keeps the wrist & cuff
-  // ~2.4 cm higher so the coiled cream cord hangs completely clear below the wrist.
+  // Left-hand wall-phone cradle solver: grips squarely on the middle waist of the cream handset handle
+  // (well below the top earpiece speaker cup), angled naturally inward while keeping the wrist & cuff above the coiled cord.
   function phoneWristFromPart(part, grip, socket, eye, armSpec, restAxis) {
     const A = armSpec || PHONE_ARM;
     const axisL = restAxis || mirrorPos(DEFAULT_REST_AXIS_R);
-    const liftedGrip = {
-      pos: [grip.pos[0], grip.pos[1] + 0.026, grip.pos[2]],
+    const waistGrip = {
+      pos: [grip.pos[0], grip.pos[1] - 0.018, grip.pos[2] - 0.004],
       quat: grip.quat
     };
-    const hand = benchWristFromPart(part, liftedGrip, socket, eye, null, A, axisL, "l");
+    const hand = benchWristFromPart(part, waistGrip, socket, eye, null, A, axisL, "l");
     // Gentle inward cradle tilt (~10 deg around handset +X) toward the ear/camera while preserving socket contact.
-    const gripAxisW = qrot(qmul(part.quat, liftedGrip.quat), [1, 0, 0]);
+    const gripAxisW = qrot(qmul(part.quat, waistGrip.quat), [1, 0, 0]);
     const half = -0.085;
     const sn = Math.sin(half);
     const qInward = qnorm([gripAxisW[0] * sn, gripAxisW[1] * sn, gripAxisW[2] * sn, Math.cos(half)]);
@@ -384,6 +407,34 @@
     const tiltedQuat = qnorm(qmul(qInward, hand.quat));
     const tiltedPos = vsub(gripWorld, qrot(tiltedQuat, socket.pos));
     return { pos: tiltedPos, quat: tiltedQuat };
+  }
+
+  // Right-hand small-component inspection solver: pins the pinch socket cleanly onto the bottom edge of the
+  // inspected valve component (spring, top_half, core) with forearm aiming from lower-right and minimal wrist bend.
+  function inspectWristFromPart(part, grip, socket, eye, armSpec, restAxis) {
+    const A = armSpec || INSPECT_ARM;
+    const axisR = restAxis || DEFAULT_REST_AXIS_R;
+    const gripWorld = vadd(part.pos, qrot(part.quat, grip.pos));
+    const yq = eye ? eyeYawQuat(eye) : [0, 0, 0, 1];
+    const shWorld = eye ? eyeToWorld(eye, A.shoulder_r) : vadd(gripWorld, [0.22, -0.20, 0.36]);
+    const poleWorld = qrot(yq, A.pole_r);
+    const approxElbow = solveElbow(shWorld, gripWorld, A.upper, A.forearm, poleWorld);
+    const aim = vnorm(vsub(gripWorld, approxElbow));
+    const baseQ = qFromTo(axisR, aim);
+    const curPalm = qrot(qmul(baseQ, socket.quat), [0, 0, 1]);
+    const wantPalm = qrot(yq, vnorm([-0.72, 0.34, 0.60]));
+    const curP = vsub(curPalm, vscale(aim, vdot(curPalm, aim)));
+    const wantP = vsub(wantPalm, vscale(aim, vdot(wantPalm, aim)));
+    let quat = baseQ;
+    if (vlen(curP) > 1e-4 && vlen(wantP) > 1e-4) {
+      const cU = vnorm(curP), wU = vnorm(wantP);
+      const ang = Math.atan2(vdot(aim, vcross(cU, wU)), clamp(vdot(cU, wU), -1, 1));
+      const sn = Math.sin(ang / 2);
+      const twist = qnorm([aim[0] * sn, aim[1] * sn, aim[2] * sn, Math.cos(ang / 2)]);
+      quat = qnorm(qmul(twist, baseQ));
+    }
+    const pos = vsub(gripWorld, qrot(quat, socket.pos));
+    return { pos: pos, quat: quat };
   }
 
   // Symmetrical 10-and-2 steering wheel hand solver: both left (10 o'clock) and right (2 o'clock) hands
@@ -710,7 +761,7 @@
     let wheelMovingSmooth = 0;
     function findNearestSteeringWheel(eye) {
       if (!cfg.scene || typeof cfg.scene.traverse !== "function") return null;
-      let best = null, bestD2 = 2.25;
+      let best = null, bestD2 = STEERING_WHEEL_MAX_DIST * STEERING_WHEEL_MAX_DIST;
       cfg.scene.traverse(function (o) {
         if (o.name !== "steering_wheel" || !o.visible) return;
         let vis = true;
@@ -805,9 +856,11 @@
       }
       h.object.getWorldQuaternion(_q);
       const isWrench = h.kind === "wrench" || h.kind === "torque";
+      const isPhone = h.kind === "phone";
+      const isInspect = h.kind === "inspect";
       const gripName = isWrench && poseLib.torque_handle
         ? "torque_handle"
-        : (poseLib[h.hand] ? h.hand : "pinch");
+        : (isPhone && poseLib.phone_cradle ? "phone_cradle" : (poseLib[h.hand] ? h.hand : "pinch"));
       const sock = poseLib[gripName][side].socket;
       const partTf = { pos: _p.toArray(), quat: _q.toArray() };
       const gripTf = { pos: h.grip.pos.toArray(), quat: h.grip.quat.toArray() };
@@ -815,8 +868,10 @@
       let hand;
       if (isWrench) {
         hand = wrenchWristFromPart(partTf, gripTf, sockTf, eye, useBench ? benchSurfaceY : null, armSpec || BENCH_ARM, sides[side].restAxis);
-      } else if (h.kind === "phone") {
+      } else if (isPhone) {
         hand = phoneWristFromPart(partTf, gripTf, sockTf, eye, armSpec || PHONE_ARM, sides[side].restAxis);
+      } else if (isInspect) {
+        hand = inspectWristFromPart(partTf, gripTf, sockTf, eye, armSpec || INSPECT_ARM, sides[side].restAxis);
       } else if (h.kind === "saw") {
         // Exact anatomical pistol-grip placement with tactile Beat 10 sawing recoil & wrist follow-through.
         let sawGripUse = gripTf;
@@ -889,27 +944,29 @@
       if (h && poseLib[h.hand]) {
         const isSaw = h.kind === "saw";
         const isPhone = h.kind === "phone";
-        const armUse = isPhone ? PHONE_ARM : (isSaw ? BENCH_ARM : ARM);
+        const isInspect = h.kind === "inspect";
+        const armUse = isPhone ? PHONE_ARM : (isInspect ? INSPECT_ARM : (isSaw ? BENCH_ARM : ARM));
         const surfY = isSaw ? getBenchSurfaceY() : null;
         const target = heldTargetPose(h, eye, surfY, armUse);
         const side = target.side;
         const other = side === "l" ? "r" : "l";
-        const maxBend = (isSaw || isPhone) ? BENCH_MAX_WRIST_BEND_DEG : undefined;
+        const maxBend = (isSaw || isPhone || isInspect) ? BENCH_MAX_WRIST_BEND_DEG : undefined;
         poseSide(side, target, target.grip, eye, armUse, surfY, maxBend);
         poseSide(other, idleHand(other, eye), "relaxed", eye, ARM);
       } else if (seated === "car" || seated === true) {
         const wheel = findNearestSteeringWheel(eye);
-        let driveState = { driving: false, overheat: 0 };
         if (wheel) {
           wheel.updateWorldMatrix(true, false);
           wheel.getWorldPosition(_wp);
-          driveState = detectCarDriveMotion(_wp.toArray(), stepDt);
+          const driveState = detectCarDriveMotion(_wp.toArray(), stepDt);
+          poseSide("r", carWheelHand("r", eye, wheel, driveState), CAR_WHEEL_R.grip, eye, CAR_ARM, null, CAR_MAX_WRIST_BEND_DEG);
+          poseSide("l", carWheelHand("l", eye, wheel, driveState), CAR_WHEEL_R.grip, eye, CAR_ARM, null, CAR_MAX_WRIST_BEND_DEG);
         } else {
           prevWheelPos = null;
           wheelMovingSmooth = 0;
+          poseSide("r", idleHand("r", eye), "relaxed", eye, ARM);
+          poseSide("l", idleHand("l", eye), "relaxed", eye, ARM);
         }
-        poseSide("r", carWheelHand("r", eye, wheel, driveState), CAR_WHEEL_R.grip, eye, CAR_ARM, null, CAR_MAX_WRIST_BEND_DEG);
-        poseSide("l", carWheelHand("l", eye, wheel, driveState), CAR_WHEEL_R.grip, eye, CAR_ARM, null, CAR_MAX_WRIST_BEND_DEG);
       } else {
         prevWheelPos = null;
         wheelMovingSmooth = 0;
@@ -947,10 +1004,12 @@
     BENCH_SHOULDER_CLEARANCE: BENCH_SHOULDER_CLEARANCE,
     BENCH_MAX_WRIST_BEND_DEG: BENCH_MAX_WRIST_BEND_DEG,
     CAR_MAX_WRIST_BEND_DEG: CAR_MAX_WRIST_BEND_DEG,
+    STEERING_WHEEL_MAX_DIST: STEERING_WHEEL_MAX_DIST,
     PHONE_WRIST_LIFT_Y: PHONE_WRIST_LIFT_Y,
     BENCH_ARM: BENCH_ARM,
     CAR_ARM: CAR_ARM,
     PHONE_ARM: PHONE_ARM,
+    INSPECT_ARM: INSPECT_ARM,
     IDLE_SIDE_R: IDLE_SIDE_R,
     BENCH_REST_R: BENCH_REST_R,
     CAR_WHEEL_R: CAR_WHEEL_R,
@@ -962,6 +1021,7 @@
     benchWristFromPart: benchWristFromPart,
     wrenchWristFromPart: wrenchWristFromPart,
     phoneWristFromPart: phoneWristFromPart,
+    inspectWristFromPart: inspectWristFromPart,
     carWheelHandPose: carWheelHandPose,
     solveElbow: solveElbow,
     solveBenchArm: solveBenchArm,

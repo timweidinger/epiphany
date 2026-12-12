@@ -491,7 +491,7 @@
       } });
     // Subtle concentric olive-emerald surface ripples spread across the coolant pool where the stream lands.
     const ripples = [];
-    const rippleMat = mat({ color: 0x8bb84a, roughness: 0.06, metalness: 0.0, clearcoat: 0.9, envMapIntensity: 0.72, transparent: true, opacity: 0, depthWrite: false, emissive: 0x3b5818, emissiveIntensity: 0.30 });
+    const rippleMat = K.own(new THREE.MeshPhysicalMaterial({ name: "act1_drain_ripple", color: 0x8bb84a, roughness: 0.06, metalness: 0.0, clearcoat: 0.9, envMapIntensity: 0.72, transparent: true, opacity: 0, depthWrite: false, emissive: 0x3b5818, emissiveIntensity: 0.30 }));
     function spawnRipple(x, y, z) {
       const r = mesh(new THREE.RingGeometry(0.80, 1.0, 44), rippleMat.clone(), K.group); r.castShadow = false; r.receiveShadow = false;
       r.rotation.x = -Math.PI / 2; r.position.set(x, y + 0.0014, z); r.scale.setScalar(0.011);
@@ -1494,6 +1494,28 @@
     inspectable("spring", spring, "Spring", { pos: [0.01, -0.028, -0.32], rot: [0.48, 0.14, 0.28], read: true }, "spring_seen", "p_rusted", [0.026, 0.0144, -0.036, Math.PI / 2, 0]);
     inspectable("top_half", topHalf, "Valve half", { pos: [0.0, -0.01, -0.22], rot: [-0.8, 0.45, 0.2], read: true }, "bore_seen", "p_chewed", [-0.022, 0.0485, 0.016, Math.PI, 0.15, 1.25]);
     inspectable("core", core, "Brass core", { pos: [0.01, -0.028, -0.30], rot: [0.36, 0.22, 0.22], read: true }, "core_seen", "p_huh", [0.026, 0.0140, 0.032, 0, Math.PI / 2]);
+
+    // Bottom-edge pinch grip anchors so inspected valve components sit cleanly in Roger's fingers instead of floating.
+    const inspectGrips = {
+      core: { pos: new THREE.Vector3(0.003, -0.018, 0.001), quat: new THREE.Quaternion() },
+      spring: { pos: new THREE.Vector3(0.007, 0.003, 0.001), quat: new THREE.Quaternion() },
+      top_half: { pos: new THREE.Vector3(0.014, 0.014, 0.014), quat: new THREE.Quaternion() }
+    };
+    if (K.registerHandTarget) {
+      K.registerHandTarget(function () {
+        const h = K.held();
+        if (h && inspectGrips[h.id]) {
+          return {
+            object: h.obj,
+            grip: inspectGrips[h.id],
+            hand: "pinch",
+            side: "r",
+            kind: "inspect"
+          };
+        }
+        return null;
+      });
+    }
 
     // ---------- Debug for proof scripts ----------
     Object.assign(K.debug, {
