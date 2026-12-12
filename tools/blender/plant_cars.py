@@ -92,9 +92,10 @@ MAT_OF = {PAINT: 0, GLASS: 1, HEAD: 1, TAIL: 1, AMBER: 1, REVERSE: 1}
 CELL = {LINER: 1, BLACK: 0, GRAY: 0, CHROME: 2, TIRE: 1, W_COVER: 4, W_STEEL: 5, W_ALLOY: 6, GRILLE: 7, PLATE: 8,
         BED: 1, MIRROR: 2}
 PATTERNED = (W_COVER, W_STEEL, W_ALLOY, GRILLE, PLATE)
-# Linear vertex colors for everything but paint. Dark tinted automotive glass stays dark under night sodium poles.
-KIND_RGB = {GLASS: (0.003, 0.004, 0.006), HEAD: (0.36, 0.37, 0.38), TAIL: (0.20, 0.010, 0.008), AMBER: (0.55, 0.20, 0.015),
-            REVERSE: (0.32, 0.32, 0.31), LINER: (0.016, 0.016, 0.016), BLACK: (0.021, 0.021, 0.022), GRAY: (0.075, 0.075, 0.078),
+# Linear vertex colors for everything but paint. Dark tinted automotive glass stays dark under night sodium poles
+# while catching realistic sky/lamp sheen (and stays strictly below the 0.15 runtime headlamp glow threshold).
+KIND_RGB = {GLASS: (0.019, 0.028, 0.036), HEAD: (0.36, 0.37, 0.38), TAIL: (0.34, 0.018, 0.012), AMBER: (0.58, 0.22, 0.018),
+            REVERSE: (0.34, 0.34, 0.33), LINER: (0.016, 0.016, 0.016), BLACK: (0.021, 0.021, 0.022), GRAY: (0.075, 0.075, 0.078),
             CHROME: (0.80, 0.80, 0.80), TIRE: (0.028, 0.028, 0.028), W_COVER: (0.80, 0.80, 0.80), W_STEEL: (0.50, 0.50, 0.50),
             W_ALLOY: (0.75, 0.75, 0.76), GRILLE: (0.12, 0.12, 0.12), PLATE: (1.0, 1.0, 1.0), BED: (0.040, 0.040, 0.042),
             MIRROR: (0.60, 0.62, 0.65)}
@@ -557,19 +558,28 @@ class Builder:
         if v["tail"] == "wide":
             yt = c.top(0.99) - 0.12
             for s in (1, -1):
-                self.patch("rear", s * hw1 * 0.34, s * (c.hw + 0.02), yt - 0.09, yt + 0.09, BLACK, nu=6, nv=2, off=0.003)
-                self.patch("rear", s * hw1 * 0.36, s * (c.hw + 0.02), yt - 0.075, yt + 0.075, TAIL, nu=6, nv=2)
-                self.patch("rear", s * hw1 * 0.22, s * hw1 * 0.36, yt - 0.075, yt - 0.01, REVERSE, nu=2, nv=1)
-            ply = yt - 0.30
+                # Sculpted dark tail-light bezel framing layered ruby brake, outer amber turn, and inner reverse lenses.
+                self.patch("rear", s * hw1 * 0.20, s * (c.hw + 0.02), yt - 0.095, yt + 0.095, BLACK, nu=6, nv=2, off=0.007)
+                self.patch("rear", s * hw1 * 0.36, s * hw1 * 0.80, yt - 0.078, yt + 0.078, TAIL, nu=5, nv=2, off=0.012)
+                self.patch("rear", s * hw1 * 0.78, s * (c.hw + 0.02), yt - 0.010, yt + 0.078, AMBER, nu=2, nv=1, off=0.012)
+                self.patch("rear", s * hw1 * 0.78, s * (c.hw + 0.02), yt - 0.078, yt - 0.010, TAIL, nu=2, nv=1, off=0.012)
+                self.patch("rear", s * hw1 * 0.22, s * hw1 * 0.36, yt - 0.074, yt + 0.045, REVERSE, nu=2, nv=1, off=0.012)
+            # Subtle horizontal decklid garnish trim bar linking the rear lamp housings.
+            trim_kind = CHROME if v["bumper"] == "chrome" else BLACK
+            self.patch("rear", -hw1 * 0.24, hw1 * 0.24, yt + 0.055, yt + 0.082, trim_kind, nu=4, nv=1, off=0.008)
+            ply = yt - 0.28
         else:
             yt = c.belt(0.99)
             for s in (1, -1):
-                self.patch("rear", s * (hw1 - 0.16), s * (c.hw + 0.02), yt - 0.44, yt + 0.08, BLACK, nu=2, nv=6, off=0.003)
-                self.patch("rear", s * (hw1 - 0.14), s * (c.hw + 0.02), yt - 0.36, yt + 0.06, TAIL, nu=2, nv=6)
-                self.patch("rear", s * (hw1 - 0.14), s * (c.hw + 0.02), yt - 0.42, yt - 0.36, REVERSE, nu=2, nv=1)
+                self.patch("rear", s * (hw1 - 0.17), s * (c.hw + 0.02), yt - 0.45, yt + 0.09, BLACK, nu=2, nv=6, off=0.007)
+                self.patch("rear", s * (hw1 - 0.145), s * (c.hw + 0.02), yt - 0.34, yt - 0.02, TAIL, nu=2, nv=5, off=0.012)
+                self.patch("rear", s * (hw1 - 0.145), s * (c.hw + 0.02), yt - 0.02, yt + 0.068, AMBER, nu=2, nv=2, off=0.012)
+                self.patch("rear", s * (hw1 - 0.145), s * (c.hw + 0.02), yt - 0.425, yt - 0.34, REVERSE, nu=2, nv=1, off=0.012)
             ply = v.get("plate_y", c.b + 0.45)
-        # Rear plate only: Michigan issues one.
-        self.patch("rear", -0.1525, 0.1525, ply - 0.076, ply + 0.076, PLATE, nu=1, nv=1, off=0.009)
+        # Recessed dark license-plate pocket bezel + Michigan rear plate + overhead plate-lamp trim lip.
+        self.patch("rear", -0.215, 0.215, ply - 0.105, ply + 0.105, BLACK, nu=2, nv=1, off=0.004)
+        self.patch("rear", -0.1525, 0.1525, ply - 0.076, ply + 0.076, PLATE, nu=1, nv=1, off=0.010)
+        self.patch("rear", -0.185, 0.185, ply + 0.088, ply + 0.114, CHROME if v["bumper"] == "chrome" else GRAY, nu=2, nv=1, off=0.014)
 
     # --- separate parts ---
     def sweep(self, pts, nrms, profile, kind):
@@ -605,11 +615,18 @@ class Builder:
             for t in ts:
                 hw = c.plan(t) * 0.99
                 pts.append((hw, yb, c.z(t)))
-            # Across the fascia, following its bulge.
+            # Across the fascia, following its bulge (rear bumper gets a sculpted center license/step recess).
             hw0 = c.plan(end) * 0.99
-            bulge = 0.05 if s < 0 else 0.03
-            xs = np.linspace(hw0, -hw0, 11)[1:-1]
-            across = [(x, yb, c.z(end) + s * bulge * (1 - (x / max(hw0, 1e-3)) ** 2) * 0.95) for x in xs]
+            bulge = 0.05 if s < 0 else 0.032
+            xs = np.linspace(hw0, -hw0, 15)[1:-1]
+            across = []
+            for x in xs:
+                recess = 0.0
+                if s > 0:
+                    ax = abs(x)
+                    if ax < 0.30:
+                        recess = 0.026 * (1.0 - smooth(0.20, 0.30, ax))
+                across.append((x, yb, c.z(end) + s * (bulge * (1 - (x / max(hw0, 1e-3)) ** 2) * 0.95 - recess)))
             right = pts
             left = [(-p[0], p[1], p[2]) for p in reversed(pts)]
             path = right + across + left
@@ -626,6 +643,20 @@ class Builder:
             if style == "chrome":
                 rub = [(d - 0.004, -0.025), (d + 0.012, -0.02), (d + 0.012, 0.02), (d - 0.004, 0.025)]
                 self.sweep(path[3:-3], nrms[3:-3], rub, BLACK)
+            elif s > 0:
+                # Sculpted rear bumper upper scuff/step pad and recessed lower valance trim lip.
+                step_pad = [(d * 0.15, h / 2 - 0.002), (d * 0.72, h / 2 - 0.002), (d * 0.72, h / 2 + 0.010), (d * 0.15, h / 2 + 0.010)]
+                self.sweep(path[5:-5], nrms[5:-5], step_pad, BLACK)
+                rub_mid = [(d - 0.003, -0.016), (d + 0.008, -0.013), (d + 0.008, 0.013), (d - 0.003, 0.016)]
+                self.sweep(path[4:-4], nrms[4:-4], rub_mid, BLACK)
+            if s > 0:
+                # Dual vertical bumper impact guards framing the center recess + passenger-side steel exhaust tailpipe.
+                for gx in (-0.34, 0.34):
+                    gz = c.z(end) + bulge * 0.85 + d * 0.65
+                    self.tag_all(gw.bm_box(self.bm, (gx, yb + 0.005, gz), (0.045, h * 0.78, 0.036), bevel=0.008, segs=1), BLACK)
+                ex_x = hw0 * 0.54
+                ex_z = c.z(end)
+                self.tag_all(gw.bm_cyl(self.bm, (ex_x, yb - h * 0.66, ex_z - 0.18), (ex_x, yb - h * 0.66, ex_z + 0.05), 0.026, segs=10), GRAY)
 
     def wheels(self):
         c, v = self.c, self.c.v
@@ -762,6 +793,15 @@ def color_object(obj, car):
     rgba = np.ones((nl, 4), np.float32)
     for k, rgb in KIND_RGB.items():
         rgba[lk == k, :3] = rgb
+    glass_m = lk == GLASS
+    if glass_m.any():
+        gy = pg[lv[glass_m], 1]
+        y_lo, y_hi = float(gy.min()), max(float(gy.max()), float(gy.min()) + 0.05)
+        # Subtle solar-tint vertical gradient: darker factory shade band near roof, slightly lighter toward beltline,
+        # capped safely under 0.08 linear so windows never cross the 0.15 runtime headlamp glow threshold.
+        t_up = np.clip((gy - y_lo) / (y_hi - y_lo), 0.0, 1.0)
+        shade = (1.24 - 0.52 * t_up)[:, None]
+        rgba[glass_m, :3] = np.clip(rgba[glass_m, :3] * shade, 0.008, 0.075)
     paint = lk == PAINT
     if paint.any():
         nrm = pn[loop_poly[paint]]
@@ -821,7 +861,7 @@ def main():
     col, orm = atlas_images()
     mats = {
         "paint": gw.pbr_material("pc_paint", base=(1.0, 1.0, 1.0), roughness=0.45, metallic=0.0, vertex_color=True, coat=0.25),
-        "glass": gw.pbr_material("pc_glass", base=(1.0, 1.0, 1.0), roughness=0.07, metallic=0.0, ior=1.52, coat=0.9, vertex_color=True),
+        "glass": gw.pbr_material("pc_glass", base=(1.0, 1.0, 1.0), roughness=0.19, metallic=0.14, ior=1.45, coat=0.0, vertex_color=True),
         "parts": gw.pbr_material("pc_parts", color=col, orm=orm, vertex_color=True),
     }
     total = 0

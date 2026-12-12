@@ -39,8 +39,13 @@ test("Vehicle targets use Fresnel rim-only highlighting without flooding car pai
   assert.ok(carProfile.rimPower >= 2.5, "tight grazing Fresnel rim power");
 
   const doorProfile = way.rimProfile({ key: "lot:Plant door", place: "Plant door", rim: null });
-  assert.equal(doorProfile.mode, "shell");
-  assert.ok(doorProfile.fillOpacity > 0, "flush wall door keeps subtle tint");
+  assert.equal(doorProfile.mode, "perimeter");
+  assert.equal(doorProfile.fillOpacity, 0, "entrance door gets zero solid cyan wash over steel and vision glass");
+  assert.ok(doorProfile.lineBase > 0 && doorProfile.rimPower >= 3.0, "door uses crisp perimeter edges and subtle Fresnel rim");
+
+  const propProfile = way.rimProfile({ key: "clock_in:Time clock", place: "Time clock", rim: null });
+  assert.equal(propProfile.mode, "shell");
+  assert.ok(propProfile.fillOpacity > 0, "small non-door props keep shell highlight");
 
   // Minimal Three.js mock to verify create() leaves shared gw_car_paint untouched and emits only FrontSide Fresnel shells.
   class Vec3 {

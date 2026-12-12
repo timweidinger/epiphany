@@ -414,10 +414,11 @@ def build_ground(m, root):
             for (xa, xb) in _subtract_intervals(308.0, 624.0, [(CROSS_X - CW - 1.4, CROSS_X + CW + 1.4)]):
                 za, zb = (z_edge - 0.42, z_edge) if sgn < 0 else (z_edge, z_edge + 0.42)
                 quad_xz(bm, xa, xb, za, zb, -0.008, uv=1 / 1.8)
-            # Raised curb stone (gapped cleanly at driveways & commercial entrances)
+            # Raised curb stone (beveled top edge, gapped cleanly at driveways & commercial entrances)
             for (xa, xb) in _subtract_intervals(308.0, 624.0, gaps):
                 zc0, zc1 = (z_edge - 0.62, z_edge - 0.40) if sgn < 0 else (z_edge + 0.40, z_edge + 0.62)
-                box(bm, xa, xb, -0.02, 0.14, zc0, zc1, uv=1 / 1.5)
+                gw.bm_box(bm, ((xa + xb) * 0.5, 0.06, (zc0 + zc1) * 0.5), (xb - xa, 0.16, zc1 - zc0),
+                          bevel=0.014, segs=1, uv_scale=1 / 1.5)
             # Dropped apron lip across driveway openings
             for (ga, gb) in _driveway_gaps(sgn):
                 if 308.0 <= ga and gb <= 624.0:
@@ -430,9 +431,10 @@ def build_ground(m, root):
             xg0, xg1 = (x_edge - 0.38, x_edge) if sgn < 0 else (x_edge, x_edge + 0.38)
             for (za, zb) in ((20.0, 48.2), (59.3, 88.0)):
                 quad_xz(bm, xg0, xg1, za, zb, -0.008, uv=1 / 1.8)
-                box(bm, xc0, xc1, -0.02, 0.14, za, zb, uv=1 / 1.5)
+                gw.bm_box(bm, ((xc0 + xc1) * 0.5, 0.06, (za + zb) * 0.5), (xc1 - xc0, 0.16, zb - za),
+                          bevel=0.014, segs=1, uv_scale=1 / 1.5)
 
-        # Concrete sidewalks around all 4 intersection corners & commercial frontages (y = 0.11)
+        # Concrete sidewalks around all 4 intersection corners & commercial frontages (y = 0.11), subdivided for realistic weathering.
         walks = [
             # North main-road sidewalk (west & east of crossroad)
             (496.0, 554.4, 46.8, 48.6),
@@ -447,7 +449,8 @@ def build_ground(m, root):
             (565.0, 567.0, 60.5, 86.0),
         ]
         for (xa, xb, za, zb) in walks:
-            box(bm, xa, xb, -0.02, 0.11, za, zb, uv=1 / 2.2)
+            gw.bm_box(bm, ((xa + xb) * 0.5, 0.045, (za + zb) * 0.5), (xb - xa, 0.13, zb - za),
+                      bevel=0.012, segs=1, uv_scale=1 / 2.2)
 
         # Concrete residential driveways connecting every house garage smoothly to the road apron!
         for (hx, hz, sgn, _wk, _wc, _rc, _tc, gside, _dorm) in HOUSES:
@@ -462,13 +465,41 @@ def build_ground(m, root):
             for z in (RZ0 - 0.35, RZ1 + 0.35):
                 box(bm, x - 0.55, x + 0.55, -0.012, 0.02, z - 0.22, z + 0.22, uv=1 / 1.2)
 
-    cw_obj = pc.bm_obj("plant_road_curbs_walks", curbs_and_walks, [m["concrete"]], parent=root, smooth_angle=None)
+    cw_obj = pc.bm_obj("plant_road_curbs_walks", curbs_and_walks, [m["concrete"]], parent=root, smooth_angle=35)
     cw_v = pc.world_verts(cw_obj)
-    # Weathered dark-gray Michigan road curbs/gutters, slightly lighter sidewalks & driveways
+    # Weathered salt-aged Michigan concrete: muted gray curbs/gutters and overcast-balanced sidewalks (never blinding white).
     near_road = (cw_v[:, 2] > RZ0 - 0.75) & (cw_v[:, 2] < RZ1 + 0.75)
-    cw_col = np.where(near_road[:, None], np.array([0.44, 0.43, 0.40], dtype=np.float32)[None, :],
-                      np.array([0.55, 0.53, 0.50], dtype=np.float32)[None, :])
-    pc.tint(cw_obj, cw_col, grime=lambda q: 0.86 + 0.14 * np.sin(q[:, 0] * 0.45 + q[:, 2] * 0.7))
+    cw_col = np.where(near_road[:, None], np.array([0.30, 0.29, 0.27], dtype=np.float32)[None, :],
+                      np.array([0.38, 0.37, 0.34], dtype=np.float32)[None, :])
+    pc.tint(cw_obj, cw_col,
+            grime=lambda q: np.clip(0.80 + 0.14 * np.sin(q[:, 0] * 0.45 + q[:, 2] * 0.7) - 0.14 * (q[:, 1] < 0.04), 0.58, 0.98))
+
+    # Expansion & control joint grooves scored across the intersection sidewalks and curb stones.
+    def sidewalk_joints(bm):
+        for (xa, xb, za, zb) in (
+            (496.0, 554.4, 46.8, 48.6), (565.6, 622.0, 46.8, 48.6),
+            (496.0, 554.4, 58.9, 60.7), (565.6, 622.0, 58.9, 60.7),
+        ):
+            x_j = xa + 1.5
+            while x_j < xb - 0.5:
+                pc.bm_strip_on_ground(bm, (x_j, za + 0.02), (x_j, zb - 0.02), 0.022, 0.112)
+                x_j += 1.5
+        for (xa, xb, za, zb) in (
+            (553.0, 555.0, 22.0, 47.0), (565.0, 567.0, 22.0, 47.0),
+            (553.0, 555.0, 60.5, 86.0), (565.0, 567.0, 60.5, 86.0),
+        ):
+            z_j = za + 1.5
+            while z_j < zb - 0.5:
+                pc.bm_strip_on_ground(bm, (xa + 0.02, z_j), (xb - 0.02, z_j), 0.022, 0.112)
+                z_j += 1.5
+        # Curb stone contraction joints every 3 m along main road & crossroad curbs near intersection
+        for z_c in (RZ0 - 0.51, RZ1 + 0.51):
+            for x_j in np.arange(496.0, 622.0, 3.0):
+                if abs(x_j - CROSS_X) > CW + 1.8:
+                    pc.bm_strip_on_ground(bm, (x_j, z_c - 0.11), (x_j, z_c + 0.11), 0.024, 0.142)
+
+    sj = pc.bm_obj("plant_road_sidewalk_joints", sidewalk_joints, [m["paint"]], parent=root, smooth_angle=None)
+    pc.tint(sj, (0.045, 0.045, 0.042))
 
     # Cast-iron manhole covers & storm-drain grates along road & gutters.
     def iron_drainage(bm):
@@ -530,25 +561,45 @@ def build_ground(m, root):
         for x in (CROSS_X - CW + 0.25, CROSS_X + CW - 0.25):
             for (za, zb) in ((-160.0, RZ0 - 3.5), (RZ1 + 3.5, 260.0)):
                 pc.bm_strip_on_ground(bm, (x, za), (x, zb), 0.10, 0.0, uv_len=0.9)
-        # Thick white stop bars (0.55 m wide)
-        pc.bm_strip_on_ground(bm, (STOP_X, RC + 0.2), (STOP_X, RZ1 - 0.15), 0.55, 0.002, uv_len=0.9)
-        pc.bm_strip_on_ground(bm, (CROSS_X + CW + 2.4, RZ0 + 0.15), (CROSS_X + CW + 2.4, RC - 0.2), 0.55, 0.002, uv_len=0.9)
-        pc.bm_strip_on_ground(bm, (CROSS_X - CW + 0.15, RZ0 - 3.2), (CROSS_X - 0.2, RZ0 - 3.2), 0.50, 0.002, uv_len=0.9)
-        pc.bm_strip_on_ground(bm, (CROSS_X + 0.2, RZ1 + 3.2), (CROSS_X + CW - 0.15, RZ1 + 3.2), 0.50, 0.002, uv_len=0.9)
-        # Continental zebra crosswalk bars on all 4 intersection legs
+        # Helper: subdivided road-paint bar so vertex colors capture realistic tire-track scrubbing across wheel paths.
+        def painted_bar(p0, p1, width, y_off=0.002, segs=6):
+            for k in range(segs):
+                t0, t1 = k / segs, (k + 1) / segs
+                qa = (p0[0] + (p1[0] - p0[0]) * t0, p0[1] + (p1[1] - p0[1]) * t0)
+                qb = (p0[0] + (p1[0] - p0[0]) * t1, p0[1] + (p1[1] - p0[1]) * t1)
+                pc.bm_strip_on_ground(bm, qa, qb, width, y_off, uv_len=0.9)
+
+        # Thick white stop bars (0.55 m wide, subdivided for wheel-path scrubbing)
+        painted_bar((STOP_X, RC + 0.2), (STOP_X, RZ1 - 0.15), 0.55, 0.002, segs=8)
+        painted_bar((CROSS_X + CW + 2.4, RZ0 + 0.15), (CROSS_X + CW + 2.4, RC - 0.2), 0.55, 0.002, segs=8)
+        painted_bar((CROSS_X - CW + 0.15, RZ0 - 3.2), (CROSS_X - 0.2, RZ0 - 3.2), 0.50, 0.002, segs=8)
+        painted_bar((CROSS_X + 0.2, RZ1 + 3.2), (CROSS_X + CW - 0.15, RZ1 + 3.2), 0.50, 0.002, segs=8)
+        # Continental zebra crosswalk bars on all 4 intersection legs (subdivided for realistic tire-track darkening)
         for x_cw in (CROSS_X - CW - 1.15, CROSS_X + CW + 1.15):
             for z_bar in np.arange(RZ0 + 0.55, RZ1 - 0.35, 0.95):
-                pc.bm_strip_on_ground(bm, (x_cw - 0.85, z_bar), (x_cw + 0.85, z_bar), 0.42, 0.002, uv_len=0.9)
+                painted_bar((x_cw - 0.85, z_bar), (x_cw + 0.85, z_bar), 0.42, 0.002, segs=4)
         for z_cw in (RZ0 - 1.45, RZ1 + 1.45):
             for x_bar in np.arange(CROSS_X - CW + 0.55, CROSS_X + CW - 0.35, 0.95):
-                pc.bm_strip_on_ground(bm, (x_bar, z_cw - 0.80), (x_bar, z_cw + 0.80), 0.42, 0.002, uv_len=0.9)
+                painted_bar((x_bar, z_cw - 0.80), (x_bar, z_cw + 0.80), 0.42, 0.002, segs=4)
         # Subtle straight-ahead pavement arrow in eastbound lane ahead of the stop bar
         pc.bm_strip_on_ground(bm, (535.5, LANE_E), (538.2, LANE_E), 0.22, 0.002, uv_len=0.9)
         for (p0, p1) in (((538.0, LANE_E - 0.42), (539.5, LANE_E)), ((538.0, LANE_E + 0.42), (539.5, LANE_E))):
             pc.bm_strip_on_ground(bm, p0, p1, 0.20, 0.002, uv_len=0.9)
 
     wl = pc.bm_obj("plant_road_lines_white", white, [m["line"]], parent=root, smooth_angle=None)
-    pc.tint(wl, pl.C["white"])
+
+    def white_paint_wear(q):
+        # Weathered aged thermoplastic road paint: darkened along all 4 main/crossroad wheel-track paths + salt mottling.
+        w_e = np.exp(-((q[:, 2] - (LANE_E - 0.72)) / 0.48) ** 2) + np.exp(-((q[:, 2] - (LANE_E + 0.72)) / 0.48) ** 2)
+        w_w = np.exp(-((q[:, 2] - (LANE_W - 0.72)) / 0.48) ** 2) + np.exp(-((q[:, 2] - (LANE_W + 0.72)) / 0.48) ** 2)
+        w_c = np.exp(-((q[:, 0] - 558.15) / 0.55) ** 2) + np.exp(-((q[:, 0] - 561.85) / 0.55) ** 2)
+        in_main = (q[:, 2] >= RZ0 - 0.2) & (q[:, 2] <= RZ1 + 0.2)
+        in_cross = (q[:, 0] >= CROSS_X - CW - 0.2) & (q[:, 0] <= CROSS_X + CW + 0.2)
+        tire_wear = np.where(in_main, (w_e + w_w) * 0.42, 0.0) + np.where(in_cross & ~in_main, w_c * 0.42, 0.0)
+        mottle = 0.08 * np.sin(q[:, 0] * 1.7 + q[:, 2] * 2.3) + 0.05 * np.cos(q[:, 0] * 3.1 - q[:, 2] * 1.9)
+        return np.clip(0.84 - tire_wear + mottle, 0.34, 0.92)
+
+    pc.tint(wl, pc.hexc("#b5b0a2"), grime=white_paint_wear)
     pc.marker("plant_road_stop_line", (STOP_X, 0.0, LANE_E), -90.0, parent=root,
               extras={"note": "eastbound stop line; the car's front stops here"})
 
@@ -1380,10 +1431,11 @@ ROAD_CARS = [
 # Matte autumn Michigan trees & brush (zero specular sheen, zero building clips)
 # ---------------------------------------------------------------------------
 def build_trees(m, root):
-    """Matte October Michigan tree lines and neighborhood yard trees; kept cleanly clear of buildings, drives & signs."""
+    """Matte October Michigan tree lines and neighborhood yard trees; single-sided opposing quads with upward-biased
+    hemispherical crown normals eliminate vertical half-lit/half-black seams where crossed cards meet."""
     mat = pl.set_matte_foliage(
         gw.pbr_material("pl_trees_cutout", color=gw.np_image("pl_trees_color", pl.tree_atlas_image()),
-                        roughness=0.97, metallic=0.0, alpha=True, vertex_color=True, double_sided=True, ior=1.0),
+                        roughness=0.97, metallic=0.0, alpha=True, vertex_color=True, double_sided=False, ior=1.0),
         roughness=0.97, specular_ior_level=0.0,
     )
     for node in mat.node_tree.nodes:
@@ -1411,7 +1463,7 @@ def build_trees(m, root):
         (626.0, 654.0, 58.0, 84.0),              # far east south house
         (CROSS_X - 10.0, CROSS_X + 10.0, -160.0, 260.0),  # crossroad corridor
     ]
-    V, T, UV, Cc = [], [], [], []
+    V, T, UV, Cc, Nrm = [], [], [], [], []
     trunks = []
 
     def card(x, z, h, w, k, tint):
@@ -1419,13 +1471,31 @@ def build_trees(m, root):
         yaw = RNG.uniform(0, math.pi)
         for a in (yaw, yaw + math.pi / 3, yaw + 2 * math.pi / 3):
             dx, dz = math.cos(a) * w / 2, math.sin(a) * w / 2
-            b = len(V)
-            for (px, py, pz, uu, vv) in ((x - dx, -0.2, z - dz, 0, 0), (x + dx, -0.2, z + dz, 1, 0),
-                                         (x + dx, h, z + dz, 1, 1), (x - dx, h, z - dz, 0, 1)):
+            rx, ry = math.cos(a) * 0.20, -math.sin(a) * 0.20
+            nl = tuple(Vector((-rx, -ry, 0.95)).normalized())
+            nr = tuple(Vector((rx, ry, 0.95)).normalized())
+            ntl = tuple(Vector((-rx * 0.55, -ry * 0.55, 0.98)).normalized())
+            ntr = tuple(Vector((rx * 0.55, ry * 0.55, 0.98)).normalized())
+            qpts = (
+                (x - dx, -0.2, z - dz, 0, 0, nl),
+                (x + dx, -0.2, z + dz, 1, 0, nr),
+                (x + dx, h, z + dz, 1, 1, ntr),
+                (x - dx, h, z - dz, 0, 1, ntl),
+            )
+            bf = len(V)
+            for (px, py, pz, uu, vv, n_v) in qpts:
                 V.append((px, py, pz))
                 UV.append((u0 + uu * 0.25, v0 + vv * 0.5))
                 Cc.append((tint, tint, tint))
-            T.extend([(b, b + 1, b + 2), (b, b + 2, b + 3)])
+                Nrm.append(n_v)
+            T.extend([(bf, bf + 1, bf + 2), (bf, bf + 2, bf + 3)])
+            bb = len(V)
+            for (px, py, pz, uu, vv, n_v) in qpts:
+                V.append((px, py, pz))
+                UV.append((u0 + uu * 0.25, v0 + vv * 0.5))
+                Cc.append((tint, tint, tint))
+                Nrm.append(n_v)
+            T.extend([(bb, bb + 3, bb + 2), (bb, bb + 2, bb + 1)])
 
     # Background woodland & treeline behind houses and commercial lots on both sides
     for (za, zb, xs) in ((RZ1 + 9.0, RZ1 + 36.0, X0), (RZ0 - 42.0, RZ0 - 9.0, 56.0)):
@@ -1479,7 +1549,8 @@ def build_trees(m, root):
     Va = np.array(V, dtype=np.float32)
     me = gw.mesh_from_arrays("plant_road_trees", np.stack([Va[:, 0], -Va[:, 2], Va[:, 1]], 1),
                              np.array(T, dtype=np.int32), uvs=np.array(UV, dtype=np.float32),
-                             colors=np.array(Cc, dtype=np.float32), smooth=False)
+                             colors=np.array(Cc, dtype=np.float32), smooth=True)
+    me.normals_split_custom_set_from_vertices(Nrm)
     me.materials.append(mat)
     gw.link(bpy.data.objects.new("plant_road_trees", me), root)
 

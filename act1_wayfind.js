@@ -44,16 +44,34 @@
   }
 
   // Pure. Selects cue shading mode for a target: vehicles use a FrontSide Fresnel silhouette rim only (no BackSide
-  // extrusion that pushes thin sheet-metal undersides through the hood, and zero flat cyan tint over the car paint).
+  // extrusion that pushes thin sheet-metal undersides through the hood, and zero flat cyan tint over the car paint);
+  // doors use a subtle perimeter edge + grazing Fresnel highlight so the steel door, vision glass, and vestibule glow
+  // stay cleanly visible instead of turning into a solid glowing cyan slab.
   function rimProfile(target) {
     const rimSrc = target && target.rim ? (target.rim.source || String(target.rim)) : "";
+    const key = (target && target.key) || "";
+    const place = (target && target.place) || "";
     const isVehicle = !!(target && (
       /car_paint/i.test(rimSrc) ||
-      /^to_car(:|$)/i.test(target.key || "") ||
-      /\bcar\b/i.test(target.place || "")
+      /^to_car(:|$)/i.test(key) ||
+      /\bcar\b/i.test(place)
     ));
     if (isVehicle) {
       return { mode: "fresnel", fillOpacity: 0, rimPower: 3.4, edgeMin: 0.22, edgeMax: 0.86, rimBase: 0.38, rimPulse: 0.24 };
+    }
+    const isDoor = !!(target && (/\bdoor\b/i.test(place) || /\bdoor\b/i.test(key)));
+    if (isDoor) {
+      return {
+        mode: "perimeter",
+        fillOpacity: 0,
+        rimPower: 3.6,
+        edgeMin: 0.28,
+        edgeMax: 0.90,
+        rimBase: 0.22,
+        rimPulse: 0.14,
+        lineBase: 0.38,
+        linePulse: 0.22
+      };
     }
     return { mode: "shell", fillOpacity: 0.14, fillPulse: 0.14, rimBase: 0.6, rimPulse: 0.35 };
   }
@@ -97,6 +115,8 @@
     const ghostMat = shellMat(THREE.FrontSide, 0, true);
     const ghostLineMat = new THREE.LineBasicMaterial({ color: COLOR, transparent: true, opacity: 0, depthWrite: false, toneMapped: false });
     ghostLineMat.depthFunc = THREE.GreaterDepth;
+    const perimeterLineMat = new THREE.LineBasicMaterial({ color: COLOR, transparent: true, opacity: 0, depthWrite: false, toneMapped: false });
+    const ownedEdgeGeos = [];
     const shells = new THREE.Group();
     shells.name = "act1_wayfind_cue";
     ctx.scene.add(shells);
@@ -118,6 +138,10 @@
       srcKey = k;
       activeMode = mode;
       for (let i = shells.children.length - 1; i >= 0; i--) shells.remove(shells.children[i]); // geometry is the target's own
+      while (ownedEdgeGeos.length) {
+        const g = ownedEdgeGeos.pop();
+        if (g && typeof g.dispose === "function") g.dispose();
+      }
       const meshes = [], all = new THREE.Box3();
       objs.forEach(function (obj) {
         obj.updateWorldMatrix(true, true);
@@ -133,13 +157,20 @@
       });
       const big = all.isEmpty() ? 0 : all.getSize(size).length() / 2;
       meshes.sort(function (a, b) { return b.r - a.r; });
-      const mats = mode === "fresnel" ? [fresnelRimMat] : [rimMat, tintMat];
+      const mats = (mode === "fresnel" || mode === "perimeter") ? [fresnelRimMat] : [rimMat, tintMat];
       meshes.filter(function (m) { return m.r >= big * 0.03; }).slice(0, 120).forEach(function (m) {
         mats.forEach(function (mat) {
           const s = new THREE.Mesh(m.o.geometry, mat);
           s.matrixAutoUpdate = false; s.frustumCulled = false; s.renderOrder = 3; s.userData.src = m.o;
           shells.add(s);
         });
+        if (mode === "perimeter" && THREE.EdgesGeometry && THREE.LineSegments) {
+          const eg = new THREE.EdgesGeometry(m.o.geometry, 35);
+          ownedEdgeGeos.push(eg);
+          const ln = new THREE.LineSegments(eg, perimeterLineMat);
+          ln.matrixAutoUpdate = false; ln.frustumCulled = false; ln.renderOrder = 4; ln.userData.src = m.o;
+          shells.add(ln);
+        }
       });
     }
 
@@ -172,15 +203,17 @@
       fade = ease(fade, d.show ? 1 : 0, d.show ? 3 : 5);
       xray = ease(xray, d.xray ? 1 : 0, 3);
       const pulse = 0.5 + 0.5 * Math.sin(elapsed * Math.PI * 2 / 1.8); // the bench cue's slow breath
-      if (profile.mode === "fresnel") {
+      if (profile.mode === "fresnel" || profile.mode === "perimeter") {
         fresnelRimMat.uniforms.rimPower.value = profile.rimPower;
         fresnelRimMat.uniforms.edgeMin.value = profile.edgeMin;
         fresnelRimMat.uniforms.edgeMax.value = profile.edgeMax;
         fresnelRimMat.uniforms.opacity.value = fade * (profile.rimBase + profile.rimPulse * pulse);
+        perimeterLineMat.opacity = profile.mode === "perimeter" ? fade * (profile.lineBase + profile.linePulse * pulse) : 0;
         rimMat.uniforms.opacity.value = 0;
         tintMat.uniforms.opacity.value = 0;
       } else {
         fresnelRimMat.uniforms.opacity.value = 0;
+        perimeterLineMat.opacity = 0;
         rimMat.uniforms.opacity.value = fade * (profile.rimBase + profile.rimPulse * pulse);
         tintMat.uniforms.opacity.value = fade * (profile.fillOpacity + profile.fillPulse * pulse);
       }

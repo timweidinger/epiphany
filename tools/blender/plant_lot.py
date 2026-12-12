@@ -416,7 +416,7 @@ def build_materials():
                                 vertex_color=True, alpha=True)
     # Oil drip stains under engines: a 2 x 2 atlas.
     m["oil"] = gw.pbr_material("pl_oil_stain", color=gw.np_image("pl_oil_color", oil_atlas(512)), roughness=0.3, alpha=True)
-    m["puddle"] = gw.pbr_material("pl_puddle", base=(0.012, 0.012, 0.013), roughness=0.04)
+    m["puddle"] = gw.pbr_material("pl_puddle", color=gw.np_image("pl_puddle_color", puddle_image(256)), roughness=0.08, alpha=True)
     m["chainlink"] = gw.pbr_material("pl_chainlink_cutout", color=gw.np_image("pl_chainlink_color", chainlink_image(256)),
                                      roughness=0.45, metallic=1.0, alpha=True, double_sided=True)
     # Matte Michigan grass: clamp ORM roughness to 0.94..0.98 and cut specular IOR level so lamps never create plastic glare.
@@ -462,19 +462,100 @@ def build_materials():
                                  normal=gw.np_image("pl_brick_normal", br_nrm, "Non-Color"),
                                  orm=gw.np_image("pl_brick_orm", br_orm, "Non-Color"), vertex_color=True)
     set_matte_foliage(m["brick"], roughness=0.90, specular_ior_level=0.16)
-    # Warm interior vestibule & security guard booth window glow.
+    # Warm interior vestibule glow (employee entrance vision lite).
     m["vestibule_glow"] = gw.pbr_material("pl_vestibule_glow", base=(0.24, 0.21, 0.16), roughness=0.85,
                                           emission=(1.0, 0.86, 0.64), emission_strength=1.45)
-    # Tinted booth window glass (semi-transparent dark glazing showing warm interior room depth).
+    # Gatehouse subtle interior light sources: warm amber desk lamp, muted green monochrome CRT, dim ceiling strip.
+    m["booth_amber_lamp"] = gw.pbr_material("pl_booth_amber_lamp", base=(0.98, 0.64, 0.24), roughness=0.30,
+                                            emission=(1.0, 0.55, 0.16), emission_strength=1.65)
+    m["booth_crt_glow"] = gw.pbr_material("pl_booth_crt_glow", base=(0.12, 0.24, 0.16), roughness=0.30,
+                                          emission=(0.24, 0.56, 0.30), emission_strength=0.45)
+    m["booth_ceil_soft"] = gw.pbr_material("pl_booth_ceil_soft", base=(0.48, 0.34, 0.18), roughness=0.55,
+                                           emission=(0.98, 0.62, 0.26), emission_strength=0.42)
+    # Dark tinted clear glass for guard booth windows: subtle sky/lamp reflection showing warm amber desk & guard inside.
     bg_rgba = np.zeros((64, 64, 4), dtype=np.float32)
-    bg_rgba[:, :, :3] = np.array([0.05, 0.07, 0.09], dtype=np.float32)
-    bg_rgba[:, :, 3] = 0.26
+    bg_rgba[:, :, :3] = np.array([0.025, 0.038, 0.048], dtype=np.float32)
+    bg_rgba[:, :, 3] = 0.32
     m["booth_glass"] = gw.pbr_material("pl_booth_glass", color=gw.np_image("pl_booth_glass_color", bg_rgba),
-                                       roughness=0.08, metallic=0.14, alpha=True, double_sided=True)
+                                       roughness=0.07, metallic=0.16, alpha=True, double_sided=True)
+    # 53-ft dry-van corrugated aluminum sidewall livery ("MIDWEST FREIGHT" + vertical ribs + DOT conspicuity tape).
+    tr_col, tr_orm, tr_nrm = trailer_side_images()
+    m["trailer_side"] = gw.pbr_material("pl_trailer_side", color=gw.np_image("pl_trailer_side_color", tr_col, "sRGB"),
+                                        normal=gw.np_image("pl_trailer_side_normal", tr_nrm, "Non-Color"),
+                                        orm=gw.np_image("pl_trailer_side_orm", tr_orm, "Non-Color"))
     # Red aviation warning beacon for distant water tower and industrial stacks.
     m["red_beacon"] = gw.pbr_material("pl_red_beacon", base=(0.6, 0.06, 0.04), roughness=0.25,
                                       emission=(1.0, 0.10, 0.05), emission_strength=5.5)
     return m
+
+
+def puddle_image(size=256):
+    """Soft radially feathered wet-asphalt damp sheen around catch basins (never a hard-edged black oval)."""
+    yy, xx = np.mgrid[0:size, 0:size].astype(np.float32) / size - 0.5
+    r = np.hypot(xx, yy) * 2.0
+    n = gw.fbm((size, size), 5, 137, 3)
+    feathered = np.clip((0.76 - r + 0.14 * (n - 0.5)) / 0.42, 0.0, 1.0)
+    feathered = feathered * feathered * (3.0 - 2.0 * feathered)
+    out = np.zeros((size, size, 4), dtype=np.float32)
+    out[:, :, 0] = 0.030
+    out[:, :, 1] = 0.032
+    out[:, :, 2] = 0.036
+    out[:, :, 3] = feathered * 0.36
+    return out
+
+
+def trailer_side_images(wpx=1024, hpx=256, seed=91):
+    """Weathered corrugated aluminum 53-ft dry-van semi-trailer flank with MIDWEST FREIGHT livery and DOT tape."""
+    yy, xx = np.mgrid[0:hpx, 0:wpx].astype(np.float32)
+    u, v = xx / wpx, yy / hpx  # v=0 top, v=1 bottom before flip
+    # Vertical corrugated aluminum sheet ribs (~36 posts along the 53-ft trailer) + fine brushed grain & road grime.
+    rib_phase = (u * 34.0) % 1.0
+    rib = np.exp(-((rib_phase - 0.5) / 0.14) ** 2)
+    seam = np.exp(-((rib_phase - 0.0) / 0.04) ** 2) + np.exp(-((rib_phase - 1.0) / 0.04) ** 2)
+    n_lo = gw.fbm((hpx, wpx), 10, seed, 3)
+    n_hi = gw.fbm((hpx, wpx), 64, seed + 4, 2)
+    road_grime = np.clip((v - 0.62) / 0.38, 0.0, 1.0) ** 1.4
+    lum = 0.72 + 0.06 * rib - 0.10 * seam + 0.05 * (n_lo - 0.5) + 0.025 * (n_hi - 0.5) - 0.24 * road_grime * (0.65 + 0.35 * n_lo)
+    img = np.stack([lum * 0.98, lum * 0.99, lum * 0.97], -1).astype(np.float32)
+
+    navy = np.array([0.09, 0.17, 0.34], dtype=np.float32)
+    red = np.array([0.62, 0.13, 0.11], dtype=np.float32)
+    charcoal = np.array([0.16, 0.17, 0.18], dtype=np.float32)
+    rail_gray = np.array([0.42, 0.44, 0.45], dtype=np.float32)
+    white = np.array([0.90, 0.90, 0.87], dtype=np.float32)
+
+    # Top and bottom extruded anodized aluminum rub rails + corner posts
+    img[0:14, :] = rail_gray * (0.92 + 0.08 * n_hi[0:14, :, None])
+    img[hpx - 22:hpx, :] = rail_gray * (0.82 + 0.12 * n_hi[hpx - 22:hpx, :, None])
+    img[:, 0:18] = rail_gray * 0.95
+    img[:, wpx - 18:wpx] = rail_gray * 0.95
+
+    # Horizontal 1990s fleet accent bands running the length of the trailer
+    img[150:166, 26:wpx - 26] = navy * (0.86 + 0.14 * rib[150:166, 26:wpx - 26, None])
+    img[169:177, 26:wpx - 26] = red * (0.86 + 0.14 * rib[169:177, 26:wpx - 26, None])
+
+    # Crisp stenciled MIDWEST FREIGHT fleet markings & unit numbers
+    gc = lot_glyphs()
+    gc.draw(img, "MIDWEST FREIGHT", 512, 118, 86, navy, bold=True, align="center", max_w=820)
+    gc.draw(img, "DETROIT, MI  -  GREAT LAKES CARRIER", 512, 146, 24, charcoal, bold=True, align="center", max_w=720)
+    gc.draw(img, "5314", 94, 52, 30, charcoal, bold=True, align="center", max_w=120)
+    gc.draw(img, "53'", wpx - 66, 52, 28, red, bold=True, align="center", max_w=90)
+
+    # Alternating red & white DOT reflective conspicuity tape along the lower rub rail
+    seg_w = 34
+    for sx in range(24, wpx - 24, seg_w):
+        ex = min(sx + seg_w - 2, wpx - 24)
+        c_tape = red if ((sx // seg_w) % 2 == 0) else white
+        img[hpx - 20:hpx - 8, sx:ex] = c_tape
+
+    col = np.clip(img[::-1].copy(), 0.03, 0.95)
+    orm = np.ones((hpx, wpx, 3), dtype=np.float32)
+    orm[:, :, 0] = np.clip(1.0 - 0.30 * seam[::-1] - 0.16 * road_grime[::-1], 0.55, 1.0)
+    orm[:, :, 1] = np.clip(0.50 + 0.14 * road_grime[::-1] + 0.08 * (n_lo[::-1] - 0.5), 0.35, 0.78)
+    orm[:, :, 2] = 0.28
+    h_map = (0.0022 * rib - 0.0014 * seam)[::-1]
+    nrm = gw.height_to_normal(h_map, 1.0)
+    return col, orm, nrm
 
 
 def oil_atlas(size):
@@ -677,23 +758,24 @@ def build_stall_lines(m, root):
 
 
 def build_wheel_stops(m, root):
-    """Trapezoidal precast concrete wheel stops with recessed anchor pin holes across all parking rows."""
+    """Single weathered precast concrete wheel stop per parking bay (never duplicate yellow/gray pairs)."""
 
     def one(bm):
-        # Swept trapezoidal precast concrete curb: 1.83 m long, 0.18 m base, 0.11 m top, 0.135 m high.
-        L = 1.83
-        prof = [(-0.09, -0.015), (0.09, -0.015), (0.068, 0.115), (0.048, 0.135), (-0.048, 0.135), (-0.068, 0.115)]
+        # Swept trapezoidal precast concrete curb: 1.70 m long, 0.17 m base, 0.105 m top, 0.13 m high.
+        L = 1.70
+        prof = [(-0.085, -0.015), (0.085, -0.015), (0.064, 0.110), (0.046, 0.130), (-0.046, 0.130), (-0.064, 0.110)]
         gw.bm_sweep(bm, [(-L / 2, 0.0, 0.0), (L / 2, 0.0, 0.0)], prof, (0, 1, 0), closed_profile=True, uv_scale=1.0)
         # Dual recessed anchor pin holes with dark rebar cap washers on the top face.
-        for px in (-0.56, 0.56):
-            gw.bm_cyl(bm, (px, 0.132, 0.0), (px, 0.141, 0.0), 0.022, segs=10, uv_scale=1.0)
+        for px in (-0.52, 0.52):
+            gw.bm_cyl(bm, (px, 0.127, 0.0), (px, 0.136, 0.0), 0.022, segs=10, uv_scale=1.0)
 
     src = pc.bm_obj("_wheel_stop_src", one, [m["concrete"]], smooth_angle=32)
     stops = []
+    # One wheel stop per perimeter stall (Rows A and D) plus ONE shared center wheel stop along the back-to-back
+    # Row B / Row C dividing line (ROW_B[1] == ROW_C[0]) so opposing stalls never show duplicate parallel curbs.
     row_specs = (
         ("A", ROW_A[0] + 0.62, 0.0),
-        ("B", ROW_B[1] - 0.58, 180.0),
-        ("C", ROW_C[0] + 0.58, 0.0),
+        ("BC", ROW_B[1], 0.0),
         ("D", ROW_D[1] - 0.58, 180.0),
     )
     for row, face, base_yaw in row_specs:
@@ -703,17 +785,15 @@ def build_wheel_stops(m, root):
                 continue
             if row == "D" and not (4 <= i < 34):
                 continue
-            # Keep stops reliably present near the player car and central walk; only occasional gaps far out.
             if abs(x_raw) > 28.0 and RNG.random() < 0.08:
                 continue
-            x = x_raw + RNG.normal(0, 0.05)
-            yaw = RNG.normal(0, 1.4) + base_yaw
-            zf = face + RNG.normal(0, 0.02)
+            x = x_raw + RNG.normal(0, 0.03)
+            yaw = RNG.normal(0, 1.0) + base_yaw
+            zf = face + RNG.normal(0, 0.015)
             gy = float(ground_height(np.array([x]), np.array([zf]))[0])
             o = pc.place_copy(src, f"plant_lot_wheel_stop_{row}{i}", (x, gy, zf), yaw, parent=root, linked=False)
-            painted = RNG.random() < 0.32
-            col = np.array(C["yellow"] if painted else C["concrete"]) * (0.78 + 0.22 * RNG.random())
-            pc.tint(o, col, grime=lambda q: (0.72 + 0.28 * np.clip(q[:, 1] / 0.135, 0, 1)) * (1.0 - 0.22 * (q[:, 1] > 0.136)))
+            col = np.array(C["concrete"]) * (0.78 + 0.16 * RNG.random())
+            pc.tint(o, col, grime=lambda q: (0.70 + 0.30 * np.clip(q[:, 1] / 0.130, 0, 1)) * (1.0 - 0.28 * (q[:, 1] > 0.131)))
             stops.append(o)
     bpy.data.objects.remove(src)
     join(stops, "plant_lot_wheel_stops", root)
@@ -733,8 +813,11 @@ def build_sidewalk(m, root):
             pc.bm_quad(bm, (a, -0.02, z), (b, -0.02, z), (b, WALK_Y, z), (a, WALK_Y, z), uv_scale=uvs)
         pc.bm_quad(bm, (p0, -0.02, z1), (p0, -0.02, zp), (p0, WALK_Y, zp), (p0, WALK_Y, z1), uv_scale=uvs)
         pc.bm_quad(bm, (p1, -0.02, zp), (p1, -0.02, z1), (p1, WALK_Y, z1), (p1, WALK_Y, zp), uv_scale=uvs)
-        # Curb ramp: the slab slopes down to the lot over 1.2 m.
+        # Curb ramp: the slab slopes down to the lot over 1.2 m, with solid cheek return walls sealing both sides.
         pc.bm_quad(bm, (-1.6, 0.0, z1), (1.6, 0.0, z1), (1.6, WALK_Y, z1 - 1.2), (-1.6, WALK_Y, z1 - 1.2), uv_scale=uvs)
+        # Left cheek wall at x = -1.6 (facing +x into the ramp) & right cheek wall at x = +1.6 (facing -x into the ramp).
+        pc.bm_quad(bm, (-1.6, -0.02, z1), (-1.6, -0.02, z1 - 1.2), (-1.6, WALK_Y, z1 - 1.2), (-1.6, WALK_Y, z1), uv_scale=uvs)
+        pc.bm_quad(bm, (1.6, -0.02, z1 - 1.2), (1.6, -0.02, z1), (1.6, WALK_Y, z1), (1.6, WALK_Y, z1 - 1.2), uv_scale=uvs)
 
     s = pc.bm_obj("plant_lot_sidewalk", walk, [m["concrete"]], parent=root, smooth_angle=None)
     pc.tint(s, C["concrete"], grime=lambda q: (0.86 + 0.14 * np.clip(q[:, 2] / SIDEWALK_Z, 0, 1)) * (1.0 - 0.12 * (q[:, 1] < 0.05)))
@@ -801,25 +884,14 @@ def build_basins_puddles_stains(m, root):
     pc.tint(g, (0.85, 0.76, 0.68), grime=lambda q: np.where(q[:, 1] < -0.09, 0.12, 0.85 + 0.15 * np.sin(q[:, 0] * 17.0 + q[:, 2] * 13.0)))
 
     def puddles(bm):
-        rng = np.random.default_rng(3)
-        spots = [(bx, bz, 1.35) for bx, bz in BASINS] + [(x, z, r * 0.8) for x, z, r in LOW_SPOTS]
-        for (px, pz, r) in spots:
-            n = 28
-            ph = rng.uniform(0, 6.28, 3)
-            rad = [r * (0.75 + 0.18 * math.sin(2 * a + ph[0]) + 0.1 * math.sin(3 * a + ph[1]) + 0.07 * math.sin(5 * a + ph[2]))
-                   for a in np.linspace(0, 2 * math.pi, n, endpoint=False)]
-            y = float(ground_height(np.array([px]), np.array([pz]))[0]) + 0.003
-            c = bm.verts.new(gw.g2b(px, y, pz))
-            ring = [bm.verts.new(gw.g2b(px + rr * math.cos(a), y, pz + rr * 0.7 * math.sin(a)))
-                    for rr, a in zip(rad, np.linspace(0, 2 * math.pi, n, endpoint=False))]
-            fs = []
-            for k in range(n):
-                f = bm.faces.new((c, ring[(k + 1) % n], ring[k]))
-                f.normal_update()
-                if f.normal.z < 0:
-                    f.normal_flip()
-                fs.append(f)
-            gw.keep_winding(bm, fs)
+        # Soft radially feathered damp-asphalt wet rings tightly hugging the catch basins (no orphaned empty-stall ovals).
+        uv = bm.loops.layers.uv.verify()
+        for (px, pz) in BASINS:
+            r = 0.88
+            y = float(ground_height(np.array([px]), np.array([pz]))[0]) + 0.004
+            f = pc.bm_quad(bm, (px - r, y, pz + r), (px + r, y, pz + r), (px + r, y, pz - r), (px - r, y, pz - r))
+            for lp, (uu, vv) in zip(f.loops, ((0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0))):
+                lp[uv].uv = (uu, vv)
 
     pc.bm_obj("plant_lot_puddles", puddles, [m["puddle"]], parent=root, smooth_angle=None)
 
@@ -1734,29 +1806,54 @@ def build_gatehouse_and_monument(m, root):
     bs = pc.bm_obj("plant_lot_gatehouse", booth_shell, [m["paint"]], parent=root, smooth_angle=30)
     pc.tint(bs, C["bronze"], grime=lambda q: pc.ground_dirt(q, 0.5, 0.3))
 
-    # Hollow interior room inside the guard booth: dark industrial walls, desk & CRT monitor silhouette,
-    # and a warm glowing ceiling fluorescent light panel visible cleanly through the wraparound glass.
+    # Hollow 360-degree glass interior room inside the guard booth: security desk, CRT monitor,
+    # glowing warm amber desk lamp, and a seated security guard silhouette clearly visible through dark tinted glass.
     def booth_interior_walls(bm):
         w, d, y0, y1 = 2.08, 1.62, 0.18, 2.38
-        # Inner floor, west back wall (with small window opening left open), attendant desk counter, and CRT monitor.
+        # Inner floor, lower interior wainscots (below window sill y = 1.06 so all 4 wraparound windows stay open!), desk, CRT & logbook.
         gw.bm_box(bm, (gx, y0 + 0.02, gz), (w, 0.04, d), uv_scale=1.0)
-        gw.bm_box(bm, (gx + 0.52, 0.94, gz), (0.68, 0.06, d - 0.12), uv_scale=1.0)   # attendant desk
-        gw.bm_box(bm, (gx + 0.58, 1.18, gz - 0.36), (0.34, 0.36, 0.36), uv_scale=1.0) # security monitor
-        gw.bm_box(bm, (gx - 0.55, 0.65, gz + 0.35), (0.48, 0.88, 0.48), uv_scale=1.0) # chair/cabinet silhouette
-        # Subtle muted inner ceiling backing
+        gw.bm_box(bm, (gx + 0.46, 0.98, gz), (0.72, 0.06, d - 0.14), uv_scale=1.0)    # attendant desk
+        gw.bm_box(bm, (gx + 0.54, 1.19, gz - 0.42), (0.30, 0.30, 0.30), uv_scale=1.0) # security CRT monitor housing
+        gw.bm_box(bm, (gx + 0.38, 1.02, gz + 0.04), (0.30, 0.02, 0.36), uv_scale=1.0) # open logbook clipboard
+        # Classic banker / gooseneck desk lamp on south-east desk corner casting warm amber light onto desk & guard.
+        gw.bm_cyl(bm, (gx + 0.44, 1.01, gz + 0.38), (gx + 0.44, 1.045, gz + 0.38), 0.070, segs=12)
+        gw.bm_cyl(bm, (gx + 0.44, 1.045, gz + 0.38), (gx + 0.44, 1.44, gz + 0.38), 0.014, segs=8)
+        gw.bm_box(bm, (gx + 0.38, 1.44, gz + 0.34), (0.18, 0.085, 0.26), bevel=0.018, segs=1, uv_scale=1.0)
+        # Swivel guard chair + seated security guard silhouette facing the drive window (+x), head & shoulders cleanly in window!
+        gw.bm_cyl(bm, (gx - 0.16, 0.20, gz + 0.04), (gx - 0.16, 0.66, gz + 0.04), 0.028, segs=8)
+        gw.bm_box(bm, (gx - 0.16, 0.70, gz + 0.04), (0.44, 0.06, 0.44), bevel=0.01, segs=1, uv_scale=1.0)
+        gw.bm_box(bm, (gx - 0.36, 1.04, gz + 0.04), (0.06, 0.58, 0.40), bevel=0.015, segs=1, uv_scale=1.0)
+        # Seated guard torso, broad shoulders, forearms resting toward desk, head, and peaked security cap (y = 1.06..1.74 in window).
+        gw.bm_box(bm, (gx - 0.14, 1.12, gz + 0.04), (0.28, 0.58, 0.48), bevel=0.060, segs=2, uv_scale=1.0)
+        gw.bm_box(bm, (gx + 0.10, 1.10, gz + 0.22), (0.34, 0.11, 0.11), bevel=0.025, segs=1, uv_scale=1.0)
+        gw.bm_box(bm, (gx + 0.10, 1.10, gz - 0.14), (0.34, 0.11, 0.11), bevel=0.025, segs=1, uv_scale=1.0)
+        gw.bm_cyl(bm, (gx - 0.12, 1.40, gz + 0.04), (gx - 0.12, 1.50, gz + 0.04), 0.056, segs=10)
+        gw.bm_lathe(bm, (gx - 0.12, 1.48, gz + 0.04), (0, 1, 0),
+                    [(0.0, 0.0), (0.082, 0.02), (0.104, 0.095), (0.100, 0.18), (0.072, 0.23), (0.0, 0.245)], segs=14)
+        gw.bm_cyl(bm, (gx - 0.12, 1.67, gz + 0.04), (gx - 0.12, 1.75, gz + 0.04), 0.112, segs=14)
+        gw.bm_box(bm, (gx + 0.01, 1.68, gz + 0.04), (0.14, 0.020, 0.17), bevel=0.004, segs=1, uv_scale=1.0)
+        # Warm-lit interior ceiling backing
         gw.bm_box(bm, (gx, y1 + 0.02, gz), (w, 0.04, d), uv_scale=1.0)
 
     biw = pc.bm_obj("plant_lot_gatehouse_interior_room", booth_interior_walls, [m["paint"]], parent=root, smooth_angle=30)
-    pc.tint(biw, pc.hexc("#5a564c"), grime=lambda q: np.where(q[:, 1] > 1.0, 0.45, 0.72))
+    bq = pc.world_verts(biw)
+    is_guard = (bq[:, 0] > gx - 0.42) & (bq[:, 0] < gx + 0.28) & (bq[:, 1] > 0.76) & (bq[:, 1] < 1.80) & (np.abs(bq[:, 2] - (gz + 0.04)) < 0.34)
+    d_lamp = np.sqrt((bq[:, 0] - (gx + 0.38)) ** 2 + (bq[:, 1] - 1.24) ** 2 + (bq[:, 2] - (gz + 0.34)) ** 2)
+    amber_pool = np.exp(-(d_lamp / 1.05) ** 2)
+    base_col = np.array(pc.hexc("#383126"), dtype=np.float32)[None, :] + np.array([0.46, 0.28, 0.10], dtype=np.float32)[None, :] * amber_pool[:, None]
+    guard_col = np.array(pc.hexc("#131822"), dtype=np.float32)[None, :] + np.array([0.10, 0.06, 0.02], dtype=np.float32)[None, :] * amber_pool[:, None]
+    pc.tint(biw, np.where(is_guard[:, None], guard_col, base_col))
 
-    def booth_ceiling_light(bm):
-        # Overhead warm fluorescent ceiling light fixture + glowing CRT screen inside the booth.
-        gw.bm_box(bm, (gx, 2.34, gz), (1.15, 0.06, 0.42), uv_scale=1.0)
-        gw.bm_box(bm, (gx + 0.40, 1.19, gz - 0.36), (0.02, 0.24, 0.26), uv_scale=1.0)
-        # Soft warm-lit back wall accent panel visible from the lot at night
-        gw.bm_box(bm, (gx - 0.96, 1.66, gz), (0.04, 1.10, 1.26), uv_scale=1.0)
+    def booth_lights(bm):
+        # mat 0: warm amber desk lamp globe & warm illuminated desk-blotter pool, mat 1: muted green CRT screen, mat 2: dim ceiling strip
+        gw.bm_box(bm, (gx + 0.38, 1.385, gz + 0.34), (0.15, 0.055, 0.22), mat=0, uv_scale=1.0)
+        # Subtle warm amber-lit desktop pool right beneath the banker's lamp so the booth interior reads warmly at night!
+        gw.bm_box(bm, (gx + 0.38, 1.015, gz + 0.20), (0.44, 0.008, 0.62), mat=2, uv_scale=1.0)
+        gw.bm_box(bm, (gx + 0.385, 1.19, gz - 0.42), (0.015, 0.20, 0.22), mat=1, uv_scale=1.0)
+        gw.bm_box(bm, (gx, 2.34, gz), (0.95, 0.04, 0.24), mat=2, uv_scale=1.0)
 
-    pc.bm_obj("plant_lot_gatehouse_interior", booth_ceiling_light, [m["vestibule_glow"]], parent=root, smooth_angle=None)
+    pc.bm_obj("plant_lot_gatehouse_interior", booth_lights,
+              [m["booth_amber_lamp"], m["booth_crt_glow"], m["booth_ceil_soft"]], parent=root, smooth_angle=None)
 
     def booth_glass(bm):
         w, d, y0, y1 = 2.24, 1.79, 1.06, 2.34
@@ -1933,16 +2030,19 @@ def build_shipping_dock_and_trailer(m, root):
     def trailer_box(bm):
         # Main aluminum dry-van body (floor at y = 1.30, roof at y = 4.10)
         gw.bm_box(bm, (tx, 2.70, tzc), (2.58, 2.80, 16.15), bevel=0.04, segs=1, uv_scale=0.5)
-        # Vertical aluminum side-post ribs along both flanks
+        # Vertical aluminum side-post ribs along both flanks (pronounced extruded exterior posts)
         z = tz0 + 0.45
         while z < tz1 - 0.3:
             for sgn in (-1, 1):
-                gw.bm_box(bm, (tx + sgn * 1.30, 2.70, z), (0.025, 2.62, 0.045), uv_scale=1.0)
-            z += 0.62
-        # Top & bottom heavy extruded rub rails
-        for ry in (1.34, 4.06):
+                gw.bm_box(bm, (tx + sgn * 1.305, 2.70, z), (0.032, 2.66, 0.055), uv_scale=1.0)
+            z += 0.56
+        # Heavy extruded top, bottom, and vertical corner rub rails
+        for ry in (1.33, 4.07):
             for sgn in (-1, 1):
-                gw.bm_box(bm, (tx + sgn * 1.305, ry, tzc), (0.04, 0.10, 16.18), uv_scale=1.0)
+                gw.bm_box(bm, (tx + sgn * 1.315, ry, tzc), (0.055, 0.13, 16.20), uv_scale=1.0)
+        for cz_e in (tz0 + 0.08, tz1 - 0.08):
+            for sgn in (-1, 1):
+                gw.bm_box(bm, (tx + sgn * 1.30, 2.70, cz_e), (0.08, 2.82, 0.16), uv_scale=1.0)
         # Lower steel frame rails, landing gear legs + sand shoes resting on y = 0.0, and ICC bumper
         for sgn in (-0.86, 0.86):
             gw.bm_box(bm, (tx + sgn, 1.18, tzc), (0.12, 0.24, 15.6), uv_scale=1.0)
@@ -1970,20 +2070,40 @@ def build_shipping_dock_and_trailer(m, root):
 
     tr = pc.bm_obj("plant_lot_semi_trailer", trailer_box, [m["paint"]], parent=root, smooth_angle=30)
     v = pc.world_verts(tr)
-    col = np.tile(np.array(pc.hexc("#dedcd4")), (len(v), 1))
+    col = np.tile(np.array(pc.hexc("#b2b5b0")), (len(v), 1))
+    # Darker brushed anodized aluminum for exterior rub rails, corner posts, and vertical ribs
+    is_trim = (v[:, 1] > 3.98) | ((v[:, 1] >= 1.24) & (v[:, 1] < 1.44)) | (np.abs(v[:, 0] - tx) > 1.298)
+    col[is_trim] = pc.hexc("#787c7a")
     # Dark rubber tires, undercarriage, mudflaps, and landing gear
     col[v[:, 1] < 1.24] = pc.hexc("#1a1b1c")
     # Blue roll-off dumpster & wood pallets beside Dock 2
     col[v[:, 0] < -70.0] = pc.hexc("#234264")
     col[(v[:, 0] < -70.0) & (v[:, 2] < -0.5)] = C["wood"]
-    pc.tint(tr, col, grime=lambda q: np.where(q[:, 1] > 1.24, 0.78 + 0.22 * np.clip((q[:, 1] - 1.3) / 1.4, 0, 1), 0.9))
+    pc.tint(tr, col, grime=lambda q: np.where(q[:, 1] > 1.24, 0.74 + 0.24 * np.clip((q[:, 1] - 1.3) / 1.4, 0, 1), 0.9))
 
-    # Alternating red/white DOT reflective conspicuity stripe along both lower trailer sides.
+    # Full-length weathered corrugated aluminum livery flanks ("MIDWEST FREIGHT" + stripes + DOT rail graphics).
+    def trailer_sides(bm):
+        uv = bm.loops.layers.uv.verify()
+        y0_s, y1_s = 1.32, 4.08
+        # East flank (+x, facing the parking lot directly - clearly visible in 10c!)
+        xe = tx + 1.296
+        fe = pc.bm_quad(bm, (xe, y0_s, tz1 - 0.05), (xe, y0_s, tz0 + 0.05), (xe, y1_s, tz0 + 0.05), (xe, y1_s, tz1 - 0.05))
+        for lp, (uu, vv) in zip(fe.loops, ((0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0))):
+            lp[uv].uv = (uu, vv)
+        # West flank (-x)
+        xw = tx - 1.296
+        fw = pc.bm_quad(bm, (xw, y0_s, tz0 + 0.05), (xw, y0_s, tz1 - 0.05), (xw, y1_s, tz1 - 0.05), (xw, y1_s, tz0 + 0.05))
+        for lp, (uu, vv) in zip(fw.loops, ((0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0))):
+            lp[uv].uv = (uu, vv)
+
+    pc.bm_obj("plant_lot_trailer_sides", trailer_sides, [m["trailer_side"]], parent=root, smooth_angle=None)
+
+    # Alternating red/white DOT reflective conspicuity stripe along both lower trailer sides (proud of rub rail).
     def dot_tape(bm):
         for sgn in (-1, 1):
             z = tz0 + 0.35
             while z < tz1 - 0.35:
-                gw.bm_box(bm, (tx + sgn * 1.33, 1.34, z + 0.22), (0.008, 0.06, 0.44), uv_scale=1.0)
+                gw.bm_box(bm, (tx + sgn * 1.345, 1.35, z + 0.22), (0.010, 0.092, 0.44), uv_scale=1.0)
                 z += 0.46
 
     dt = pc.bm_obj("plant_lot_trailer_tape", dot_tape, [m["paint"]], parent=root, smooth_angle=None)
@@ -2545,41 +2665,60 @@ def tree_atlas_image():
 
 def build_tree_lines(m, root):
     """Tree lines across the road, behind the plant, and lining the eastbound county road drive:
-    crossed alpha cards cut from a generated October Michigan atlas with dead-matte foliage material
-    (roughness = 0.97, specular_ior_level = 0.09, metallic = 0.0) so headlights and streetlights never create plastic glare."""
+    single-sided front+back alpha cards cut from a generated October Michigan atlas with smooth upward-biased
+    hemispherical crown normals (double_sided=False avoids Three.js DoubleSide normal inversion on back faces,
+    eliminating harsh vertical half-lit/half-black seams down the middle of crossed trees)."""
     rng = np.random.default_rng(31)
     mat = set_matte_foliage(
         gw.pbr_material("pl_trees_cutout", color=gw.np_image("pl_trees_color", tree_atlas_image()),
-                        roughness=0.97, metallic=0.0, alpha=True, vertex_color=True, double_sided=True),
+                        roughness=0.97, metallic=0.0, alpha=True, vertex_color=True, double_sided=False),
         roughness=0.97, specular_ior_level=0.09,
     )
     weights = np.array([3, 3, 3, 3, 2, 1.2, 1.4, 1.0])
     weights = weights / weights.sum()
-    verts, tris, uvs, cols = [], [], [], []
+    verts, tris, uvs, cols, vnorms = [], [], [], [], []
+
+    def emit_card(x, z, a, h, w, u0, v0, tint):
+        dx, dz = math.cos(a) * w / 2, math.sin(a) * w / 2
+        # Soft hemispherical upward-biased normals in Blender Z-up (x, -z, y): gentle radial tilt + dominant +Z sky normal.
+        rx, ry = math.cos(a) * 0.22, -math.sin(a) * 0.22
+        n_left = Vector((-rx, -ry, 0.94)).normalized()
+        n_right = Vector((rx, ry, 0.94)).normalized()
+        n_top_l = Vector((-rx * 0.6, -ry * 0.6, 0.98)).normalized()
+        n_top_r = Vector((rx * 0.6, ry * 0.6, 0.98)).normalized()
+        quad_pts = (
+            (x - dx, -0.2, z - dz, 0, 0, tuple(n_left)),
+            (x + dx, -0.2, z + dz, 1, 0, tuple(n_right)),
+            (x + dx, h, z + dz, 1, 1, tuple(n_top_r)),
+            (x - dx, h, z - dz, 0, 1, tuple(n_top_l)),
+        )
+        # Emit opposing single-sided front and back quads with IDENTICAL upward crown normals so neither side ever flips dark.
+        bf = len(verts)
+        for (px, py, pz, uu, vv, nrm) in quad_pts:
+            verts.append((px, py, pz))
+            uvs.append((u0 + uu * 0.25, v0 + vv * 0.5))
+            cols.append((tint, tint, tint))
+            vnorms.append(nrm)
+        tris.extend([(bf, bf + 1, bf + 2), (bf, bf + 2, bf + 3)])
+        bb = len(verts)
+        for (px, py, pz, uu, vv, nrm) in quad_pts:
+            verts.append((px, py, pz))
+            uvs.append((u0 + uu * 0.25, v0 + vv * 0.5))
+            cols.append((tint, tint, tint))
+            vnorms.append(nrm)
+        tris.extend([(bb, bb + 3, bb + 2), (bb, bb + 2, bb + 1)])
 
     def add_tree(x, z, k, h, w, tint):
         u0, v0 = (k % 4) / 4.0, 1.0 - (k // 4 + 1) / 2.0
         yaw = rng.uniform(0, math.pi)
         for a in (yaw, yaw + math.pi / 2):
-            dx, dz = math.cos(a) * w / 2, math.sin(a) * w / 2
-            b = len(verts)
-            for (px, py, pz, uu, vv) in ((x - dx, -0.2, z - dz, 0, 0), (x + dx, -0.2, z + dz, 1, 0), (x + dx, h, z + dz, 1, 1), (x - dx, h, z - dz, 0, 1)):
-                verts.append((px, py, pz))
-                uvs.append((u0 + uu * 0.25, v0 + vv * 0.5))
-                cols.append((tint, tint, tint))
-            tris.extend([(b, b + 1, b + 2), (b, b + 2, b + 3)])
+            emit_card(x, z, a, h, w, u0, v0, tint)
 
     def add_brush(x, z, h, w, tint):
         k = TREE_KINDS.index("brush")
         u0, v0 = (k % 4) / 4.0, 1.0 - (k // 4 + 1) / 2.0
         a = rng.uniform(0, math.pi)
-        dx, dz = math.cos(a) * w / 2, math.sin(a) * w / 2
-        b = len(verts)
-        for (px, py, pz, uu, vv) in ((x - dx, -0.2, z - dz, 0, 0), (x + dx, -0.2, z + dz, 1, 0), (x + dx, h, z + dz, 1, 1), (x - dx, h, z - dz, 0, 1)):
-            verts.append((px, py, pz))
-            uvs.append((u0 + uu * 0.25, v0 + vv * 0.5))
-            cols.append((tint, tint, tint))
-        tris.extend([(b, b + 1, b + 2), (b, b + 2, b + 3)])
+        emit_card(x, z, a, h, w, u0, v0, tint)
 
     # Far horizon treelines south of the county road and north behind the press bay.
     for (z0, depth, x0, x1) in ((86.0, 22.0, -175.0, 195.0), (-126.0, 24.0, -175.0, 195.0)):
@@ -2643,8 +2782,8 @@ def build_tree_lines(m, root):
     V = np.array(verts, dtype=np.float32)
     me = gw.mesh_from_arrays("plant_lot_trees", np.stack([V[:, 0], -V[:, 2], V[:, 1]], 1), np.array(tris, dtype=np.int32),
                              uvs=np.array(uvs, dtype=np.float32), colors=np.array(cols, dtype=np.float32), smooth=True)
-    # Upward-biased spherical crown normals eliminate harsh vertical lighting seams where crossed cards meet.
-    me.normals_split_custom_set([(0.0, 0.0, 1.0)] * len(me.loops))
+    # Apply per-vertex smooth hemispherical upward-biased normals across every loop (front + back cards share identical +Z canopy shading).
+    me.normals_split_custom_set_from_vertices(vnorms)
     me.materials.append(mat)
     gw.link(bpy.data.objects.new("plant_lot_trees", me), root)
 
