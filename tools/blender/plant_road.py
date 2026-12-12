@@ -1206,9 +1206,17 @@ def build_buildings(m, uv_reg, root):
                 box(bm, hx - 6.0, hx + 6.0, 0.42, 3.0, hz - 4.5, hz + 4.5)
                 box(bm, hx + gside * 6.0, hx + gside * 11.4, 0.35, 2.7, hz - 3.6, hz + 3.6)
             if dorm:
-                # Front roof dormer
+                # Front roof dormer (box height ends flush at dormer eaves y=4.30 + solid front gable triangle up to ridge 4.86)
+                out_d = 1.0 if _sgn < 0 else -1.0
                 zd = hz + 2.2 if _sgn < 0 else hz - 2.2
-                box(bm, hx - 1.35, hx + 1.35, 3.1, 4.35, zd - 1.0, zd + 1.0)
+                box(bm, hx - 1.35, hx + 1.35, 3.1, 4.30, zd - 1.0, zd + 1.0)
+                z_df = zd + out_d * 1.0
+                if out_d > 0:
+                    pc.bm_quad(bm, (hx - 1.35, 4.28, z_df), (hx + 1.35, 4.28, z_df),
+                               (hx + 0.02, 4.86, z_df), (hx - 0.02, 4.86, z_df))
+                else:
+                    pc.bm_quad(bm, (hx + 1.35, 4.28, z_df), (hx - 1.35, 4.28, z_df),
+                               (hx - 0.02, 4.86, z_df), (hx + 0.02, 4.86, z_df))
         # Macomb Service fuel canopy structural deck & 4 clad steel columns
         box(bm, 568.5, 586.5, 4.70, 5.42, 31.5, 43.5)
         for (cx_, cz_) in ((571.0, 33.8), (584.0, 33.8), (571.0, 41.2), (584.0, 41.2)):
@@ -1302,12 +1310,15 @@ def build_buildings(m, uv_reg, root):
                 pc.bm_quad(bm, (gx_c + gs * 3.1, 2.62, hz + 4.0), (gx_c + gs * 3.1, 2.62, hz - 4.0),
                            (gx_c, 3.68, hz - 4.0), (gx_c, 3.68, hz + 4.0), uv_scale=1 / 1.4)
             if dorm:
+                out_d = 1.0 if sgn < 0 else -1.0
                 zd = hz + 2.2 if sgn < 0 else hz - 2.2
+                z_d0 = zd - out_d * 1.02
+                z_d1 = zd + out_d * 1.18
                 for ds in (-1, 1):
-                    pc.bm_quad(bm, (hx + ds * 1.55, 4.30, zd - 1.15), (hx + ds * 1.55, 4.30, zd + 1.15),
-                               (hx, 4.88, zd + 1.15), (hx, 4.88, zd - 1.15), uv_scale=1 / 1.2)
-                    pc.bm_quad(bm, (hx + ds * 1.55, 4.30, zd + 1.15), (hx + ds * 1.55, 4.30, zd - 1.15),
-                               (hx, 4.88, zd - 1.15), (hx, 4.88, zd + 1.15), uv_scale=1 / 1.2)
+                    pc.bm_quad(bm, (hx + ds * 1.56, 4.26, z_d0), (hx + ds * 1.56, 4.26, z_d1),
+                               (hx, 4.90, z_d1), (hx, 4.90, z_d0), uv_scale=1 / 1.2)
+                    pc.bm_quad(bm, (hx + ds * 1.56, 4.26, z_d1), (hx + ds * 1.56, 4.26, z_d0),
+                               (hx, 4.90, z_d0), (hx, 4.90, z_d1), uv_scale=1 / 1.2)
 
     sr = pc.bm_obj("plant_road_roofs", shingle_roofs, [m["shingle"]], parent=root, smooth_angle=None)
     sv = pc.world_verts(sr)
@@ -1345,31 +1356,53 @@ def build_buildings(m, uv_reg, root):
             # Crisp eave frieze board running along top of front wall under the gutter.
             box(bm, hx - 6.08, hx + 6.08, 2.84, 2.98, zf, zf + out * 0.06)
             # Mullioned 6-over-6 window frames with projecting sills, header drip-caps, inner muntins & side shutters.
+            # Siding ribs extend to out*0.028; window glazing sits cleanly at out*0.048 and muntins sit proud at out*0.058..0.088.
             for wx in (hx - 4.1, hx + 3.8):
                 # Projecting sill & top drip-cap header lintel
-                box(bm, wx - 0.78, wx + 0.78, 1.00, 1.09, zf, zf + out * 0.11)
-                box(bm, wx - 0.76, wx + 0.76, 2.20, 2.30, zf, zf + out * 0.095)
+                box(bm, wx - 0.78, wx + 0.78, 1.00, 1.09, zf, zf + out * 0.125)
+                box(bm, wx - 0.76, wx + 0.76, 2.20, 2.30, zf, zf + out * 0.110)
                 # Outer jamb casings + central meeting rail + vertical/horizontal 6-over-6 sash mullions
                 for e in (-0.70, 0.70):
-                    box(bm, wx + e - 0.055, wx + e + 0.055, 1.09, 2.20, zf, zf + out * 0.068)
+                    box(bm, wx + e - 0.055, wx + e + 0.055, 1.09, 2.20, zf, zf + out * 0.096)
                 for e in (-0.23, 0.23):
-                    box(bm, wx + e - 0.022, wx + e + 0.022, 1.09, 2.20, zf, zf + out * 0.056)
-                box(bm, wx - 0.68, wx + 0.68, 1.61, 1.67, zf, zf + out * 0.064)
+                    box(bm, wx + e - 0.022, wx + e + 0.022, 1.09, 2.20, zf + out * 0.058, zf + out * 0.084)
+                box(bm, wx - 0.68, wx + 0.68, 1.61, 1.67, zf + out * 0.056, zf + out * 0.090)
                 for ym_h in (1.35, 1.93):
-                    box(bm, wx - 0.68, wx + 0.68, ym_h - 0.018, ym_h + 0.018, zf, zf + out * 0.052)
+                    box(bm, wx - 0.68, wx + 0.68, ym_h - 0.018, ym_h + 0.018, zf + out * 0.058, zf + out * 0.082)
             # West-facing side gable windows with projecting sills, drip-caps, and 4-over-4 mullions (faces approaching driver!)
-            xw = hx - 6.02
+            xw = hx - 6.00
             for wz in (hz - 1.6, hz + 1.6):
-                box(bm, xw - 0.095, xw + 0.02, 1.04, 1.13, wz - 0.60, wz + 0.60)
-                box(bm, xw - 0.085, xw + 0.02, 2.13, 2.23, wz - 0.58, wz + 0.58)
+                box(bm, xw - 0.125, xw + 0.01, 1.04, 1.13, wz - 0.60, wz + 0.60)
+                box(bm, xw - 0.110, xw + 0.01, 2.13, 2.23, wz - 0.58, wz + 0.58)
                 for e in (-0.54, 0.54):
-                    box(bm, xw - 0.062, xw + 0.02, 1.13, 2.13, wz + e - 0.048, wz + e + 0.048)
-                box(bm, xw - 0.052, xw + 0.02, 1.13, 2.13, wz - 0.022, wz + 0.022)
-                box(bm, xw - 0.058, xw + 0.02, 1.60, 1.66, wz - 0.54, wz + 0.54)
+                    box(bm, xw - 0.096, xw + 0.01, 1.13, 2.13, wz + e - 0.048, wz + e + 0.048)
+                box(bm, xw - 0.084, xw - 0.058, 1.13, 2.13, wz - 0.022, wz + 0.022)
+                box(bm, xw - 0.090, xw - 0.056, 1.60, 1.66, wz - 0.54, wz + 0.54)
                 for ym_s in (1.36, 1.88):
-                    box(bm, xw - 0.048, xw + 0.02, ym_s - 0.016, ym_s + 0.016, wz - 0.52, wz + 0.52)
-            # Front door frame + covered porch slab, steps, columns, top rail & porch railing spindles!
-            box(bm, hx - 0.56, hx + 0.56, 0.45, 2.54, zf, zf + out * 0.07)
+                    box(bm, xw - 0.082, xw - 0.058, ym_s - 0.016, ym_s + 0.016, wz - 0.52, wz + 0.52)
+            # Dormer trim: crisp white gable bargeboards, corner trim & mullioned dormer window.
+            if _d:
+                zd = hz + 2.2 if sgn < 0 else hz - 2.2
+                z_df = zd + out * 1.0
+                z_d_rake = zd + out * 1.17
+                for ds in (-1, 1):
+                    gw.bm_tube(bm, [(hx + ds * 1.56, 4.24, z_d_rake), (hx, 4.90, z_d_rake)], 0.052, segs=4)
+                    box(bm, hx + ds * 1.35 - 0.045, hx + ds * 1.35 + 0.045, 3.30, 4.30, z_df - 0.04, z_df + out * 0.05)
+                # Dormer 2-over-2 window sill, header, jambs & muntins
+                box(bm, hx - 0.56, hx + 0.56, 3.40, 3.46, z_df, z_df + out * 0.095)
+                box(bm, hx - 0.55, hx + 0.55, 4.14, 4.21, z_df, z_df + out * 0.085)
+                for e in (-0.50, 0.50):
+                    box(bm, hx + e - 0.042, hx + e + 0.042, 3.46, 4.14, z_df, z_df + out * 0.078)
+                box(bm, hx - 0.018, hx + 0.018, 3.46, 4.14, z_df + out * 0.052, z_df + out * 0.072)
+                box(bm, hx - 0.48, hx + 0.48, 3.78, 3.82, z_df + out * 0.052, z_df + out * 0.074)
+            # Front door 3-sided outer trim casing (side jambs + header framing the recessed accent door leaf!)
+            for e in (-0.52, 0.52):
+                box(bm, hx + e - 0.065, hx + e + 0.065, 0.44, 2.54, zf, zf + out * 0.085)
+            box(bm, hx - 0.60, hx + 0.60, 2.44, 2.57, zf, zf + out * 0.100)
+            # Upper door lite muntins inside the front door glass opening
+            box(bm, hx - 0.014, hx + 0.014, 1.78, 2.28, zf + out * 0.064, zf + out * 0.080)
+            box(bm, hx - 0.30, hx + 0.30, 2.02, 2.05, zf + out * 0.064, zf + out * 0.080)
+            # Covered porch slab, steps, columns, top rail & porch railing spindles!
             box(bm, hx - 2.35, hx + 2.35, 0.0, 0.44, zf, zf + out * 1.75)
             box(bm, hx - 0.95, hx + 0.95, 0.0, 0.22, zf + out * 1.75, zf + out * 2.15)
             for px_ in (hx - 2.15, hx - 0.95, hx + 0.95, hx + 2.15):
@@ -1384,11 +1417,27 @@ def build_buildings(m, uv_reg, root):
             box(bm, hx - 2.42, hx + 2.42, 2.44, 2.58, zf + out * 1.84, zf + out * 1.94)
             box(bm, hx - 6.55, hx + 6.55, 2.80, 2.94, zf + out * 0.55, zf + out * 0.68)
             box(bm, hx + 5.85, hx + 5.96, 0.0, 2.82, zf + out * 0.55, zf + out * 0.66)
-            # Sectional white garage door facing the road
-            zg = hz + 3.62 if sgn < 0 else hz - 3.62
-            box(bm, gx_c - 2.15, gx_c + 2.15, 0.0, 2.22, zg, zg + out * 0.06)
-            for k in range(1, 5):
-                box(bm, gx_c - 2.15, gx_c + 2.15, k * 0.52, k * 0.52 + 0.025, zg + out * 0.06, zg + out * 0.08)
+            # Sectional white garage door with outer perimeter jamb/header trim, recessed panel stiles & top window mullions!
+            zg = hz + 3.60 if sgn < 0 else hz - 3.60
+            # Outer white perimeter casing framing the recessed garage opening
+            for e in (-2.22, 2.22):
+                box(bm, gx_c + e - 0.08, gx_c + e + 0.08, 0.0, 2.30, zg, zg + out * 0.115)
+            box(bm, gx_c - 2.32, gx_c + 2.32, 2.21, 2.34, zg, zg + out * 0.125)
+            # Main white sectional door slab (recessed cleanly inside outer frame) + raised horizontal/vertical panel stiles
+            box(bm, gx_c - 2.14, gx_c + 2.14, 0.04, 2.21, zg, zg + out * 0.045)
+            for k in range(4):
+                y_row = 0.06 + k * 0.54
+                # Horizontal rails framing each door section
+                box(bm, gx_c - 2.14, gx_c + 2.14, y_row, y_row + 0.075, zg + out * 0.045, zg + out * 0.072)
+                box(bm, gx_c - 2.14, gx_c + 2.14, y_row + 0.435, y_row + 0.505, zg + out * 0.045, zg + out * 0.072)
+                # Vertical stiles separating the 4 raised/recessed carriage panels across each row
+                for sx_g in (-2.14, -1.07, 0.0, 1.07, 2.14):
+                    box(bm, gx_c + sx_g - 0.055, gx_c + sx_g + 0.055, y_row, y_row + 0.505, zg + out * 0.045, zg + out * 0.072)
+                if k == 3:
+                    # Top row: crisp white central window muntin bars dividing each of the 4 garage lites
+                    for wx_g in (-1.605, -0.535, 0.535, 1.605):
+                        box(bm, gx_c + wx_g - 0.015, gx_c + wx_g + 0.015, y_row + 0.075, y_row + 0.435, zg + out * 0.060, zg + out * 0.076)
+                        box(bm, gx_c + wx_g - 0.46, gx_c + wx_g + 0.46, y_row + 0.245, y_row + 0.270, zg + out * 0.060, zg + out * 0.076)
 
         # Industrial annex roof coping & roll-up door
         box(bm, 215.8, 252.2, 5.18, 5.45, 23.8, 37.2)
@@ -1469,6 +1518,12 @@ def build_buildings(m, uv_reg, root):
     tr = pc.bm_obj("plant_road_trim", trim_and_details, [m["paint"]], parent=root, smooth_angle=None)
     tv = pc.world_verts(tr)
     tcol = np.tile(np.array(pc.hexc("#e6e4dc")), (len(tv), 1))
+    # Subtle poured-concrete porch slabs & front steps so porch stoops separate cleanly from white railings/doors!
+    for (hx, hz, sgn, *_r) in HOUSES:
+        zf = hz + 4.5 if sgn < 0 else hz - 4.5
+        out = -sgn
+        porch_m = (np.abs(tv[:, 0] - hx) < 2.42) & (tv[:, 1] <= 0.46) & ((tv[:, 2] - zf) * out > -0.05) & ((tv[:, 2] - zf) * out < 2.25)
+        tcol[porch_m] = pc.hexc("#b2b0a8")
     # Dark shutters on houses (outer sides of windows)
     tcol[(tv[:, 0] > 300) & (tv[:, 0] < 345) & (tv[:, 2] < 45)] = pc.hexc("#c5c2b8")
     tcol[(tv[:, 0] > 336.5) & (tv[:, 0] < 340.5) & (tv[:, 1] < 1.5) & (tv[:, 2] < 45)] = pc.hexc("#2c5838")  # dumpster
@@ -1484,28 +1539,66 @@ def build_buildings(m, uv_reg, root):
     tcol[(tv[:, 0] > 574.5) & (tv[:, 0] < 611.0) & (tv[:, 1] > 3.0) & (tv[:, 1] < 3.5) & (tv[:, 2] > 68.3) & (tv[:, 2] < 70.2)] = pc.hexc("#1c4d2e")
     pc.tint(tr, tcol)
 
-    # Distinctly tinted dark louvered exterior shutters on all roadside Michigan houses (forest green, slate navy, burgundy, charcoal).
+    # Distinctly tinted dark louvered exterior shutters, paneled accent front doors & sectional garage door grooves/hardware.
     shutter_pal = ("#25382c", "#263344", "#452422", "#353431")
 
     def house_shutters(bm):
-        for (hx, hz, sgn, _wk, _wc, _rc, _tc, _g, _d) in HOUSES:
+        for (hx, hz, sgn, _wk, _wc, _rc, _tc, gside, _d) in HOUSES:
             zf = hz + 4.5 if sgn < 0 else hz - 4.5
             out = -sgn
             for wx in (hx - 4.1, hx + 3.8):
                 for sh in (-0.96, 0.96):
-                    box(bm, wx + sh - 0.21, wx + sh + 0.21, 1.04, 2.24, zf, zf + out * 0.055)
+                    box(bm, wx + sh - 0.21, wx + sh + 0.21, 1.04, 2.24, zf + out * 0.028, zf + out * 0.072)
             # Side gable shutters flanking the west-facing windows facing approaching traffic.
-            xw = hx - 6.02
+            xw = hx - 6.00
             for wz in (hz - 1.6, hz + 1.6):
                 for sh in (-0.76, 0.76):
-                    box(bm, xw - 0.055, xw + 0.02, 1.08, 2.18, wz + sh - 0.17, wz + sh + 0.17)
+                    box(bm, xw - 0.072, xw - 0.028, 1.08, 2.18, wz + sh - 0.17, wz + sh + 0.17)
+            # Recessed 6-panel accent front door leaf + raised stiles/rails + threshold sill + brass-toned handle!
+            box(bm, hx - 0.46, hx + 0.46, 0.47, 2.44, zf, zf + out * 0.048)
+            # Outer door stiles, bottom/lock/top rails & center mullion stile creating authentic recessed panels
+            for sx_d in (-0.40, 0.0, 0.40):
+                hw_s = 0.065 if abs(sx_d) > 0.1 else 0.045
+                box(bm, hx + sx_d - hw_s, hx + sx_d + hw_s, 0.48, 2.43, zf + out * 0.048, zf + out * 0.066)
+            for y0_d, y1_d in ((0.48, 0.68), (1.12, 1.24), (1.66, 1.78), (2.28, 2.43)):
+                box(bm, hx - 0.46, hx + 0.46, y0_d, y1_d, zf + out * 0.048, zf + out * 0.066)
+            # Dark stoop threshold & raised metallic door knob + deadbolt on right lock stile
+            box(bm, hx - 0.56, hx + 0.56, 0.44, 0.485, zf, zf + out * 0.12)
+            gw.bm_cyl(bm, (hx + 0.36, 1.38, zf + out * 0.066), (hx + 0.36, 1.38, zf + out * 0.125), 0.028, segs=10)
+            gw.bm_cyl(bm, (hx + 0.36, 1.50, zf + out * 0.066), (hx + 0.36, 1.50, zf + out * 0.096), 0.020, segs=8)
+            # Sectional garage door: dark horizontal panel joint shadow grooves, recessed panel bevel shadows,
+            # bottom rubber weatherstrip seal, and center locking T-handle!
+            gx0, gx1 = (hx + 6.0, hx + 11.4) if gside > 0 else (hx - 11.4, hx - 6.0)
+            gx_c = 0.5 * (gx0 + gx1)
+            zg = hz + 3.60 if sgn < 0 else hz - 3.60
+            # Bottom rubber weatherstrip grounding garage door cleanly to the concrete driveway
+            box(bm, gx_c - 2.15, gx_c + 2.15, 0.0, 0.048, zg, zg + out * 0.075)
+            # Crisp dark horizontal shadow seams separating the 4 garage door sections
+            for k in (1, 2, 3):
+                ys_g = 0.04 + k * 0.54
+                box(bm, gx_c - 2.14, gx_c + 2.14, ys_g - 0.016, ys_g + 0.016, zg + out * 0.066, zg + out * 0.079)
+            # Subtle recessed shadow bevels inside the 12 lower carriage panels (gives real depth under overcast sky!)
+            for k in range(3):
+                y_row = 0.06 + k * 0.54
+                for wx_g in (-1.605, -0.535, 0.535, 1.605):
+                    box(bm, gx_c + wx_g - 0.43, gx_c + wx_g + 0.43, y_row + 0.415, y_row + 0.438, zg + out * 0.045, zg + out * 0.058)
+                    box(bm, gx_c + wx_g - 0.43, gx_c + wx_g - 0.405, y_row + 0.078, y_row + 0.435, zg + out * 0.045, zg + out * 0.058)
+            # Center garage door locking T-handle
+            box(bm, gx_c - 0.09, gx_c + 0.09, 0.89, 0.93, zg + out * 0.072, zg + out * 0.115)
 
     sh_obj = pc.bm_obj("plant_road_house_shutters", house_shutters, [m["paint"]], parent=root, smooth_angle=None)
     shv = pc.world_verts(sh_obj)
     shcol = np.tile(np.array(pc.hexc("#263344")), (len(shv), 1))
-    for idx_h, (hx, hz, *_r) in enumerate(HOUSES):
-        mask = (np.abs(shv[:, 0] - hx) < 7.0) & (np.abs(shv[:, 2] - hz) < 5.5)
+    for idx_h, (hx, hz, sgn, _wk, _wc, _rc, _tc, gside, _d) in enumerate(HOUSES):
+        mask = (np.abs(shv[:, 0] - hx) < 12.2) & (np.abs(shv[:, 2] - hz) < 5.5)
         shcol[mask] = pc.hexc(shutter_pal[idx_h % len(shutter_pal)])
+        # Shade garage door seams, panel bevels, seal & handle in crisp neutral charcoal-gray so they never look colored.
+        gx_c = hx + gside * 8.7
+        gmask = (np.abs(shv[:, 0] - gx_c) < 2.35) & (np.abs(shv[:, 2] - hz) < 4.2)
+        shcol[gmask] = pc.hexc("#4b4e52")
+        # Brass doorknob accent on the front door lock stile
+        knob_m = (np.abs(shv[:, 0] - (hx + 0.36)) < 0.06) & (shv[:, 1] > 1.32) & (shv[:, 1] < 1.56) & (np.abs(shv[:, 2] - hz) < 5.0)
+        shcol[knob_m] = pc.hexc("#c8a248")
     pc.tint(sh_obj, shcol)
 
     # --- 7. Warm interior glow behind commercial storefront windows & select house windows/porches + dark window glazing ---
@@ -1537,20 +1630,20 @@ def build_buildings(m, uv_reg, root):
             if idx not in LIT_HOUSES:
                 continue
             out = 1.0 if sgn < 0 else -1.0
-            zf = hz + 4.532 if sgn < 0 else hz - 4.532
-            # Warm lit front kitchen/living-room window (proud of dark backing glass, neatly inside white window frame/muntins).
+            zf = hz + 4.548 if sgn < 0 else hz - 4.548
+            # Warm lit front kitchen/living-room window (mutually exclusive with dark window_glass, 2 cm clear of siding!).
             wx_lit = hx - 4.1 if idx % 2 == 0 else hx + 3.8
             if sgn < 0:
-                pc.bm_quad(bm, (wx_lit - 0.62, 1.12, zf), (wx_lit + 0.62, 1.12, zf),
-                           (wx_lit + 0.62, 2.16, zf), (wx_lit - 0.62, 2.16, zf), mat=0)
+                pc.bm_quad(bm, (wx_lit - 0.65, 1.10, zf), (wx_lit + 0.65, 1.10, zf),
+                           (wx_lit + 0.65, 2.18, zf), (wx_lit - 0.65, 2.18, zf), mat=0)
             else:
-                pc.bm_quad(bm, (wx_lit + 0.62, 1.12, zf), (wx_lit - 0.62, 1.12, zf),
-                           (wx_lit - 0.62, 2.16, zf), (wx_lit + 0.62, 2.16, zf), mat=0)
-            # Warm lit west-facing side kitchen window (faces approaching driver straight down the road!).
-            xw_lit = hx - 6.048
+                pc.bm_quad(bm, (wx_lit + 0.65, 1.10, zf), (wx_lit - 0.65, 1.10, zf),
+                           (wx_lit - 0.65, 2.18, zf), (wx_lit + 0.65, 2.18, zf), mat=0)
+            # Warm lit west-facing side kitchen window (mutually exclusive with dark window_glass, 2.2 cm clear of siding!).
+            xw_lit = hx - 6.052
             wz_lit = hz + (1.6 if sgn < 0 else -1.6)
-            pc.bm_quad(bm, (xw_lit, 1.16, wz_lit - 0.48), (xw_lit, 1.16, wz_lit + 0.48),
-                       (xw_lit, 2.10, wz_lit + 0.48), (xw_lit, 2.10, wz_lit - 0.48), mat=0)
+            pc.bm_quad(bm, (xw_lit, 1.14, wz_lit - 0.50), (xw_lit, 1.14, wz_lit + 0.50),
+                       (xw_lit, 2.12, wz_lit + 0.50), (xw_lit, 2.12, wz_lit - 0.50), mat=0)
             # Glowing warm-amber covered porch wall sconce lantern + soft soffit lamp glow beside the front door.
             lx_p = hx - 0.72
             lz_p = zf + out * 0.14
@@ -1561,14 +1654,35 @@ def build_buildings(m, uv_reg, root):
     pc.bm_obj("plant_road_house_lights", house_warm_lights, [house_warm, porch_bulb], parent=root, smooth_angle=30)
 
     def window_glass(bm):
-        for (hx, hz, sgn, *_r) in HOUSES:
-            zf = hz + 4.52 if sgn < 0 else hz - 4.52
+        for idx, (hx, hz, sgn, _wk, _wc, _rc, _tc, gside, dorm) in enumerate(HOUSES):
+            out = 1.0 if sgn < 0 else -1.0
+            zf = hz + 4.548 if sgn < 0 else hz - 4.548
+            is_lit = idx in LIT_HOUSES
+            wx_lit = (hx - 4.1 if idx % 2 == 0 else hx + 3.8) if is_lit else None
+            wz_lit = (hz + (1.6 if sgn < 0 else -1.6)) if is_lit else None
             for wx in (hx - 4.1, hx + 3.8):
+                if wx_lit is not None and abs(wx - wx_lit) < 0.05:
+                    continue  # Mutually exclusive with house_warm_lights: zero Z-fighting!
                 pc.bm_quad(bm, (wx - 0.65, 1.10, zf), (wx + 0.65, 1.10, zf), (wx + 0.65, 2.18, zf), (wx - 0.65, 2.18, zf))
-            # West-facing side window glass
-            xw = hx - 6.04
+            # West-facing side window glass (skip lit window to guarantee zero Z-fighting)
+            xw = hx - 6.052
             for wz in (hz - 1.6, hz + 1.6):
+                if wz_lit is not None and abs(wz - wz_lit) < 0.05:
+                    continue
                 pc.bm_quad(bm, (xw, 1.14, wz - 0.50), (xw, 1.14, wz + 0.50), (xw, 2.12, wz + 0.50), (xw, 2.12, wz - 0.50))
+            # Dormer dark window glazing
+            if dorm:
+                zd_g = (hz + 2.2 if sgn < 0 else hz - 2.2) + out * 1.045
+                pc.bm_quad(bm, (hx - 0.48, 3.46, zd_g), (hx + 0.48, 3.46, zd_g), (hx + 0.48, 4.14, zd_g), (hx - 0.48, 4.14, zd_g))
+            # Front door upper glass lite
+            z_dl = hz + 4.558 if sgn < 0 else hz - 4.558
+            pc.bm_quad(bm, (hx - 0.30, 1.78, z_dl), (hx + 0.30, 1.78, z_dl), (hx + 0.30, 2.28, z_dl), (hx - 0.30, 2.28, z_dl))
+            # Top-row dark glazed windows across the sectional garage door
+            gx_c = hx + gside * 8.7
+            zg_w = (hz + 3.60 if sgn < 0 else hz - 3.60) + out * 0.054
+            for wx_g in (-1.605, -0.535, 0.535, 1.605):
+                pc.bm_quad(bm, (gx_c + wx_g - 0.46, 1.76, zg_w), (gx_c + wx_g + 0.46, 1.76, zg_w),
+                           (gx_c + wx_g + 0.46, 2.11, zg_w), (gx_c + wx_g - 0.46, 2.11, zg_w))
         # Merrick office windows
         for (x0, x1) in ((337.0, 341.0), (343.0, 347.0)):
             pc.bm_quad(bm, (x0, 1.0, 40.02), (x1, 1.0, 40.02), (x1, 2.25, 40.02), (x0, 2.25, 40.02))
@@ -1859,7 +1973,7 @@ def build_trees(m, root):
         (480.0, 21.0, 14.8, 3), (525.0, 18.0, 15.0, 2), (602.0, 15.5, 15.2, 1),
         # Between south houses & front/side yards (kept clear of driveways and curb sightlines)
         (312.0, 66.5, 11.8, 0), (347.5, 67.5, 12.4, 2), (381.0, 67.0, 11.2, 1),
-        (415.0, 67.5, 12.8, 3), (450.0, 67.0, 11.6, 0), (491.0, 67.5, 12.5, 2),
+        (415.0, 67.5, 12.8, 3), (450.0, 67.0, 11.6, 0), (496.0, 79.5, 12.5, 2),
         (544.5, 67.0, 10.6, 1),  # SW corner maple inside cedar fence
         # South backyards behind roofs & behind Mill Rd Hardware + far east horizon trees
         (332.0, 88.0, 15.2, 1), (366.0, 89.0, 14.6, 3), (402.0, 88.5, 15.6, 2),

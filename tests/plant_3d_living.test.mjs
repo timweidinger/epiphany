@@ -414,4 +414,22 @@ test("workvan front bumper stays tucked flush ahead of front wheel arch and plan
   const roadNodeNames = new Set((roadJson.nodes || []).map((n) => n.name));
   assert.ok(roadNodeNames.has("plant_road_car_shadows"), "plant_road.glb embeds grounded contact shadows under driveway cars");
   assert.ok(roadNodeNames.has("plant_road_sidewalk_joints"), "plant_road.glb embeds concrete expansion joints along sidewalks and driveways");
+
+  // 5. Verify Iter 13 Track 4 polish: conveyor end-roller drum, Staging wall fixtures, calm pi_steel maps,
+  //    single vestibule EXIT sign, locker wash-station waste bin, and driver silhouettes / unlit parked lamps.
+  const floorNodeNames = new Set((floorJson.nodes || []).map((n) => n.name));
+  assert.ok(floorNodeNames.has("plant_floor_conveyor_end_roller"), "plant_floor.glb embeds Press 4 conveyor end-roller drum and bearings");
+  assert.ok(floorNodeNames.has("plant_floor_staging_wall_fixtures"), "plant_floor.glb embeds Staging wall fire-hose cabinet and OSHA placard");
+  const steelMat = (floorJson.materials || []).find((m) => m.name === "pi_steel");
+  assert.ok(steelMat && steelMat.pbrMetallicRoughness && steelMat.pbrMetallicRoughness.baseColorTexture &&
+    steelMat.pbrMetallicRoughness.metallicRoughnessTexture && steelMat.normalTexture,
+    "pi_steel embeds baked satin brushed-steel color/ORM/normal maps to eliminate press ladder specular noise");
+  const entNodeNames = new Set((entJson.nodes || []).map((n) => n.name));
+  assert.ok(!entNodeNames.has("plant_entrance_exit_sign"), "redundant wall-mounted vestibule EXIT sign removed");
+  assert.ok(entNodeNames.has("plant_entrance_corridor_exit_sign"), "single ceiling-hung vestibule EXIT sign preserved");
+  assert.ok(entNodeNames.has("plant_lkr_wash_wastebin"), "locker-room wash station embeds waste bin beneath towel dispenser");
+  const p3dSrc = fs.readFileSync(path.join(repoRoot, "plant_3d.js"), "utf8");
+  assert.match(p3dSrc, /function upgradeHeroPalletJack\(/, "plant_3d.js upgrades hero yellow pallet jack hydraulic detail");
+  assert.match(p3dSrc, /_driver_silhouette/, "plant_3d.js adds driver head-and-shoulders silhouette to oncoming traffic");
+  assert.ok(!p3dSrc.includes("commuter_idle_exhaust_"), "night lot exhaust wisps stay strictly tied to idling player/arriving cars");
 });

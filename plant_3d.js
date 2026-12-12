@@ -412,6 +412,10 @@
           } else if (n === "pf_die_paint") {
             // Oiled matte cast-iron Press 4 die enamel: suppress harsh highbay specular spots inside the die cavity.
             m.envMapIntensity = 0.42;
+          } else if (n === "pi_steel" && spaceId === "plant_floor") {
+            // Calm oiled industrial steel on press ladder rungs, brackets & fan legs (eliminates specular noise).
+            m.envMapIntensity = 0.58;
+            if (m.normalScale && m.normalScale.set) m.normalScale.set(0.18, 0.18);
           } else if (n === "pl_puddle") {
             // Soft damp-asphalt moisture ring around storm drains: avoids harsh overhead lamp spotlight glare.
             m.transparent = true;
@@ -1567,9 +1571,152 @@
       });
     }
 
+    // Upgrade Roger's hero yellow 4500 LB pallet jack (created by act1_prologue.js) in place with high-craft hydraulic
+    // pump block, stepped red cylinder, chrome piston ram, lowering pedal, contoured D-loop tiller handle, chrome
+    // control rod, and tandem polyurethane load rollers while preserving all node names, origins, and lift animations.
+    let heroJackUpgraded = false;
+    function upgradeHeroPalletJack() {
+      if (heroJackUpgraded || spaceId !== "plant_floor" || !scene) return;
+      const jack = scene.getObjectByName("prologue_pallet_jack");
+      if (!jack) return;
+      heroJackUpgraded = true;
+      if (jack.userData && jack.userData.upgradedHydraulicV2) return;
+      const forks = jack.getObjectByName("prologue_pallet_jack_forks");
+      const handle = jack.getObjectByName("prologue_pallet_jack_handle");
+      if (!forks || !handle) return;
+
+      // Preserve the crisp '4500 LB / HAND LIFT' capacity plate material from the original forks group.
+      let capMat = null;
+      forks.traverse(function (o) {
+        if (o.isMesh && o.material && o.material.map && !capMat) capMat = o.material;
+      });
+
+      function clearGroupExcept(grp, keepSet) {
+        const drop = grp.children.filter(function (c) { return !keepSet.has(c); });
+        drop.forEach(function (c) { grp.remove(c); });
+      }
+      clearGroupExcept(jack, new Set([forks, handle]));
+      clearGroupExcept(forks, new Set());
+      clearGroupExcept(handle, new Set());
+
+      const yellowMat = new THREE.MeshStandardMaterial({ name: "pf_hero_jack_yellow", color: 0xe6a814, metalness: 0.24, roughness: 0.38 });
+      const darkCastMat = new THREE.MeshStandardMaterial({ name: "pf_hero_jack_cast", color: 0x22262b, metalness: 0.56, roughness: 0.52 });
+      const redCylMat = new THREE.MeshStandardMaterial({ name: "pf_hero_jack_red", color: 0xb82218, metalness: 0.30, roughness: 0.34 });
+      const chromeMat = new THREE.MeshStandardMaterial({ name: "pf_hero_jack_chrome", color: 0xd8dee4, metalness: 0.88, roughness: 0.16 });
+      const rubberMat = new THREE.MeshStandardMaterial({ name: "pf_hero_jack_rubber", color: 0x181a1e, metalness: 0.04, roughness: 0.86 });
+      const polyMat = new THREE.MeshStandardMaterial({ name: "pf_hero_jack_poly", color: 0xb84814, metalness: 0.08, roughness: 0.44 });
+      const steelWearMat = new THREE.MeshStandardMaterial({ name: "pf_hero_jack_wear", color: 0x8e949b, metalness: 0.72, roughness: 0.38 });
+      [yellowMat, darkCastMat, redCylMat, chromeMat, rubberMat, polyMat, steelWearMat].forEach(function (mt) { owned.mats.add(mt); });
+
+      function addPart(geo, matObj, parent, px, py, pz, rx, ry, rz) {
+        owned.geos.add(geo);
+        const m = new THREE.Mesh(geo, matObj);
+        m.position.set(px || 0, py || 0, pz || 0);
+        if (rx || ry || rz) m.rotation.set(rx || 0, ry || 0, rz || 0);
+        m.castShadow = true;
+        m.receiveShadow = true;
+        parent.add(m);
+        return m;
+      }
+
+      // 1. Upgraded lifting fork assembly (animates vertically y: 0 -> +0.13 m cleanly!).
+      [-0.19, 0.19].forEach(function (fx) {
+        // Tapered heavy C-channel yellow steel fork tine + beveled top shoulders + subtle steel wear strips.
+        addPart(new THREE.BoxGeometry(0.162, 0.052, 1.20), yellowMat, forks, fx, 0.058, -0.77);
+        addPart(new THREE.BoxGeometry(0.140, 0.010, 1.18), yellowMat, forks, fx, 0.086, -0.77);
+        addPart(new THREE.BoxGeometry(0.128, 0.003, 1.06), steelWearMat, forks, fx, 0.0915, -0.79);
+        // Sloped beveled pallet-entry nose ramp + small nylon entry roller under nose tip.
+        addPart(new THREE.BoxGeometry(0.146, 0.032, 0.10), yellowMat, forks, fx, 0.046, -1.41, 0.24, 0, 0);
+        addPart(new THREE.CylinderGeometry(0.018, 0.018, 0.068, 12), rubberMat, forks, fx, 0.024, -1.43, 0, 0, Math.PI / 2);
+        // Dark steel tandem bogie wheel yoke frame + twin tandem polyurethane load rollers + chrome axle pins!
+        addPart(new THREE.BoxGeometry(0.102, 0.030, 0.27), darkCastMat, forks, fx, 0.036, -1.24);
+        [-1.32, -1.16].forEach(function (rz_r) {
+          addPart(new THREE.CylinderGeometry(0.034, 0.034, 0.072, 16), polyMat, forks, fx, 0.034, rz_r, 0, 0, Math.PI / 2);
+          addPart(new THREE.CylinderGeometry(0.013, 0.013, 0.092, 10), chromeMat, forks, fx, 0.034, rz_r, 0, 0, Math.PI / 2);
+        });
+        // Reinforced fork-heel triangular steel gusset ribs + lower push-rod clevis bracket.
+        addPart(new THREE.BoxGeometry(0.020, 0.18, 0.16), yellowMat, forks, fx, 0.155, -0.24);
+        addPart(new THREE.BoxGeometry(0.018, 0.020, 0.20), yellowMat, forks, fx, 0.165, -0.25, 0.65, 0, 0);
+      });
+      // Thin structural vertical safety-yellow headboard + dark steel top guard rail + weld gussets + front/rear 4500 LB plates.
+      addPart(new THREE.BoxGeometry(0.56, 0.41, 0.044), yellowMat, forks, 0, 0.265, -0.17);
+      addPart(new THREE.BoxGeometry(0.58, 0.046, 0.056), darkCastMat, forks, 0, 0.485, -0.17);
+      // Horizontal lower structural torque tube & twin bellcrank linkage struts tying headboard cleanly to hydraulic pump.
+      addPart(new THREE.CylinderGeometry(0.026, 0.026, 0.48, 14), darkCastMat, forks, 0, 0.115, -0.14, 0, 0, Math.PI / 2);
+      [-0.145, 0.145].forEach(function (lx) {
+        addPart(new THREE.BoxGeometry(0.034, 0.062, 0.16), darkCastMat, forks, lx, 0.128, -0.09);
+        addPart(new THREE.CylinderGeometry(0.012, 0.012, 0.054, 10), chromeMat, forks, lx, 0.128, -0.14, 0, 0, Math.PI / 2);
+      });
+      if (capMat) {
+        const plateF = addPart(new THREE.PlaneGeometry(0.32, 0.12), capMat, forks, 0, 0.34, -0.146);
+        plateF.castShadow = false;
+        const plateR = addPart(new THREE.PlaneGeometry(0.30, 0.11), capMat, forks, 0, 0.34, -0.194, 0, Math.PI, 0);
+        plateR.castShadow = false;
+      }
+
+      // 2. Grounded cast-iron hydraulic pump unit, stepped crimson cylinder, chrome piston ram, thrust cap & dual steer wheels.
+      // Stepped cast-iron hydraulic reservoir block + top machined manifold flange + valve hex plugs + foot lowering pedal!
+      addPart(new THREE.BoxGeometry(0.185, 0.175, 0.165), darkCastMat, jack, 0, 0.195, 0.015);
+      addPart(new THREE.BoxGeometry(0.215, 0.028, 0.185), darkCastMat, jack, 0, 0.292, 0.015);
+      addPart(new THREE.CylinderGeometry(0.016, 0.016, 0.028, 6), chromeMat, jack, 0.088, 0.24, 0.04, 0, 0, Math.PI / 2);
+      addPart(new THREE.CylinderGeometry(0.014, 0.014, 0.024, 6), chromeMat, jack, -0.088, 0.22, 0.03, 0, 0, Math.PI / 2);
+      // Chrome foot-operated lowering release pedal sticking cleanly out the rear-right of the pump block.
+      addPart(new THREE.BoxGeometry(0.056, 0.018, 0.115), chromeMat, jack, 0.072, 0.145, 0.115, 0.18, 0, 0);
+      addPart(new THREE.BoxGeometry(0.064, 0.014, 0.042), rubberMat, jack, 0.072, 0.156, 0.162);
+      // Prominent stepped red hydraulic cylinder barrel + chrome gland nut + gleaming chrome piston ram + top thrust yoke
+      // tying cleanly into the headboard top rail (y = 0.485, zero floating gap above headboard!).
+      addPart(new THREE.CylinderGeometry(0.054, 0.058, 0.030, 18), darkCastMat, jack, 0, 0.295, -0.015);
+      addPart(new THREE.CylinderGeometry(0.046, 0.049, 0.155, 20), redCylMat, jack, 0, 0.375, -0.015);
+      addPart(new THREE.CylinderGeometry(0.050, 0.050, 0.024, 8), chromeMat, jack, 0, 0.456, -0.015);
+      addPart(new THREE.CylinderGeometry(0.024, 0.024, 0.072, 16), chromeMat, jack, 0, 0.488, -0.015);
+      addPart(new THREE.CylinderGeometry(0.038, 0.034, 0.032, 16), darkCastMat, jack, 0, 0.520, -0.015);
+      addPart(new THREE.BoxGeometry(0.086, 0.028, 0.145), darkCastMat, jack, 0, 0.502, -0.088);
+      // Secondary smaller chrome pump plunger rod + coiled return spring between pump block and handle pivot!
+      addPart(new THREE.CylinderGeometry(0.016, 0.016, 0.095, 12), chromeMat, jack, 0, 0.325, 0.058);
+      for (let sk = 0; sk < 5; sk++) {
+        addPart(new THREE.TorusGeometry(0.024, 0.0045, 8, 16), darkCastMat, jack, 0, 0.302 + sk * 0.014, 0.058, Math.PI / 2, 0, 0);
+      }
+      // Twin heavy steerable polyurethane/rubber rear wheels on chrome steel axle + cast steering fork + bearing dust caps!
+      addPart(new THREE.BoxGeometry(0.145, 0.072, 0.082), darkCastMat, jack, 0, 0.115, 0.035);
+      addPart(new THREE.CylinderGeometry(0.018, 0.018, 0.305, 14), chromeMat, jack, 0, 0.088, 0.035, 0, 0, Math.PI / 2);
+      [-0.112, 0.112].forEach(function (wx) {
+        addPart(new THREE.CylinderGeometry(0.088, 0.088, 0.052, 22), rubberMat, jack, wx, 0.088, 0.035, 0, 0, Math.PI / 2);
+        addPart(new THREE.CylinderGeometry(0.054, 0.054, 0.056, 18), polyMat, jack, wx, 0.088, 0.035, 0, 0, Math.PI / 2);
+        addPart(new THREE.CylinderGeometry(0.028, 0.028, 0.062, 14), chromeMat, jack, wx, 0.088, 0.035, 0, 0, Math.PI / 2);
+      });
+
+      // 3. Upgraded pivoting tiller handle (preserves handle pivot (0, 0.30, 0.08) & rotation.x animations!).
+      // Horizontal pivot pin + clevis ears + twin sculpted dark-steel A-frame yoke arms + tapered yellow drawbar shaft.
+      addPart(new THREE.CylinderGeometry(0.015, 0.015, 0.155, 12), chromeMat, handle, 0, 0.0, 0, 0, 0, Math.PI / 2);
+      [-0.062, 0.062].forEach(function (hx) {
+        addPart(new THREE.BoxGeometry(0.022, 0.048, 0.048), darkCastMat, handle, hx, 0.01, 0);
+        addPart(new THREE.CylinderGeometry(0.014, 0.016, 0.24, 12), darkCastMat, handle, hx * 0.58, 0.11, 0, 0, 0, hx > 0 ? 0.26 : -0.26);
+      });
+      addPart(new THREE.CylinderGeometry(0.028, 0.032, 0.055, 14), darkCastMat, handle, 0, 0.22, 0);
+      addPart(new THREE.CylinderGeometry(0.018, 0.022, 0.68, 16), yellowMat, handle, 0, 0.56, 0);
+      // Parallel chrome hydraulic release control rod + upper/lower guide brackets running alongside the yellow shaft!
+      addPart(new THREE.CylinderGeometry(0.0055, 0.0055, 0.68, 10), chromeMat, handle, 0, 0.56, -0.026);
+      [0.34, 0.72].forEach(function (cy_b) {
+        addPart(new THREE.BoxGeometry(0.024, 0.016, 0.036), darkCastMat, handle, 0, cy_b, -0.014);
+      });
+      // Contoured ergonomic rubberized D-loop tiller grip (smooth rounded corners + thick padded top bar + 3-position trigger!).
+      addPart(new THREE.CylinderGeometry(0.020, 0.020, 0.25, 14), rubberMat, handle, 0, 1.035, 0, 0, 0, Math.PI / 2);
+      [-0.125, 0.125].forEach(function (sx) {
+        addPart(new THREE.SphereGeometry(0.020, 10, 8), rubberMat, handle, sx, 1.035, 0);
+        addPart(new THREE.CylinderGeometry(0.0145, 0.0155, 0.175, 12), rubberMat, handle, sx * 0.66, 0.955, 0, 0, 0, sx > 0 ? -0.44 : 0.44);
+      });
+      addPart(new THREE.BoxGeometry(0.072, 0.042, 0.036), darkCastMat, handle, 0, 0.885, 0);
+      // Prominent sculpted crimson-red 3-position finger-squeeze release trigger inside the D-loop.
+      addPart(new THREE.CylinderGeometry(0.011, 0.011, 0.155, 12), redCylMat, handle, 0, 0.968, 0, 0, 0, Math.PI / 2);
+      addPart(new THREE.BoxGeometry(0.026, 0.072, 0.022), redCylMat, handle, 0, 0.932, 0);
+
+      jack.userData.upgradedHydraulicV2 = true;
+    }
+
     // The rams stroke while the line runs (20 strokes a minute, each press a little behind the one before) and
     // settle at the top when it stops. Crane, forklift, belts, press strobes, and office clock all tick here.
     function updateFloor(dt) {
+      upgradeHeroPalletJack();
       const hasFloorWork = floor.rams.length || floor.crane || floor.forklift || floor.belt || floor.clock || floor.airPuff || floor.exhaustFans.length;
       if (!hasFloorWork) return;
       const step = Math.min(Math.max(dt || 0, 0), 0.15);
@@ -2047,31 +2194,33 @@
             m.needsUpdate = true;
             return;
           }
-          // Commuter fleet window glass: deep dark-tinted semi-transparent automotive glass with crisp sky sheen
-          // revealing sculpted dark interior cabin pillars, dashboard, and seat headrests behind the glass.
+          // Commuter fleet window glass: deep dark-tinted automotive glass (dark enough that parked SUV rear windows
+          // never let bright garage doors shine straight through, while keeping crisp overcast sky reflection).
           if (m.name === "pc_window_glass") {
-            m.color = new THREE.Color(0x091018);
+            m.color = new THREE.Color(0x05090e);
             m.transparent = true;
-            m.opacity = lightKey === "night" ? 0.78 : 0.70;
+            m.opacity = lightKey === "night" ? 0.84 : 0.82;
             m.depthWrite = false;
-            m.roughness = 0.055;
+            m.roughness = 0.075;
             m.metalness = 0.06;
-            m.envMapIntensity = lightKey === "night" ? 0.55 : 0.62;
+            m.envMapIntensity = lightKey === "night" ? 0.45 : 0.34;
             if ("clearcoat" in m) {
-              m.clearcoat = 0.65;
-              m.clearcoatRoughness = 0.06;
+              m.clearcoat = 0.36;
+              m.clearcoatRoughness = 0.10;
             }
             m.needsUpdate = true;
             return;
           }
-          // Commuter fleet lamp optics (headlamps, tail lamps, amber corners): calm reflection on parked cars so unlit lenses never glow.
+          // Commuter fleet lamp optics (headlamps, tail lamps, amber corners): genuinely unlit dark smoked lenses
+          // on parked driveway SUVs and east-lot pickups so amber corner markers never appear illuminated!
           if (m.name === "pc_glass") {
-            m.roughness = 0.10;
-            m.metalness = 0.08;
-            m.envMapIntensity = 0.45;
+            m.color = new THREE.Color(0x888c92);
+            m.roughness = 0.22;
+            m.metalness = 0.06;
+            m.envMapIntensity = 0.28;
             if ("clearcoat" in m) {
-              m.clearcoat = 0.45;
-              m.clearcoatRoughness = 0.10;
+              m.clearcoat = 0.24;
+              m.clearcoatRoughness = 0.16;
             }
             if (m.emissive) m.emissiveIntensity = 0;
             m.needsUpdate = true;
@@ -2180,6 +2329,7 @@
       car.traverse(function (o) {
         if (!o.isMesh || !o.material || o.material.name !== "pc_glass") return;
         const m = o.material.clone();
+        m.color = new THREE.Color(0xffffff);
         m.emissive = new THREE.Color(1.0, 0.90, 0.72);
         m.emissiveIntensity = 4.2;
         m.onBeforeCompile = function (sh) {
@@ -2404,38 +2554,22 @@
         });
       }
 
-      // 1. Roger's freshly parked sedan tailpipe (passenger-rear corner in car local space: x=+0.52, y=0.28, z=+2.35).
+      // 1. Roger's freshly parked idling sedan tailpipe ONLY (passenger-rear corner in car local space:
+      // x=+0.52, y=0.28, z=+2.38). Keep exhaust strictly attached to Roger's idling car so no pale wisps float
+      // behind adjacent parked commuter vehicles like the white sedan!
       if (contract && contract.playerCar && contract.playerCar.pos) {
         const pc = contract.playerCar;
         const yaw = -THREE.MathUtils.degToRad(pc.yawDeg || 0);
-        const tailLocal = new THREE.Vector3(0.52, 0.28, 2.38).applyAxisAngle(new THREE.Vector3(0, 1, 0), yaw);
-        const dirLocal = new THREE.Vector3(0.08, 0.25, 1.0).applyAxisAngle(new THREE.Vector3(0, 1, 0), yaw);
-        addEmitter("player_sedan_exhaust", new THREE.Vector3(pc.pos[0], 0, pc.pos[2]).add(tailLocal), dirLocal, { opacity: 0.26, speed: 0.46 });
+        const tailLocal = new THREE.Vector3(0.52, 0.27, 2.38).applyAxisAngle(new THREE.Vector3(0, 1, 0), yaw);
+        const dirLocal = new THREE.Vector3(0.06, 0.18, 1.0).applyAxisAngle(new THREE.Vector3(0, 1, 0), yaw);
+        addEmitter("player_sedan_exhaust", new THREE.Vector3(pc.pos[0], 0, pc.pos[2]).add(tailLocal), dirLocal,
+          { opacity: 0.22, speed: 0.44, scaleMult: 0.72 });
       }
 
-      // 2. Two nearby freshly parked idling commuter cars near the lot walk-in (silver midsize & neighboring commuter).
-      const parkedList = (contract && contract.parkedCars) ? contract.parkedCars.filter(function (c) {
-        return (!c.sets || c.sets.indexOf("night") !== -1) && (!contract.arrival || c.name !== contract.arrival.car);
-      }) : [];
-      const refX = (contract && contract.playerCar && contract.playerCar.pos) ? contract.playerCar.pos[0] : -12;
-      const refZ = (contract && contract.playerCar && contract.playerCar.pos) ? contract.playerCar.pos[2] : 18;
-      parkedList.slice().sort(function (a, b) {
-        const da = Math.hypot((a.pos[0] - refX), (a.pos[2] - refZ));
-        const db = Math.hypot((b.pos[0] - refX), (b.pos[2] - refZ));
-        return da - db;
-      }).slice(0, 2).forEach(function (c, idx) {
-        const yaw = THREE.MathUtils.degToRad(c.yawDeg || 0);
-        const halfL = c.class === "compact" ? 2.22 : (c.class === "fullsize" || c.class === "pickup" ? 2.68 : 2.44);
-        const tailLocal = new THREE.Vector3(0.46, 0.27, halfL).applyAxisAngle(new THREE.Vector3(0, 1, 0), yaw);
-        const dirLocal = new THREE.Vector3(0.05, 0.22, 1.0).applyAxisAngle(new THREE.Vector3(0, 1, 0), yaw);
-        addEmitter("commuter_idle_exhaust_" + idx, new THREE.Vector3(c.pos[0], 0, c.pos[2]).add(tailLocal), dirLocal,
-          { opacity: idx === 0 ? 0.24 : 0.20, speed: 0.38 + idx * 0.05 });
-      });
-
-      // 3. The arriving car while driving in and idling until its engine shuts off (parkedFor > 2.5).
+      // 2. The arriving car while driving in and idling until its engine shuts off (parkedFor > 2.5).
       if (arrival && arrival.car) {
-        addEmitter("arrival_car_exhaust", arrival.car.position.clone(), new THREE.Vector3(0, 0.25, 1),
-          { opacity: 0.28, speed: 0.55, followArrival: true });
+        addEmitter("arrival_car_exhaust", arrival.car.position.clone(), new THREE.Vector3(0, 0.22, 1),
+          { opacity: 0.24, speed: 0.52, scaleMult: 0.75, followArrival: true });
       }
 
       // 4. Cold-morning rising roof-vent steam wisps curling up above the Halvorsen Stamping facade into the pre-dawn sky,
@@ -2730,10 +2864,10 @@
           pf.sprite.visible = op > 0.004;
           if (!pf.sprite.visible) return;
           active++;
-          const outDist = u * (em.isRoofSteam ? 1.85 : 0.92);
-          const riseY = em.isRoofSteam ? (u * 4.4 + u * u * 1.1) : (u * 1.08 + u * u * 0.28);
-          const sway = Math.sin(lotExhaust.t * (em.isRoofSteam ? 0.95 : 1.4) + pf.seed + u * 3.2) * (0.06 + (em.isRoofSteam ? 0.48 : 0.16) * u);
-          const driftX = u * (em.isRoofSteam ? 2.1 : 0.32) + sway; // gentle October pre-dawn breeze toward +X
+          const outDist = u * (em.isRoofSteam ? 1.85 : 0.78);
+          const riseY = em.isRoofSteam ? (u * 4.4 + u * u * 1.1) : (u * 0.60 + u * u * 0.14);
+          const sway = Math.sin(lotExhaust.t * (em.isRoofSteam ? 0.95 : 1.4) + pf.seed + u * 3.2) * (0.04 + (em.isRoofSteam ? 0.48 : 0.11) * u);
+          const driftX = u * (em.isRoofSteam ? 2.1 : 0.20) + sway; // gentle October pre-dawn breeze toward +X
           pf.sprite.position.set(
             em.origin.x + em.dir.x * outDist + driftX,
             em.origin.y + riseY,
@@ -2753,6 +2887,29 @@
       const trafficRoot = new THREE.Group();
       trafficRoot.name = "plant_road_traffic";
       let sharedLampMat = null;
+      let sharedTrafficGlassMat = null;
+      const driverJacketMat = new THREE.MeshStandardMaterial({ name: "pc_traffic_driver_jacket", color: 0x181c22, roughness: 0.88, metalness: 0.0 });
+      const driverHeadMat = new THREE.MeshStandardMaterial({ name: "pc_traffic_driver_head", color: 0x26201c, roughness: 0.82, metalness: 0.0 });
+      const driverTorsoGeo = new THREE.SphereGeometry(0.22, 14, 12);
+      const driverNeckGeo = new THREE.CylinderGeometry(0.055, 0.068, 0.10, 10);
+      const driverHeadGeo = new THREE.SphereGeometry(0.112, 14, 12);
+      const driverArmGeo = new THREE.CylinderGeometry(0.040, 0.034, 0.34, 10);
+      owned.mats.add(driverJacketMat);
+      owned.mats.add(driverHeadMat);
+      owned.geos.add(driverTorsoGeo);
+      owned.geos.add(driverNeckGeo);
+      owned.geos.add(driverHeadGeo);
+      owned.geos.add(driverArmGeo);
+      const DRIVER_CAB_SPEC = {
+        workvan: { x: -0.36, y: 1.48, z: -1.26 },
+        pickup: { x: -0.34, y: 1.38, z: -0.45 },
+        minivan: { x: -0.32, y: 1.28, z: -0.62 },
+        suv_small: { x: -0.30, y: 1.24, z: -0.10 },
+        suv_boxy: { x: -0.32, y: 1.34, z: -0.15 },
+        midsize90: { x: -0.30, y: 1.03, z: 0.22 },
+        compact: { x: -0.29, y: 1.06, z: 0.32 },
+        fullsize: { x: -0.33, y: 1.07, z: 0.12 }
+      };
       const roadFlareTex = createSoftRadialTexture(64, 1.0, 2.0);
       const roadFlareMat = new THREE.SpriteMaterial({
         map: roadFlareTex, color: 0xfff2d8, transparent: true, opacity: 0.92,
@@ -2766,20 +2923,67 @@
         car.name = spec.name;
         prepareCar(car);
         car.traverse(function (o) {
-          if (!o.isMesh || !o.material || o.material.name !== "pc_glass") return;
-          if (!sharedLampMat) {
-            sharedLampMat = o.material.clone();
-            sharedLampMat.name = "pc_glass_traffic_lamps";
-            sharedLampMat.emissive = new THREE.Color(1.0, 0.90, 0.72);
-            sharedLampMat.emissiveIntensity = 4.5;
-            sharedLampMat.onBeforeCompile = function (sh) {
-              sh.fragmentShader = sh.fragmentShader.replace("vec3 totalEmissiveRadiance = emissive;",
-                "vec3 totalEmissiveRadiance = emissive * vColor.rgb * step(0.15, max(vColor.r, max(vColor.g, vColor.b)));");
-            };
-            owned.mats.add(sharedLampMat);
+          if (!o.isMesh || !o.material) return;
+          if (o.material.name === "pc_glass") {
+            if (!sharedLampMat) {
+              sharedLampMat = o.material.clone();
+              sharedLampMat.name = "pc_glass_traffic_lamps";
+              sharedLampMat.color = new THREE.Color(0xffffff);
+              sharedLampMat.emissive = new THREE.Color(1.0, 0.90, 0.72);
+              sharedLampMat.emissiveIntensity = 4.5;
+              sharedLampMat.onBeforeCompile = function (sh) {
+                sh.fragmentShader = sh.fragmentShader.replace("vec3 totalEmissiveRadiance = emissive;",
+                  "vec3 totalEmissiveRadiance = emissive * vColor.rgb * step(0.15, max(vColor.r, max(vColor.g, vColor.b)));");
+              };
+              owned.mats.add(sharedLampMat);
+            }
+            o.material = sharedLampMat;
+          } else if (o.material.name === "pc_window_glass") {
+            // Calm overcast sky glare on oncoming traffic windshields so the dark cab & driver silhouette read cleanly!
+            if (!sharedTrafficGlassMat) {
+              sharedTrafficGlassMat = o.material.clone();
+              sharedTrafficGlassMat.name = "pc_window_glass_traffic";
+              sharedTrafficGlassMat.color = new THREE.Color(0x060a10);
+              sharedTrafficGlassMat.transparent = true;
+              sharedTrafficGlassMat.opacity = 0.54;
+              sharedTrafficGlassMat.depthWrite = false;
+              sharedTrafficGlassMat.roughness = 0.095;
+              sharedTrafficGlassMat.metalness = 0.04;
+              sharedTrafficGlassMat.envMapIntensity = 0.20;
+              if ("clearcoat" in sharedTrafficGlassMat) {
+                sharedTrafficGlassMat.clearcoat = 0.22;
+                sharedTrafficGlassMat.clearcoatRoughness = 0.14;
+              }
+              owned.mats.add(sharedTrafficGlassMat);
+            }
+            o.material = sharedTrafficGlassMat;
           }
-          o.material = sharedLampMat;
         });
+        // Add subtle dark sculpted driver head-and-shoulders silhouette inside the driver seat behind the windshield.
+        const dSpec = DRIVER_CAB_SPEC[spec.class];
+        if (dSpec) {
+          const drv = new THREE.Group();
+          drv.name = spec.name + "_driver_silhouette";
+          drv.position.set(dSpec.x, dSpec.y, dSpec.z);
+          const torso = new THREE.Mesh(driverTorsoGeo, driverJacketMat);
+          torso.scale.set(1.02, 0.96, 0.62);
+          torso.position.set(0, -0.02, 0);
+          drv.add(torso);
+          const neck = new THREE.Mesh(driverNeckGeo, driverHeadMat);
+          neck.position.set(0, 0.17, -0.01);
+          drv.add(neck);
+          const head = new THREE.Mesh(driverHeadGeo, driverHeadMat);
+          head.scale.set(0.90, 1.10, 0.98);
+          head.position.set(0, 0.285, -0.02);
+          drv.add(head);
+          [-0.17, 0.17].forEach(function (ax) {
+            const arm = new THREE.Mesh(driverArmGeo, driverJacketMat);
+            arm.position.set(ax, 0.02, -0.15);
+            arm.rotation.set(1.18, 0, ax > 0 ? 0.18 : -0.18);
+            drv.add(arm);
+          });
+          car.add(drv);
+        }
         // Add crisp warm halogen low-beam headlamp flares on oncoming road vehicles so they read cleanly in overcast morning light!
         if (addLowBeams) {
           const box = new THREE.Box3().setFromObject(car);

@@ -1123,6 +1123,35 @@ def wall_clock_image(size=512):
     return rgba
 
 
+def staging_wall_placard_image(w=512, h=384):
+    """Crisp industrial OSHA/shipping staging wall placard (STAGING BAY B - LINE 4 SHIPPING)."""
+    canvas = np.ones((h, w, 3), dtype=np.float32) * 0.90
+    yel = (0.90, 0.70, 0.09)
+    ink = (0.06, 0.065, 0.075)
+    red = (0.68, 0.11, 0.09)
+    wht = (0.95, 0.94, 0.90)
+    # Outer black industrial border + safety yellow OSHA CAUTION header band.
+    canvas[:14, :] = ink
+    canvas[h - 14:, :] = ink
+    canvas[:, :14] = ink
+    canvas[:, w - 14:] = ink
+    canvas[14:110, 14:w - 14] = yel
+    canvas[110:118, 14:w - 14] = ink
+    # Bold CAUTION header + staging rules body lines.
+    _px_text(canvas, "STAGING BAY B", w * 0.5, 36, 28, 52, ink, rad=4.2, gap=0.22, align="center")
+    _px_text(canvas, "LINE 4 SHIPPING & DISPATCH", w * 0.5, 138, 14, 26, red, rad=2.4, gap=0.20, align="center")
+    canvas[176:180, 36:w - 36] = (0.28, 0.30, 0.32)
+    _px_text(canvas, "1. TAG EVERY SKID WITH LOT CARD", 36, 200, 11, 22, ink, rad=1.8, gap=0.18, align="left")
+    _px_text(canvas, "2. MAX STACK HEIGHT: 2 BINS", 36, 240, 11, 22, ink, rad=1.8, gap=0.18, align="left")
+    _px_text(canvas, "3. WATCH FOR FORKLIFT TRAFFIC", 36, 280, 11, 22, ink, rad=1.8, gap=0.18, align="left")
+    canvas[320:366, 24:w - 24] = red
+    _px_text(canvas, "KEEP FIRE HOSE CABINET CLEAR", w * 0.5, 333, 12, 22, wht, rad=1.9, gap=0.18, align="center")
+    # Subtle factory aging grain.
+    grime = gw.fbm((h, w), 14, 1188, 3, periodic=True)
+    canvas *= (0.93 + 0.07 * grime[:, :, None])
+    return np.clip(canvas[::-1], 0.0, 1.0)
+
+
 def staging_stencil_image(w=512, h=192):
     """Transparent RGBA floor stencil reading STAGING in worn safety-yellow paint."""
     canvas = np.zeros((h, w, 3), dtype=np.float32)
@@ -1499,6 +1528,8 @@ def build_materials():
     nt.links.new(tex.outputs["Color"], next(n for n in nt.nodes if n.type == "BSDF_PRINCIPLED").inputs["Emission Color"])
     m["staging_stencil"] = gw.pbr_material("pf_staging_stencil", color=gw.np_image("pf_staging_stencil_color", staging_stencil_image()),
                                            normal=flat_nrm, roughness=0.82, alpha=True)
+    m["staging_placard"] = gw.pbr_material("pf_staging_placard", color=gw.np_image("pf_staging_placard_color", staging_wall_placard_image()),
+                                           normal=flat_nrm, orm=satin_orm)
     m["tire_scuffs"] = gw.pbr_material("pf_tire_scuffs", color=gw.np_image("pf_tire_scuffs_color", tire_scuff_image()),
                                        normal=flat_nrm, roughness=0.88, alpha=True)
     gr_col, gr_orm = granite_images(512)
@@ -1955,12 +1986,75 @@ def build_line(m, root):
     def belt(bm):
         for a, b in zip(PRESS_X[:-1], PRESS_X[1:]):
             box(bm, a + 1.6, b - 1.6, 0.85, 0.87, z - 0.3, z + 0.3)
-        box(bm, CONV[0], CONV[1] + 0.05, 0.82, 0.86, z - 0.38, z + 0.38)
-        box(bm, CONV[0] - 0.05, CONV[1] + 0.1, 0.86, 0.95, z - 0.46, z - 0.42)          # side rails
-        box(bm, CONV[0] - 0.05, CONV[1] + 0.1, 0.86, 0.95, z + 0.42, z + 0.46)
+        # Main rubber top belt terminates cleanly at the end-roller crown center x = CONV[1] + 0.012.
+        xr_end = CONV[1] + 0.012
+        yr_end = 0.816
+        r_belt = 0.0445
+        box(bm, CONV[0], xr_end, 0.826, 0.8605, z - 0.372, z + 0.372)
+        # Curved rubber belt return wrap hugging the discharge end-roller drum cleanly (+90 deg top around nose to -90 deg bottom).
+        n_wrap = 14
+        b_thick = 0.010
+        for kw in range(n_wrap):
+            a0 = math.pi * 0.5 - (math.pi * kw) / n_wrap
+            a1 = math.pi * 0.5 - (math.pi * (kw + 1)) / n_wrap
+            xo0, yo0 = xr_end + r_belt * math.cos(a0), yr_end + r_belt * math.sin(a0)
+            xo1, yo1 = xr_end + r_belt * math.cos(a1), yr_end + r_belt * math.sin(a1)
+            xi0, yi0 = xr_end + (r_belt - b_thick) * math.cos(a0), yr_end + (r_belt - b_thick) * math.sin(a0)
+            xi1, yi1 = xr_end + (r_belt - b_thick) * math.cos(a1), yr_end + (r_belt - b_thick) * math.sin(a1)
+            pc.bm_quad(bm, (xo0, yo0, z + 0.372), (xo1, yo1, z + 0.372), (xo1, yo1, z - 0.372), (xo0, yo0, z - 0.372))
+            pc.bm_quad(bm, (xi0, yi0, z - 0.372), (xi1, yi1, z - 0.372), (xi1, yi1, z + 0.372), (xi0, yi0, z + 0.372))
+            pc.bm_quad(bm, (xo0, yo0, z + 0.372), (xi0, yi0, z + 0.372), (xi1, yi1, z + 0.372), (xo1, yo1, z + 0.372))
+            pc.bm_quad(bm, (xo1, yo1, z - 0.372), (xi1, yi1, z - 0.372), (xi0, yi0, z - 0.372), (xo0, yo0, z - 0.372))
+        # Visible underside return-belt run traveling back toward Press 4 below the slider bed.
+        box(bm, CONV[0] + 0.15, xr_end, yr_end - r_belt, yr_end - r_belt + 0.012, z - 0.372, z + 0.372)
+        # Side guide rails stopping cleanly at the chamfered steel frame end caps (CONV[1] + 0.075).
+        box(bm, CONV[0] - 0.05, CONV[1] + 0.075, 0.86, 0.95, z - 0.46, z - 0.42)          # side rails
+        box(bm, CONV[0] - 0.05, CONV[1] + 0.075, 0.86, 0.95, z + 0.42, z + 0.46)
 
-    bl = pc.bm_obj("plant_floor_belts", belt, [m["plastic"]], parent=root, smooth_angle=None)
+    bl = pc.bm_obj("plant_floor_belts", belt, [m["plastic"]], parent=root, smooth_angle=35)
     pc.tint(bl, C["belt"])
+
+    # Press 4 outfeed conveyor discharge end-roller assembly: crowned brushed-steel end-roller drum, machined drive shaft,
+    # bolted cast-iron pillow-block flange bearings with brass grease zerks, chamfered steel frame end caps & pinch guard.
+    def conveyor_end_roller(bm):
+        # mat 0: crowned brushed-steel drum & drive shaft, mat 1: cast-iron bearings & steel end caps,
+        # mat 2: conveyor green frame gussets, mat 3: brass grease zerks & bearing race rings
+        xr = CONV[1] + 0.012
+        yr = 0.816
+        # 1. Crowned brushed-steel end-roller drum spanning z - 0.415 .. z + 0.415 (gleaming steel lips visible flanking the belt!).
+        gw.bm_lathe(bm, (xr, yr, z - 0.415), (0, 0, 1), [
+            (0.0, 0.0), (0.0365, 0.0), (0.0410, 0.012), (0.0416, 0.048),
+            (0.0422, 0.20), (0.0430, 0.415), (0.0422, 0.63), (0.0416, 0.782),
+            (0.0410, 0.818), (0.0365, 0.830), (0.0, 0.830),
+        ], mat=0, segs=28)
+        # 2. Machined steel drive axle shaft extending cleanly through both side pillow-block bearings + retaining rings.
+        kit.C(bm, (xr, yr, z - 0.505), (xr, yr, z + 0.505), 0.0165, mat=0, segs=18)
+        for s in (-1, 1):
+            # Inner brass bearing race collar + chamfered end retaining snap-ring
+            kit.C(bm, (xr, yr, z + s * 0.418), (xr, yr, z + s * 0.432), 0.025, mat=3, segs=16)
+            kit.C(bm, (xr, yr, z + s * 0.492), (xr, yr, z + s * 0.502), 0.020, mat=1, segs=14)
+            # 3. Cast-iron flanged pillow-block bearing housing bolted onto the outer conveyor channel.
+            zb_in = z + s * 0.442
+            zb_out = z + s * 0.488
+            kit.B(bm, xr - 0.068, xr + 0.068, yr - 0.042, yr + 0.042, min(zb_in, zb_out), max(zb_in, zb_out), mat=1, bevel=0.006, segs=2)
+            kit.C(bm, (xr, yr, min(zb_in, zb_out)), (xr, yr, max(zb_in, zb_out) + s * 0.008), 0.036, mat=1, segs=18)
+            # Twin hex flange mounting bolts + top brass grease zerk fitting on each pillow-block.
+            for dx_b in (-0.048, 0.048):
+                kit.C(bm, (xr + dx_b, yr, min(zb_in, zb_out)), (xr + dx_b, yr, z + s * 0.498), 0.009, mat=0, segs=6)
+            kit.C(bm, (xr, yr + 0.040, z + s * 0.466), (xr, yr + 0.056, z + s * 0.466), 0.0045, mat=3, segs=8)
+            # 4. Chamfered heavy steel frame end-cap nose plates & beveled guide-rail end caps closing both channels cleanly!
+            zc0, zc1 = (z + 0.415, z + 0.468) if s > 0 else (z - 0.468, z - 0.415)
+            kit.B(bm, CONV[1] - 0.04, CONV[1] + 0.088, 0.752, 0.864, zc0, zc1, mat=2, bevel=0.008, segs=2)
+            kit.B(bm, CONV[1] + 0.062, CONV[1] + 0.094, 0.858, 0.954, zc0 - 0.002, zc1 + 0.002, mat=1, bevel=0.008, segs=2)
+            # Machined steel take-up tensioner screw sticking cleanly out the end-cap nose
+            kit.C(bm, (CONV[1] + 0.084, yr, z + s * 0.442), (CONV[1] + 0.112, yr, z + s * 0.442), 0.008, mat=0, segs=8)
+            kit.C(bm, (CONV[1] + 0.104, yr, z + s * 0.442), (CONV[1] + 0.116, yr, z + s * 0.442), 0.013, mat=0, segs=6)
+        # 5. Lower brushed-steel pinch-point finger guard apron spanning neatly underneath the end roller.
+        kit.B(bm, CONV[1] - 0.03, CONV[1] + 0.072, 0.746, 0.764, z - 0.422, z + 0.422, mat=1, bevel=0.004, segs=1)
+
+    cer = pc.bm_obj("plant_floor_conveyor_end_roller", conveyor_end_roller,
+                    [m["precision_steel"], m["steel"], m["paint"], m["brass"]], parent=root, smooth_angle=35)
+    kit.tint_mats(cer, [(0.84, 0.86, 0.88), (0.24, 0.26, 0.28), pc.hexc("#4a5a44"), (1.0, 1.0, 1.0)])
 
     # Press 4 brushed-steel discharge chute bridging Press 4's red die opening (x ~ 12.16, cleanly inside the
     # red hydraulic die clamps at z +/- 0.31..0.49 and cleanly above the bolster y=1.12 & notched sill y=1.02)
@@ -2575,9 +2669,10 @@ def build_office(m, root):
         n_coils = 18.0
         for t in np.linspace(0.0, n_coils * 2.0 * math.pi, 168):
             u = t / (n_coils * 2.0 * math.pi)
-            # Sweeping natural U-arc resting visibly on the desk blotter alongside the phone's left edge.
-            axis_x = -0.108 + u * 0.178
-            axis_z = -0.142 - 0.030 * math.sin(u * math.pi)
+            # Sweeping natural U-arc resting visibly on the desk blotter alongside the phone's left edge,
+            # tucked cleanly clear of both the black stapler and the kraft severance envelope.
+            axis_x = -0.106 + u * 0.174
+            axis_z = -0.130 - 0.020 * math.sin(u * math.pi)
             axis_y = y + 0.0165 + 0.004 * (1.0 - math.sin(u * math.pi))
             hr = 0.0108
             cx_c = axis_x + 0.0032 * math.cos(t)
@@ -2651,13 +2746,13 @@ def build_office(m, root):
             fy = y + 0.008 + kf * 0.0085
             IT.box(bm, -0.115 + (kf % 2) * 0.006, 0.112, fy, fy + 0.006, -0.148, 0.148, 6)
             IT.box(bm, -0.115 + kf * 0.045, -0.055 + kf * 0.045, fy, fy + 0.006, 0.148, 0.162, 6)
-        # Black steel desktop stapler + brass-clipped ballpoint pen resting on the blotter near the phone.
-        ST = kit.Frame(dx - 0.12, dz + 0.58, 0.32)
+        # Black steel desktop stapler + brass-clipped ballpoint pen resting on the blotter cleanly left of the 18-coil phone cord.
+        ST = kit.Frame(dx - 0.082, dz + 0.530, 0.22)
         ST.box(bm, -0.075, 0.075, y + 0.0032, y + 0.014, -0.018, 0.018, 0, bevel=0.002)
         ST.box(bm, -0.065, 0.068, y + 0.014, y + 0.022, -0.012, 0.012, 5)
         ST.box(bm, -0.072, 0.072, y + 0.022, y + 0.042, -0.017, 0.017, 0, bevel=0.004)
-        # Ballpoint pen resting beside the blotter.
-        PN = kit.Frame(dx + 0.02, dz + 0.54, 0.72)
+        # Ballpoint pen resting beside the blotter, cleanly separated from the shifted stapler.
+        PN = kit.Frame(dx + 0.058, dz + 0.520, 0.78)
         PN.cyl(bm, (-0.072, y + 0.008, 0.0), (0.062, y + 0.008, 0.0), 0.0045, 0, segs=8)
         PN.cyl(bm, (0.062, y + 0.008, 0.0), (0.076, y + 0.008, 0.0), 0.0045, 7, segs=8, r2=0.001)
 
@@ -4995,6 +5090,84 @@ def build_industrial_density(m, root):
     kit.tint_mats(wch, [(0.02, 0.02, 0.025), (1.0, 1.0, 1.0)])
 
     # ------------------------------------------------------------------
+    # 9b. Staging East-Wall Dressing Right of the Wall Clock (x = BX1 = 26.0, z = -26.0 & -23.8, y >= 1.18):
+    #     1) Framed industrial OSHA/Shipping 'STAGING BAY B' placard board on the cinderblock wall
+    #     2) Recessed-style glossy red industrial FIRE HOSE cabinet with glass window, coiled canvas hose,
+    #        brass angle valve/nozzle, chrome handle, vertical fire-main standpipe & red alarm gong above.
+    #     Strictly flush on the wall (depth <= 0.16 m, y >= 1.18 m), zero collision footprint impact.
+    # ------------------------------------------------------------------
+    def staging_wall_fixtures(bm):
+        # mat 0: glossy safety-red cabinet & alarm gong, mat 1: brushed steel trim/frame/standpipe,
+        # mat 2: staging placard graphic, mat 3: clear glass door pane, mat 4: dark cabinet interior,
+        # mat 5: coiled canvas fire hose, mat 6: brass valve & nozzle
+        xw = BX1
+        uv = bm.loops.layers.uv.verify()
+
+        # 1. Framed STAGING BAY B industrial placard at z = -26.05, y = 1.66..2.36 (right of clock, left of fire cabinet).
+        pz, py0, py1, pw = -26.05, 1.66, 2.36, 0.94
+        kit.B(bm, xw - 0.032, xw, py0 - 0.032, py1 + 0.032, pz - pw * 0.5 - 0.032, pz + pw * 0.5 + 0.032, 1, bevel=0.004, segs=1)
+        f_pl = pc.bm_quad(bm, (xw - 0.034, py0, pz - pw * 0.5), (xw - 0.034, py0, pz + pw * 0.5),
+                          (xw - 0.034, py1, pz + pw * 0.5), (xw - 0.034, py1, pz - pw * 0.5), mat=2)
+        for lp, (uu, vv) in zip(f_pl.loops, ((0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0))):
+            lp[uv].uv = (uu, vv)
+
+        # 2. Industrial red FIRE HOSE cabinet at z = -23.85, y = 1.18..2.02 (0.68 m wide, 0.16 m deep).
+        fz, fy0, fy1, fw_h = -23.85, 1.18, 2.02, 0.68
+        # Open-front red steel cabinet perimeter walls (top, bottom, left, right) + recessed dark interior backplate
+        # so the glass window opening is genuinely hollow and reveals the coiled cream canvas hose + brass valve inside!
+        kit.B(bm, xw - 0.150, xw, fy1 - 0.04, fy1, fz - fw_h * 0.5, fz + fw_h * 0.5, 0, bevel=0.004, segs=1)
+        kit.B(bm, xw - 0.150, xw, fy0, fy0 + 0.04, fz - fw_h * 0.5, fz + fw_h * 0.5, 0, bevel=0.004, segs=1)
+        for s_w in (-1, 1):
+            kit.B(bm, xw - 0.150, xw, fy0, fy1, fz + s_w * (fw_h * 0.5 - 0.025) - 0.025, fz + s_w * (fw_h * 0.5 - 0.025) + 0.025, 0, bevel=0.004, segs=1)
+        # Recessed dark interior backplate behind the coiled fire hose (x = xw - 0.032..xw).
+        kit.B(bm, xw - 0.032, xw, fy0 + 0.035, fy1 - 0.035, fz - fw_h * 0.5 + 0.035, fz + fw_h * 0.5 - 0.035, 4)
+        # Outer red wall-trim bezel perimeter + hinged door stiles & rails framing the open glass window.
+        kit.B(bm, xw - 0.164, xw - 0.146, fy1 - 0.15, fy1 + 0.02, fz - fw_h * 0.5 - 0.02, fz + fw_h * 0.5 + 0.02, 0, bevel=0.003, segs=1)
+        kit.B(bm, xw - 0.164, xw - 0.146, fy0 - 0.02, fy0 + 0.095, fz - fw_h * 0.5 - 0.02, fz + fw_h * 0.5 + 0.02, 0, bevel=0.003, segs=1)
+        for s_d in (-1, 1):
+            kit.B(bm, xw - 0.164, xw - 0.146, fy0 + 0.095, fy1 - 0.15, fz + s_d * 0.300 - 0.060, fz + s_d * 0.300 + 0.060, 0, bevel=0.003, segs=1)
+        # Chrome T-handle latch on the right stile + twin piano hinges on the left stile.
+        kit.B(bm, xw - 0.190, xw - 0.164, 1.54, 1.66, fz + 0.285, fz + 0.305, 1, bevel=0.003, segs=1)
+        for yh_c in (fy0 + 0.18, fy1 - 0.20):
+            kit.C(bm, (xw - 0.158, yh_c - 0.04, fz - fw_h * 0.5 - 0.008), (xw - 0.158, yh_c + 0.04, fz - fw_h * 0.5 - 0.008), 0.008, 1, segs=8)
+        # Coiled flat-folded cream canvas fire hose loops + brass angle valve + brass nozzle visible behind clear glass!
+        for k_h in range(6):
+            zh_loop = fz - 0.17 + k_h * 0.054
+            kit.B(bm, xw - 0.125, xw - 0.048, fy0 + 0.14, fy1 - 0.22, zh_loop - 0.016, zh_loop + 0.016, 5, bevel=0.006, segs=1)
+        # Brass standpipe angle valve + red handwheel + brass spray nozzle tucked on right interior side.
+        kit.C(bm, (xw - 0.090, fy1 - 0.26, fz + 0.17), (xw - 0.090, fy1 - 0.16, fz + 0.17), 0.026, 6, segs=12)
+        kit.C(bm, (xw - 0.115, fy1 - 0.23, fz + 0.17), (xw - 0.128, fy1 - 0.23, fz + 0.17), 0.046, 0, segs=14)
+        kit.C(bm, (xw - 0.095, fy0 + 0.18, fz + 0.19), (xw - 0.095, fy0 + 0.38, fz + 0.19), 0.018, 6, segs=12, r2=0.010)
+        # Recessed clear glass pane inside the cabinet door frame.
+        pc.bm_quad(bm, (xw - 0.152, fy0 + 0.095, fz - 0.252), (xw - 0.152, fy0 + 0.095, fz + 0.252),
+                   (xw - 0.152, fy1 - 0.15, fz + 0.252), (xw - 0.152, fy1 - 0.15, fz - 0.252), mat=3)
+        # Vertical painted red fire-main standpipe rising above the cabinet + overhead red 10-inch fire alarm bell!
+        kit.C(bm, (xw - 0.075, fy1, fz + 0.16), (xw - 0.075, 5.45, fz + 0.16), 0.036, 0, segs=14)
+        for yp_cl in (2.55, 3.65, 4.75):
+            kit.B(bm, xw - 0.115, xw, yp_cl - 0.025, yp_cl + 0.025, fz + 0.11, fz + 0.21, 1)
+        # Industrial 10-inch red fire alarm bell at y = 2.95 beside the standpipe.
+        kit.C(bm, (xw, 2.95, fz - 0.10), (xw - 0.04, 2.95, fz - 0.10), 0.055, 1, segs=12)
+        kit.C(bm, (xw - 0.035, 2.95, fz - 0.10), (xw - 0.095, 2.95, fz - 0.10), 0.135, 0, segs=22, r2=0.115)
+        kit.C(bm, (xw - 0.095, 2.95, fz - 0.10), (xw - 0.112, 2.95, fz - 0.10), 0.022, 1, segs=12)
+
+    swf = pc.bm_obj("plant_floor_staging_wall_fixtures", staging_wall_fixtures,
+                    [m["ext_red"], m["steel"], m["staging_placard"], m["glass"], m["plastic"], m["paper"], m["brass"]],
+                    parent=root, smooth_angle=35)
+    kit.tint_mats(swf, [
+        (1.0, 1.0, 1.0),          # 0 glossy safety-red fire cabinet & standpipe
+        (0.68, 0.70, 0.72),       # 1 brushed steel frame, chrome latch & standpipe clamps
+        (1.0, 1.0, 1.0),          # 2 STAGING BAY B industrial placard
+        (1.0, 1.0, 1.0),          # 3 clear cabinet window glazing
+        (0.06, 0.065, 0.07),      # 4 dark interior cabinet backing
+        pc.hexc("#dfd7c2"),       # 5 coiled cream canvas fire hose
+        (1.0, 1.0, 1.0),          # 6 brass angle valve & nozzle
+    ])
+    # Bold white FIRE HOSE stencil lettering across the top red header rail of the cabinet (facing -x).
+    fh_txt = pc.text_object("plant_floor_fire_hose_text", "FIRE HOSE", 0.072, m["plastic"],
+                            (BX1 - 0.168, 1.915, -23.85), (0, 0, 1), (0, 1, 0), depth=0.002, parent=root, max_width=0.58)
+    pc.tint(fh_txt, (0.95, 0.95, 0.92))
+
+    # ------------------------------------------------------------------
     # 9. Stamping-Plant Aisle Density: banded cold-rolled steel coils on hardwood dunnage blocks,
     #    galvanized drip oil pans, stacked returnable wire mesh baskets, and yellow safety bollards
     #    filling the bare gray concrete stretches left of Press 4 and right of mezzanine while keeping
@@ -5283,6 +5456,7 @@ def write_contract():
                           "plant_floor_bus_duct", "plant_floor_rack_decks", "plant_floor_rack_decks_extra",
                           "plant_floor_column_utilities", "plant_floor_osha_signs", "plant_floor_floor_weathering",
                           "plant_floor_wall_clock", "plant_floor_wall_clock_hands",
+                          "plant_floor_conveyor_end_roller", "plant_floor_staging_wall_fixtures", "plant_floor_fire_hose_text",
                           "plant_floor_exhaust_fans", "plant_floor_exhaust_fan_1_rotor", "plant_floor_exhaust_fan_2_rotor",
                           "plant_floor_exhaust_fan_3_rotor", "plant_floor_exhaust_fan_4_rotor",
                           "plant_floor_mezzanine_rack", "plant_floor_mezz_bulkhead_lamp"]

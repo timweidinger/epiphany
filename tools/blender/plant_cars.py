@@ -95,7 +95,7 @@ PATTERNED = (W_COVER, W_STEEL, W_ALLOY, GRILLE, PLATE)
 # Linear vertex colors for everything but paint. Dark tinted automotive glass stays dark under night sodium poles
 # while catching crisp sky/lamp sheen (and stays strictly below the 0.15 runtime headlamp glow threshold).
 # REVERSE stays low unlit smoked-clear (0.095) so parked pickups never show glowing white backup lamps!
-KIND_RGB = {GLASS: (0.012, 0.020, 0.028), HEAD: (0.21, 0.22, 0.23), TAIL: (0.34, 0.018, 0.012), AMBER: (0.48, 0.16, 0.012),
+KIND_RGB = {GLASS: (0.012, 0.020, 0.028), HEAD: (0.21, 0.22, 0.23), TAIL: (0.20, 0.010, 0.007), AMBER: (0.175, 0.048, 0.004),
             REVERSE: (0.095, 0.100, 0.106), LINER: (0.014, 0.014, 0.015), BLACK: (0.018, 0.018, 0.020), GRAY: (0.075, 0.075, 0.078),
             CHROME: (0.58, 0.59, 0.60), TIRE: (0.028, 0.028, 0.028), W_COVER: (0.80, 0.80, 0.80), W_STEEL: (0.50, 0.50, 0.50),
             W_ALLOY: (0.75, 0.75, 0.76), GRILLE: (0.20, 0.20, 0.22), PLATE: (1.0, 1.0, 1.0), BED: (0.040, 0.040, 0.042),
@@ -1023,18 +1023,30 @@ class Builder:
         c, v = self.c, self.c.v
         bm = self.bm
         g0, g1, g2, g3 = v["glass"]
-        # Mirrors on the doors at the A-pillar base.
+        # Mirrors welded cleanly into the door beltline / A-pillar sail panel (zero floating stalk gaps!).
         mw, mh = v.get("mirror", (0.17, 0.11))
         tm = g0 + 0.035
-        ym = c.belt(tm) + 0.06 + mh / 2
+        ym = c.belt(tm) + 0.048 + mh / 2
+        x_body = c.plan(tm) * 0.945
+        x_in = c.plan(tm) * min(0.80, c.roof(tm) * 0.94)
         for s in (1, -1):
-            xm = s * (c.plan(tm) * 0.955 + 0.04 + mw / 2)
+            xm = s * (x_body + 0.025 + mw / 2)
             fs = gw.bm_box(bm, (xm, ym, c.z(tm)), (mw, mh, 0.075), bevel=0.018, segs=2)
             self.tag_all(fs, BLACK)
             zr = c.z(tm) + 0.0385
             self.face([(xm - mw * 0.42, ym - mh * 0.4, zr), (xm + mw * 0.42, ym - mh * 0.4, zr),
                        (xm + mw * 0.42, ym + mh * 0.4, zr), (xm - mw * 0.42, ym + mh * 0.4, zr)], MIRROR, (0, 0, 1))
-            fs = gw.bm_box(bm, (s * (c.plan(tm) * 0.955 + 0.03), ym - mh * 0.3, c.z(tm)), (0.07, 0.03, 0.05))
+            # Continuous horizontal mounting arm spanning from inside the A-pillar sail panel directly into the mirror housing.
+            x_stalk_out = abs(xm) - mw * 0.25
+            stalk_cx = 0.5 * (x_in + x_stalk_out)
+            stalk_w = max(0.08, x_stalk_out - x_in)
+            fs = gw.bm_box(bm, (s * stalk_cx, ym - mh * 0.24, c.z(tm)), (stalk_w, 0.034, 0.056), bevel=0.005, segs=1)
+            self.tag_all(fs, BLACK)
+            # Molded black triangular A-pillar sail mount seating the stalk flush down onto the door beltline.
+            y_sail_bot = c.belt(tm) - 0.025
+            y_sail_top = ym - mh * 0.08
+            fs = gw.bm_box(bm, (s * (0.5 * (x_in + x_body)), 0.5 * (y_sail_bot + y_sail_top), c.z(tm)),
+                           (max(0.07, x_body - x_in + 0.02), max(0.06, y_sail_top - y_sail_bot), 0.082), bevel=0.006, segs=1)
             self.tag_all(fs, BLACK)
         # Matte-black wiper cowl valance sealing the hood-to-windshield trough cleanly (eliminates grazing cowl light leaks).
         cw_w = c.plan(g0) * 0.88
@@ -1114,18 +1126,22 @@ class Builder:
         # 3. Sculpted front bucket seatbacks + distinct raised headrests (subtle mid-dark gray so they read through tint!).
         t_seat1 = min(v["bpillar"] - 0.025, t_rear - 0.06)
         z_seat1 = c.z(t_seat1)
-        y_seat_top = min(yb + 0.23, yt - 0.21)
+        y_seat_top = min(yb + (0.36 if v.get("van") else 0.23), yt - 0.21)
         for s in (-1, 1):
             sx = s * c.hw * 0.34
-            self.tag_all(gw.bm_box(bm, (sx, y_seat_top - 0.16, z_seat1), (0.44, 0.38, 0.12), bevel=0.025, segs=1), BLACK)
+            self.tag_all(gw.bm_box(bm, (sx, y_seat_top - 0.16, z_seat1), (0.44, 0.42 if v.get("van") else 0.38, 0.12), bevel=0.025, segs=1), BLACK)
             # Twin headrest posts + sculpted headrest cushion clearly visible in profile & rear 3/4 view!
             for dx_p in (-0.065, 0.065):
                 self.tag_all(gw.bm_cyl(bm, (sx + dx_p, y_seat_top + 0.01, z_seat1), (sx + dx_p, y_seat_top + 0.07, z_seat1), 0.009, segs=6), GRAY)
             self.tag_all(gw.bm_box(bm, (sx, y_seat_top + 0.115, z_seat1 + 0.01), (0.23, 0.14, 0.095), bevel=0.022, segs=1), GRAY)
         # 4. Rear bench seatback + twin headrests (sedans/SUVs/minivans) or steel bulkhead screen (workvan) or cab back (pickup).
         if v.get("van"):
+            # Van upper cab sun visors, instrument binnacle & full-height dark bulkhead divider behind seats.
+            for s in (-1, 1):
+                self.tag_all(gw.bm_box(bm, (s * cab_w * 0.26, yt - 0.09, c.z(g1) + 0.05), (cab_w * 0.38, 0.095, 0.032), bevel=0.008, segs=1), LINER)
+            self.tag_all(gw.bm_box(bm, (sw_x, y_dash + 0.06, z_dash - 0.03), (0.46, 0.14, 0.24), bevel=0.02, segs=1), LINER)
             z_bulk = c.z(v["bpillar"] + 0.025)
-            self.tag_all(gw.bm_box(bm, (0.0, 0.5 * (yb + yt) - 0.06, z_bulk), (cab_w * 0.90, yt - yb + 0.18, 0.05)), LINER)
+            self.tag_all(gw.bm_box(bm, (0.0, 0.5 * (yb + yt) - 0.02, z_bulk), (cab_w * 0.94, yt - yb + 0.22, 0.06)), LINER)
         elif v.get("bed"):
             z_bk = c.z(g3 - 0.025)
             self.tag_all(gw.bm_box(bm, (0.0, yb - 0.02, z_bk), (cab_w * 0.88, 0.26, 0.06)), LINER)
@@ -1140,6 +1156,14 @@ class Builder:
             if t_rear > t_seat2 + 0.03:
                 self.tag_all(gw.bm_box(bm, (0.0, c.belt(t_rear) - 0.03, 0.5 * (z_seat2 + z_r)),
                                        (cab_w * 0.84, 0.05, max(z_r - z_seat2, 0.10))), LINER)
+            # SUVs & minivans carry factory dark privacy rear cargo glazing: add an opaque dark interior rear shade bulkhead
+            # tucked cleanly behind the rear bench so bright backgrounds never blow straight through the rear hatch window!
+            if v.get("hatch"):
+                z_priv = c.z(min(g3 - 0.035, 0.94))
+                y_p0 = c.belt(min(g3 - 0.035, 0.94)) - 0.06
+                y_p1 = c.top(min(g2, 0.94)) - 0.06
+                self.tag_all(gw.bm_box(bm, (0.0, 0.5 * (y_p0 + y_p1), z_priv),
+                                       (cab_w * 0.84, max(0.28, y_p1 - y_p0), 0.045)), LINER)
         # 5. Interior structural B-pillar & C-pillar columns inside the glass greenhouse for crisp parallax depth.
         for tp in (v["bpillar"], *v.get("pillars", ())):
             zp = c.z(tp)
@@ -1247,19 +1271,19 @@ def color_object(obj, car):
             yh = car.top(0.015) - 0.09
             hh = car.v["bumper"] != "chrome" and 0.13 or 0.15
             vy = np.abs(ap[front_a, 1] - yh) / max(hh * 0.45, 0.035)
-            # Subtle Fresnel/bezel edge darkening + internal vertical optic flutes so amber lenses read flush and jewel-like.
+            # Deep smoked unlit amber polycarbonate lens (strictly > 0.15 for lit traffic shader, calm dark unlit on parked cars!).
             flute_a = 0.86 + 0.14 * np.cos(ap[front_a, 0] * 140.0 + ap[front_a, 2] * 140.0)
-            glow = np.clip(1.0 - 0.55 * (vy ** 2), 0.28, 1.0) * flute_a
-            rgba[amber_idx[front_a], :3] = np.array([0.46, 0.15, 0.011], np.float32) * glow[:, None]
+            glow = np.clip(1.0 - 0.38 * (vy ** 2), 0.55, 1.0) * flute_a
+            rgba[amber_idx[front_a], :3] = np.array([0.178, 0.048, 0.004], np.float32) * glow[:, None]
         rear_a = ~front_a
         if rear_a.any():
             flute_ra = 0.85 + 0.15 * np.cos(ap[rear_a, 1] * 160.0)
-            rgba[amber_idx[rear_a], :3] = np.array([0.48, 0.17, 0.012], np.float32) * flute_ra[:, None]
+            rgba[amber_idx[rear_a], :3] = np.array([0.185, 0.052, 0.004], np.float32) * flute_ra[:, None]
     tail_m = lk == TAIL
     if tail_m.any():
         tp = pg[lv[tail_m]]
         flute_t = 0.82 + 0.18 * np.cos(tp[:, 1] * 170.0)
-        rgba[tail_m, :3] = np.array([0.34, 0.016, 0.011], np.float32) * flute_t[:, None]
+        rgba[tail_m, :3] = np.array([0.20, 0.010, 0.007], np.float32) * flute_t[:, None]
     glass_m = lk == GLASS
     if glass_m.any():
         # Deep dark-tinted automotive safety glass gradient (rich smoked charcoal-blue, never washed-out gray/beige).

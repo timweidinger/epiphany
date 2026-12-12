@@ -1260,6 +1260,22 @@ def locker_plate_images(size=128):
     return col, orm, nrm
 
 
+def satin_steel_images(size=256):
+    """Calm brushed satin industrial steel (prevents high-frequency salt-and-pepper specular noise on dark press bars/rungs)."""
+    rng = np.random.default_rng(1148)
+    row_var = rng.normal(0.0, 0.012, size=(size, 1)).astype(np.float32)
+    fine = gw.fbm((size, size), 18, 1148, 2, periodic=True) - 0.5
+    v = np.clip(0.84 + row_var + 0.022 * fine, 0.76, 0.92)
+    col = np.stack([v * 0.98, v * 0.99, v * 1.01], axis=-1).astype(np.float32)
+    orm = np.ones((size, size, 3), dtype=np.float32)
+    orm[:, :, 0] = 0.96
+    orm[:, :, 1] = np.clip(0.46 + 0.05 * fine, 0.40, 0.54)
+    orm[:, :, 2] = 0.78
+    h = np.broadcast_to(row_var, (size, size)) * 0.00014 + fine * 0.00004
+    nrm = gw.height_to_normal(h, 1.0)
+    return col, orm, nrm
+
+
 def build_materials():
     m = {}
     col, orm, nrm = pc.cmu_images(1024)
@@ -1283,7 +1299,11 @@ def build_materials():
                                               color=gw.np_image("pi_allhands_flyer_brk_color", allhands_flyer_image() * 0.74),
                                               roughness=0.95, metallic=0.0, vertex_color=False, double_sided=True)
     m["paint"] = gw.worn_paint_material("pi_paint", (0.93, 0.93, 0.93), size=1024, seed=9, dirt=0.25, roughness=0.45, vertex_color=True)
-    m["steel"] = gw.pbr_material("pi_steel", base=(0.8, 0.8, 0.8), roughness=0.32, metallic=1.0, vertex_color=True)
+    st_col, st_orm, st_nrm = satin_steel_images(256)
+    m["steel"] = gw.pbr_material("pi_steel", color=gw.np_image("pi_steel_color", st_col),
+                                 normal=gw.np_image("pi_steel_normal", st_nrm, "Non-Color"),
+                                 orm=gw.np_image("pi_steel_orm", st_orm[::2, ::2], "Non-Color"),
+                                 vertex_color=True, normal_strength=0.14)
     m["brass"] = gw.pbr_material("pi_brass", base=pc.hexc("#c8a048"), roughness=0.30, metallic=0.84, vertex_color=False)
     m["brass_tag"] = gw.pbr_material("pi_brass_tag", base=pc.hexc("#efd27c"), roughness=0.38, metallic=0.32,
                                      emission=pc.hexc("#3a2b0d"), emission_strength=0.22, vertex_color=False)
@@ -2371,8 +2391,7 @@ def build_hall_details(m, root):
                      parent=root, smooth_angle=None)
     pc.tint(qs_o, pc.hexc("#5a4028"))
 
-    # Illuminated red EXIT sign over the lot door + double-sided ceiling-hung EXIT sign at the vestibule/corridor header.
-    exit_sign_assembly(m, "plant_entrance_exit_sign", (0.0, 2.38, EXT_IN - 0.035), -1, root, double_sided=False, stem_top=CEIL)
+    # Single double-sided ceiling-hung EXIT sign at the vestibule/corridor header (no redundant wall EXIT box underneath).
     exit_sign_assembly(m, "plant_entrance_corridor_exit_sign", (0.0, 2.35, HALL[3] + 0.02), 1, root, double_sided=True, stem_top=CEIL)
 
     # Detailed T-bar fire alarm pull stations at the lot door and along the corridor.
@@ -4929,6 +4948,92 @@ def build_locker_room(m, root):
               [m["porcelain"], m["thermos_steel"], m["mirror"], m["chrome"], m["rubber_black"], m["ceil_trim"]],
               parent=root, smooth_angle=40)
 
+    # Weathered, slightly dented galvanized/steel open-top waste bin with dark liner rim and crumpled paper towels
+    # placed directly beneath the stainless paper-towel dispenser (z = -11.34, snug against east wall x = 28.73..28.97,
+    # shallower than the porcelain sinks at x = 28.58 and 100% clear of the player walk path!).
+    def wash_wastebin(bm):
+        # mat 0: weathered galvanized steel shell, mat 1: dark rubber base & rim trim, mat 2: dark plastic liner, mat 3: crumpled paper towels
+        bx, bz = x1 - 0.155, -11.34
+        w0x, w0z = 0.21, 0.30   # bottom footprint
+        w1x, w1z = 0.24, 0.35   # top open mouth (slightly flared rectangular shop wastebasket)
+        bh = 0.54
+        # Grounded dark rubber floor-guard base bumper ring (flush on floor y = 0.0)
+        gw.bm_box(bm, (bx, 0.012, bz), (w0x + 0.012, 0.024, w0z + 0.012), mat=1, bevel=0.004, segs=1, uv_scale=1.5)
+        # Tapered multi-ring galvanized sheet-metal bin walls with subtle organic industrial dents
+        n_rings = 7
+        rings = []
+        for ir in range(n_rings):
+            t = ir / (n_rings - 1)
+            yy = 0.022 + t * (bh - 0.022)
+            hx = 0.5 * (w0x + (w1x - w0x) * t)
+            hz = 0.5 * (w0z + (w1z - w0z) * t)
+            # Subtle smooth sheet-metal wear bow on front (-x) and south (+z) panels (no harsh triangulation crease).
+            dent_f = -0.0032 * math.sin(t * math.pi)
+            dent_s = -0.0024 * math.sin(t * math.pi)
+            pts = [
+                (bx - hx - dent_f * 0.4, yy, bz - hz),
+                (bx - hx - dent_f, yy, bz),
+                (bx - hx - dent_f * 0.3, yy, bz + hz),
+                (bx, yy, bz + hz + dent_s),
+                (bx + hx, yy, bz + hz),
+                (bx + hx, yy, bz),
+                (bx + hx, yy, bz - hz),
+                (bx, yy, bz - hz),
+            ]
+            rings.append([bm.verts.new(gw.g2b(*p)) for p in pts])
+        for ir in range(n_rings - 1):
+            r0, r1 = rings[ir], rings[ir + 1]
+            m_ring = len(r0)
+            for k in range(m_ring):
+                kn = (k + 1) % m_ring
+                try:
+                    f = bm.faces.new((r0[k], r0[kn], r1[kn], r1[k]))
+                    f.material_index = 0
+                except ValueError:
+                    pass
+        # Rolled top galvanized bead rim + overhanging dark trash liner collar + dark interior well
+        t_rim = 0.016
+        gw.bm_box(bm, (bx - w1x * 0.5, bh + 0.008, bz), (t_rim, 0.020, w1z + t_rim), mat=0, bevel=0.005, segs=2, uv_scale=2.0)
+        gw.bm_box(bm, (bx + w1x * 0.5, bh + 0.008, bz), (t_rim, 0.020, w1z + t_rim), mat=0, bevel=0.005, segs=2, uv_scale=2.0)
+        gw.bm_box(bm, (bx, bh + 0.008, bz - w1z * 0.5), (w1x + t_rim, 0.020, t_rim), mat=0, bevel=0.005, segs=2, uv_scale=2.0)
+        gw.bm_box(bm, (bx, bh + 0.008, bz + w1z * 0.5), (w1x + t_rim, 0.020, t_rim), mat=0, bevel=0.005, segs=2, uv_scale=2.0)
+        # Folded dark trash liner skirt hugging upper outer lip + recessed interior dark liner floor at y = 0.34
+        gw.bm_box(bm, (bx - w1x * 0.5 - 0.006, bh - 0.024, bz), (0.006, 0.068, w1z + 0.018), mat=2, bevel=0.002, segs=1, uv_scale=2.0)
+        gw.bm_box(bm, (bx, bh - 0.024, bz + w1z * 0.5 + 0.006), (w1x + 0.018, 0.068, 0.006), mat=2, bevel=0.002, segs=1, uv_scale=2.0)
+        gw.bm_box(bm, (bx, bh - 0.024, bz - w1z * 0.5 - 0.006), (w1x + 0.018, 0.068, 0.006), mat=2, bevel=0.002, segs=1, uv_scale=2.0)
+        gw.bm_box(bm, (bx, 0.35, bz), (w1x - 0.025, 0.04, w1z - 0.025), mat=2, uv_scale=2.0)
+        # Heap of 9 crumpled white/off-white used paper towels nestled visibly inside the open top mouth!
+        tw_specs = [
+            (-0.045, 0.43, -0.085, 0.068, 0.052, 0.072, 0.4, 0.6, 0.2),
+            (0.032, 0.44, -0.052, 0.074, 0.056, 0.064, -0.5, 0.3, 0.8),
+            (-0.015, 0.45, 0.018, 0.082, 0.060, 0.078, 0.7, -0.4, 0.3),
+            (0.048, 0.43, 0.075, 0.066, 0.054, 0.070, 0.2, 0.9, -0.4),
+            (-0.052, 0.46, 0.088, 0.062, 0.050, 0.066, -0.6, 0.2, 0.5),
+            (-0.028, 0.50, -0.035, 0.070, 0.052, 0.062, 0.5, 0.8, -0.3),
+            (0.018, 0.51, 0.045, 0.076, 0.056, 0.068, -0.3, -0.6, 0.7),
+            (-0.005, 0.535, -0.008, 0.064, 0.048, 0.058, 0.9, 0.3, -0.5),
+            (0.038, 0.49, -0.095, 0.058, 0.046, 0.060, -0.4, 0.7, 0.4),
+        ]
+        for (ox, oy, oz, sx, sy, sz, rx, ry, rz) in tw_specs:
+            rot = Matrix.Rotation(rz, 3, "Z") @ Matrix.Rotation(ry, 3, "Y") @ Matrix.Rotation(rx, 3, "X")
+            # Faceted crumpled paper wad built from beveled icosphere/box + protruding folded paper flap
+            gw.bm_box(bm, (bx + ox, oy, bz + oz), (sx, sy, sz), mat=3, bevel=0.018, segs=1, rot=rot, uv_scale=3.0)
+            gw.bm_box(bm, (bx + ox + 0.012, oy + 0.018, bz + oz - 0.008), (sx * 0.78, 0.008, sz * 0.82),
+                      mat=3, bevel=0.002, segs=1, rot=rot @ Matrix.Rotation(0.55, 3, "X"), uv_scale=3.0)
+
+    wb = pc.bm_obj("plant_lkr_wash_wastebin", wash_wastebin,
+                   [m["steel"], m["rubber_black"], m["liner_bag"], m["paper"]],
+                   parent=root, smooth_angle=60)
+    # Tint galvanized bin weathered brushed galvanized steel (0.68, 0.70, 0.72) & paper towels warm off-white.
+    wb_me = wb.data
+    wb_c = np.ones((len(wb_me.vertices), 3), dtype=np.float32)
+    for poly in wb_me.polygons:
+        if poly.material_index == 0:
+            wb_c[list(poly.vertices)] = (0.68, 0.70, 0.72)
+        elif poly.material_index == 3:
+            wb_c[list(poly.vertices)] = (0.90, 0.88, 0.83)
+    gw.set_vertex_colors(wb_me, wb_c)
+
     # Small yellow CAUTION WET FLOOR A-frame cone tucked neatly against the wash-area corner wall (x = 28.56, z = -10.55).
     def wet_floor_cone(bm):
         # mat 0: molded safety-yellow plastic frame, mat 1: prop_atlas_gloss (CAUTION WET FLOOR graphic)
@@ -5429,7 +5534,7 @@ def write_contract(spots):
             "cell": 0.08,
             "skipNodes": ["plant_int_floor", "plant_int_ceiling", "plant_int_ceiling_trim", "plant_int_exhaust_grilles", "plant_int_troffer_lenses", "plant_int_troffer_frames", "plant_entrance_floor_mat", "plant_int_wear",
                           "plant_entrance_threshold_tape", "plant_entrance_threshold_tape_b", "plant_int_cove_base", "plant_lkr_cove_base",
-                          "plant_lkr_floor_drain", "plant_lkr_bench_props", "plant_brk_wall_art", "plant_brk_south_wall_props", "plant_brk_extinguisher", "plant_entrance_quality_sign"],
+                          "plant_lkr_floor_drain", "plant_lkr_bench_props", "plant_lkr_wash_wastebin", "plant_brk_wall_art", "plant_brk_south_wall_props", "plant_brk_extinguisher", "plant_entrance_quality_sign"],
             "boxes": [
                 {"name": "col_floor_doors_closed", "center": [0.0, 1.1, FLOOR_DOORS_Z - 0.1], "half": [0.92, 1.1, 0.03], "dynamic": "plant_entrance_door_floor_l"},
             ],
