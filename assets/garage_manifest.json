@@ -228,8 +228,8 @@
     "displaced3dBackWall": true,
     "displaced3dReliefMm": 10.0
   },
-  "totalTriangles": 325788,
-  "objectCount": 68,
+  "totalTriangles": 333180,
+  "objectCount": 69,
   "objects": {
     "garage_floor": {
       "positionGltf": [
@@ -669,8 +669,8 @@
         0.0,
         -0.0
       ],
-      "triangles": 8434,
-      "materials": 8
+      "triangles": 9166,
+      "materials": 9
     },
     "prop_fan_base": {
       "positionGltf": [
@@ -715,7 +715,7 @@
         -0.0
       ],
       "triangles": 2196,
-      "materials": 8
+      "materials": 9
     },
     "drain_pan": {
       "positionGltf": [
@@ -724,7 +724,7 @@
         -0.0
       ],
       "triangles": 184,
-      "materials": 8
+      "materials": 9
     },
     "garage_bay_props": {
       "positionGltf": [
@@ -770,6 +770,15 @@
       ],
       "triangles": 2922,
       "materials": 7
+    },
+    "garage_rear_left_corner_props": {
+      "positionGltf": [
+        0.0,
+        0.0,
+        -0.0
+      ],
+      "triangles": 6660,
+      "materials": 8
     },
     "garage_floor_drain": {
       "positionGltf": [

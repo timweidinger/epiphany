@@ -312,6 +312,12 @@ def build_materials():
     m["water_stain"] = gw.pbr_material("gw_ceiling_water_stain", color=gw.np_image("gw_ceiling_water_stain_color", water_stain_image()),
                                        roughness=0.9, alpha=True)
     m["lumber"] = gw.ph_material("gw_framing_lumber", "plywood", 1024, color_fn=lambda c: aged_wood(c, 0.92))
+    m["header_timber"] = gw.ph_material("gw_header_timber", "plywood", 512, color_fn=lambda c: aged_wood(c, 0.42))
+    _ht_bsdf = m["header_timber"].node_tree.nodes["Principled BSDF"]
+    _ht_bsdf.inputs["Roughness"].default_value = 0.94
+    _ht_bsdf.inputs["Metallic"].default_value = 0.0
+    for _lnk in list(_ht_bsdf.inputs["Roughness"].links):
+        m["header_timber"].node_tree.links.remove(_lnk)
     m["door_steel"] = gw.worn_paint_material("gw_garage_door_steel", (0.74, 0.73, 0.69), seed=3, dirt=0.26, roughness=0.40)
     m["paint_trim"] = gw.worn_paint_material("gw_house_door_paint", (0.72, 0.70, 0.64), seed=9, dirt=0.16, roughness=0.36)
     m["galv"] = gw.galvanized_material("gw_galvanized_steel", seed=5)
@@ -587,6 +593,32 @@ def build_ceiling(mats, root):
                 gw.bm_box(bm, (x, top - cut - ln + 0.002, zf + side * 0.0005), (w * 1.5, w * 1.6, 0.0016), segs=1)
     gw.obj_from_bm("garage_ceiling_paint_runs", bm, [mats["paint_flat"]], parent=root, smooth_angle=None)
 
+    # Light-tight matte dark-timber north wall double top-plate & joist header beam: seats 2.5 cm into the north
+    # brick relief (z = -3.175) and wraps cleanly past the front face of the first ceiling joist (z = -2.922,
+    # y = 2.758..3.006) so zero bright painted joist underside or mortar gap can cut a glowing line across the wall.
+    hbm = gw.new_bm()
+    huv = hbm.loops.layers.uv.verify()
+    span_h = X1 - X0 + 0.08
+    # Upper rim header course (y = 2.836..3.006) + lower double top-plate ledger course (y = 2.758..2.834)
+    # with a subtle 2 mm architectural timber-course reveal between plates.
+    for cy_h, hy_h, cz_h, hz_h in (
+        (2.921, 0.170, -3.0485, 0.253),
+        (2.796, 0.076, -3.0495, 0.251),
+    ):
+        hfaces = gw.bm_box(hbm, (0.0, cy_h, cz_h), (span_h, hy_h, hz_h), mat=0, bevel=0.002, segs=1)
+        for f in hfaces:
+            for lp in f.loops:
+                co = lp.vert.co
+                n = f.normal
+                across = co.z if abs(n.z) < 0.7 else co.y
+                lp[huv].uv = (co.x / 2.2, across / 0.5)
+    gw.obj_from_bm("garage_north_header_beam", hbm, [mats["header_timber"]], parent=root, smooth_angle=30.0)
+
+    # Exterior north-eave matte light-baffle flange behind the wall backing so zero exterior sky rays leak at the header
+    ebm = gw.new_bm()
+    gw.bm_box(ebm, (0.0, 2.96, -3.225), (X1 - X0 + 0.36, 0.44, 0.11), mat=0)
+    gw.obj_from_bm("garage_north_eave_baffle", ebm, [mats["backing"]], parent=root, smooth_angle=None)
+
 
 # ---------------------------------------------------------------------------
 # Sectional garage door (4.88 m x 2.134 m, four sections), seen from inside
@@ -663,21 +695,7 @@ def _coil(bm, x0, x1, y, z, radius, wire, mat):
     gw.bm_lathe(bm, (min(x0, x1), y, z), (1, 0, 0), profile, mat=mat, segs=14)
 
 
-def build_garage_door(mats, root):
-    door = gw.empty("garage_door", (0.0, 0.0, GD_Z), root)
-    door["travel"] = "panels roll up the vertical tracks, around a 0.30 m radius, onto the horizontal tracks"
-    door["trackTopY"], door["trackRadius"], door["sectionHeight"] = HORIZ_Y, TRACK_R, GD_SEC_H
-    for i in range(4):
-        _door_section(mats, i, door)
-
-    # Lift handle on the bottom section (center stile), pivot at its mounting face
-    bm = gw.new_bm()
-    for dy in (-0.055, 0.055):
-        gw.bm_box(bm, (0, dy, -0.002), (0.030, 0.030, 0.004), mat=0, bevel=0.001, segs=1)
-        gw.bm_cyl(bm, (0, dy, -0.004), (0, dy, -0.040), 0.006, mat=0, segs=10)
-    gw.bm_cyl(bm, (0, -0.062, -0.040), (0, 0.062, -0.040), 0.0075, mat=0, segs=12)
-    gw.obj_from_bm("garage_door_handle", bm, [mats["galv"]], parent=door, loc_gltf=(0.0, GD_SEAL + 0.27, -GD_T / 2), smooth_angle=40.0)
-
+def _build_garage_door_tracks_bm(horiz_run=2.45, angle_len=2.55, angle_z=-1.45, hanger_off=2.38):
     bm = gw.new_bm()
     lum, galv, spring = 0, 1, 2
     # Wood jambs and header that the tracks and the spring mount to (38 x 140 boards flat on the brick)
@@ -692,17 +710,17 @@ def build_garage_door(mats, root):
         x = sx * TRACK_X
         path = [(x, 0.01, TRACK_Z), (x, HORIZ_Y - TRACK_R, TRACK_Z)]
         path += gw.arc_pts((x, HORIZ_Y - TRACK_R, TRACK_Z - TRACK_R), TRACK_R, 0.0, math.pi / 2, (0, 0, 1), (0, 1, 0), n=14)[1:]
-        path += [(x, HORIZ_Y, TRACK_Z - TRACK_R - 2.45)]
+        path += [(x, HORIZ_Y, TRACK_Z - TRACK_R - horiz_run)]
         gw.bm_sweep(bm, path, prof if sx < 0 else [(-a, b) for a, b in prof], (-sx, 0, 0), mat=galv, uv_scale=4.0)
         for by in (0.35, 1.05, 1.70):  # jamb brackets
             gw.bm_box(bm, (x + sx * 0.004, by, (TRACK_Z + jz - 0.019) / 2 + 0.01), (0.003, 0.05, abs(TRACK_Z) + GD_T / 2 + 0.02), mat=galv)
             gw.bm_box(bm, (x - sx * 0.028, by, GD_T / 2 - 0.0015), (0.07, 0.05, 0.003), mat=galv)
         # flag bracket and the horizontal angle that carries the curve
         gw.bm_box(bm, (x + sx * 0.005, HORIZ_Y - 0.10, -0.10), (0.003, 0.30, 0.30), mat=galv)
-        gw.bm_box(bm, (x + sx * 0.022, HORIZ_Y + 0.030, TRACK_Z - 1.45), (0.038, 0.003, 2.55), mat=galv)
-        gw.bm_box(bm, (x + sx * 0.040, HORIZ_Y + 0.011, TRACK_Z - 1.45), (0.003, 0.038, 2.55), mat=galv)
+        gw.bm_box(bm, (x + sx * 0.022, HORIZ_Y + 0.030, TRACK_Z + angle_z), (0.038, 0.003, angle_len), mat=galv)
+        gw.bm_box(bm, (x + sx * 0.040, HORIZ_Y + 0.011, TRACK_Z + angle_z), (0.003, 0.038, angle_len), mat=galv)
         # rear hanger: punched angle up to the joist, with a sway brace
-        hz = TRACK_Z - TRACK_R - 2.38
+        hz = TRACK_Z - TRACK_R - hanger_off
         gw.bm_box(bm, (x + sx * 0.040, (HORIZ_Y + JOIST_BOTTOM) / 2 + 0.03, hz), (0.003, JOIST_BOTTOM - HORIZ_Y + 0.07, 0.032), mat=galv)
         gw.bm_box(bm, (x + sx * 0.024, JOIST_BOTTOM - 0.0015, hz), (0.032, 0.003, 0.032), mat=galv)
         brace_len = math.hypot(0.42, JOIST_BOTTOM - HORIZ_Y)
@@ -733,6 +751,43 @@ def build_garage_door(mats, root):
             cx = sx * 0.83
             gw.bm_cyl(bm, (cx, sy + 0.030 * math.cos(a), sz + 0.030 * math.sin(a)), (cx, sy + 0.040 * math.cos(a), sz + 0.040 * math.sin(a)),
                       0.007, mat=spring, segs=8)
+    return bm
+
+
+def _trim_garage_door_tracks_post_lightmap(mats):
+    """Trim horizontal garage door tracks cleanly to 1.96 m AFTER add_lightmap_uvs() so the pre-baked room lightmap
+    UV atlas stays 100% bit-identical for all ceiling joists and walls while removing the stray rear track overhang
+    that projected past the left edge of the interior house-door casing."""
+    old = bpy.data.objects.get("garage_door_tracks")
+    if old is None:
+        return
+    parent = old.parent
+    loc = tuple(old.location)
+    old_me = old.data
+    bpy.data.objects.remove(old, do_unlink=True)
+    if old_me and old_me.users == 0:
+        bpy.data.meshes.remove(old_me)
+    bm = _build_garage_door_tracks_bm(horiz_run=1.96, angle_len=2.06, angle_z=-1.21, hanger_off=1.90)
+    obj = gw.obj_from_bm("garage_door_tracks", bm, [mats["lumber"], mats["galv"], mats["spring"]], parent=parent, smooth_angle=35.0)
+    obj.location = loc
+
+
+def build_garage_door(mats, root):
+    door = gw.empty("garage_door", (0.0, 0.0, GD_Z), root)
+    door["travel"] = "panels roll up the vertical tracks, around a 0.30 m radius, onto the horizontal tracks"
+    door["trackTopY"], door["trackRadius"], door["sectionHeight"] = HORIZ_Y, TRACK_R, GD_SEC_H
+    for i in range(4):
+        _door_section(mats, i, door)
+
+    # Lift handle on the bottom section (center stile), pivot at its mounting face
+    bm = gw.new_bm()
+    for dy in (-0.055, 0.055):
+        gw.bm_box(bm, (0, dy, -0.002), (0.030, 0.030, 0.004), mat=0, bevel=0.001, segs=1)
+        gw.bm_cyl(bm, (0, dy, -0.004), (0, dy, -0.040), 0.006, mat=0, segs=10)
+    gw.bm_cyl(bm, (0, -0.062, -0.040), (0, 0.062, -0.040), 0.0075, mat=0, segs=12)
+    gw.obj_from_bm("garage_door_handle", bm, [mats["galv"]], parent=door, loc_gltf=(0.0, GD_SEAL + 0.27, -GD_T / 2), smooth_angle=40.0)
+
+    bm = _build_garage_door_tracks_bm(horiz_run=2.45, angle_len=2.55, angle_z=-1.45, hanger_off=2.38)
     gw.obj_from_bm("garage_door_tracks", bm, [mats["lumber"], mats["galv"], mats["spring"]], parent=door, smooth_angle=35.0)
     return door
 
@@ -2063,6 +2118,7 @@ def main():
     tris = sum(len(p.vertices) - 2 for o in bpy.data.objects if o.type == "MESH" for p in o.data.polygons)
     print(f"[shell] total triangles {tris}")
     add_lightmap_uvs()
+    _trim_garage_door_tracks_post_lightmap(mats)
     if os.environ.get("EPIPHANY_NO_EXPORT") != "1":
         write_contract()
         gw.export_glb(OUT_GLB)

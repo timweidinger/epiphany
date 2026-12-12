@@ -444,21 +444,23 @@ def build_materials():
     m["jamb"] = gw.pbr_material("gw_car_door_jamb", base=(0.013, 0.048, 0.030), roughness=0.48, metallic=0.45, double_sided=True)
     m["rubber_2s"] = gw.pbr_material("gw_car_weatherstrip", base=(0.013, 0.013, 0.015), roughness=0.78, double_sided=True)
     m["rubber"] = gw.pbr_material("gw_car_rubber_seal", base=(0.014, 0.014, 0.016), roughness=0.82)
-    # Fluted clear automotive headlamp lens and beveled SAE amber corner marker lens (gentle broad flutes prevent Nyquist moire)
-    m["lens"] = gw.pbr_material("gw_car_headlamp_lens", normal=_rib_normal("gw_car_lens_flutes", 256, 6, 0.055, True),
-                                base=(0.86, 0.90, 0.92), roughness=0.09, metallic=0.0, coat=0.40, transmission=0.0, ior=1.49,
+    # Crystal-clear fluted automotive headlamp lens (low diffuse haze + high specular clearcoat so internal chrome
+    # parabolic reflectors & H4 bulb shield read crisply) and fluted SAE Fresnel prism translucent amber corner marker
+    m["lens"] = gw.pbr_material("gw_car_headlamp_lens", normal=_rib_normal("gw_car_lens_flutes", 256, 10, 0.065, True),
+                                base=(0.14, 0.18, 0.20), roughness=0.035, metallic=0.0, coat=0.92, transmission=0.0, ior=1.52,
                                 double_sided=True, alpha=True)
-    m["lens"].node_tree.nodes["Principled BSDF"].inputs["Alpha"].default_value = 0.20
-    m["lens"].node_tree.nodes["Principled BSDF"].inputs["Coat Roughness"].default_value = 0.16
-    m["amber_lens"] = gw.pbr_material("gw_car_corner_lens", normal=_rib_normal("gw_car_corner_flutes", 256, 6, 0.060, True),
-                                      base=(0.58, 0.16, 0.008), roughness=0.10, metallic=0.05, coat=0.40, transmission=0.0, ior=1.49,
-                                      double_sided=True, alpha=True)
-    m["amber_lens"].node_tree.nodes["Principled BSDF"].inputs["Alpha"].default_value = 0.62
-    m["amber_lens"].node_tree.nodes["Principled BSDF"].inputs["Coat Roughness"].default_value = 0.16
+    m["lens"].node_tree.nodes["Principled BSDF"].inputs["Alpha"].default_value = 0.11
+    m["lens"].node_tree.nodes["Principled BSDF"].inputs["Coat Roughness"].default_value = 0.03
+    m["lens"].node_tree.nodes["Principled BSDF"].inputs["Specular IOR Level"].default_value = 0.85
+    cac, can, cao = _tail_prism_maps("gw_car_corner_prism", (0.64, 0.18, 0.008), 0.42, horiz_ribs=16, vert_ribs=20)
+    m["amber_lens"] = gw.pbr_material("gw_car_corner_lens", color=cac, normal=can, orm=cao,
+                                      base=(0.64, 0.18, 0.008), roughness=0.06, metallic=0.04, coat=0.80,
+                                      transmission=0.0, ior=1.49, double_sided=True, alpha=True)
+    m["amber_lens"].node_tree.nodes["Principled BSDF"].inputs["Coat Roughness"].default_value = 0.07
     m["condenser"] = gw.pbr_material("gw_car_condenser", normal=_rib_normal("gw_car_condenser_fins", 128, 32, 0.9, False),
                                      base=(0.05, 0.05, 0.05), roughness=0.55, metallic=0.6)
-    m["reflector"] = gw.pbr_material("gw_car_chrome_reflector", base=(0.95, 0.96, 0.98), roughness=0.07, metallic=1.0)
-    m["amber"] = gw.pbr_material("gw_car_lamp_amber", base=(0.76, 0.26, 0.018), roughness=0.14, metallic=0.85)
+    m["reflector"] = gw.pbr_material("gw_car_chrome_reflector", base=(0.97, 0.98, 1.00), roughness=0.035, metallic=1.0)
+    m["amber"] = gw.pbr_material("gw_car_lamp_amber", base=(0.86, 0.30, 0.015), roughness=0.09, metallic=0.88)
     m["housing"] = gw.pbr_material("gw_car_lamp_housing", base=(0.010, 0.011, 0.013), roughness=0.52, double_sided=True)
     trc, trn, tro = _tail_prism_maps("gw_car_tail_red_prism", (0.46, 0.010, 0.012), 0.44, horiz_ribs=14, vert_ribs=22)
     m["tail_red"] = gw.pbr_material("gw_car_taillamp_lens", color=trc, normal=trn, orm=tro,
@@ -817,21 +819,28 @@ def _avg_normal(bm):
     return n.normalized()
 
 
-def _build_parabolic_bowl(bm, center_g, aim_g, r_outer, depth, mat_refl, mat_bezel, segs=20):
-    """Recessed multi-reflector parabolic chrome bowl with strictly verified forward-facing optical normals."""
+def _build_parabolic_bowl(bm, center_g, aim_g, r_outer, depth, mat_refl, mat_bezel, segs=24):
+    """Recessed multi-reflector parabolic chrome bowl with stepped optical facets, chrome lip, and forward normals."""
     # Reverse profile from outer rim down to back apex so bm_lathe winds every concave bowl face strictly forward (+aim_g)
-    prof = [(r_outer, 0.0), (r_outer * 0.96, -depth * 0.06),
-            (r_outer * 0.78, -depth * 0.31), (r_outer * 0.76, -depth * 0.38),
-            (r_outer * 0.52, -depth * 0.66), (r_outer * 0.50, -depth * 0.72),
-            (r_outer * 0.25, -depth * 0.90), (r_outer * 0.24, -depth * 0.94),
-            (0.0, -depth)]
+    prof = [(r_outer, 0.001), (r_outer * 0.98, -depth * 0.03), (r_outer * 0.93, -depth * 0.12),
+            (r_outer * 0.89, -depth * 0.15), (r_outer * 0.78, -depth * 0.34), (r_outer * 0.74, -depth * 0.39),
+            (r_outer * 0.60, -depth * 0.58), (r_outer * 0.56, -depth * 0.63),
+            (r_outer * 0.40, -depth * 0.80), (r_outer * 0.36, -depth * 0.84),
+            (r_outer * 0.20, -depth * 0.94), (0.0, -depth)]
     bowl_faces = gw.bm_lathe(bm, center_g, aim_g, prof, mat=mat_refl, segs=segs)
     aim_b = Vector(gw.g2b(*aim_g)).normalized()
     bm.normal_update()
     for f in bowl_faces:
         if f.normal.dot(aim_b) < 0.0:
             f.normal_flip()
-    collar = [(r_outer * 0.98, -depth * 0.30), (r_outer * 1.07, -depth * 0.30), (r_outer * 1.07, 0.0015), (r_outer * 0.98, 0.001)]
+    # Bright stepped chrome outer reflector ring framed cleanly inside the dark satin ABS bezel collar
+    rim_prof = [(r_outer * 0.99, 0.0015), (r_outer * 1.035, 0.0022), (r_outer * 1.045, -depth * 0.04)]
+    rim_faces = gw.bm_lathe(bm, center_g, aim_g, rim_prof, mat=mat_refl, segs=segs)
+    bm.normal_update()
+    for f in rim_faces:
+        if f.normal.dot(aim_b) < 0.0:
+            f.normal_flip()
+    collar = [(r_outer * 1.04, -depth * 0.30), (r_outer * 1.09, -depth * 0.30), (r_outer * 1.09, 0.0010), (r_outer * 1.04, 0.0005)]
     collar_faces = gw.bm_lathe(bm, center_g, aim_g, collar, mat=mat_bezel, segs=segs)
     bm.normal_update()
     for f in collar_faces:
@@ -877,10 +886,15 @@ def build_lamp(bm, name, mats, root, kind):
         r_main = min(0.056, main_h * 0.36)
         _build_parabolic_bowl(housing, b2g(bowl_main_b), aim_main, r_main, 0.048, mat_refl=0, mat_bezel=2, segs=24)
 
-        # Secondary inboard high-beam / parking reflector cup beside the main bowl
+        # Secondary inboard high-beam / parking reflector cup beside the main bowl + mini chrome bulb shield
         bowl_in_b = Vector((sx * 0.436, main_c.y, bowl_y_gl)) - n * 0.024
-        r_in = min(0.036, main_h * 0.25)
-        _build_parabolic_bowl(housing, b2g(bowl_in_b), aim_main, r_in, 0.036, mat_refl=0, mat_bezel=2, segs=18)
+        r_in = min(0.038, main_h * 0.26)
+        _build_parabolic_bowl(housing, b2g(bowl_in_b), aim_main, r_in, 0.038, mat_refl=0, mat_bezel=2, segs=20)
+        in_cap_g = tuple(Vector(b2g(bowl_in_b)) - Vector(aim_main).normalized() * 0.015)
+        in_cap_faces = gw.bm_lathe(housing, in_cap_g, aim_main,
+                                   [(0.0, 0.006), (0.007, 0.005), (0.009, 0.001), (0.009, -0.006), (0.0, -0.006)],
+                                   mat=0, segs=14)
+        bmesh.ops.recalc_face_normals(housing, faces=in_cap_faces)
 
         # Stepped chrome multi-reflector backing plate filling the main optical chamber behind the two bowls
         plate_b = Vector((sx * 0.506, main_c.y, bowl_y_gl)) - n * 0.058
@@ -892,13 +906,13 @@ def build_lamp(bm, name, mats, root, kind):
         div_y_b = main_c.y - n.y * 0.054
         gw.bm_box(housing, (sx * split_x, bowl_y_gl - 0.004, -div_y_b), (0.008, main_h * 0.56, 0.048), mat=2, bevel=0.0015, segs=1)
 
-        # Corner turn-signal recessed reflector cup and amber bulb inside dark bezel housing
-        turn_cup_b = Vector((turn_c.x, turn_c.y, bowl_y_gl)) - n * 0.026
-        _build_parabolic_bowl(housing, b2g(turn_cup_b), aim_turn, 0.032, 0.030, mat_refl=0, mat_bezel=2, segs=18)
+        # Corner turn-signal recessed chrome reflector cup and bright amber bulb inside dark bezel housing
+        turn_cup_b = Vector((turn_c.x, turn_c.y, bowl_y_gl)) - n * 0.024
+        _build_parabolic_bowl(housing, b2g(turn_cup_b), aim_turn, 0.038, 0.034, mat_refl=0, mat_bezel=2, segs=20)
         # Amber corner bulb inside the mini reflector cup (strictly outward normals)
         t_bulb_g = b2g(turn_cup_b - Vector((sx * 0.010, 0.014, 0.0)))
         tb_faces = gw.bm_lathe(housing, t_bulb_g, aim_turn,
-                               [(0.0, -0.008), (0.008, -0.004), (0.010, 0.008), (0.006, 0.016), (0.0, 0.018)], mat=1, segs=14)
+                               [(0.0, -0.008), (0.009, -0.004), (0.0115, 0.009), (0.007, 0.018), (0.0, 0.020)], mat=1, segs=16)
         bmesh.ops.recalc_face_normals(housing, faces=tb_faces)
 
         hmats = [mats["reflector"], mats["amber"], mats["housing"], mats["reflector"]]

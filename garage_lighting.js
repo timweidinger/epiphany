@@ -143,6 +143,9 @@
     // Subtle warm concrete floor-bounce fill under the car nose so the ribbed cast-aluminum oil pan, hex drain plug,
     // exhaust downpipe, heat shield, sway bar, and lower control arms stay readable above the coolant cardboard. Raster-only (ptIgnore).
     let underCarFloorBounce = null;
+    // Gentle warm ambient bounce into the rear-left corner behind the sedan so stacked winter wheels, jack stands,
+    // safety can, and leaning push broom read with grounded depth instead of crushing to pure black. Raster-only (ptIgnore).
+    let rearLeftCornerBounce = null;
     if (THREE && typeof THREE.PointLight === "function" && scene) {
       underHoodBounce = new THREE.PointLight(0xfff1dc, 0.55, 1.85, 2.0);
       underHoodBounce.name = "under_hood_shop_bounce";
@@ -226,6 +229,18 @@
         underCarFloorBounce.castShadow = false;
         underCarFloorBounce.userData = { ptIgnore: true };
         scene.add(underCarFloorBounce);
+
+        rearLeftCornerBounce = new THREE.SpotLight(0xffe0b8, 1.65, 4.2, 48 * Math.PI / 180, 1.0, 1.35);
+        rearLeftCornerBounce.name = "garage_rear_left_corner_bounce";
+        rearLeftCornerBounce.position.set(-2.20, 2.05, 2.05);
+        if (rearLeftCornerBounce.target && rearLeftCornerBounce.target.position) {
+          rearLeftCornerBounce.target.position.set(-2.95, 0.42, 2.55);
+          scene.add(rearLeftCornerBounce.target);
+          rearLeftCornerBounce.target.updateMatrixWorld();
+        }
+        rearLeftCornerBounce.castShadow = false;
+        rearLeftCornerBounce.userData = { ptIgnore: true };
+        scene.add(rearLeftCornerBounce);
       }
     }
 
@@ -1108,6 +1123,7 @@
       if (shelfCornerBounce) shelfCornerBounce.intensity = lastMorning ? 0.78 : 0.56;
       if (shelfBayBounce) shelfBayBounce.intensity = lastMorning ? 0.66 : 0.48;
       if (underCarFloorBounce) underCarFloorBounce.intensity = lastMorning ? 0.68 : 0.50;
+      if (rearLeftCornerBounce) rearLeftCornerBounce.intensity = lastMorning ? 2.1 : 1.65;
       if (scene) scene.environmentIntensity = ENVIRONMENT[lastMorning ? "dawn" : "night"];
       doorPanelMats.forEach(function (m) {
         if (scene && scene.environment) m.envMap = scene.environment;
@@ -1246,7 +1262,9 @@
     // and unlit exterior backplate are also excluded so exterior jambs never sample noisy lightmap fireflies.
     const SHELL_BAKE_EXCLUDES = [
       "garage_door_panel_0", "garage_door_panel_1", "garage_door_panel_2", "garage_door_panel_3",
-      "garage_window", "garage_window_casing", "window_glass", "window_backdrop", "garage_window_exterior"
+      "garage_door_tracks",
+      "garage_window", "garage_window_casing", "window_glass", "window_backdrop", "garage_window_exterior",
+      "garage_north_header_beam", "garage_north_eave_baffle"
     ];
     const shellBake = createBakedSet("assets/garage_shell_lightmap.json", false, SHELL_BAKE_EXCLUDES);
     const propsBake = createBakedSet("assets/garage_props_lightmap.json", true);
@@ -1323,6 +1341,31 @@
           else o.material = applyWinMat(o.material);
         });
       }
+      const headerBeamNode = shellRoot.getObjectByName("garage_north_header_beam");
+      if (headerBeamNode) {
+        headerBeamNode.traverse(function (o) {
+          if (!o.isMesh || !o.material) return;
+          o.userData.skipLightmap = true;
+          o.receiveShadow = true;
+          o.castShadow = true;
+          const applyHeaderMat = function (orig) {
+            if (!orig) return orig;
+            const c = orig.clone();
+            c.lightMap = null;
+            c.roughness = Math.max(typeof c.roughness === "number" ? c.roughness : 0.94, 0.92);
+            c.metalness = 0.0;
+            if (c.roughnessMap) c.roughnessMap = null;
+            c.shadowSide = THREE.DoubleSide;
+            if (scene && scene.environment) c.envMap = scene.environment;
+            c.envMapIntensity = 0.08;
+            c.needsUpdate = true;
+            ownedMaterials.push(c);
+            return c;
+          };
+          if (Array.isArray(o.material)) o.material = o.material.map(applyHeaderMat);
+          else o.material = applyHeaderMat(o.material);
+        });
+      }
       const rbNode = shellRoot.getObjectByName("garage_shop_light_right_bay");
       if (rbNode && !rightBayTubeMat) {
         rbNode.traverse(function (o) {
@@ -1376,6 +1419,8 @@
         { name: "garage_roof_shadow_slab", size: [7.8, 0.45, 7.2], pos: [0.0, 3.23, 0.0] },
         // West wall upper eave overlap above the window (y = 2.75..3.40), sealing the west wall-to-ceiling seam.
         { name: "garage_west_eave_shadow_apron", size: [0.24, 0.65, 7.2], pos: [-3.68, 3.08, 0.0] },
+        // North (back) wall upper eave overlap above the brick workbench header (y = 2.70..3.40).
+        { name: "garage_north_eave_shadow_apron", size: [7.8, 0.70, 0.24], pos: [0.0, 3.05, -3.42] },
         // Front (south) wall upper eave overlap above the garage door header (y = 2.70..3.40).
         { name: "garage_front_eave_shadow_apron", size: [7.8, 0.70, 0.24], pos: [0.0, 3.05, 3.42] }
       ];
@@ -1549,6 +1594,10 @@
       if (underCarFloorBounce) {
         if (underCarFloorBounce.target && underCarFloorBounce.target.parent) underCarFloorBounce.target.parent.remove(underCarFloorBounce.target);
         if (underCarFloorBounce.parent) underCarFloorBounce.parent.remove(underCarFloorBounce);
+      }
+      if (rearLeftCornerBounce) {
+        if (rearLeftCornerBounce.target && rearLeftCornerBounce.target.parent) rearLeftCornerBounce.target.parent.remove(rearLeftCornerBounce.target);
+        if (rearLeftCornerBounce.parent) rearLeftCornerBounce.parent.remove(rearLeftCornerBounce);
       }
       shellBake.dispose();
       propsBake.dispose();

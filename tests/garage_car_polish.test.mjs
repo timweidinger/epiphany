@@ -57,8 +57,24 @@ test("headlamps have recessed chrome parabolic reflector, centered bulb cap, and
 
   const amber = matByName.get("gw_car_corner_lens");
   assert.ok(amber, "gw_car_corner_lens material must exist");
+  assert.equal(amber.alphaMode, "BLEND", "gw_car_corner_lens must use alpha BLEND for translucent Fresnel prism depth");
+  assert.ok(amber.normalTexture, "gw_car_corner_lens must carry fluted SAE Fresnel prism normalTexture");
   const ac = amber.pbrMetallicRoughness.baseColorFactor;
-  assert.ok(ac[0] <= 0.72 && ac[1] <= 0.28, `corner lens should be rich automotive amber, got ${JSON.stringify(ac)}`);
+  if (ac) {
+    assert.ok(ac[0] <= 0.72 && ac[1] <= 0.28, `corner lens should be rich automotive amber, got ${JSON.stringify(ac)}`);
+  } else {
+    assert.ok(amber.pbrMetallicRoughness.baseColorTexture, "gw_car_corner_lens must carry fluted translucent amber prism baseColorTexture");
+  }
+
+  const headLens = matByName.get("gw_car_headlamp_lens");
+  assert.ok(headLens, "gw_car_headlamp_lens material must exist");
+  const hlc = headLens.pbrMetallicRoughness.baseColorFactor || [1, 1, 1, 1];
+  assert.ok(hlc[0] <= 0.25 && hlc[1] <= 0.28 && hlc[3] <= 0.16,
+    `gw_car_headlamp_lens must use crystal-clear low-haze glass so parabolic chrome reflectors read cleanly, got ${JSON.stringify(hlc)}`);
+  assert.ok((headLens.pbrMetallicRoughness.roughnessFactor ?? 1.0) <= 0.06,
+    "gw_car_headlamp_lens roughness must stay optically clear <= 0.06");
+  assert.ok((refl.pbrMetallicRoughness.roughnessFactor ?? 1.0) <= 0.05,
+    "gw_car_chrome_reflector must stay mirror-chrome <= 0.05");
 
   for (const side of ["l", "r"]) {
     const sx = side === "l" ? -1 : 1;

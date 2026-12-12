@@ -794,3 +794,70 @@ test("sealed dawn window casing receives wall shadows with deep brick overlap an
     globalThis.Image = prevImg;
   }
 });
+
+test("north wall timber header beam seals joist seam, garage door tracks stay flush of house door, and rear-left corner bounce disposes cleanly", async () => {
+  const vm = await import("node:vm");
+  const fs = await import("node:fs");
+  const path = await import("node:path");
+
+  // 1. Verify garage_shell.glb includes matte timber garage_north_header_beam + garage_north_eave_baffle and trims tracks
+  const shellBuf = fs.readFileSync(path.resolve("assets/garage_shell.glb"));
+  const shellJson = JSON.parse(shellBuf.slice(20, 20 + shellBuf.readUInt32LE(12)).toString("utf8"));
+  const headerNode = shellJson.nodes.find((n) => n.name === "garage_north_header_beam");
+  const baffleNode = shellJson.nodes.find((n) => n.name === "garage_north_eave_baffle");
+  const tracksNode = shellJson.nodes.find((n) => n.name === "garage_door_tracks");
+  assert.ok(headerNode && headerNode.mesh !== undefined, "garage_shell.glb must include garage_north_header_beam");
+  assert.ok(baffleNode && baffleNode.mesh !== undefined, "garage_shell.glb must include garage_north_eave_baffle");
+  assert.ok(tracksNode && tracksNode.mesh !== undefined, "garage_shell.glb must include garage_door_tracks");
+
+  const hdrAcc = shellJson.accessors[shellJson.meshes[headerNode.mesh].primitives[0].attributes.POSITION];
+  assert.ok(hdrAcc.min[2] <= -3.17 && hdrAcc.max[2] >= -2.93,
+    `garage_north_header_beam z=[${hdrAcc.min[2].toFixed(3)}, ${hdrAcc.max[2].toFixed(3)}] must seal north brick into first joist`);
+  assert.ok(hdrAcc.min[1] <= 2.762 && hdrAcc.max[1] >= 3.00,
+    `garage_north_header_beam y=[${hdrAcc.min[1].toFixed(3)}, ${hdrAcc.max[1].toFixed(3)}] must cover joist bottom to ceiling`);
+
+  const trackMinZ = Math.min(...shellJson.meshes[tracksNode.mesh].primitives.map((p) => shellJson.accessors[p.attributes.POSITION].min[2]));
+  assert.ok(trackMinZ >= -2.42,
+    `garage_door_tracks local minZ (${trackMinZ.toFixed(3)} m) must stop cleanly clear of the house-door left casing`);
+
+  // 2. Verify garage_lighting.js configures matte shadow-receiving north header beam, north eave apron, and clean corner bounce teardown
+  const fakeDoc = {
+    createElement: () => ({ width: 256, height: 128, getContext: () => ({ createLinearGradient: () => ({ addColorStop() {} }), createRadialGradient: () => ({ addColorStop() {} }), clearRect() {}, fillRect() {}, beginPath() {}, closePath() {}, moveTo() {}, lineTo() {}, ellipse() {}, fill() {} }) }),
+    createElementNS: () => ({})
+  };
+  const ctx = { console, performance: { now: () => 0 }, document: fakeDoc, URL, Image: class { set src(_) {} } };
+  ctx.globalThis = ctx; ctx.window = ctx; ctx.self = ctx;
+  vm.runInNewContext(fs.readFileSync(new URL("../dist/vendor/three-bundle.js", import.meta.url), "utf8"), ctx);
+  const T = ctx.THREE;
+
+  const scene = new T.Scene();
+  const shell = new T.Group();
+  shell.name = "garage_shell";
+  const hdrMesh = new T.Mesh(new T.BoxGeometry(6.8, 0.24, 0.25), new T.MeshStandardMaterial({ name: "gw_header_timber", roughness: 0.6 }));
+  hdrMesh.name = "garage_north_header_beam";
+  shell.add(hdrMesh);
+  scene.add(shell);
+
+  const prevDoc = globalThis.document;
+  const prevImg = globalThis.Image;
+  globalThis.document = fakeDoc;
+  globalThis.Image = class { set src(_) {} };
+  try {
+    const rig = GL.install({ THREE: T, scene });
+    rig.attachShell(shell);
+    assert.equal(hdrMesh.receiveShadow, true, "garage_north_header_beam receives shadows");
+    assert.equal(hdrMesh.castShadow, true, "garage_north_header_beam casts shadows");
+    assert.ok(hdrMesh.material.roughness >= 0.92, "garage_north_header_beam stays matte >= 0.92");
+    assert.ok(shell.getObjectByName("garage_north_eave_shadow_apron"), "garage_north_eave_shadow_apron seals north eave shadow map");
+
+    const rlBounce = scene.getObjectByName("garage_rear_left_corner_bounce");
+    assert.ok(rlBounce && rlBounce.isSpotLight, "garage_rear_left_corner_bounce exists");
+    assert.equal(rlBounce.userData.ptIgnore, true, "garage_rear_left_corner_bounce is raster-only");
+
+    rig.dispose();
+    assert.equal(scene.getObjectByName("garage_rear_left_corner_bounce"), undefined, "garage_rear_left_corner_bounce removed on dispose");
+  } finally {
+    globalThis.document = prevDoc;
+    globalThis.Image = prevImg;
+  }
+});

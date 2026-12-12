@@ -150,4 +150,19 @@ test("garage.glb replaces duplicate pink shelf jugs with varied automotive conta
   assert.ok(redMinY <= 0.0005 && redMinY >= -0.001, `tape_gun red side cheek minY (${redMinY.toFixed(4)} m) must sit flush at y=0.000`);
   assert.ok(rubMinY <= 0.0005 && rubMinY >= -0.001, `tape_gun rubber roller/heel minY (${rubMinY.toFixed(4)} m) must sit flush at y=0.000`);
   assert.ok(rubMaxX >= 0.170, `tape_gun rubber heel maxX (${rubMaxX.toFixed(4)} m) must extend under the grip base`);
+
+  // Rear-left corner props (winter wheels, jack stands, safety gas can, push broom) sit grounded in the rear-left corner
+  const cornerNode = nodeByName.get("garage_rear_left_corner_props");
+  assert.ok(cornerNode && cornerNode.mesh !== undefined, "garage.glb must include garage_rear_left_corner_props");
+  const cornerPrims = gltf.meshes[cornerNode.mesh].primitives;
+  const cornerMinY = Math.min(...cornerPrims.map((p) => gltf.accessors[p.attributes.POSITION].min[1]));
+  const cornerMaxX = Math.max(...cornerPrims.map((p) => gltf.accessors[p.attributes.POSITION].max[0]));
+  assert.ok(cornerMinY <= 0.002 && cornerMinY >= -0.002, `garage_rear_left_corner_props minY (${cornerMinY.toFixed(4)} m) must rest flush on floor`);
+  assert.ok(cornerMaxX <= -2.35, `garage_rear_left_corner_props maxX (${cornerMaxX.toFixed(3)} m) must stay strictly in rear-left corner clear of walk path`);
+
+  // Coiled yellow air hose carries machined brass quick-disconnect coupler fittings (Mat_Aged_Brass) on garage_extras
+  const extrasNode = nodeByName.get("garage_extras");
+  assert.ok(extrasNode && extrasNode.mesh !== undefined, "garage.glb must include garage_extras");
+  const extrasMats = gltf.meshes[extrasNode.mesh].primitives.map((p) => gltf.materials[p.material]?.name);
+  assert.ok(extrasMats.includes("Mat_Aged_Brass"), "garage_extras yellow coiled air hose must include Mat_Aged_Brass quick-disconnect coupler");
 });

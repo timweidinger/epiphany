@@ -8872,10 +8872,11 @@ def _build_garage_ceiling_wiring(mats):
         bm_tube_gltf(bm, full_pts, radius, segs=7, mat_idx=mat_idx)
 
     # Run 1: Yellow 12/2 Romex from above breaker panel (-3.02, -2.95) across joists to car shop light & opener outlet
+    ry_hdr = 2.751  # stapled cleanly under the matte dark-timber north wall header beam (bottom y=2.758)
     _add_romex_run([
-        (-3.02, ry, -2.95),
-        (-2.35, ry, -2.95),
-        (-1.65, ry, -2.95),
+        (-3.02, ry_hdr, -2.95),
+        (-2.35, ry_hdr, -2.95),
+        (-1.65, ry_hdr, -2.95),
         (-1.65, ry, -2.1372),
         (-1.65, ry, -1.3244),
         (-1.65, ry, -0.5116),
@@ -8885,9 +8886,9 @@ def _build_garage_ceiling_wiring(mats):
     ], mat_idx=0)
     # Run 2: White 14/2 Romex from above breaker panel (-2.96, -2.95) to main bench shop light & right-bay shop light
     _add_romex_run([
-        (-2.96, ry, -2.95),
-        (-1.80, ry, -2.95),
-        (-0.42, ry, -2.95),
+        (-2.96, ry_hdr, -2.95),
+        (-1.80, ry_hdr, -2.95),
+        (-0.42, ry_hdr, -2.95),
         (-0.42, ry, -2.1372),
         (-0.42, ry, -1.3244),
         (0.00, ry, -1.3244),
@@ -8953,6 +8954,152 @@ def _build_garage_ceiling_wiring(mats):
         mats["rubber_black"], mats["tool_red"], mats["oil_yellow"], mats["opener_lens"],
     ]
     return finish_obj("garage_ceiling_wiring", bm, wire_mats, uv_scale=3.0, smooth_angle=35.0)
+
+
+def _build_garage_rear_left_corner_props(mats):
+    """Build authentic lived-in Detroit home-mechanic gear in the dark rear-left corner behind the sedan's driver-side
+    rear quarter (x in [-3.37, -2.53], z in [+1.42, +3.07]): stacked pair of 15-inch steel winter wheels, pair of red
+    3-ton ratchet jack stands, red 2.5-gal steel safety gas can with brass spout, and a leaning hardwood-handle 18-inch
+    shop push broom. Strictly grounded at y=0.0 and 100% clear of the sedan, west window, garage door track, and walk path."""
+    # Mat indices: 0=tool_red, 1=dark_iron, 2=rubber_black, 3=galv_steel, 4=oak_bench, 5=aged_brass, 6=tig_weld, 7=rusty_bolt
+    bm = bmesh.new()
+
+    # 1. Stacked Pair of 15-inch Steel Winter Wheels / Tires at (-3.05, 0.0, +2.78)
+    for idx_w, (wx, wy0, wz) in enumerate(((-3.05, 0.0, 2.78), (-3.036, 0.206, 2.768))):
+        r_out = 0.285
+        r_sh = 0.270
+        r_rim = 0.190
+        w_h = 0.205
+        # Lower & upper sidewall shoulders + wide grooved winter tread band (grounded dead-flat at wy0)
+        bm_cyl(bm, (wx, wy0 + 0.018, wz), r_sh, r_out, 0.036, axis="Y", segs=32, mat_idx=2)
+        bm_cyl(bm, (wx, wy0 + w_h * 0.5, wz), r_out, r_out, w_h - 0.072, axis="Y", segs=32, mat_idx=2)
+        bm_cyl(bm, (wx, wy0 + w_h - 0.018, wz), r_out, r_sh, 0.036, axis="Y", segs=32, mat_idx=2)
+        # Subtle stepped winter tread shoulder rings
+        for ry_t in (0.048, 0.102, 0.156):
+            bm_cyl(bm, (wx, wy0 + ry_t, wz), r_out + 0.0035, r_out + 0.0035, 0.014, axis="Y", segs=32, mat_idx=2)
+        # Stamped 15-inch silver-steel winter wheel rim (bead lip, recessed drop-center barrel, domed center web)
+        bm_cyl(bm, (wx, wy0 + w_h - 0.016, wz), r_rim, r_rim + 0.006, 0.022, axis="Y", segs=28, mat_idx=3)
+        bm_cyl(bm, (wx, wy0 + w_h - 0.038, wz), r_rim - 0.018, r_rim - 0.006, 0.028, axis="Y", segs=28, mat_idx=3)
+        bm_cyl(bm, (wx, wy0 + w_h - 0.052, wz), r_rim - 0.035, r_rim - 0.025, 0.014, axis="Y", segs=24, mat_idx=1)
+        # Domed stamped lug hub dish + center bore rust ring + 5 lug holes + 8 perimeter cooling slots
+        bm_cyl(bm, (wx, wy0 + w_h - 0.032, wz), 0.095, 0.082, 0.026, axis="Y", segs=24, mat_idx=3)
+        bm_cyl(bm, (wx, wy0 + w_h - 0.018, wz), 0.032, 0.032, 0.008, axis="Y", segs=18, mat_idx=7)
+        bm_cyl(bm, (wx, wy0 + w_h - 0.016, wz), 0.022, 0.022, 0.010, axis="Y", segs=16, mat_idx=1)
+        for k_lug in range(5):
+            la = 2.0 * math.pi * k_lug / 5.0 + idx_w * 0.45
+            bm_cyl(bm, (wx + 0.058 * math.cos(la), wy0 + w_h - 0.018, wz + 0.058 * math.sin(la)),
+                   0.0085, 0.0085, 0.008, axis="Y", segs=10, mat_idx=1)
+        for k_slot in range(8):
+            sa = 2.0 * math.pi * k_slot / 8.0 + idx_w * 0.25
+            bm_beveled_box(bm, (wx + 0.132 * math.cos(sa), wy0 + w_h - 0.034, wz + 0.132 * math.sin(sa)),
+                           (0.024, 0.008, 0.042), rot_euler_gltf=(0.0, -sa, 0.0), bevel_w=0.002, segs=1, mat_idx=1)
+
+    # 2. Pair of Grounded Red 3-Ton Automotive Ratchet Jack Stands tucked visibly behind the sedan rear bumper
+    for jx, jz, jyaw in ((-2.52, 2.74, 0.42), (-2.74, 2.50, -0.36)):
+        js_bm = bmesh.new()
+        for sx_l in (-1.0, +1.0):
+            for sz_l in (-1.0, +1.0):
+                fx_b, fz_b = sx_l * 0.090, sz_l * 0.090
+                fx_t, fz_t = sx_l * 0.035, sz_l * 0.035
+                bm_beveled_box(js_bm, (fx_b, 0.0045, fz_b), (0.042, 0.009, 0.042), bevel_w=0.002, segs=1, mat_idx=0)
+                bm_box(js_bm, (fx_b, 0.0012, fz_b), (0.044, 0.0024, 0.044), mat_idx=1)
+                bm_tube_gltf(js_bm, [(fx_b, 0.009, fz_b), (fx_t, 0.258, fz_t)], 0.0130, segs=6, mat_idx=0)
+                bm_cyl(js_bm, (fx_b * 0.96, 0.011, fz_b * 0.96), 0.0155, 0.0135, 0.005, axis="Y", segs=10, mat_idx=6)
+        side_defs = (
+            ((-0.088, -0.088), (+0.088, -0.088), (+0.034, -0.034), (-0.034, -0.034)),
+            ((+0.088, -0.088), (+0.088, +0.088), (+0.034, +0.034), (+0.034, -0.034)),
+            ((+0.088, +0.088), (-0.088, +0.088), (-0.034, +0.034), (+0.034, +0.034)),
+            ((-0.088, +0.088), (-0.088, -0.088), (-0.034, -0.034), (-0.034, +0.034)),
+        )
+        for (bx0, bz0), (bx1, bz1), (tx1, tz1), (tx0, tz0) in side_defs:
+            t_lo = 0.24
+            lx0, lz0 = bx0 + (tx0 - bx0) * t_lo, bz0 + (tz0 - bz0) * t_lo
+            lx1, lz1 = bx1 + (tx1 - bx1) * t_lo, bz1 + (tz1 - bz1) * t_lo
+            v_out = [
+                js_bm.verts.new(g2b(lx0, 0.068, lz0)),
+                js_bm.verts.new(g2b(lx1, 0.068, lz1)),
+                js_bm.verts.new(g2b(tx1, 0.258, tz1)),
+                js_bm.verts.new(g2b(tx0, 0.258, tz0)),
+            ]
+            v_in = [
+                js_bm.verts.new(g2b(lx0 * 0.90, 0.068, lz0 * 0.90)),
+                js_bm.verts.new(g2b(lx1 * 0.90, 0.068, lz1 * 0.90)),
+                js_bm.verts.new(g2b(tx1 * 0.86, 0.258, tz1 * 0.86)),
+                js_bm.verts.new(g2b(tx0 * 0.86, 0.258, tz0 * 0.86)),
+            ]
+            try:
+                js_bm.faces.new(v_out).material_index = 0
+                js_bm.faces.new(list(reversed(v_in))).material_index = 0
+                js_bm.faces.new((v_out[0], v_in[0], v_in[1], v_out[1])).material_index = 0
+            except ValueError:
+                pass
+            t_tie = 0.14
+            bm_tube_gltf(js_bm, [(bx0 + (tx0 - bx0) * t_tie, 0.042, bz0 + (tz0 - bz0) * t_tie),
+                                 (bx1 + (tx1 - bx1) * t_tie, 0.042, bz1 + (tz1 - bz1) * t_tie)], 0.0052, segs=6, mat_idx=0)
+        bm_beveled_box(js_bm, (0.0, 0.266, 0.0), (0.066, 0.028, 0.066), bevel_w=0.003, segs=1, mat_idx=0)
+        bm_box(js_bm, (0.0, 0.252, 0.0), (0.070, 0.005, 0.070), mat_idx=6)
+        bm_box(js_bm, (-0.004, 0.300, 0.0), (0.025, 0.156, 0.031), mat_idx=1)
+        for ti in range(8):
+            ty = 0.260 + ti * 0.0132
+            bm_box(js_bm, (+0.012, ty, 0.0), (0.011, 0.006, 0.026), mat_idx=1)
+            bm_box(js_bm, (+0.013, ty + 0.0035, 0.0), (0.010, 0.0018, 0.024), mat_idx=6)
+        # Locking pawl lever + curved cast-iron U-saddle
+        bm_box(js_bm, (+0.076, 0.260, 0.0), (0.068, 0.011, 0.013), rot_euler_gltf=(0, 0, -0.14), mat_idx=0)
+        bm_beveled_box(js_bm, (+0.110, 0.253, 0.0), (0.024, 0.020, 0.020), rot_euler_gltf=(0, 0, -0.14), bevel_w=0.003, segs=1, mat_idx=1)
+        bm_beveled_box(js_bm, (0.0, 0.382, 0.0), (0.094, 0.014, 0.044), bevel_w=0.003, segs=1, mat_idx=1)
+        for sx_j in (-0.040, +0.040):
+            bm_beveled_box(js_bm, (sx_j, 0.394, 0.0), (0.014, 0.018, 0.044), rot_euler_gltf=(0, 0, -sx_j * 3.8), bevel_w=0.002, segs=1, mat_idx=1)
+            bm_box(js_bm, (sx_j * 1.03, 0.403, 0.0), (0.007, 0.0024, 0.040), rot_euler_gltf=(0, 0, -sx_j * 3.8), mat_idx=6)
+        bmesh.ops.transform(js_bm, matrix=Matrix.Translation(g2b(jx, 0.0, jz)) @ Matrix.Rotation(jyaw, 4, "Z"), verts=js_bm.verts)
+        me_js = bpy.data.meshes.new("_tmp_rl_jack_stand")
+        js_bm.to_mesh(me_js)
+        js_bm.free()
+        bm.from_mesh(me_js)
+        bpy.data.meshes.remove(me_js)
+
+    # 3. Classic Red Steel 2.5-Gallon Eagle-Style Safety Gas Can with Brass Spout seated securely atop the winter wheel stack
+    cx_g, cy_g, cz_g = -3.036, 0.410, 2.768
+    r_can = 0.115
+    bm_cyl(bm, (cx_g, cy_g + 0.006, cz_g), r_can + 0.003, r_can + 0.003, 0.012, axis="Y", segs=24, mat_idx=1)  # bottom chime rim
+    bm_cyl(bm, (cx_g, cy_g + 0.128, cz_g), r_can, r_can, 0.232, axis="Y", segs=24, mat_idx=0)  # cylindrical red steel body
+    for rib_y in (0.068, 0.186):
+        bm_cyl(bm, (cx_g, cy_g + rib_y, cz_g), r_can + 0.004, r_can + 0.004, 0.009, axis="Y", segs=24, mat_idx=0)  # stiffening ribs
+    bm_cyl(bm, (cx_g, cy_g + 0.256, cz_g), r_can, r_can * 0.86, 0.026, axis="Y", segs=24, mat_idx=0)  # domed top shoulder
+    bm_cyl(bm, (cx_g, cy_g + 0.268, cz_g), r_can * 0.86, r_can * 0.86, 0.004, axis="Y", segs=24, mat_idx=0)
+    # Brass spring-cap pour spout + galvanized squeeze trigger + curved tubular carry bail
+    bm_cyl(bm, (cx_g + 0.036, cy_g + 0.292, cz_g - 0.012), 0.018, 0.016, 0.048, axis="Y", segs=16, mat_idx=5)
+    bm_cyl(bm, (cx_g + 0.036, cy_g + 0.318, cz_g - 0.012), 0.021, 0.021, 0.008, axis="Y", segs=16, mat_idx=5)
+    bm_box(bm, (cx_g + 0.005, cy_g + 0.328, cz_g - 0.012), (0.072, 0.008, 0.018), rot_euler_gltf=(0.0, 0.0, 0.15), mat_idx=3)
+    bail_pts = [
+        (cx_g - 0.062, cy_g + 0.268, cz_g),
+        (cx_g - 0.060, cy_g + 0.342, cz_g),
+        (cx_g + 0.004, cy_g + 0.354, cz_g),
+        (cx_g + 0.064, cy_g + 0.336, cz_g),
+        (cx_g + 0.064, cy_g + 0.268, cz_g),
+    ]
+    bm_tube_gltf(bm, bail_pts, 0.0072, segs=8, mat_idx=0)
+
+    # 4. Leaning Hardwood-Handle 18-inch Wide Shop Push Broom against West Brick Wall at (-3.31, 0.0, +2.22),
+    #    well south of the west window (z=+1.26) and cleanly visible beside the winter wheels and jack stands
+    bx_m, bz_m = -3.31, 2.22
+    # Dense dark bristle skirt resting dead-flat on concrete (y=0.0..0.068)
+    bm_beveled_box(bm, (bx_m, 0.034, bz_m), (0.078, 0.068, 0.440), bevel_w=0.005, segs=1, mat_idx=2)
+    # Beveled hardwood broom head block (y=0.068..0.096)
+    bm_beveled_box(bm, (bx_m, 0.082, bz_m), (0.066, 0.028, 0.452), bevel_w=0.004, segs=1, mat_idx=4)
+    # Stamped galvanized steel V-brace + handle socket collar
+    bm_cyl(bm, (bx_m - 0.002, 0.112, bz_m), 0.0155, 0.014, 0.044, axis="Y", segs=12, mat_idx=3)
+    for sz_br in (-0.115, +0.115):
+        bm_tube_gltf(bm, [(bx_m, 0.096, bz_m + sz_br), (bx_m - 0.008, 0.225, bz_m)], 0.0042, segs=6, mat_idx=3)
+    # 1.38 m lacquered wood handle leaning cleanly up against the west brick wall (-3.372, 1.44, +1.64)
+    bm_tube_gltf(bm, [(bx_m, 0.094, bz_m), (-3.372, 1.41, bz_m)], 0.0125, segs=10, mat_idx=4)
+    # Dipped red rubber handle end-cap & hanging eyelet resting against brick wall
+    bm_tube_gltf(bm, [(-3.370, 1.38, bz_m), (-3.374, 1.46, bz_m)], 0.0138, segs=10, mat_idx=0)
+
+    corner_mats = [
+        mats["tool_red"], mats["dark_iron"], mats["rubber_black"], mats["galv_steel"],
+        mats["oak_bench"], mats["aged_brass"], mats["tig_weld"], mats["rusty_bolt"],
+    ]
+    return finish_obj("garage_rear_left_corner_props", bm, corner_mats, uv_scale=2.5, smooth_angle=35.0)
 
 
 def _build_garage_floor_drain_and_patina(mats):
@@ -9320,15 +9467,47 @@ def build_garage_dressing(mats):
         tz = om**3 * p0[2] + 3 * om**2 * u * p1[2] + 3 * om * u**2 * p2[2] + u**3 * p3[2]
         coil_pts.append((tx, cord_r, tz))
     bm_tube_gltf(bm, coil_pts, cord_r, segs=14, mat_idx=2)
-    # Molded rubber female receptacle & male plug housings resting dead-flat on concrete at both cable ends
-    for p_end, p_prev in ((coil_pts[0], coil_pts[2]), (coil_pts[-1], coil_pts[-3])):
+    # Machined C36000 brass 1/4" NPT quick-disconnect air couplers capping both ends of the coiled yellow air hose
+    # (mat 8=aged_brass, mat 5=brushed_stainless, mat 6=rubber_black strain boot, mat 1=dark_iron inner air bore)
+    for is_outer, (p_end, p_prev) in ((False, (coil_pts[0], coil_pts[2])), (True, (coil_pts[-1], coil_pts[-3]))):
         dx_p, dz_p = p_end[0] - p_prev[0], p_end[2] - p_prev[2]
         yaw_p = math.atan2(-dz_p, dx_p)
         ux_p, uz_p = math.cos(yaw_p), -math.sin(yaw_p)
-        bm_cyl(bm, (p_end[0] + ux_p * 0.018, 0.011, p_end[2] + uz_p * 0.018), 0.0115, 0.010, 0.044,
-               axis="X", segs=14, rot_euler_gltf=(0.0, yaw_p, 0.0), mat_idx=6)
+        rot_p = (0.0, yaw_p, 0.0)
+        # Molded black rubber bend-restrictor strain boot gripping the yellow hose
+        bm_cyl(bm, (p_end[0] + ux_p * 0.011, 0.010, p_end[2] + uz_p * 0.011), 0.0102, 0.0086, 0.022,
+               axis="X", segs=14, rot_euler_gltf=rot_p, mat_idx=6)
+        # Crimped brass ferrule collar
+        bm_cyl(bm, (p_end[0] + ux_p * 0.028, 0.0115, p_end[2] + uz_p * 0.028), 0.0108, 0.0108, 0.014,
+               axis="X", segs=16, rot_euler_gltf=rot_p, mat_idx=8)
+        if is_outer:
+            # Prominent outer tail: machined brass 6-point hex body nut + knurled quick-release collar + nose bore
+            bm_cyl(bm, (p_end[0] + ux_p * 0.042, 0.0138, p_end[2] + uz_p * 0.042), 0.0138, 0.0138, 0.015,
+                   axis="X", segs=6, rot_euler_gltf=rot_p, mat_idx=8)
+            # Knurled quick-disconnect sliding sleeve resting dead-flat on concrete (y=0.0148, r=0.0148)
+            bm_cyl(bm, (p_end[0] + ux_p * 0.061, 0.0148, p_end[2] + uz_p * 0.061), 0.0148, 0.0148, 0.024,
+                   axis="X", segs=20, rot_euler_gltf=rot_p, mat_idx=8)
+            # Three machined knurl-groove grip bands along the brass release collar
+            for g_off in (0.053, 0.061, 0.069):
+                bm_cyl(bm, (p_end[0] + ux_p * g_off, 0.0148, p_end[2] + uz_p * g_off), 0.0154, 0.0154, 0.0032,
+                       axis="X", segs=20, rot_euler_gltf=rot_p, mat_idx=8)
+            # Machined brass nose lip + stainless ball-lock ring + dark recessed coupler bore cavity
+            bm_cyl(bm, (p_end[0] + ux_p * 0.077, 0.0142, p_end[2] + uz_p * 0.077), 0.0124, 0.0112, 0.009,
+                   axis="X", segs=18, rot_euler_gltf=rot_p, mat_idx=8)
+            bm_cyl(bm, (p_end[0] + ux_p * 0.0825, 0.0142, p_end[2] + uz_p * 0.0825), 0.0072, 0.0072, 0.0025,
+                   axis="X", segs=14, rot_euler_gltf=rot_p, mat_idx=1)
+        else:
+            # Inner coil end: brass 6-point hex nut + stepped industrial M-style stainless male quick-connect plug
+            bm_cyl(bm, (p_end[0] + ux_p * 0.041, 0.0125, p_end[2] + uz_p * 0.041), 0.0125, 0.0125, 0.013,
+                   axis="X", segs=6, rot_euler_gltf=rot_p, mat_idx=8)
+            bm_cyl(bm, (p_end[0] + ux_p * 0.055, 0.0125, p_end[2] + uz_p * 0.055), 0.0062, 0.0056, 0.016,
+                   axis="X", segs=14, rot_euler_gltf=rot_p, mat_idx=5)
+            bm_cyl(bm, (p_end[0] + ux_p * 0.060, 0.0125, p_end[2] + uz_p * 0.060), 0.0074, 0.0074, 0.0035,
+                   axis="X", segs=14, rot_euler_gltf=rot_p, mat_idx=5)
+            bm_cyl(bm, (p_end[0] + ux_p * 0.064, 0.0125, p_end[2] + uz_p * 0.064), 0.0040, 0.0040, 0.002,
+                   axis="X", segs=12, rot_euler_gltf=rot_p, mat_idx=1)
 
-    extras_mats = [mats["tool_red"], mats["dark_iron"], mats["ext_cord"], mats["oil_yellow"], mats["used_oil"], mats["brushed_stainless"], mats["rubber_black"], mats["tig_weld"]]
+    extras_mats = [mats["tool_red"], mats["dark_iron"], mats["ext_cord"], mats["oil_yellow"], mats["used_oil"], mats["brushed_stainless"], mats["rubber_black"], mats["tig_weld"], mats["aged_brass"]]
     objs.append(finish_obj("garage_extras", bm, extras_mats, uv_scale=3.0, smooth_angle=35.0))
 
     # 3F. Articulated Pedestal Fan split into prop_fan_base -> prop_fan_head -> prop_fan_blades:
@@ -9406,6 +9585,7 @@ def build_garage_dressing(mats):
     objs.append(_build_garage_floor_jack_and_stands(mats))
     objs.append(_build_garage_wall_props(mats))
     objs.append(_build_garage_ceiling_wiring(mats))
+    objs.append(_build_garage_rear_left_corner_props(mats))
     objs.extend(_build_garage_floor_drain_and_patina(mats))
 
     # 4. Cycles Ray-Traced Contact AO Receiver Mesh (garage_contact_ao: 1024x1024 RGBA atlas covering:
