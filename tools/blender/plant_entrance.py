@@ -2004,9 +2004,32 @@ def build_time_clock(m, root):
                C["black"], root, sizes=[0.018])
 
     def conduit(bm):
-        gw.bm_box(bm, (x + 0.03, yc + 0.1, zc - 0.12), (0.04, 0.04, 0.03), uv_scale=1.0)
-        gw.bm_cyl(bm, (x + 0.03, yc + 0.1, zc - 0.13), (x + 0.03, yc + 0.1, zc - 0.25), 0.011, segs=10)
-        gw.bm_cyl(bm, (x + 0.03, yc + 0.1, zc - 0.25), (x + 0.03, CEIL, zc - 0.25), 0.011, segs=10)
+        # Compression connector gland + locknut collar exiting the right side of the time clock body.
+        gw.bm_box(bm, (x + 0.03, yc + 0.1, zc - 0.118), (0.036, 0.038, 0.026), bevel=0.004, segs=1, uv_scale=1.0)
+        gw.bm_cyl(bm, (x + 0.03, yc + 0.1, zc - 0.130), (x + 0.03, yc + 0.1, zc - 0.146), 0.016, segs=6)
+        # Horizontal EMT run + smooth swept 90 deg conduit elbow + vertical EMT riser up to ceiling.
+        r_el = 0.042
+        z_v = zc - 0.25
+        y_h = yc + 0.1
+        gw.bm_cyl(bm, (x + 0.03, y_h, zc - 0.142), (x + 0.03, y_h, z_v + r_el), 0.011, segs=12)
+        el_pts = [(x + 0.03, y_h + r_el - r_el * math.cos(a), z_v + r_el - r_el * math.sin(a))
+                  for a in np.linspace(0.0, math.pi * 0.5, 9)]
+        gw.bm_tube(bm, el_pts, 0.011, segs=12)
+        gw.bm_cyl(bm, (x + 0.03, y_h + r_el, z_v), (x + 0.03, CEIL, z_v), 0.011, segs=12)
+        # Galvanized 2-hole EMT conduit mounting saddle straps with screw flanges clamping conduit to steel backplate!
+        # 1) Horizontal leg strap (clamped to backing plate at x + 0.020):
+        zs_h = zc - 0.180
+        gw.bm_cyl(bm, (x + 0.030, y_h, zs_h - 0.009), (x + 0.030, y_h, zs_h + 0.009), 0.0145, segs=14)
+        gw.bm_box(bm, (x + 0.022, y_h, zs_h), (0.006, 0.056, 0.018), bevel=0.001, segs=1, uv_scale=1.0)
+        for dy_s in (-0.021, 0.021):
+            gw.bm_cyl(bm, (x + 0.020, y_h + dy_s, zs_h), (x + 0.029, y_h + dy_s, zs_h), 0.0042, segs=6)
+        # 2) Three vertical riser 2-hole EMT straps on backing plate & upper CMU wall (y = 1.62, 1.85, 2.22):
+        for ys_v in (1.62, 1.85, 2.22):
+            x_base = x + 0.022 if ys_v < 1.94 else x + 0.012
+            gw.bm_cyl(bm, (x + 0.030, ys_v - 0.009, z_v), (x + 0.030, ys_v + 0.009, z_v), 0.0145, segs=14)
+            gw.bm_box(bm, (x_base, ys_v, z_v), (0.006, 0.018, 0.058), bevel=0.001, segs=1, uv_scale=1.0)
+            for dz_s in (-0.021, 0.021):
+                gw.bm_cyl(bm, (x_base - 0.002, ys_v, z_v + dz_s), (x_base + 0.007, ys_v, z_v + dz_s), 0.0042, segs=6)
 
     cd = pc.bm_obj("plant_entrance_time_clock_conduit", conduit, [m["steel"]], parent=root, smooth_angle=40)
     pc.tint(cd, C["alum"])
@@ -2942,9 +2965,102 @@ def build_break_room(m, root):
     mgn = pc.bm_obj("plant_brk_fridge_magnets", magnets, [m["plastic"]], parent=root, smooth_angle=None)
     pc.tint(mgn, np.array([pc.hexc(c) for c in ("#c8402a", "#e0b31a", "#2f6db0", "#3a8a3a")])[(np.arange(len(mgn.data.vertices)) // 8) % 4])
 
-    # Utility trash bin with draped dark liner tucked cleanly beside the west end of the break counter.
-    pc.bm_obj("plant_brk_trash_can", lambda bm: trash_can_with_liner(bm, -5.18, z1 + 0.44),
+    # Utility trash bin with draped dark liner tucked neatly between the north break counters (x = -4.96).
+    pc.bm_obj("plant_brk_trash_can", lambda bm: trash_can_with_liner(bm, -4.96, z1 + 0.36),
               [m["trash_bin"], m["liner_bag"]], parent=root, smooth_angle=45)
+
+    # Lived-in 1995 west-north Break Counter dressing the bare right cinderblock wall visible in the All-Hands shot
+    # (x = -7.08..-5.32, z = z1..z1+0.56 = -11.0..-10.44: 100% clear of chair stack at -7.55, north table/chairs z >= -10.12,
+    # and all-hands standing crowd z >= -8.65!): lower cabinet + countertop, Mr. Coffee glass carafe brewer,
+    # nested stack of styrofoam cups, 1995 beige countertop microwave, and framed OSHA/plant safety poster above!
+    def west_break_counter(bm):
+        # mat 0: warm putty-beige cabinet & microwave shell, mat 1: speckled laminate countertop & dark toe-kick/trim,
+        # mat 2: white porcelain/styrofoam cups & brewer shell, mat 3: charcoal rubber/hotplate/microwave window/coffee liquid,
+        # mat 4: brushed chrome pulls & brewer trim, mat 5: glowing red brewer switch, mat 6: glowing green microwave clock LED,
+        # mat 7: clear glass carafe, mat 8: dark wood/cocoa coffee carafe liquid
+        cx0, cx1 = -7.08, -5.32
+        cxc = (cx0 + cx1) * 0.5
+        cw = cx1 - cx0
+        # Recessed dark kick base + cabinet carcass + 3 raised cabinet doors + 3 upper drawers with chrome pulls.
+        gw.bm_box(bm, (cxc, 0.045, z1 + 0.25), (cw - 0.04, 0.09, 0.50), mat=3, uv_scale=1.0)
+        gw.bm_box(bm, (cxc, 0.495, z1 + 0.27), (cw, 0.81, 0.54), mat=0, bevel=0.006, segs=1, uv_scale=1.0)
+        for dx_d in (-0.56, 0.0, 0.56):
+            gw.bm_box(bm, (cxc + dx_d, 0.41, z1 + 0.545), (0.52, 0.56, 0.016), mat=0, bevel=0.004, segs=1, uv_scale=1.0)
+            gw.bm_box(bm, (cxc + dx_d, 0.785, z1 + 0.545), (0.52, 0.145, 0.016), mat=0, bevel=0.004, segs=1, uv_scale=1.0)
+            gw.bm_box(bm, (cxc + dx_d + 0.20, 0.58, z1 + 0.564), (0.014, 0.095, 0.016), mat=4, bevel=0.002, segs=1, uv_scale=1.0)
+            gw.bm_box(bm, (cxc + dx_d, 0.785, z1 + 0.564), (0.095, 0.014, 0.016), mat=4, bevel=0.002, segs=1, uv_scale=1.0)
+        # Beveled laminated countertop + 9 cm rear backsplash lip flush against the north cinderblock wall.
+        gw.bm_box(bm, (cxc, 0.915, z1 + 0.29), (cw + 0.04, 0.032, 0.58), mat=1, bevel=0.008, segs=1, uv_scale=1.5)
+        gw.bm_box(bm, (cxc, 0.975, z1 + 0.012), (cw + 0.04, 0.090, 0.024), mat=1, bevel=0.003, segs=1, uv_scale=1.5)
+        yt = 0.931
+
+        # 1. Mr. Coffee-style 1995 drip coffee maker with glass carafe (x = -6.68, z = z1 + 0.30).
+        mx, mz = -6.68, z1 + 0.30
+        gw.bm_box(bm, (mx, yt + 0.022, mz + 0.01), (0.21, 0.044, 0.25), mat=2, bevel=0.008, segs=1, uv_scale=1.0)      # cream base
+        gw.bm_cyl(bm, (mx, yt + 0.044, mz + 0.045), (mx, yt + 0.050, mz + 0.045), 0.068, mat=3, segs=20)               # black hotplate
+        gw.bm_box(bm, (mx, yt + 0.185, mz - 0.075), (0.195, 0.32, 0.105), mat=2, bevel=0.010, segs=2, uv_scale=1.0)    # rear water tower
+        gw.bm_box(bm, (mx, yt + 0.345, mz - 0.075), (0.20, 0.018, 0.112), mat=3, bevel=0.004, segs=1, uv_scale=1.0)    # charcoal flip lid
+        gw.bm_box(bm, (mx, yt + 0.312, mz + 0.025), (0.195, 0.075, 0.185), mat=2, bevel=0.008, segs=1, uv_scale=1.0)   # brew head hood
+        gw.bm_cyl(bm, (mx, yt + 0.235, mz + 0.045), (mx, yt + 0.278, mz + 0.045), 0.058, mat=3, segs=18)               # black filter basket
+        gw.bm_box(bm, (mx - 0.075, yt + 0.024, mz + 0.136), (0.018, 0.012, 0.006), mat=5, uv_scale=1.0)                # red brew rocker LED
+        # Dark brewed coffee liquid inside carafe + black carafe collar, lid & curved pouring handle.
+        gw.bm_lathe(bm, (mx, yt + 0.052, mz + 0.045), (0, 1, 0), [
+            (0.0, 0.0), (0.060, 0.0), (0.070, 0.048), (0.064, 0.088), (0.0, 0.088),
+        ], mat=8, segs=18)
+        gw.bm_lathe(bm, (mx, yt + 0.050, mz + 0.045), (0, 1, 0), [
+            (0.062, 0.0), (0.073, 0.055), (0.068, 0.115), (0.054, 0.148),
+        ], mat=7, segs=18)
+        gw.bm_cyl(bm, (mx, yt + 0.194, mz + 0.045), (mx, yt + 0.214, mz + 0.045), 0.057, mat=3, segs=18)               # carafe lid & band
+        gw.bm_box(bm, (mx + 0.076, yt + 0.136, mz + 0.058), (0.026, 0.095, 0.018), mat=3, bevel=0.005, segs=1, uv_scale=1.0)  # D-handle
+
+        # 2. Tall nested stack of white styrofoam coffee cups + 2 upright ready cups + red coffee tin (x = -6.34..-6.16).
+        for (sx_c, sz_c, cnt) in ((-6.36, z1 + 0.34, 12), (-6.24, z1 + 0.24, 7)):
+            for ci in range(cnt):
+                yc_i = yt + ci * 0.014
+                gw.bm_lathe(bm, (sx_c, yc_i, sz_c), (0, 1, 0), [
+                    (0.038, 0.0), (0.041, 0.002), (0.041, 0.006), (0.038, 0.008),
+                    (0.034, 0.045), (0.029, 0.090), (0.0, 0.090),
+                ], mat=2, segs=16)
+        for (ux, uz) in ((-6.22, z1 + 0.42), (-6.12, z1 + 0.36)):
+            gw.bm_lathe(bm, (ux, yt, uz), (0, 1, 0), [
+                (0.0, 0.0), (0.028, 0.0), (0.037, 0.088), (0.040, 0.092), (0.036, 0.094), (0.033, 0.086), (0.025, 0.008), (0.0, 0.008),
+            ], mat=2, segs=16)
+        # Chrome napkin dispenser beside the cups.
+        gw.bm_box(bm, (-6.42, yt + 0.068, z1 + 0.18), (0.10, 0.136, 0.082), mat=4, bevel=0.006, segs=1, uv_scale=1.0)
+
+        # 3. Classic 1995 putty-beige countertop microwave (x = -5.72, z = z1 + 0.30, facing +z into room).
+        wx, wz = -5.72, z1 + 0.30
+        mw_w, mw_h, mw_d = 0.54, 0.32, 0.38
+        # Four rubber feet + enameled putty-beige steel outer housing.
+        for dx_f in (-0.21, 0.21):
+            for dz_f in (-0.13, 0.13):
+                gw.bm_cyl(bm, (wx + dx_f, yt, wz + dz_f), (wx + dx_f, yt + 0.012, wz + dz_f), 0.016, mat=3, segs=10)
+        gw.bm_box(bm, (wx, yt + 0.012 + mw_h * 0.5, wz), (mw_w, mw_h, mw_d), mat=0, bevel=0.009, segs=2, uv_scale=1.0)
+        # Front door bezel (left 72%) + smoked glass viewing window + vertical pull handle.
+        zf_m = wz + mw_d * 0.5
+        gw.bm_box(bm, (wx - 0.072, yt + 0.012 + mw_h * 0.5, zf_m + 0.008), (0.375, mw_h - 0.024, 0.018), mat=0, bevel=0.005, segs=1, uv_scale=1.0)
+        gw.bm_box(bm, (wx - 0.076, yt + 0.012 + mw_h * 0.5, zf_m + 0.018), (0.305, mw_h - 0.088, 0.006), mat=3, bevel=0.002, segs=1, uv_scale=1.0)
+        gw.bm_box(bm, (wx + 0.095, yt + 0.012 + mw_h * 0.5, zf_m + 0.028), (0.018, 0.195, 0.022), mat=3, bevel=0.004, segs=1, uv_scale=1.0)
+        # Right-side charcoal membrane keypad panel + glowing green LED clock readout + push-open bar.
+        gw.bm_box(bm, (wx + 0.192, yt + 0.012 + mw_h * 0.5, zf_m + 0.007), (0.125, mw_h - 0.028, 0.012), mat=3, bevel=0.003, segs=1, uv_scale=1.0)
+        gw.bm_box(bm, (wx + 0.192, yt + 0.265, zf_m + 0.014), (0.074, 0.026, 0.004), mat=6, uv_scale=1.0)
+        for kr in range(4):
+            for kc in range(3):
+                gw.bm_box(bm, (wx + 0.164 + kc * 0.028, yt + 0.215 - kr * 0.026, zf_m + 0.014), (0.018, 0.016, 0.004), mat=2, uv_scale=1.0)
+        gw.bm_box(bm, (wx + 0.192, yt + 0.056, zf_m + 0.016), (0.096, 0.036, 0.012), mat=0, bevel=0.003, segs=1, uv_scale=1.0)
+
+    wbc = pc.bm_obj("plant_brk_west_counter", west_break_counter,
+                    [m["paint"], m["plastic"], m["porcelain"], m["rubber_black"], m["chrome"], m["exit"], m["led_green"], m["glass"], m["plastic"]],
+                    parent=root, smooth_angle=35)
+    # Assign warm putty-beige to mat 0, speckled laminate tan to mat 1, dark coffee to mat 8.
+    wbc_v = pc.world_verts(wbc)
+    wbc_me = wbc.data
+    wbc_c = np.ones((len(wbc_v), 3), dtype=np.float32)
+    wbc_pal = {0: pc.hexc("#d6cfbe"), 1: pc.hexc("#b5ab96"), 8: pc.hexc("#1c110a")}
+    for p_ in wbc_me.polygons:
+        if p_.material_index in wbc_pal:
+            wbc_c[list(p_.vertices)] = wbc_pal[p_.material_index]
+    gw.set_vertex_colors(wbc_me, wbc_c)
 
     # Proper oscillating pedestal fan tucked cleanly near the NW corner beside the chair stack:
     # molded stand + chrome pole + 3D circular wire-cage safety grille + 4 curved pitched dark charcoal fan blades!
@@ -3285,12 +3401,23 @@ def build_break_room(m, root):
         for lp, (uu, vv) in zip(f2.loops, ((1.0 / 3.0 + 0.003, 0.004), (2.0 / 3.0 - 0.003, 0.004), (2.0 / 3.0 - 0.003, 0.996), (1.0 / 3.0 + 0.003, 0.996))):
             lp[uv].uv = (uu, vv)
 
+        # 3. Framed OSHA / Plant Safety Poster mounted cleanly on the right (north) cinderblock wall above the 1995 break counter!
+        px3, py3, pw3, ph3 = -6.56, 1.66, 0.64, 0.78
+        gw.bm_box(bm, (px3, py3, z1 + 0.010), (pw3 + 0.040, ph3 + 0.040, 0.020), mat=0, bevel=0.004, segs=1, uv_scale=1.0)
+        f3 = pc.bm_quad(bm, (px3 - pw3 * 0.5, py3 - ph3 * 0.5, z1 + 0.0205),
+                        (px3 + pw3 * 0.5, py3 - ph3 * 0.5, z1 + 0.0205),
+                        (px3 + pw3 * 0.5, py3 + ph3 * 0.5, z1 + 0.0205),
+                        (px3 - pw3 * 0.5, py3 + ph3 * 0.5, z1 + 0.0205), mat=2)
+        for lp, (uu, vv) in zip(f3.loops, ((0.003, 0.004), (1.0 / 3.0 - 0.003, 0.004), (1.0 / 3.0 - 0.003, 0.996), (0.003, 0.996))):
+            lp[uv].uv = (uu, vv)
+        gw.bm_box(bm, (px3, py3, z1 + 0.022), (pw3, ph3, 0.002), mat=3, uv_scale=1.0)
+
     wa_o = pc.bm_obj("plant_brk_wall_art", brk_wall_art, [m["rubber_black"], m["oak_wood"], m["wall_art"], m["glass"]],
                      parent=root, smooth_angle=None)
     pc.tint(wa_o, pc.hexc("#583820"))
 
-    # Mounted 10 lb ABC fire extinguisher on the bare north Break Room wall (clear of chair stack, fan, and trash can).
-    ex_bx, ex_bz, ex_by0 = -6.35, z1 + 0.095, 0.94
+    # Mounted 10 lb ABC fire extinguisher cleanly on the south Break Room wall beside the soda machine (clear of north break counter!).
+    ex_bx, ex_bz, ex_by0 = -4.96, z0 - 0.095, 0.94
 
     def brk_ext(bm):
         # mat 0: glossy fire red tank, mat 1: brass valve/handles, mat 2: black hose/bracket/horn
@@ -3303,19 +3430,19 @@ def build_break_room(m, root):
                   rot=Matrix.Rotation(math.radians(-14), 3, "Z"), uv_scale=1.0)
         hose = [
             (ex_bx + 0.020, ex_by0 + 0.498, ex_bz),
-            (ex_bx + 0.078, ex_by0 + 0.482, ex_bz + 0.012),
-            (ex_bx + 0.096, ex_by0 + 0.360, ex_bz + 0.016),
-            (ex_bx + 0.092, ex_by0 + 0.165, ex_bz + 0.014),
+            (ex_bx + 0.078, ex_by0 + 0.482, ex_bz - 0.012),
+            (ex_bx + 0.096, ex_by0 + 0.360, ex_bz - 0.016),
+            (ex_bx + 0.092, ex_by0 + 0.165, ex_bz - 0.014),
         ]
         gw.bm_tube(bm, hose, 0.0085, mat=2, segs=10)
-        gw.bm_lathe(bm, (ex_bx + 0.092, ex_by0 + 0.165, ex_bz + 0.014), (0, -1, 0), [
+        gw.bm_lathe(bm, (ex_bx + 0.092, ex_by0 + 0.165, ex_bz - 0.014), (0, -1, 0), [
             (0.0, 0.0), (0.010, 0.0), (0.014, 0.045), (0.024, 0.115), (0.020, 0.115), (0.0, 0.045),
         ], mat=2, segs=14)
-        gw.bm_box(bm, (ex_bx, ex_by0 + 0.32, z1 + 0.008), (0.064, 0.28, 0.014), mat=2, uv_scale=1.0)
-        gw.bm_box(bm, (ex_bx, ex_by0 + 0.34, ex_bz - 0.074), (0.036, 0.026, 0.024), mat=2, uv_scale=1.0)
+        gw.bm_box(bm, (ex_bx, ex_by0 + 0.32, z0 - 0.008), (0.064, 0.28, 0.014), mat=2, uv_scale=1.0)
+        gw.bm_box(bm, (ex_bx, ex_by0 + 0.34, ex_bz + 0.074), (0.036, 0.026, 0.024), mat=2, uv_scale=1.0)
 
     pc.bm_obj("plant_brk_extinguisher", brk_ext, [m["ext_red"], m["brass"], m["rubber_black"]], parent=root, smooth_angle=40)
-    sign_plate(m, "plant_brk_extinguisher_sign", (ex_bx, 1.94, z1 + 0.003), (0, 1), 0.22, 0.28, C["red"], ["FIRE", "EXTINGUISHER"], C["white"], root,
+    sign_plate(m, "plant_brk_extinguisher_sign", (ex_bx, 1.94, z0 - 0.003), (0, -1), 0.22, 0.28, C["red"], ["FIRE", "EXTINGUISHER"], C["white"], root,
                sizes=[0.038, 0.024])
 
     # Single prominent numbered 1-12 quartz wall clock above the west notice board reading 9:00 (duplicate north clock removed!).
@@ -3562,15 +3689,15 @@ def locker_work_shirt(bm, x, zw, y_top):
         return (xx, y_top - d - v_dip, zz)
 
     prof = [
-        # (d, hw, zf, zb, fold_amp)
+        # (d, hw, zf, zb, fold_amp) - richer vertical gravity drape folds so hanging coveralls read as natural heavy twill.
         (0.002, 0.036, 0.036, 0.014, 0.000),   # collar neckband around hanger neck
-        (0.020, 0.078, 0.042, 0.013, 0.001),   # sloped hanger shoulder line
-        (0.044, 0.112, 0.045, 0.012, 0.002),   # outer wire-hanger shoulder points
-        (0.115, 0.106, 0.048, 0.012, 0.004),   # upper chest
-        (0.215, 0.102, 0.049, 0.012, 0.0055),  # chest / pocket level
-        (0.325, 0.097, 0.047, 0.012, 0.0065),  # mid torso
-        (0.435, 0.092, 0.045, 0.013, 0.0050),  # cinched coverall waist seam
-        (0.490, 0.098, 0.047, 0.013, 0.0060),  # upper hip / crotch transition
+        (0.020, 0.078, 0.043, 0.013, 0.0025),  # sloped hanger shoulder line
+        (0.044, 0.112, 0.047, 0.012, 0.0055),  # outer wire-hanger shoulder points
+        (0.115, 0.106, 0.052, 0.012, 0.0105),  # upper chest drape pleats
+        (0.215, 0.102, 0.054, 0.012, 0.0135),  # chest / pocket level folds
+        (0.325, 0.097, 0.051, 0.012, 0.0145),  # mid torso hanging gathers
+        (0.435, 0.091, 0.047, 0.013, 0.0110),  # cinched coverall waist seam
+        (0.490, 0.098, 0.051, 0.013, 0.0130),  # upper hip / crotch transition
     ]
     rings = []
     for (d, hw, zf, zb, fold_amp) in prof:
@@ -3646,23 +3773,23 @@ def locker_work_shirt(bm, x, zw, y_top):
     # 5. Bifurcated creased navy trouser legs hanging naturally below the waist seam (cleanly above Roger's boots).
     n_lg = 16
     leg_prof = [
-        (0.049, 0.475, 0.030, 0.044, 0.017, 0.002),
-        (0.052, 0.580, 0.030, 0.042, 0.016, 0.0035),
-        (0.054, 0.710, 0.030, 0.039, 0.015, 0.0045),
-        (0.055, 0.840, 0.030, 0.037, 0.014, 0.0050),
-        (0.055, 0.935, 0.030, 0.036, 0.014, 0.0045),
-        (0.055, 0.920, 0.030, 0.026, 0.009, 0.0020),
+        (0.475, 0.049, 0.032, 0.044, 0.019, 0.0055),
+        (0.580, 0.052, 0.033, 0.042, 0.018, 0.0085),
+        (0.710, 0.054, 0.033, 0.039, 0.017, 0.0105),
+        (0.840, 0.055, 0.032, 0.037, 0.016, 0.0115),
+        (0.920, 0.055, 0.032, 0.036, 0.016, 0.0095),
+        (0.905, 0.055, 0.032, 0.026, 0.010, 0.0040),
     ]
     for sgn in (-1.0, 1.0):
         l_rings = []
-        for (xo, do, zc_l, rx_l, rz_l, famp) in leg_prof:
+        for (do, xo, zc_l, rx_l, rz_l, famp) in leg_prof:
             lr = []
             for k in range(n_lg):
                 a = 2.0 * math.pi * k / n_lg
                 ca, sa = math.cos(a), math.sin(a)
-                # Subtle vertical trouser crease down center front of each leg.
-                crease = 0.0035 * max(0.0, sa) ** 3 + famp * math.sin(3.0 * a + sgn * 0.5)
-                lx = x + sgn * xo + ca * rx_l
+                # Natural vertical trouser drape folds + center crease down each hanging leg.
+                crease = 0.0055 * max(0.0, sa) ** 3 + famp * (0.65 * math.sin(3.0 * a + sgn * 0.5) + 0.35 * math.cos(5.0 * a - 0.4))
+                lx = x + sgn * xo + ca * rx_l + sgn * 0.004 * math.sin(do * 9.0)
                 lz = max(zw + zc_l + sa * rz_l + crease, zw + 0.008)
                 lr.append(bm.verts.new(gw.g2b(lx, y_top - do, lz)))
             l_rings.append(lr)
@@ -4064,10 +4191,14 @@ def build_locker_room(m, root):
     rh = pc.bm_obj("plant_entrance_locker_hardware", lambda bm: plates(bm, rx, rzf, rf), [m["steel"], m["locker_plate"]], parent=root, smooth_angle=None)
     pc.tint(rh, C["alum"])
     lt = pc.text_object("plant_entrance_locker_tag", "1147", 0.0235, m["clock_hand"], (rx, 1.612, rzf + 0.0052), (1, 0, 0), (0, 1, 0), depth=0.0018, parent=root)
-    # Matching interior shelf-edge stamped aluminum 1147 plate so locker 1147 stays readable even when its door is swung wide open.
-    pc.bm_obj("plant_entrance_locker_inner_plate", lambda bm: gw.bm_box(bm, (rx, SHELF_Y - 0.008, rzf - 0.017), (0.072, 0.026, 0.0035), bevel=0.0008, segs=1, uv_scale=1.0),
-              [m["locker_plate"]], parent=root, smooth_angle=None)
-    pc.text_object("plant_entrance_locker_inner_tag", "1147", 0.0185, m["clock_hand"], (rx, SHELF_Y - 0.015, rzf - 0.0148), (1, 0, 0), (0, 1, 0), depth=0.0014, parent=root)
+    # Stamped brushed-brass '1147' tag with corner rivets mounted cleanly on the interior shelf lip of Locker 1147.
+    def inner_brass_tag(bm):
+        gw.bm_box(bm, (rx, SHELF_Y - 0.008, rzf - 0.017), (0.076, 0.028, 0.0040), bevel=0.0010, segs=1, uv_scale=1.0)
+        for dx_r in (-0.031, 0.031):
+            gw.bm_cyl(bm, (rx + dx_r, SHELF_Y - 0.008, rzf - 0.0155), (rx + dx_r, SHELF_Y - 0.008, rzf - 0.0136), 0.0024, segs=10)
+
+    pc.bm_obj("plant_entrance_locker_inner_plate", inner_brass_tag, [m["brass"]], parent=root, smooth_angle=35)
+    pc.text_object("plant_entrance_locker_inner_tag", "1147", 0.0185, m["clock_hand"], (rx, SHELF_Y - 0.015, rzf - 0.0144), (1, 0, 0), (0, 1, 0), depth=0.0014, parent=root)
     # Black embossing-label tape under the number, white letters.
     tp = pc.bm_obj("plant_entrance_locker_nameplate", lambda bm: gw.bm_box(bm, (rx, 1.566, rzf + 0.0018), (0.104, 0.020, 0.0022), uv_scale=1.0),
                    [m["plastic"]], parent=root, smooth_angle=None)
@@ -4179,13 +4310,42 @@ def build_locker_room(m, root):
     side_ao = 0.84 + 0.16 * (1.0 - np.clip(np.abs(sq[:, 0] - rx) / 0.13, 0.0, 1.0) ** 2)
     pc.tint(sh, twill_base[None, :] * (fold_ao * neck_ao * waist_ao * placket_seam * leg_gap_ao * side_ao)[:, None])
 
+    # Sculpted muddy steel-toe leather work boots resting on the floor of Locker 1147 (casually angled toe-out toward door).
     def boots(bm):
-        for dx in (-0.065, 0.065):
-            gw.bm_box(bm, (rx + dx, LK_BASE + 0.085, zmid - 0.05), (0.095, 0.15, 0.12), bevel=0.02, segs=2, uv_scale=1.0)
-            gw.bm_box(bm, (rx + dx, LK_BASE + 0.035, zmid + 0.03), (0.1, 0.06, 0.27), bevel=0.02, segs=2, uv_scale=1.0)
+        # mat 0: scuffed muddy oiled leather upper, mat 1: thick lugged black rubber outsole & padded ankle collar, mat 2: brass lace hooks
+        for (dx_b, dz_b, yaw_deg) in ((-0.068, 0.030, -9.0), (0.068, 0.052, 14.0)):
+            ang = math.radians(yaw_deg)
+            ca, sa = math.cos(ang), math.sin(ang)
+            rot = Matrix.Rotation(ang, 3, "Z")
+            bx_, bz_ = rx + dx_b, zmid + dz_b
+            # Thick lugged rubber outsole + stepped block heel.
+            gw.bm_box(bm, (bx_, LK_BASE + 0.014, bz_), (0.104, 0.028, 0.275), mat=1, bevel=0.006, segs=1, rot=rot, uv_scale=1.0)
+            gw.bm_box(bm, (bx_ - 0.088 * sa, LK_BASE + 0.010, bz_ - 0.088 * ca), (0.102, 0.020, 0.085), mat=1, bevel=0.004, segs=1, rot=rot, uv_scale=1.0)
+            # Rounded steel-toe vamp & mid-foot leather upper.
+            gw.bm_box(bm, (bx_ + 0.015 * sa, LK_BASE + 0.056, bz_ + 0.015 * ca), (0.098, 0.072, 0.245), mat=0, bevel=0.026, segs=2, rot=rot, uv_scale=1.2)
+            # Tall laced ankle shaft + gusseted tongue + padded dark leather collar.
+            gw.bm_box(bm, (bx_ - 0.055 * sa, LK_BASE + 0.140, bz_ - 0.055 * ca), (0.094, 0.150, 0.126), mat=0, bevel=0.020, segs=2, rot=rot, uv_scale=1.2)
+            gw.bm_box(bm, (bx_ - 0.055 * sa, LK_BASE + 0.214, bz_ - 0.055 * ca), (0.098, 0.026, 0.130), mat=1, bevel=0.009, segs=1, rot=rot, uv_scale=1.0)
+            # Brass speed-hook lacing eyelets & cross-laces up the boot front.
+            for li in range(4):
+                ly = LK_BASE + 0.095 + li * 0.026
+                lz_l = 0.010
+                gw.bm_box(bm, (bx_ + lz_l * sa, ly, bz_ + lz_l * ca), (0.044, 0.006, 0.008), mat=1, rot=rot, uv_scale=1.0)
+                for s_e in (-0.026, 0.026):
+                    ex_ = bx_ + s_e * ca + lz_l * sa
+                    ez_ = bz_ - s_e * sa + lz_l * ca
+                    gw.bm_cyl(bm, (ex_, ly, ez_), (ex_ + 0.006 * sa, ly, ez_ + 0.006 * ca), 0.0042, mat=2, segs=8)
 
-    bo = pc.bm_obj("plant_entrance_locker_boots", boots, [m["plastic"]], parent=root, smooth_angle=40)
-    pc.tint(bo, pc.hexc("#5a3e26"))
+    bo = pc.bm_obj("plant_entrance_locker_boots", boots, [m["oak_wood"], m["rubber_black"], m["brass"]], parent=root, smooth_angle=42)
+    bv = pc.world_verts(bo)
+    # Dried Michigan October mud/clay spatter darkening & dusty tan crusting along the lower vamp, welt, and steel toes!
+    h_mud = np.clip((bv[:, 1] - (LK_BASE + 0.02)) / 0.11, 0.0, 1.0)
+    spatter = 0.5 + 0.5 * np.sin(bv[:, 0] * 65.0 + bv[:, 2] * 48.0) * np.cos(bv[:, 1] * 55.0 - bv[:, 0] * 32.0)
+    mud_mask = np.clip((1.0 - h_mud) * (0.55 + 0.45 * spatter), 0.0, 1.0)
+    leather_c = np.array(pc.hexc("#5e3c22"), dtype=np.float32)
+    mud_c = np.array(pc.hexc("#4b3f30"), dtype=np.float32)
+    b_cols = leather_c[None, :] * (1.0 - 0.72 * mud_mask[:, None]) + mud_c[None, :] * (0.72 * mud_mask[:, None])
+    pc.tint(bo, b_cols)
 
     # Upgraded locker benches: worn varnished oak plank slats (top exact y = 0.464), rounded beveled edges,
     # recessed carriage bolt heads, and cast-iron pedestal legs bolted to the VCT tile floor.
@@ -4331,64 +4491,41 @@ def build_locker_room(m, root):
                       np.array(pc.hexc("#5e3d24"), dtype=np.float32)[None, :])
     pc.tint(bp_o, bp_col)
 
-    # Lived-in props resting flush on top of the 2 m tall sloped locker banks (strictly clear of Roger's locker & pathways!):
-    # scuffed yellow/white hard hats and folded dark-blue shop rags/coveralls tilted to match the exact 23.9 deg slope.
+    # Hard hats & folded shop coveralls seated cleanly on FLAT surfaces (oak locker benches & north hard-hat shelf) -
+    # NEVER perched on the steep 23.9 deg sloped locker roofs!
     def locker_top_props(bm):
         # mat 0: scuffed yellow/white plastic hard hats (vertex-tinted), mat 1: dark-blue shop cotton twill (folded coveralls/rags)
-        yb0, yb1 = LK_BASE + LK_H, LK_BASE + LK_H + 0.2
-        slope_ang = math.atan2(yb1 - yb0, LK_D - 0.006)  # ~23.9 deg
-
-        def bank_pose(bname, px, t_slope=0.52):
-            zf, f = next((zf_, f_) for nm, zf_, f_ in LOCKER_BANKS if nm == bname)
-            zb = zf - f * LK_D
-            zf_e = zf - f * 0.006
-            pz = zf_e + (zb - zf_e) * t_slope
-            py = yb0 + (yb1 - yb0) * t_slope
-            # Surface normal tilts toward +z when f > 0, -z when f < 0.
-            nrm_g = Vector((0.0, math.cos(slope_ang), float(f) * math.sin(slope_ang))).normalized()
-            return (px, py, pz), nrm_g, float(f)
-
-        # Three scuffed hard hats resting neatly on locker bank tops (clear of Roger's locker x=23.286)
-        hat_specs = [
-            ("i2s", 22.65, 0.56),   # Roger's aisle, west of Roger's locker (clearly visible in aisle shot!)
-            ("i1n", 24.75, 0.56),   # Roger's aisle opposite bank
-            ("i1s", 23.65, 0.56),   # South aisle bank
-        ]
-        for (bname, hx, ts) in hat_specs:
-            (px, py, pz), nrm_g, f = bank_pose(bname, hx, ts)
-            # Full-brim industrial hard hat shell aligned to locker-top slope normal
-            gw.bm_lathe(bm, (px, py + 0.002, pz), tuple(nrm_g), [
+        def add_flat_hardhat(px, py, pz, yaw_deg=0.0):
+            gw.bm_lathe(bm, (px, py, pz), (0, 1, 0), [
                 (0.0, 0.0), (0.145, 0.0), (0.148, 0.008), (0.118, 0.018), (0.114, 0.068),
                 (0.098, 0.115), (0.064, 0.140), (0.0, 0.148),
-            ], mat=0, segs=20)
-            # Raised center stiffening rib across the hard hat crown
-            rot_h = Matrix.Rotation(f * slope_ang, 3, "X")
-            gw.bm_box(bm, (px, py + nrm_g.y * 0.132, pz + nrm_g.z * 0.132), (0.026, 0.026, 0.185), mat=0,
+            ], mat=0, segs=22)
+            rot_h = Matrix.Rotation(math.radians(yaw_deg), 3, "Z")
+            gw.bm_box(bm, (px, py + 0.132, pz), (0.026, 0.026, 0.185), mat=0,
                       bevel=0.006, segs=1, rot=rot_h, uv_scale=1.0)
 
-        # Folded dark-blue shop coveralls and shop rag stacks resting flush on the sloped locker tops
-        rag_specs = [
-            ("i2s", 24.45, 0.50, 3),
-            ("i1n", 22.35, 0.50, 2),
-            ("i2n", 23.50, 0.50, 3),
-        ]
-        for (bname, rx_p, ts, layers) in rag_specs:
-            (px, py, pz), nrm_g, f = bank_pose(bname, rx_p, ts)
-            rot_r = Matrix.Rotation(f * slope_ang, 3, "X")
+        # 1. Yellow hard hat seated flat on Roger's aisle oak bench (between duffel at 22.18 and lunch pail at 23.58,
+        # clearly visible in 07_locker_room_wide.png and > 2 m clear of seated coworker at 25.0!).
+        add_flat_hardhat(22.92, 0.464, AISLE_Z[1], yaw_deg=18.0)
+        # 2. Additional yellow & white hard hats resting flat on the dedicated north wall hard-hat shelf (y = 1.99, z = z1 + 0.16).
+        add_flat_hardhat(21.85, 1.990, z1 + 0.16, yaw_deg=-12.0)
+        add_flat_hardhat(24.10, 1.990, z1 + 0.16, yaw_deg=24.0)
+
+        # 3. Folded dark-blue shop coveralls neatly stacked on the flat south aisle bench & north hard-hat shelf.
+        for (rx_p, ry_p, rz_p, layers) in ((23.45, 0.464, AISLE_Z[0], 2), (22.95, 1.990, z1 + 0.16, 3)):
             for li in range(layers):
-                off_n = 0.016 + li * 0.026
                 w_l = 0.26 - li * 0.018
-                d_l = 0.21 - li * 0.012
-                gw.bm_box(bm, (px + (li - 1) * 0.008, py + nrm_g.y * off_n, pz + nrm_g.z * off_n),
-                          (w_l, 0.026, d_l), mat=1, bevel=0.008, segs=2, rot=rot_r, uv_scale=3.0)
+                d_l = 0.20 - li * 0.012
+                gw.bm_box(bm, (rx_p + (li - 1) * 0.006, ry_p + 0.013 + li * 0.026, rz_p),
+                          (w_l, 0.026, d_l), mat=1, bevel=0.008, segs=2, uv_scale=3.0)
 
     ltp = pc.bm_obj("plant_lkr_top_props", locker_top_props, [m["plastic"], m["work_twill"]], parent=root, smooth_angle=45)
     lq = pc.world_verts(ltp)
-    # Assign scuffed yellow/white colors to hard hats and dark shop-navy to folded coveralls/rags by world position.
+    # Assign scuffed yellow/white colors to hard hats and dark shop-navy to folded coveralls by world position.
     lcols = np.broadcast_to(np.array(pc.hexc("#22344d"), dtype=np.float32), (len(lq), 3)).copy()
-    hat_centers = [(22.65, C["yellow"]), (24.75, C["white"]), (23.65, C["yellow"])]
-    for hx, hcol in hat_centers:
-        sel = np.abs(lq[:, 0] - hx) < 0.22
+    hat_centers = [(22.92, AISLE_Z[1], C["yellow"]), (21.85, z1 + 0.16, C["yellow"]), (24.10, z1 + 0.16, C["white"])]
+    for hx, hz, hcol in hat_centers:
+        sel = (np.abs(lq[:, 0] - hx) < 0.20) & (np.abs(lq[:, 2] - hz) < 0.20)
         scuff = 0.88 + 0.12 * np.sin(lq[sel, 0] * 45.0 + lq[sel, 2] * 33.0)
         lcols[sel] = np.array(hcol, dtype=np.float32)[None, :] * scuff[:, None]
     pc.tint(ltp, lcols)

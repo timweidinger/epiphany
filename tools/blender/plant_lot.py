@@ -1604,30 +1604,60 @@ def build_transformer_and_bollards(m, root):
 
 
 def build_poles(m, root):
-    """30 ft square steel poles on round concrete bases with shoebox HPS heads (twin heads mid-lot)."""
+    """30 ft square steel poles on chamfered concrete plinths with bolted steel baseplates, 4 anchor bolts, and shoebox HPS heads."""
     seam = ROW_B[1]
     poles = [(STALL_X0 + k * STALL_W, seam, 2) for k in (4, 13, 22, 31)] + [(x, ROW_D[1] + 1.1, 1) for x in (-30.0, -4.0, 22.0)]
     H = 8.4
 
     def steel(bm):
+        # mat 0: dark bronze powder-coated pole shaft, baseplate, gussets & shoebox arms;
+        # mat 1: galvanized steel anchor bolts, leveling nuts, washers & hand-hole screws.
         for x, z, heads in poles:
-            gw.bm_box(bm, (x, 0.76 + 0.03, z), (0.32, 0.06, 0.32), uv_scale=1.0)
-            gw.bm_box(bm, (x, (0.82 + H) / 2, z), (0.127, H - 0.82, 0.127), uv_scale=1.0)
+            # Dark grout shim pad + heavy beveled square steel baseplate (0.34 x 0.028 x 0.34 m) sitting at y = 0.772..0.800.
+            gw.bm_box(bm, (x, 0.766, z), (0.28, 0.014, 0.28), mat=0, bevel=0.003, segs=1, uv_scale=1.0)
+            gw.bm_box(bm, (x, 0.786, z), (0.34, 0.028, 0.34), mat=0, bevel=0.005, segs=1, uv_scale=1.0)
+            # Four welded triangular corner stiffener gussets bracing the square pole shaft to the baseplate.
+            for sx, sz in ((-1, 0), (1, 0), (0, -1), (0, 1)):
+                gw.bm_box(bm, (x + sx * 0.088, 0.838, z + sz * 0.088),
+                          (0.054 if sx else 0.014, 0.078, 0.054 if sz else 0.014), mat=0, bevel=0.002, segs=1, uv_scale=1.0)
+            # Four exposed galvanized anchor bolts (leveling nut, washer, hex top nut, threaded stud) at baseplate corners.
+            for sx in (-1, 1):
+                for sz in (-1, 1):
+                    bx_, bz_ = x + sx * 0.130, z + sz * 0.130
+                    gw.bm_cyl(bm, (bx_, 0.758, bz_), (bx_, 0.773, bz_), 0.016, mat=1, segs=6)
+                    gw.bm_cyl(bm, (bx_, 0.799, bz_), (bx_, 0.805, bz_), 0.022, mat=1, segs=12)
+                    gw.bm_cyl(bm, (bx_, 0.805, bz_), (bx_, 0.823, bz_), 0.017, mat=1, segs=6)
+                    gw.bm_cyl(bm, (bx_, 0.823, bz_), (bx_, 0.844, bz_), 0.011, mat=1, segs=10)
+            # Square tapered-look steel light pole shaft + lower electrical hand-hole cover plate with stainless screws.
+            gw.bm_box(bm, (x, (0.80 + H) / 2, z), (0.127, H - 0.80, 0.127), mat=0, bevel=0.006, segs=1, uv_scale=1.0)
+            gw.bm_box(bm, (x, 1.32, z + 0.066), (0.072, 0.145, 0.008), mat=0, bevel=0.002, segs=1, uv_scale=1.0)
+            for sy_h in (1.275, 1.365):
+                gw.bm_cyl(bm, (x, sy_h, z + 0.069), (x, sy_h, z + 0.074), 0.005, mat=1, segs=6)
             dirs = [(0, 1), (0, -1)] if heads == 2 else [(0, -1)]
             for dx, dz in dirs:
                 ax, az = x + dx * 1.2, z + dz * 1.2
-                gw.bm_box(bm, ((x + ax) / 2, H - 0.12, (z + az) / 2), (0.09 if dz else 1.2, 0.09, 1.2 if dz else 0.09), uv_scale=1.0)
-                gw.bm_box(bm, (ax, H - 0.12, az + dz * 0.25), (0.46, 0.2, 0.66), bevel=0.02, segs=1, uv_scale=1.0)
+                gw.bm_box(bm, ((x + ax) / 2, H - 0.12, (z + az) / 2), (0.09 if dz else 1.2, 0.09, 1.2 if dz else 0.09), mat=0, uv_scale=1.0)
+                gw.bm_box(bm, (ax, H - 0.12, az + dz * 0.25), (0.46, 0.2, 0.66), mat=0, bevel=0.02, segs=1, uv_scale=1.0)
 
-    s = pc.bm_obj("plant_lot_poles", steel, [m["paint"]], parent=root, smooth_angle=None)
+    s = pc.bm_obj("plant_lot_poles", steel, [m["paint"], m["galv"]], parent=root, smooth_angle=35)
     pc.tint(s, C["bronze"], grime=lambda q: 0.9)
 
     def bases(bm):
+        # Chamfered precast concrete light-pole plinths: flared curb collar, cylindrical pier, and 45 deg beveled crown.
+        prof = [
+            (0.0, -0.05),
+            (0.345, -0.05),
+            (0.345, 0.045),
+            (0.320, 0.075),
+            (0.312, 0.700),
+            (0.268, 0.758),
+            (0.0, 0.760),
+        ]
         for x, z, _ in poles:
-            gw.bm_cyl(bm, (x, -0.05, z), (x, 0.76, z), 0.31, segs=24, uv_scale=1.0)
+            gw.bm_lathe(bm, (x, 0.0, z), (0, 1, 0), prof, segs=28, uv_scale=1.0)
 
-    b = pc.bm_obj("plant_lot_pole_bases", bases, [m["concrete"]], parent=root, smooth_angle=40)
-    pc.tint(b, C["concrete"], grime=lambda q: 0.78 + 0.22 * np.clip(q[:, 1] / 0.76, 0, 1))
+    b = pc.bm_obj("plant_lot_pole_bases", bases, [m["concrete"]], parent=root, smooth_angle=38)
+    pc.tint(b, C["concrete"], grime=lambda q: 0.74 + 0.26 * np.clip(q[:, 1] / 0.76, 0, 1))
 
     def lenses(bm):
         for x, z, heads in poles:

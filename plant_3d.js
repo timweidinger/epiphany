@@ -85,14 +85,14 @@
   // morning: the 9:40 AM walk-out under thin overcast. fluorescent: inside, 2 x 4 troffers only.
   const LIGHTING = Object.freeze({
     night: Object.freeze({
-      sky: { url: "assets/ibl/ibl_plant_dawn.hdr", hdrExposure: 0.05, background: 0x05070c, environmentIntensity: 0.3 },
-      hemi: { sky: 0x2a3550, ground: 0x14110e, intensity: 0.12 },
+      sky: { url: "assets/ibl/ibl_plant_dawn.hdr", hdrExposure: 0.05, background: 0x0b1224, dawnGradient: true, environmentIntensity: 0.32 },
+      hemi: { sky: 0x2e3b5c, ground: 0x16120e, intensity: 0.14 },
       pole: { color: 0xff9a45, intensity: 850, angle: 1.25, penumbra: 1.0, distance: 46, decay: 2 },
       wallPack: { color: 0xffa452, intensity: 190, angle: 1.2, penumbra: 0.85, distance: 22, decay: 2 },
       doorLamp: { color: 0xffd3a0, intensity: 9, distance: 8, decay: 2 },
       sun: null,
       puddle: { roughness: 0.2, envMapIntensity: 0.3 },
-      fog: { color: 0x0b0e15, density: 0.0042 },
+      fog: { color: 0x121826, density: 0.0038 },
       emissiveScale: 1.0
     }),
     morning: Object.freeze({
@@ -176,6 +176,74 @@
     let playerCarObj = null;
     let signalState = "green";
     let roadTraffic = null;
+    let dawnSkyTex = null;
+    let lotExhaust = null;
+
+    // Procedural October 5:41 AM pre-dawn sky: deep indigo zenith fading down into a warm Detroit-metro
+    // sodium-amber and first-light horizon band, with faint October stratus cloud texture (never pure #000).
+    function buildNightDawnSkyTexture() {
+      const W = 256, H = 128;
+      const data = new Uint8Array(W * H * 4);
+      function lerp(a, b, t) { return a + (b - a) * t; }
+      function clamp01(v) { return v < 0 ? 0 : (v > 1 ? 1 : v); }
+      function smoothstep(e0, e1, x) {
+        const t = clamp01((x - e0) / (e1 - e0));
+        return t * t * (3 - 2 * t);
+      }
+      for (let y = 0; y < H; y++) {
+        // DataTexture row 0 = bottom (v=0, -Y nadir), row H-1 = top (v=1, +Y zenith).
+        const v = (y + 0.5) / H;
+        const elev = (v - 0.5) * 2.0; // -1..+1
+        for (let x = 0; x < W; x++) {
+          const u = (x + 0.5) / W;
+          const az = u * Math.PI * 2.0;
+          // Subtle directional warmth toward the east/northeast horizon (visible behind Halvorsen Stamping).
+          const eastGlow = 0.5 + 0.5 * Math.cos(az - 0.85);
+          let r, g, b;
+          if (elev <= 0.0) {
+            const dn = clamp01(-elev / 0.35);
+            r = lerp(42, 12, dn);
+            g = lerp(29, 13, dn);
+            b = lerp(24, 18, dn);
+          } else {
+            // Horizon warm sodium/dawn glow (elev 0..0.18) -> mid twilight indigo (0.18..0.52) -> zenith deep indigo (0.52..1.0).
+            const tHoriz = smoothstep(0.0, 0.22, elev);
+            const tUpper = smoothstep(0.18, 0.78, elev);
+            const hr = lerp(76, 118, eastGlow);
+            const hg = lerp(48, 70, eastGlow);
+            const hb = lerp(34, 42, eastGlow);
+            const mr = lerp(24, 30, eastGlow);
+            const mg = lerp(32, 38, eastGlow);
+            const mb = lerp(62, 68, eastGlow);
+            const zr = 11, zg = 17, zb = 38;
+            r = lerp(lerp(hr, mr, tHoriz), zr, tUpper);
+            g = lerp(lerp(hg, mg, tHoriz), zg, tUpper);
+            b = lerp(lerp(hb, mb, tHoriz), zb, tUpper);
+            // Soft October low-stratus cloud streaks catching faint horizon light.
+            const band = smoothstep(0.04, 0.14, elev) * (1.0 - smoothstep(0.28, 0.62, elev));
+            const cloud = 0.5 + 0.28 * Math.sin(az * 5.0 + elev * 18.0) * Math.cos(az * 3.0 - elev * 11.0)
+              + 0.22 * Math.sin(az * 11.0 - elev * 27.0 + 1.4);
+            const lift = band * smoothstep(0.42, 0.88, cloud) * (10.0 + 8.0 * eastGlow);
+            r += lift * 1.15;
+            g += lift * 0.92;
+            b += lift * 0.85;
+          }
+          const idx = (y * W + x) * 4;
+          data[idx] = Math.min(255, Math.max(0, Math.round(r)));
+          data[idx + 1] = Math.min(255, Math.max(0, Math.round(g)));
+          data[idx + 2] = Math.min(255, Math.max(0, Math.round(b)));
+          data[idx + 3] = 255;
+        }
+      }
+      const tex = new THREE.DataTexture(data, W, H, THREE.RGBAFormat);
+      tex.mapping = THREE.EquirectangularReflectionMapping;
+      if (THREE.SRGBColorSpace) tex.colorSpace = THREE.SRGBColorSpace;
+      tex.magFilter = THREE.LinearFilter;
+      tex.minFilter = THREE.LinearFilter;
+      tex.needsUpdate = true;
+      owned.texs.add(tex);
+      return tex;
+    }
 
     const group = new THREE.Group();
     group.name = spaceId;
@@ -191,7 +259,13 @@
       environmentIntensity: scene.environmentIntensity, fog: scene.fog, far: camera ? camera.far : null
     };
     scene.add(group);
-    scene.background = new THREE.Color(L.sky.background !== undefined ? L.sky.background : 0x000000);
+    if (L.sky.dawnGradient && spaceId === "plant_lot") {
+      dawnSkyTex = buildNightDawnSkyTexture();
+      scene.background = dawnSkyTex;
+      scene.backgroundIntensity = 1.0;
+    } else {
+      scene.background = new THREE.Color(L.sky.background !== undefined ? L.sky.background : 0x000000);
+    }
     scene.fog = L.fog ? new THREE.FogExp2(L.fog.color, L.fog.density) : null;
     if (camera) {
       camera.far = def.road && opts.timeOfDay === "morning" ? def.road.far : def.far;
@@ -2061,6 +2135,158 @@
       group.add(parked);
     }
 
+    // Cold-morning idling car exhaust condensation wisps (5:41 AM October lot only): soft curling plumes
+    // rising from Roger's freshly parked sedan, 2 nearby idling commuter cars, and the arriving car while running.
+    function buildExhaustPuffTexture() {
+      const S = 64;
+      const data = new Uint8Array(S * S * 4);
+      for (let y = 0; y < S; y++) {
+        for (let x = 0; x < S; x++) {
+          const u = ((x + 0.5) / S) * 2.0 - 1.0;
+          const v = ((y + 0.5) / S) * 2.0 - 1.0;
+          const r2 = u * u + v * v;
+          const lobe = 0.84 + 0.16 * Math.sin(u * 3.8 + 0.6) * Math.cos(v * 3.4 - 0.5);
+          const core = Math.exp(-r2 * 3.4) * Math.max(0, 1.0 - r2) * lobe;
+          const idx = (y * S + x) * 4;
+          data[idx] = 242;
+          data[idx + 1] = 228;
+          data[idx + 2] = 206;
+          data[idx + 3] = Math.min(255, Math.max(0, Math.round(core * 255)));
+        }
+      }
+      const tex = new THREE.DataTexture(data, S, S, THREE.RGBAFormat);
+      if (THREE.SRGBColorSpace) tex.colorSpace = THREE.SRGBColorSpace;
+      tex.magFilter = THREE.LinearFilter;
+      tex.minFilter = THREE.LinearFilter;
+      tex.needsUpdate = true;
+      owned.texs.add(tex);
+      return tex;
+    }
+
+    function placeLotExhaust(contract) {
+      if (spaceId !== "plant_lot" || lightKey !== "night") return;
+      const puffTex = buildExhaustPuffTexture();
+      const exhaustGroup = new THREE.Group();
+      exhaustGroup.name = "plant_lot_exhaust_wisps";
+      const emitters = [];
+
+      function addEmitter(name, posVec, dirVec, optsEx) {
+        const count = 7;
+        const puffs = [];
+        for (let i = 0; i < count; i++) {
+          const mat = new THREE.SpriteMaterial({
+            map: puffTex,
+            color: 0xe6d4b8,
+            transparent: true,
+            opacity: 0.0,
+            depthWrite: false,
+            fog: true
+          });
+          owned.mats.add(mat);
+          const sp = new THREE.Sprite(mat);
+          sp.name = name + "_puff_" + i;
+          sp.renderOrder = 6;
+          exhaustGroup.add(sp);
+          puffs.push({
+            sprite: sp,
+            mat: mat,
+            phase: i / count,
+            seed: (i * 1.73 + emitters.length * 2.41) % 6.283
+          });
+        }
+        emitters.push({
+          name: name,
+          origin: posVec.clone(),
+          dir: dirVec.clone().normalize(),
+          speed: (optsEx && optsEx.speed) || 0.42,
+          peakOpacity: (optsEx && optsEx.opacity) || 0.24,
+          followArrival: !!(optsEx && optsEx.followArrival),
+          puffs: puffs
+        });
+      }
+
+      // 1. Roger's freshly parked sedan tailpipe (passenger-rear corner in car local space: x=+0.52, y=0.28, z=+2.35).
+      if (contract && contract.playerCar && contract.playerCar.pos) {
+        const pc = contract.playerCar;
+        const yaw = -THREE.MathUtils.degToRad(pc.yawDeg || 0);
+        const tailLocal = new THREE.Vector3(0.52, 0.28, 2.38).applyAxisAngle(new THREE.Vector3(0, 1, 0), yaw);
+        const dirLocal = new THREE.Vector3(0.08, 0.25, 1.0).applyAxisAngle(new THREE.Vector3(0, 1, 0), yaw);
+        addEmitter("player_sedan_exhaust", new THREE.Vector3(pc.pos[0], 0, pc.pos[2]).add(tailLocal), dirLocal, { opacity: 0.26, speed: 0.46 });
+      }
+
+      // 2. Two nearby freshly parked idling commuter cars near the lot walk-in (silver midsize & neighboring commuter).
+      const parkedList = (contract && contract.parkedCars) ? contract.parkedCars.filter(function (c) {
+        return (!c.sets || c.sets.indexOf("night") !== -1) && (!contract.arrival || c.name !== contract.arrival.car);
+      }) : [];
+      const refX = (contract && contract.playerCar && contract.playerCar.pos) ? contract.playerCar.pos[0] : -12;
+      const refZ = (contract && contract.playerCar && contract.playerCar.pos) ? contract.playerCar.pos[2] : 18;
+      parkedList.slice().sort(function (a, b) {
+        const da = Math.hypot((a.pos[0] - refX), (a.pos[2] - refZ));
+        const db = Math.hypot((b.pos[0] - refX), (b.pos[2] - refZ));
+        return da - db;
+      }).slice(0, 2).forEach(function (c, idx) {
+        const yaw = THREE.MathUtils.degToRad(c.yawDeg || 0);
+        const halfL = c.class === "compact" ? 2.22 : (c.class === "fullsize" || c.class === "pickup" ? 2.68 : 2.44);
+        const tailLocal = new THREE.Vector3(0.46, 0.27, halfL).applyAxisAngle(new THREE.Vector3(0, 1, 0), yaw);
+        const dirLocal = new THREE.Vector3(0.05, 0.22, 1.0).applyAxisAngle(new THREE.Vector3(0, 1, 0), yaw);
+        addEmitter("commuter_idle_exhaust_" + idx, new THREE.Vector3(c.pos[0], 0, c.pos[2]).add(tailLocal), dirLocal,
+          { opacity: idx === 0 ? 0.24 : 0.20, speed: 0.38 + idx * 0.05 });
+      });
+
+      // 3. The arriving car while driving in and idling until its engine shuts off (parkedFor > 2.5).
+      if (arrival && arrival.car) {
+        addEmitter("arrival_car_exhaust", arrival.car.position.clone(), new THREE.Vector3(0, 0.25, 1),
+          { opacity: 0.28, speed: 0.55, followArrival: true });
+      }
+
+      group.add(exhaustGroup);
+      lotExhaust = { group: exhaustGroup, emitters: emitters, t: 0, activePuffs: 0 };
+      updateLotExhaust(0.016);
+    }
+
+    function updateLotExhaust(dt) {
+      if (!lotExhaust) return;
+      const step = Math.min(Math.max(dt || 0, 0), 0.15);
+      lotExhaust.t += step;
+      let active = 0;
+      lotExhaust.emitters.forEach(function (em) {
+        let strength = 1.0;
+        if (em.followArrival && arrival && arrival.car) {
+          if (arrival.t < 0 || arrival.parkedFor > 3.2) {
+            strength = 0.0;
+          } else if (arrival.parkedFor > 2.2) {
+            strength = Math.max(0.0, 1.0 - (arrival.parkedFor - 2.2));
+          }
+          const yaw = arrival.car.rotation.y;
+          const tailOff = new THREE.Vector3(0.48, 0.27, 2.45).applyAxisAngle(new THREE.Vector3(0, 1, 0), yaw);
+          em.origin.copy(arrival.car.position).add(tailOff);
+          em.dir.set(0.05, 0.24, 1.0).applyAxisAngle(new THREE.Vector3(0, 1, 0), yaw).normalize();
+        }
+        em.puffs.forEach(function (pf) {
+          pf.phase = (pf.phase + step * em.speed) % 1.0;
+          const u = pf.phase;
+          const fade = Math.sin(u * Math.PI) * (1.0 - 0.35 * u);
+          const op = em.peakOpacity * fade * strength;
+          pf.mat.opacity = op;
+          pf.sprite.visible = op > 0.004;
+          if (!pf.sprite.visible) return;
+          active++;
+          const outDist = u * 0.92;
+          const riseY = u * 1.08 + u * u * 0.28;
+          const sway = Math.sin(lotExhaust.t * 1.4 + pf.seed + u * 3.2) * (0.06 + 0.16 * u);
+          const driftX = u * 0.32 + sway; // gentle October pre-dawn breeze toward +X
+          pf.sprite.position.set(
+            em.origin.x + em.dir.x * outDist + driftX,
+            em.origin.y + riseY,
+            em.origin.z + em.dir.z * outDist + sway * 0.45
+          );
+          const sz = 0.22 + u * 0.72;
+          pf.sprite.scale.set(sz, sz * 0.88, 1);
+        });
+      });
+      lotExhaust.activePuffs = active;
+    }
+
     // Moving morning road traffic: 5 varied westbound oncoming vehicles in the opposite lane (z = 51.7) plus 2
     // cross-traffic vehicles rolling through the crossroad intersection (x = 560) once the signal turns red.
     function placeRoadTraffic(variantsScene) {
@@ -2267,6 +2493,15 @@
           cross: roadTraffic.cross.map(function (c) { return { name: c.car.name, x: c.x, z: c.z, v: c.v }; })
         };
       },
+      // Pre-dawn lot atmosphere telemetry (night lot only).
+      get lotState() {
+        if (spaceId !== "plant_lot") return null;
+        return {
+          hasDawnSkyGradient: !!dawnSkyTex,
+          exhaustEmitters: lotExhaust ? lotExhaust.emitters.length : 0,
+          exhaustActivePuffs: lotExhaust ? lotExhaust.activePuffs : 0
+        };
+      },
       // Floor only (no-ops elsewhere).
       setDaylight: function (f) { setDaylight(f); },
       setAndon: function (state) { setAndon(state); },
@@ -2275,6 +2510,7 @@
       setSignal: function (state) { setSignal(state); },
       update: function (dt) {
         if (arrival && !disposed) updateArrival(dt);
+        if (lotExhaust && !disposed) updateLotExhaust(dt);
         if (roadTraffic && !disposed) updateRoadTraffic(dt);
         if (!disposed) updateFloor(dt);
         if (!flicker || disposed) return;
@@ -2392,6 +2628,7 @@
           const roadCars = handle.road && handle.road.parkedCars ? handle.road.parkedCars : [];
           placeParked(car.scene, variants ? variants.scene : null, roadCars.length ? { parkedCars: (contract.parkedCars || []).concat(roadCars) } : contract);
           placeArrival(variants ? variants.scene : null, contract);
+          placeLotExhaust(contract);
           placeRoadTraffic(variants ? variants.scene : null);
           group.updateMatrixWorld(true);
           return handle;

@@ -290,6 +290,68 @@ def build_sign_atlas(size=1024):
     return np.clip(img[::-1].copy(), 0.0, 1.0), regions
 
 
+def build_autumn_leaf_material(size=512, seed=1017):
+    """512x512 alpha-cutout scatter sheet (2x2 tiles) of realistic fallen Michigan maple & oak leaves (matte, vertex-tinted)."""
+    rng = np.random.default_rng(seed)
+    col = np.zeros((size, size, 3), dtype=np.float32)
+    alp = np.zeros((size, size), dtype=np.float32)
+    yy, xx = np.mgrid[0:size, 0:size].astype(np.float32)
+    # 2x2 grid of varied realistic fallen-leaf scatter densities (true-scale 7-11 cm Michigan maple & oak leaves).
+    tile_counts = (340, 260, 190, 290)
+    half = size // 2
+    for ti, n_leaves in enumerate(tile_counts):
+        tx0 = (ti % 2) * half
+        ty0 = (ti // 2) * half
+        for _ in range(n_leaves):
+            # Keep leaves cleanly inside each 256x256 tile margin so tiles never bleed.
+            lx = tx0 + rng.uniform(10.0, half - 10.0)
+            ly = ty0 + rng.uniform(10.0, half - 10.0)
+            rad = rng.uniform(2.6, 5.2)
+            ang = rng.uniform(0.0, 2.0 * math.pi)
+            is_maple = rng.random() < 0.62
+            x_lo = max(tx0, int(lx - rad * 1.45))
+            x_hi = min(tx0 + half, int(lx + rad * 1.45) + 1)
+            y_lo = max(ty0, int(ly - rad * 1.45))
+            y_hi = min(ty0 + half, int(ly + rad * 1.45) + 1)
+            if x_hi <= x_lo or y_hi <= y_lo:
+                continue
+            dx = xx[y_lo:y_hi, x_lo:x_hi] - lx
+            dy = yy[y_lo:y_hi, x_lo:x_hi] - ly
+            ca, sa = math.cos(ang), math.sin(ang)
+            rx = dx * ca + dy * sa
+            ry = -dx * sa + dy * ca
+            r = np.hypot(rx, ry) / rad
+            th = np.arctan2(ry, rx)
+            if is_maple:
+                # 5-lobed sugar/red maple leaf silhouette.
+                lobe = 0.72 + 0.28 * np.cos(5.0 * th) + 0.08 * np.cos(10.0 * th)
+                mask = r < lobe
+            else:
+                # Elongated scalloped oak leaf silhouette.
+                r_oak = np.hypot(rx / (rad * 1.25), ry / (rad * 0.72))
+                lobe = 0.84 + 0.16 * np.sin(7.0 * th)
+                mask = r_oak < lobe
+            # Individual leaf warm autumn brightness variation (multiplied by per-cluster vertex color).
+            tone = rng.uniform(0.76, 1.08)
+            warm_shift = np.array([
+                tone * rng.uniform(0.95, 1.12),
+                tone * rng.uniform(0.78, 1.05),
+                tone * rng.uniform(0.65, 0.92),
+            ], dtype=np.float32)
+            # Subtle center midrib vein shading.
+            vein = 1.0 - 0.16 * np.exp(-((ry / max(rad * 0.12, 1.0)) ** 2))
+            sub_col = col[y_lo:y_hi, x_lo:x_hi]
+            sub_alp = alp[y_lo:y_hi, x_lo:x_hi]
+            sub_col[mask] = np.clip(warm_shift[None, :] * vein[mask, None], 0.0, 1.0)
+            sub_alp[mask] = 1.0
+    rgba = np.zeros((size, size, 4), dtype=np.float32)
+    rgba[:, :, :3] = col
+    rgba[:, :, 3] = alp
+    mat = gw.pbr_material("pr_autumn_leaves_cutout", color=gw.np_image("pr_autumn_leaves_color", rgba, "sRGB"),
+                          roughness=0.95, metallic=0.0, alpha=True, vertex_color=True, double_sided=False, ior=1.0)
+    return pl.set_matte_foliage(mat, roughness=0.95, specular_ior_level=0.0)
+
+
 def build_shingle_material(size=512):
     """Matte 3-tab architectural asphalt roof shingle texture (neutral grayscale for vertex-color tinting)."""
     yy, xx = np.mgrid[0:size, 0:size].astype(np.float32) / size
@@ -522,16 +584,100 @@ def build_ground(m, root):
             for (z0, y0), (z1, y1) in zip(pts[:-1], pts[1:]):
                 q = [(X0, y0, z0), (308.0, y0, z0), (308.0, y1, z1), (X0, y1, z1)]
                 pc.bm_quad(bm, *(q if sgn > 0 else q[::-1]), uv_scale=1 / 3.0)
-        # Residential & commercial lawns (x = 308..555 and 565..700), subdivided for autumn leaf & lawn tonal variation.
+        # Residential & commercial lawns (x = 308..555 and 565..700), subdivided for rich October Michigan grass variation.
         for (xa, xb) in ((308.0, CROSS_X - CW - 0.5), (CROSS_X + CW + 0.5, X1 + 40.0)):
-            xs = list(np.arange(xa, xb, 24.0)) + [xb]
+            xs = list(np.arange(xa, xb, 12.0)) + [xb]
             for x0, x1 in zip(xs[:-1], xs[1:]):
-                for (za, zb) in ((RZ1 + 0.55, 86.0), (86.0, 260.0), (-160.0, 22.0), (22.0, RZ0 - 0.55)):
+                for (za, zb) in ((RZ1 + 0.55, 68.0), (68.0, 86.0), (86.0, 260.0), (-160.0, 22.0), (22.0, 40.0), (40.0, RZ0 - 0.55)):
                     quad_xz(bm, x0, x1, za, zb, -0.025, uv=1 / 3.2)
 
     g = pc.bm_obj("plant_road_grass", grass, [m["grass"]], parent=root, smooth_angle=None)
-    pc.tint(g, (0.55, 0.55, 0.50),
-            grime=lambda q: 0.78 + 0.22 * np.sin(q[:, 0] * 0.11) * np.sin(q[:, 2] * 0.17))
+    gq = pc.world_verts(g)
+    # Authentic October Michigan cool-season grass: bright lively autumn green-olive turf (never dark muddy brown!),
+    # with subtle yard-to-yard variation and faint golden-ochre dry-grass warmth near curbs and tree lines.
+    patch_a = 0.5 + 0.5 * np.sin(gq[:, 0] * 0.085 + 0.6) * np.cos(gq[:, 2] * 0.13 - 0.4)
+    patch_b = 0.5 + 0.5 * np.sin(gq[:, 0] * 0.21 - gq[:, 2] * 0.17)
+    fresh_green = np.array([0.84, 1.00, 0.72], dtype=np.float32)
+    october_warm = np.array([0.96, 0.94, 0.64], dtype=np.float32)
+    gcol = fresh_green[None, :] * (1.0 - 0.36 * patch_a[:, None]) + october_warm[None, :] * (0.36 * patch_a[:, None])
+    gcol *= (0.86 + 0.14 * patch_b)[:, None]
+    pc.tint(g, np.clip(gcol, 0.0, 1.0))
+
+    # Scattered fallen autumn orange, gold, amber, and russet maple/oak leaves along curbs, tree lawns, and residential yards!
+    lf_rng = np.random.default_rng(101795)
+    leaf_palette = [
+        pc.hexc("#d65a1a"),  # vibrant sugar-maple orange
+        pc.hexc("#e0a626"),  # golden autumn maple yellow
+        pc.hexc("#a63318"),  # deep russet red-orange
+        pc.hexc("#c47a22"),  # warm amber-ochre
+        pc.hexc("#8c4e1e"),  # dried red-oak bronze
+    ]
+    n_gaps = _driveway_gaps(-1)
+    s_gaps = _driveway_gaps(1)
+    LV, LT, LUV, LC = [], [], [], []
+
+    def add_leaf_patch(cx, cz, y, w, d, yaw, tile_i, col_rgb):
+        ca, sa = math.cos(yaw), math.sin(yaw)
+        hw, hd = w * 0.5, d * 0.5
+        u0 = (tile_i % 2) * 0.5 + 0.004
+        v0 = (tile_i // 2) * 0.5 + 0.004
+        u1, v1 = u0 + 0.492, v0 + 0.492
+        base = len(LV)
+        corners = [(-hw, -hd, u0, v0), (hw, -hd, u1, v0), (hw, hd, u1, v1), (-hw, hd, u0, v1)]
+        for (lx, lz, uu, vv) in corners:
+            LV.append((cx + lx * ca - lz * sa, y, cz + lx * sa + lz * ca))
+            LUV.append((uu, vv))
+            LC.append(col_rgb)
+        # Upward (+y) normal winding in glTF (x, y, z) -> Blender (x, -z, y).
+        LT.extend([(base, base + 3, base + 2), (base, base + 2, base + 1)])
+
+    def in_gap(x, gaps):
+        return any(ga - 0.6 <= x <= gb + 0.6 for ga, gb in gaps)
+
+    # 1. Curb-edge & gutter-side leaf drifts along both sides of the suburban & commercial corridor (x = 290..645).
+    for (z_curb, sgn_out, gaps) in ((RZ0, -1.0, n_gaps), (RZ1, 1.0, s_gaps)):
+        x = 292.0
+        while x < 644.0:
+            if not (CROSS_X - CW - 2.0 <= x <= CROSS_X + CW + 2.0) and not in_gap(x, gaps):
+                # Leaf ribbon tucked right onto the turf edge beside the raised concrete curb (y = -0.012).
+                col = leaf_palette[int(lf_rng.integers(0, len(leaf_palette)))]
+                shade = float(lf_rng.uniform(0.84, 1.08))
+                c_rgb = tuple(min(1.0, c * shade) for c in col)
+                add_leaf_patch(x + float(lf_rng.uniform(-0.8, 0.8)),
+                               z_curb + sgn_out * float(lf_rng.uniform(1.05, 2.35)),
+                               -0.011, float(lf_rng.uniform(1.8, 3.0)), float(lf_rng.uniform(1.1, 1.8)),
+                               float(lf_rng.uniform(0.0, math.pi)), int(lf_rng.integers(0, 4)), c_rgb)
+                # Occasional wind-blown leaf drift right inside the asphalt curb gutter edge (y = 0.006).
+                if lf_rng.random() < 0.45:
+                    col2 = leaf_palette[int(lf_rng.integers(0, len(leaf_palette)))]
+                    add_leaf_patch(x + float(lf_rng.uniform(-0.6, 0.6)),
+                                   z_curb - sgn_out * float(lf_rng.uniform(0.24, 0.48)),
+                                   0.006, float(lf_rng.uniform(1.3, 2.2)), float(lf_rng.uniform(0.38, 0.65)),
+                                   float(lf_rng.uniform(-0.22, 0.22)), 0, col2)
+            x += float(lf_rng.uniform(2.4, 4.4))
+
+    # 2. Residential & commercial front-yard autumn leaf scatter blankets (north & south yards x = 312..640).
+    for (z_lo, z_hi, gaps) in ((40.5, RZ0 - 1.6, n_gaps), (RZ1 + 1.6, 67.5, s_gaps)):
+        x = 312.0
+        while x < 640.0:
+            if not (CROSS_X - CW - 3.5 <= x <= CROSS_X + CW + 3.5) and not in_gap(x, gaps):
+                for _ in range(3):
+                    col = leaf_palette[int(lf_rng.integers(0, len(leaf_palette)))]
+                    shade = float(lf_rng.uniform(0.82, 1.08))
+                    c_rgb = tuple(min(1.0, c * shade) for c in col)
+                    add_leaf_patch(x + float(lf_rng.uniform(-2.0, 2.0)),
+                                   float(lf_rng.uniform(z_lo, z_hi)),
+                                   -0.010 - float(lf_rng.uniform(0.0, 0.004)),
+                                   float(lf_rng.uniform(2.0, 3.4)), float(lf_rng.uniform(1.8, 3.0)),
+                                   float(lf_rng.uniform(0.0, math.pi)), int(lf_rng.integers(0, 4)), c_rgb)
+            x += float(lf_rng.uniform(4.2, 7.2))
+
+    LVa = np.array(LV, dtype=np.float32)
+    l_me = gw.mesh_from_arrays("plant_road_autumn_leaves", np.stack([LVa[:, 0], -LVa[:, 2], LVa[:, 1]], 1),
+                               np.array(LT, dtype=np.int32), uvs=np.array(LUV, dtype=np.float32),
+                               colors=np.array(LC, dtype=np.float32), smooth=False)
+    l_me.materials.append(m["autumn_leaves"])
+    gw.link(bpy.data.objects.new("plant_road_autumn_leaves", l_me), root)
 
     # Yellow traffic markings: dashed rural center, double yellow approaching & leaving the intersection.
     def yellow(bm):
@@ -1590,6 +1736,7 @@ def main():
     m["signs"] = gw.pbr_material("pr_signs", color=sign_img, roughness=0.45, metallic=0.04)
     m["signs_lit"] = pl.glow_material("pr_signs_lit", sign_img, (1.0, 0.96, 0.90), 0.62)
     m["shingle"] = build_shingle_material(512)
+    m["autumn_leaves"] = build_autumn_leaf_material(512)
 
     root = gw.empty("plant_road")
     build_ground(m, root)

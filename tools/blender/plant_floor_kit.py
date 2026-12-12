@@ -238,19 +238,115 @@ def press_die_steel(bm, px, z):
 
 
 def press_cabinet(bm, px, z):
-    """The press's control cabinet behind it (NEMA 12, two doors, a rotary disconnect), conduit to the crown.
-    Indices: 0 cabinet gray, 1 steel, 2 dark, 3 disconnect red, 4 disconnect yellow plate."""
+    """Authentic NEMA 12 industrial press control enclosure behind each press, fully detailed on the +x (station-facing),
+    +z (press/aisle-facing), and -z faces: beveled hinged doors, seams, barrel hinges, chrome latches, padlockable rotary
+    disconnect switch, DANGER 480 VOLTS placard, red E-stop mushroom button, green/amber pilot lights, cooling louvers,
+    and top galvanized EMT conduit drops.
+    Indices: 0 NEMA gray enamel, 1 brushed/galv steel, 2 dark rubber/plastic, 3 safety red, 4 safety yellow,
+    5 DANGER 480 VOLTS placard, 6 green RUN pilot LED, 7 amber pilot LED."""
     x0, x1, z0, z1 = px + 0.35, px + 1.35, z - 2.3, z - 1.9
-    B(bm, x0, x1, 0.0, 0.2, z0 + 0.03, z1 - 0.03, 2)
-    B(bm, x0, x1, 0.2, 2.05, z0, z1, 0, bevel=0.012)
-    B(bm, (x0 + x1) / 2 - 0.004, (x0 + x1) / 2 + 0.004, 0.25, 2.0, z0 - 0.003, z0, 2)
-    for x in (x0 + 0.42, x1 - 0.42):
-        B(bm, x - 0.015, x + 0.015, 1.05, 1.3, z0 - 0.04, z0, 1)
-    C(bm, (x0 + 0.2, 1.4, z0), (x0 + 0.2, 1.4, z0 - 0.03), 0.07, 4, segs=16)
-    B(bm, x0 + 0.17, x0 + 0.23, 1.32, 1.48, z0 - 0.05, z0 - 0.03, 3)
-    C(bm, (x1 - 0.15, 2.05, z0 + 0.2), (x1 - 0.15, 5.8, z0 + 0.2), 0.026, 1, segs=8)
-    C(bm, (x1 - 0.15, 5.8, z0 + 0.2), (x1 - 0.15, 5.8, z - 1.3), 0.026, 1, segs=8)
-    C(bm, (x0 + 0.2, 2.05, z0 + 0.2), (x0 + 0.2, 2.6, z0 + 0.2), 0.02, 1, segs=8)
+    xm = (x0 + x1) * 0.5
+    zm = (z0 + z1) * 0.5
+    uv = bm.loops.layers.uv.verify()
+
+    def _uv_face(a, b, c, d, mat):
+        f = pc.bm_quad(bm, a, b, c, d, mat=mat)
+        for lp, (uu, vv) in zip(f.loops, ((0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0))):
+            lp[uv].uv = (uu, vv)
+
+    # Recessed matte-black steel floor plinth with bolted anchor base flange.
+    B(bm, x0 - 0.015, x1 + 0.015, 0.0, 0.022, z0 - 0.012, z1 + 0.012, 2)
+    B(bm, x0 + 0.015, x1 - 0.015, 0.022, 0.20, z0 + 0.025, z1 - 0.025, 2)
+    # Main beveled NEMA 12 sheet-steel cabinet shell + drip-shield top overhang lip.
+    B(bm, x0, x1, 0.20, 2.05, z0, z1, 0, bevel=0.012)
+    B(bm, x0 - 0.012, x1 + 0.014, 2.035, 2.062, z0 - 0.014, z1 + 0.014, 0, bevel=0.005)
+
+    # --- EAST (+x) STATION-FACING CONTROL DOOR (stares directly at Press 4 operator station!) ---
+    # Recessed dark gasket frame & beveled hinged side access/control door panel.
+    B(bm, x1 - 0.002, x1 + 0.006, 0.25, 2.00, z0 + 0.025, z1 - 0.025, 2)
+    B(bm, x1 + 0.002, x1 + 0.016, 0.265, 1.985, z0 + 0.036, z1 - 0.036, 0, bevel=0.004)
+    # Three vertical stainless barrel hinges along north stile (z0 + 0.036) & two quarter-turn chrome latches on south stile.
+    for yh in (0.48, 1.12, 1.76):
+        C(bm, (x1 + 0.016, yh - 0.028, z0 + 0.036), (x1 + 0.016, yh + 0.028, z0 + 0.036), 0.009, 1, segs=10)
+    for yl in (0.82, 1.56):
+        B(bm, x1 + 0.014, x1 + 0.030, yl - 0.020, yl + 0.020, z1 - 0.068, z1 - 0.044, 1, bevel=0.002)
+        B(bm, x1 + 0.026, x1 + 0.038, yl - 0.006, yl + 0.006, z1 - 0.072, z1 - 0.042, 2)
+    # Crisp UV-mapped DANGER 480 VOLTS placard centered on upper door (+x normal: looking -x, left=+z, right=-z).
+    _uv_face((x1 + 0.0185, 1.68, z1 - 0.065), (x1 + 0.0185, 1.68, z0 + 0.065),
+             (x1 + 0.0185, 1.88, z0 + 0.065), (x1 + 0.0185, 1.88, z1 - 0.065), 5)
+    # Padlockable rotary main disconnect switch (yellow flange plate, dark rotary collar, red pistol handle, steel padlock hasp).
+    dy_sw, dz_sw = 1.44, zm - 0.045
+    B(bm, x1 + 0.015, x1 + 0.024, dy_sw - 0.056, dy_sw + 0.056, dz_sw - 0.056, dz_sw + 0.056, 4, bevel=0.003)
+    C(bm, (x1 + 0.024, dy_sw, dz_sw), (x1 + 0.042, dy_sw, dz_sw), 0.030, 2, segs=16)
+    B(bm, x1 + 0.040, x1 + 0.066, dy_sw - 0.058, dy_sw + 0.058, dz_sw - 0.015, dz_sw + 0.015, 3, bevel=0.004)
+    B(bm, x1 + 0.032, x1 + 0.054, dy_sw - 0.048, dy_sw - 0.024, dz_sw + 0.016, dz_sw + 0.044, 1, bevel=0.002)  # lockout hasp
+    # Red mushroom E-stop button on yellow safety legend plate at operator hand height.
+    ey_sw, ez_sw = 1.18, zm + 0.065
+    B(bm, x1 + 0.015, x1 + 0.023, ey_sw - 0.038, ey_sw + 0.038, ez_sw - 0.038, ez_sw + 0.038, 4, bevel=0.003)
+    C(bm, (x1 + 0.023, ey_sw, ez_sw), (x1 + 0.042, ey_sw, ez_sw), 0.016, 2, segs=12)
+    C(bm, (x1 + 0.042, ey_sw, ez_sw), (x1 + 0.064, ey_sw, ez_sw), 0.028, 3, segs=16)
+    # Green RUN and amber FAULT pilot indicator lights in chrome bezels beside the E-stop.
+    for pz_l, lmat in ((zm - 0.075, 6), (zm - 0.015, 7)):
+        C(bm, (x1 + 0.015, 1.21, pz_l), (x1 + 0.028, 1.21, pz_l), 0.018, 1, segs=14)
+        C(bm, (x1 + 0.028, 1.21, pz_l), (x1 + 0.040, 1.21, pz_l), 0.013, lmat, segs=14)
+    # Lower stamped cooling vent louvers on the +x door.
+    B(bm, x1 + 0.015, x1 + 0.020, 0.36, 0.64, z0 + 0.075, z1 - 0.075, 2)
+    for lv in range(7):
+        ylv = 0.385 + lv * 0.036
+        B(bm, x1 + 0.018, x1 + 0.026, ylv, ylv + 0.014, z0 + 0.082, z1 - 0.082, 0)
+
+    # --- SOUTH (+z, aisle/chute-facing) & NORTH (-z) DOUBLE NEMA DOORS ---
+    for z_face, sgn_z in ((z1, 1.0), (z0, -1.0)):
+        # Dark perimeter gasket reveal + vertical center door split seam + two beveled door leaves.
+        B(bm, x0 + 0.028, x1 - 0.028, 0.25, 2.00, z_face - 0.002 if sgn_z > 0 else z_face - 0.006,
+          z_face + 0.006 if sgn_z > 0 else z_face + 0.002, 2)
+        for (xa, xb) in ((x0 + 0.038, xm - 0.006), (xm + 0.006, x1 - 0.038)):
+            za_d = z_face + (0.002 if sgn_z > 0 else -0.016)
+            zb_d = z_face + (0.016 if sgn_z > 0 else -0.002)
+            B(bm, xa, xb, 0.265, 1.985, za_d, zb_d, 0, bevel=0.004)
+        # Three barrel hinges on each outer door edge.
+        for xh in (x0 + 0.034, x1 - 0.034):
+            for yh in (0.48, 1.12, 1.76):
+                C(bm, (xh, yh - 0.028, z_face + sgn_z * 0.016), (xh, yh + 0.028, z_face + sgn_z * 0.016), 0.009, 1, segs=10)
+        # Dual chrome 3-point vault latch handles flanking center door seam.
+        for xl in (xm - 0.055, xm + 0.055):
+            B(bm, xl - 0.014, xl + 0.014, 1.04, 1.24, z_face + sgn_z * 0.014, z_face + sgn_z * 0.036, 1, bevel=0.003)
+            B(bm, xl - 0.012, xl + 0.012, 1.09, 1.19, z_face + sgn_z * 0.034, z_face + sgn_z * 0.052, 2, bevel=0.002)
+        # Padlockable rotary disconnect switch on the upper-right / upper-left flange.
+        x_dis = x1 - 0.22 if sgn_z > 0 else x0 + 0.22
+        B(bm, x_dis - 0.062, x_dis + 0.062, 1.38, 1.50, z_face + sgn_z * 0.015, z_face + sgn_z * 0.026, 4, bevel=0.003)
+        C(bm, (x_dis, 1.44, z_face + sgn_z * 0.026), (x_dis, 1.44, z_face + sgn_z * 0.044), 0.028, 2, segs=16)
+        B(bm, x_dis - 0.015, x_dis + 0.015, 1.385, 1.495, z_face + sgn_z * 0.042, z_face + sgn_z * 0.066, 3, bevel=0.004)
+        # DANGER 480 VOLTS placard on upper door leaf.
+        zf_p = z_face + sgn_z * 0.0185
+        xp0, xp1 = (x0 + 0.11, xm - 0.07) if sgn_z > 0 else (xm + 0.07, x1 - 0.11)
+        if sgn_z > 0:
+            _uv_face((xp0, 1.64, zf_p), (xp1, 1.64, zf_p), (xp1, 1.86, zf_p), (xp0, 1.86, zf_p), 5)
+        else:
+            _uv_face((xp1, 1.64, zf_p), (xp0, 1.64, zf_p), (xp0, 1.86, zf_p), (xp1, 1.86, zf_p), 5)
+        # Green + amber pilot lights and E-stop on the operator-visible +z front face as well.
+        if sgn_z > 0:
+            for xpl, lmat in ((x0 + 0.16, 6), (x0 + 0.24, 7)):
+                C(bm, (xpl, 1.46, z_face + 0.015), (xpl, 1.46, z_face + 0.028), 0.018, 1, segs=12)
+                C(bm, (xpl, 1.46, z_face + 0.028), (xpl, 1.46, z_face + 0.040), 0.013, lmat, segs=12)
+            B(bm, x0 + 0.30, x0 + 0.38, 1.42, 1.50, z_face + 0.015, z_face + 0.024, 4, bevel=0.003)
+            C(bm, (x0 + 0.34, 1.46, z_face + 0.024), (x0 + 0.34, 1.46, z_face + 0.042), 0.015, 2, segs=12)
+            C(bm, (x0 + 0.34, 1.46, z_face + 0.042), (x0 + 0.34, 1.46, z_face + 0.064), 0.026, 3, segs=16)
+
+    # --- TOP GALVANIZED EMT CONDUIT DROPS + BOLTED MYERS HUBS + UNISTRUT CLAMP BAR ---
+    conduit_specs = [
+        (x1 - 0.14, zm, 0.028, 5.85, True),    # main 480V feeder riser to crown
+        (x1 - 0.28, zm, 0.022, 5.85, True),    # control wiring EMT conduit to crown
+        (x0 + 0.22, zm, 0.020, 4.40, False),   # auxiliary sensor/PLC conduit drop
+    ]
+    for (cx_c, cz_c, cr_c, top_y, bend_crown) in conduit_specs:
+        # Bolted hexagonal Myers hub flange on cabinet top.
+        C(bm, (cx_c, 2.055, cz_c), (cx_c, 2.095, cz_c), cr_c * 1.45, 1, segs=6)
+        C(bm, (cx_c, 2.095, cz_c), (cx_c, top_y, cz_c), cr_c, 1, segs=10)
+        if bend_crown:
+            C(bm, (cx_c, top_y, cz_c), (cx_c, top_y, z - 1.3), cr_c, 1, segs=10)
+    # Horizontal Unistrut conduit support channel clamping the risers cleanly at y = 3.2 m.
+    B(bm, x0 + 0.14, x1 - 0.06, 3.16, 3.22, zm - 0.042, zm + 0.042, 1, bevel=0.003)
 
 
 def coil(bm, cx, cy, cz, r_in, r_out, width, axis="z", mat_body=0, mat_band=1, mat_end=None):

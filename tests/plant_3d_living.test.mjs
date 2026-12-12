@@ -289,3 +289,46 @@ test("plant_lot morning fixes wing mirror glass and animates oncoming and cross-
     globalThis.fetch = origFetch;
   }
 });
+
+test("plant_lot night builds indigo-to-sodium pre-dawn sky gradient and idling exhaust wisps", async () => {
+  const origFetch = globalThis.fetch;
+  globalThis.fetch = async (url) => ({
+    ok: true,
+    json: async () => {
+      if (url.includes("plant_lot.json")) {
+        return {
+          playerCar: { pos: [-12, 0, 18], yawDeg: 0 },
+          parkedCars: [
+            { name: "car_a", class: "midsize90", paint: "#a0a4aa", pos: [-9.2, 0, 18], yawDeg: 0, sets: ["night"] },
+            { name: "car_b", class: "compact", paint: "#405060", pos: [-6.5, 0, 18], yawDeg: 0, sets: ["night"] }
+          ]
+        };
+      }
+      return { x0: -40, z0: -10, footprints: {} };
+    }
+  });
+  try {
+    const scene = new THREE.Scene();
+    const loader = {
+      load: (url, onLoad) => {
+        if (url.includes("garage_car.glb")) return onLoad({ scene: makeMockPlayerCarScene() });
+        if (url.includes("plant_cars.glb")) return onLoad({ scene: makeMockVariantsScene() });
+        const g = new THREE.Group();
+        const sp = new THREE.Object3D();
+        sp.name = "plant_lot_player_stand";
+        g.add(sp);
+        return onLoad({ scene: g });
+      }
+    };
+    const handle = await PLANT_3D.mount("plant_lot", { THREE, scene, renderer: null, loader, timeOfDay: "night" });
+    assert.ok(scene.background && scene.background.isDataTexture, "night lot uses procedural pre-dawn sky DataTexture");
+    assert.equal(handle.lotState.hasDawnSkyGradient, true, "lotState reports dawn sky gradient");
+    assert.ok(handle.lotState.exhaustEmitters >= 3, "player sedan + nearby idling commuter cars emit cold-morning exhaust");
+    for (let i = 0; i < 12; i++) handle.update(0.1);
+    assert.ok(handle.lotState.exhaustActivePuffs > 0, "cold-morning exhaust wisps animate actively");
+    handle.dispose();
+    assert.equal(scene.children.length, 0, "scene cleaned on dispose");
+  } finally {
+    globalThis.fetch = origFetch;
+  }
+});

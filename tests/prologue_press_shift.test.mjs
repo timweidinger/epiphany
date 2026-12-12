@@ -172,7 +172,7 @@ test("Edited prologue shift files contain zero em dashes", () => {
 test("Living floor upgrades: mezzanine rack patrol, walk-out coworkers, Press 4 bracket variance, and early drive steam/temp warning", () => {
   // Dale south-rack inspection patrol stops must be 100% open floor (replacing wall-staring spot under mezzanine).
   const patrolStops = [
-    ["rack_east", 16.0, -19.2],
+    ["rack_east", 15.2, -19.2],
     ["rack_mid", 13.2, -19.2],
     ["rack_west", 10.8, -19.2],
     ["mezz_scan", 17.2, -21.2]
@@ -185,7 +185,7 @@ test("Living floor upgrades: mezzanine rack patrol, walk-out coworkers, Press 4 
 
   // Walk-out coworkers stationed quietly along Press 3 / main aisle must be collision-free.
   const walkoutSpots = [
-    ["walkout_marek", 10.2, -25.2],
+    ["walkout_marek", 10.2, -24.6],
     ["walkout_hector", 4.8, -28.5],
     ["walkout_stan", 2.6, -21.8]
   ];

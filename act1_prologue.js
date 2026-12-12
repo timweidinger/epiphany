@@ -1667,12 +1667,12 @@
             // Replace Dale's static wall-staring spot under the mezzanine with an active south-rack & floor
             // inspection patrol using the calibrated walkPerson engine + clipboard rack-check pauses.
             if (local.dale) {
-              local.dale.position.copy(toSpaceWorld(16.0, -19.2, 0));
+              local.dale.position.copy(toSpaceWorld(15.2, -19.2, 0));
               local.dale.rotation.y = 0;
               local.dale.userData.rackCheck = true;
               local.dale.userData.patrol = {
                 stops: [
-                  { pos: toSpaceWorld(16.0, -19.2, 0), faceYaw: 0, dwell: 3.4 },
+                  { pos: toSpaceWorld(15.2, -19.2, 0), faceYaw: 0, dwell: 3.4 },
                   { pos: toSpaceWorld(13.2, -19.2, 0), faceYaw: 0, dwell: 3.6 },
                   { pos: toSpaceWorld(10.8, -19.2, 0), faceYaw: 0, dwell: 3.2 },
                   { pos: toSpaceWorld(17.2, -21.2, 0), faceYaw: Math.PI, dwell: 2.8 }
@@ -4045,7 +4045,7 @@
       // emotionally instead of walking through an empty warehouse (all spots verified >= 0.55 m open concrete).
       const spots = space.real
         ? [
-            ["marek", toSpaceWorld(10.2, -25.2, 0), -2.35, "relaxed"],
+            ["marek", toSpaceWorld(10.2, -24.6, 0), -2.35, "relaxed"],
             ["hector", toSpaceWorld(4.8, -28.5, 0), 2.65, "clasped"],
             ["stan", toSpaceWorld(2.6, -21.8, 0), -2.05, "hip_rest"]
           ]

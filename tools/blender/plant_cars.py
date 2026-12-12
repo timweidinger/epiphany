@@ -94,10 +94,10 @@ CELL = {LINER: 1, BLACK: 0, GRAY: 0, CHROME: 2, TIRE: 1, W_COVER: 4, W_STEEL: 5,
 PATTERNED = (W_COVER, W_STEEL, W_ALLOY, GRILLE, PLATE)
 # Linear vertex colors for everything but paint. Dark tinted automotive glass stays dark under night sodium poles
 # while catching crisp sky/lamp sheen (and stays strictly below the 0.15 runtime headlamp glow threshold).
-KIND_RGB = {GLASS: (0.015, 0.025, 0.034), HEAD: (0.34, 0.32, 0.26), TAIL: (0.34, 0.018, 0.012), AMBER: (0.58, 0.22, 0.018),
+KIND_RGB = {GLASS: (0.015, 0.025, 0.034), HEAD: (0.34, 0.32, 0.26), TAIL: (0.34, 0.018, 0.012), AMBER: (0.48, 0.16, 0.012),
             REVERSE: (0.34, 0.34, 0.33), LINER: (0.014, 0.014, 0.015), BLACK: (0.018, 0.018, 0.020), GRAY: (0.075, 0.075, 0.078),
             CHROME: (0.80, 0.80, 0.80), TIRE: (0.028, 0.028, 0.028), W_COVER: (0.80, 0.80, 0.80), W_STEEL: (0.50, 0.50, 0.50),
-            W_ALLOY: (0.75, 0.75, 0.76), GRILLE: (0.12, 0.12, 0.12), PLATE: (1.0, 1.0, 1.0), BED: (0.040, 0.040, 0.042),
+            W_ALLOY: (0.75, 0.75, 0.76), GRILLE: (0.20, 0.20, 0.22), PLATE: (1.0, 1.0, 1.0), BED: (0.040, 0.040, 0.042),
             MIRROR: (0.60, 0.62, 0.65)}
 # Section point indices: 0 under center, 1..7 the side from the rocker up, 8 the belt (shoulder), 9..13 the
 # greenhouse or hood, 14 the roof or hood center.
@@ -237,7 +237,7 @@ def atlas_images(size=512):
     orm = np.zeros((size, size, 3), np.float32)
     orm[..., 0] = 1.0
     cell_rm = {0: (0.84, 0.0), 1: (0.94, 0.0), 2: (0.14, 1.0), 3: (0.35, 0.8), 4: (0.35, 0.65), 5: (0.5, 0.35),
-               6: (0.32, 0.8), 7: (0.45, 0.3), 8: (0.4, 0.0)}
+               6: (0.32, 0.8), 7: (0.76, 0.12), 8: (0.4, 0.0)}
     yy, xx = np.mgrid[0:n, 0:n].astype(np.float32)
     u, v = (xx + 0.5) / n, (yy + 0.5) / n
     # Pattern coordinates inside the cell's 6% margin.
@@ -279,9 +279,20 @@ def atlas_images(size=512):
     c[rad > 0.86] = 0.7
     c[rad < 0.12] = 0.4
     put(6, np.repeat(c[..., None], 3, 2))
-    # Grille: horizontal slats in a frame.
-    c = np.where((np.sin(pv * math.pi * 14) > -0.1), 0.9, 0.05).astype(np.float32)
-    c[(pu < 0.04) | (pu > 0.96) | (pv < 0.06) | (pv > 0.94)] = 0.9
+    # Grille: smooth anti-aliased recessed matte-dark horizontal louver slats over deep dark radiator mesh backing.
+    slat_wave = 0.5 + 0.5 * np.cos(pv * math.pi * 8.0)
+    slat_face = np.clip((slat_wave - 0.35) / 0.45, 0.0, 1.0)
+    # Subtle dark honeycomb/mesh micro-variation behind the slats (no high-frequency binary aliasing).
+    mesh_bg = 0.10 + 0.05 * (0.5 + 0.5 * np.cos(pu * math.pi * 16.0)) * (0.5 + 0.5 * np.cos(pv * math.pi * 16.0))
+    c = (mesh_bg * (1.0 - slat_face) + 0.42 * slat_face).astype(np.float32)
+    # Subtle vertical structural dividers inside the grille recess.
+    v_rib = np.exp(-((np.abs((pu * 4.0) - np.round(pu * 4.0))) / 0.045) ** 2) * 0.18
+    c = np.clip(c + v_rib * (1.0 - 0.5 * slat_face), 0.06, 0.58)
+    # Soft recessed perimeter shadow + clean matte bezel border.
+    inner_edge = np.minimum(np.minimum(pu, 1.0 - pu), np.minimum(pv, 1.0 - pv))
+    c *= np.clip(0.45 + 0.55 * (inner_edge / 0.09), 0.45, 1.0)
+    border = (pu < 0.045) | (pu > 0.955) | (pv < 0.075) | (pv > 0.925)
+    c[border] = 0.46
     put(7, np.repeat(c[..., None], 3, 2))
     # Michigan plate: white, a blue band across the top, seven dark blue characters.
     plate = np.ones((n, n, 3), np.float32) * 0.92
@@ -388,16 +399,18 @@ class Builder:
                     loft.append(f)
                     if side == -1 and kind == PAINT and 2 <= j < J_BELT and door0 < tm < door1:
                         self.panel_faces.append(f)
-        # End fascias: horizontal bands from the side to the center line, bulged forward (front) and back (rear).
-        for (t, z, sec, R, L), s, bulge in ((rings[0][:5], -1, 0.05), (rings[-1][:5], 1, 0.03)):
+        # End fascias: smooth multi-column curved bands from the side to center line so front/rear decks stay crease-free.
+        for (t, z, sec, R, L), s, bulge in ((rings[0][:5], -1, 0.048), (rings[-1][:5], 1, 0.026)):
+            fracs = (0.76, 0.50, 0.24)
             C = [R[0]] + [bm.verts.new(gw.g2b(0.0, y, z + s * bulge)) for _, y, _ in sec[1:-1]] + [R[-1]]
-            Mr = [bm.verts.new(gw.g2b(x / 2, y, z + s * bulge * 0.75)) for x, y, _ in sec]
-            Ml = [bm.verts.new(gw.g2b(-x / 2, y, z + s * bulge * 0.75)) for x, y, _ in sec]
+            R_cols = [R] + [[bm.verts.new(gw.g2b(x * fr, y, z + s * bulge * (1.0 - fr * fr))) for x, y, _ in sec] for fr in fracs] + [C]
+            L_cols = [L] + [[bm.verts.new(gw.g2b(-x * fr, y, z + s * bulge * (1.0 - fr * fr))) for x, y, _ in sec] for fr in fracs] + [C]
             for j in range(len(sec) - 1):
                 if sec[j + 1][1] <= sec[j][1] + 1e-4:
                     continue
-                for E, M in ((R, Mr), (L, Ml)):
-                    for quad in ((E[j], E[j + 1], M[j + 1], M[j]), (M[j], M[j + 1], C[j + 1], C[j])):
+                for cols in (R_cols, L_cols):
+                    for A_col, B_col in zip(cols[:-1], cols[1:]):
+                        quad = (A_col[j], A_col[j + 1], B_col[j + 1], B_col[j])
                         q = [x for i, x in enumerate(quad) if x not in quad[:i]]
                         if len(q) < 3:
                             continue
@@ -452,6 +465,69 @@ class Builder:
                 if abs(cu) > 0.4 and abs(cv) > 0.4:
                     cu, cv = cu * 0.9, cv * 0.85
                 h = self.ray(axis, a0 + (a1 - a0) * (cu + 0.5), b0 + (b1 - b0) * (cv + 0.5))
+                if h is None:
+                    row.append(None)
+                    continue
+                p, n = h
+                row.append(((p[0] + n[0] * off, p[1] + n[1] * off, p[2] + n[2] * off), n, (fu, fv)))
+            grid.append(row)
+        cell = CELL.get(kind)
+        for iv in range(nv):
+            for iu in range(nu):
+                q = (grid[iv][iu], grid[iv][iu + 1], grid[iv + 1][iu + 1], grid[iv + 1][iu])
+                if any(x is None for x in q):
+                    continue
+                nrm = tuple(sum(x[1][k] for x in q) for k in range(3))
+                uvs = [cell_uv(cell, *x[2]) for x in q] if kind in PATTERNED else None
+                self.face([x[0] for x in q], kind, nrm, uvs)
+
+    def wrap_patch(self, end, s, x_start, theta_end, y0, y1, kind, nu=8, nv=4, off=0.0045, inset_u=0.0):
+        """Smoothly project a flush patch along the front/rear fascia and continuously around the rounded corner arc."""
+        c, v = self.c, self.c.v
+        is_front = end == "front"
+        sgn_z = -1.0 if is_front else 1.0
+        rc = max(v["corner"][0 if is_front else 1], 0.06)
+        x_arc = max(0.0, c.hw - rc)
+        z_arc = (-c.L * 0.5 + rc) if is_front else (c.L * 0.5 - rc)
+        # Convert x_start into continuous arc-coordinate starting point: flat length [0, flat_len] + curve [flat_len, total].
+        if x_start <= x_arc:
+            flat_start = x_start
+            th_start = 0.0
+        else:
+            flat_start = x_arc
+            sin_t = min(max((x_start - x_arc) / rc, 0.0), 0.995)
+            th_start = math.asin(sin_t)
+        flat_len = max(0.0, x_arc - flat_start)
+        th_end = max(th_start + 0.04, theta_end)
+        arc_len = rc * (th_end - th_start)
+        total_len = max(flat_len + arc_len, 0.02)
+        far = c.L
+        grid = []
+        for iv in range(nv + 1):
+            row = []
+            fv = iv / nv
+            yv = y0 + (y1 - y0) * fv
+            for iu in range(nu + 1):
+                fu = iu / nu
+                # Subtle corner rounding on the outer perimeter without dropping any quads.
+                cu, cv = fu - 0.5, fv - 0.5
+                du_r = 0.0
+                if abs(cu) > 0.42 and abs(cv) > 0.42:
+                    du_r = -math.copysign(0.015, cu)
+                u_eff = min(max(fu + du_r, 0.0), 1.0)
+                dist = inset_u + u_eff * max(total_len - 2.0 * inset_u, 0.01)
+                if dist <= flat_len:
+                    tx = s * (flat_start + dist)
+                    tz = z_arc + sgn_z * rc
+                    dx, dz = 0.0, -sgn_z
+                else:
+                    th = th_start + (dist - flat_len) / rc
+                    ct, st = math.cos(th), math.sin(th)
+                    tx = s * (x_arc + rc * st)
+                    tz = z_arc + sgn_z * rc * ct
+                    dx, dz = -s * st, -sgn_z * ct
+                orig = (tx - dx * far, yv, tz - dz * far)
+                h = self.hit(orig, (dx, 0.0, dz), facing=0.22)
                 if h is None:
                     row.append(None)
                     continue
@@ -530,9 +606,18 @@ class Builder:
                 self.ribbon([self.ray("top", s * c.plan(t) * 0.87, c.z(t)) for t in np.linspace(th, 0.02, 10)])
         if "trunk" in v:
             tk = v["trunk"]
-            self.ribbon([self.ray("top", x * c.plan(tk) * 0.86, c.z(tk)) for x in np.linspace(-1, 1, 14)])
+            self.ribbon([self.ray("top", x * c.plan(tk) * 0.86, c.z(tk)) for x in np.linspace(-1, 1, 14)], kind=LINER, width=0.009, off=0.0022)
             for s in (1, -1):
-                self.ribbon([self.ray("top", s * c.plan(t) * 0.87, c.z(t)) for t in np.linspace(tk, 0.965, 8)])
+                self.ribbon([self.ray("top", s * c.plan(t) * 0.87, c.z(t)) for t in np.linspace(tk, 0.988, 10)], kind=LINER, width=0.009, off=0.0022)
+            # Crisp rear trunk-lid drop seam running down the rear fascia on both sides into the bumper deck cutout,
+            # plus a subtle beveled decklid trailing crease matching Roger's hero sedan rear deck quality.
+            hw_t = c.plan(0.985) * 0.82
+            yt_top = c.top(0.992) - 0.015
+            yt_bot = c.b + 0.19
+            self.ribbon([self.ray("rear", x * hw_t, yt_top) for x in np.linspace(-1, 1, 14)], kind=LINER, width=0.008, off=0.0024)
+            for s in (1, -1):
+                self.ribbon([self.ray("rear", s * hw_t * 0.84, y) for y in np.linspace(yt_top, yt_bot, 10)], kind=LINER, width=0.009, off=0.0024)
+            self.ribbon([self.ray("rear", x * hw_t * 0.84, yt_bot) for x in np.linspace(-1, 1, 12)], kind=LINER, width=0.009, off=0.0024)
         hw1 = c.plan(1.0)
         if v.get("hatch"):
             tr = v["glass"][2] - 0.012
@@ -556,59 +641,95 @@ class Builder:
 
     def lamps(self):
         c, v = self.c, self.c.v
-        hw0 = c.plan(0.0)
         hwf = c.hw
         yh = c.top(0.015) - 0.09
         hh = 0.13 if v["bumper"] != "chrome" else 0.15
-        x0, x1 = hwf * 0.42, hwf * 0.93
-        # Split outer corner turn-signal housing cleanly from the twin-chamber main headlamp reflector lens.
-        x_turn = hwf * 0.80
+        x0 = hwf * 0.40
+        # Split outer flush wrap-around amber corner turn-signal housing cleanly from twin-chamber main headlamp reflector.
+        x_turn = hwf * 0.77
         x_div = 0.5 * (x0 + x_turn)
+        th_front_wrap = math.radians(74.0)
         for s in (1, -1):
-            # Recessed matte-black headlamp bucket bezel surrounding both main reflector chambers and amber corner signal.
-            self.patch("front", s * (x0 - 0.018), s * (hwf + 0.018), yh - hh / 2 - 0.016, yh + hh / 2 + 0.016, LINER, nu=8, nv=3, off=0.0025)
+            # Continuous flush matte-black headlamp & corner-signal bucket bezel wrapping smoothly around the front corner.
+            self.wrap_patch("front", s, x0 - 0.016, th_front_wrap + math.radians(4.0), yh - hh / 2 - 0.014, yh + hh / 2 + 0.014,
+                            LINER, nu=12, nv=3, off=0.0028)
             # Twin-chamber recessed reflector headlamp (high-beam inboard, low-beam outboard), shaded per-chamber in color_object().
-            self.patch("front", s * x0, s * (x_turn - 0.008), yh - hh / 2 + 0.004, yh + hh / 2 - 0.004, HEAD, nu=8, nv=4, off=0.0050)
+            self.wrap_patch("front", s, x0, math.asin(min(max((x_turn - 0.006 - max(0.0, hwf - max(v["corner"][0], 0.06))) / max(v["corner"][0], 0.06), 0.0), 0.92)) if x_turn - 0.006 > max(0.0, hwf - max(v["corner"][0], 0.06)) else 0.04,
+                            yh - hh / 2 + 0.004, yh + hh / 2 - 0.004, HEAD, nu=8, nv=4, off=0.0052)
             # Vertical reflector divider rib between high-beam and low-beam bowls + crisp chrome inner bezel accent.
-            self.patch("front", s * (x_div - 0.007), s * (x_div + 0.007), yh - hh / 2 + 0.002, yh + hh / 2 - 0.002, CHROME, nu=1, nv=2, off=0.0068)
-            # Crisp dark vertical partition separating main headlamp from outboard amber corner turn-signal housing.
-            self.patch("front", s * (x_turn - 0.012), s * (x_turn + 0.004), yh - hh / 2 - 0.004, yh + hh / 2 + 0.004, LINER, nu=1, nv=2, off=0.0070)
-            # Full-height wrap-around amber corner turn-signal housing + lower amber parking marker.
-            self.patch("front", s * (x_turn + 0.004), s * (hwf + 0.015), yh - hh / 2 + 0.005, yh + hh / 2 - 0.005, AMBER, nu=3, nv=3, off=0.0055)
+            self.patch("front", s * (x_div - 0.006), s * (x_div + 0.006), yh - hh / 2 + 0.002, yh + hh / 2 - 0.002, CHROME, nu=1, nv=2, off=0.0070)
+            # Flush bevel-framed wrap-around amber corner turn-signal lens (inset cleanly inside the dark corner bezel; zero protrusion!).
+            self.wrap_patch("front", s, x_turn + 0.006, th_front_wrap, yh - hh / 2 + 0.008, yh + hh / 2 - 0.008,
+                            AMBER, nu=7, nv=4, off=0.0050, inset_u=0.004)
+            # Crisp dark vertical partition rib separating main headlamp lens from flush amber corner lens.
+            self.wrap_patch("front", s, x_turn - 0.008,
+                            min(th_front_wrap * 0.4, math.asin(min(max((x_turn + 0.008 - max(0.0, hwf - max(v["corner"][0], 0.06))) / max(v["corner"][0], 0.06), 0.02), 0.92))) if x_turn > max(0.0, hwf - max(v["corner"][0], 0.06)) else 0.01,
+                            yh - hh / 2 - 0.004, yh + hh / 2 + 0.004, LINER, nu=1, nv=2, off=0.0068)
             side = "right" if s > 0 else "left"
-            self.patch(side, c.z(0.018), c.z(0.050), yh - hh / 2 + 0.008, yh + hh / 2 - 0.010, AMBER, nu=2, nv=2, off=0.0055)
-            self.patch(side, c.z(0.955), c.z(0.975), yh - 0.02, yh + 0.015, TAIL, nu=2, nv=1)
-        # Grille between the headlamps.
-        gk = GRILLE
-        self.patch("front", -x0 + 0.03, x0 - 0.03, yh - hh / 2 + 0.005, yh + hh / 2 - 0.005, gk, nu=4, nv=2)
-        if v.get("chrome_grille"):
-            self.patch("front", -x0 + 0.01, x0 - 0.01, yh + hh / 2 - 0.004, yh + hh / 2 + 0.018, CHROME, nu=4, nv=1)
+            self.patch(side, c.z(0.950), c.z(0.976), yh - 0.02, yh + 0.015, TAIL, nu=3, nv=1, off=0.0045)
+        # Grille between the headlamps: recessed dark backing + subdivided anti-aliased slat texture + 3D louver bars.
+        gx = x0 - 0.024
+        gy0, gy1 = yh - hh / 2 + 0.004, yh + hh / 2 - 0.004
+        # Outer dark recess bezel + anti-aliased recessed grille mesh with high horizontal subdivision so it never clips curved fascia.
+        self.patch("front", -gx - 0.012, gx + 0.012, gy0 - 0.010, gy1 + 0.010, LINER, nu=12, nv=3, off=0.0038)
+        self.patch("front", -gx, gx, gy0, gy1, GRILLE, nu=12, nv=4, off=0.0078)
+        # 3 physical horizontal louver ribs across the recessed grille so depth & shading stay crisp without zebra aliasing.
+        bar_kind = CHROME if v.get("chrome_grille") else BLACK
+        for frac in (0.28, 0.50, 0.72):
+            yb = gy0 + (gy1 - gy0) * frac
+            self.ribbon([self.ray("front", x, yb) for x in np.linspace(-gx + 0.012, gx - 0.012, 12)],
+                        kind=bar_kind, width=0.009, off=0.0105)
+        # Top/bottom subtle perimeter grille trim molding.
+        frame_kind = CHROME if v.get("chrome_grille") else GRAY
+        self.ribbon([self.ray("front", x, gy1 + 0.006) for x in np.linspace(-gx - 0.010, gx + 0.010, 12)],
+                    kind=frame_kind, width=0.013, off=0.0110)
+        self.ribbon([self.ray("front", x, gy0 - 0.006) for x in np.linspace(-gx - 0.010, gx + 0.010, 12)],
+                    kind=BLACK, width=0.011, off=0.0105)
         hw1 = c.plan(1.0)
         if v["tail"] == "wide":
-            yt = c.top(0.99) - 0.12
+            yt = c.top(0.99) - 0.115
+            th_rear_wrap = math.radians(66.0)
+            x_in_tail = c.hw * 0.24
+            x_rev_end = c.hw * 0.37
             for s in (1, -1):
-                # Sculpted dark tail-light bezel framing layered ruby brake, outer amber turn, and inner reverse lenses.
-                self.patch("rear", s * hw1 * 0.20, s * (c.hw + 0.02), yt - 0.095, yt + 0.095, BLACK, nu=6, nv=2, off=0.007)
-                self.patch("rear", s * hw1 * 0.36, s * hw1 * 0.80, yt - 0.078, yt + 0.078, TAIL, nu=5, nv=2, off=0.012)
-                self.patch("rear", s * hw1 * 0.78, s * (c.hw + 0.02), yt - 0.010, yt + 0.078, AMBER, nu=2, nv=1, off=0.012)
-                self.patch("rear", s * hw1 * 0.78, s * (c.hw + 0.02), yt - 0.078, yt - 0.010, TAIL, nu=2, nv=1, off=0.012)
-                self.patch("rear", s * hw1 * 0.22, s * hw1 * 0.36, yt - 0.074, yt + 0.045, REVERSE, nu=2, nv=1, off=0.012)
-            # Subtle horizontal decklid garnish trim bar linking the rear lamp housings.
+                # Continuous beveled matte-black tail-lamp housing wrapping cleanly around the rear corner.
+                self.wrap_patch("rear", s, x_in_tail - 0.016, th_rear_wrap + math.radians(4.0), yt - 0.094, yt + 0.094,
+                                LINER, nu=12, nv=3, off=0.0032)
+                # Lower ruby-red brake/tail optics spanning full width around the rear corner.
+                self.wrap_patch("rear", s, x_rev_end + 0.006, th_rear_wrap, yt - 0.078, yt + 0.016,
+                                TAIL, nu=9, nv=3, off=0.0060, inset_u=0.003)
+                # Upper flush amber turn-signal band wrapping cleanly around the corner above the ruby tail lens.
+                self.wrap_patch("rear", s, x_rev_end + 0.006, th_rear_wrap, yt + 0.022, yt + 0.078,
+                                AMBER, nu=9, nv=2, off=0.0060, inset_u=0.003)
+                # Thin horizontal smoked divider rib separating ruby brake and upper amber turn bands.
+                self.wrap_patch("rear", s, x_rev_end, th_rear_wrap + math.radians(2.0), yt + 0.015, yt + 0.023,
+                                LINER, nu=8, nv=1, off=0.0068)
+                # Inboard frosted white reverse lamp lens framed cleanly inside the housing.
+                self.patch("rear", s * (x_in_tail + 0.004), s * (x_rev_end - 0.004), yt - 0.074, yt + 0.072,
+                           REVERSE, nu=3, nv=2, off=0.0060)
+            # Clean horizontal decklid garnish trim bar linking the rear lamp housings above the license pocket.
             trim_kind = CHROME if v["bumper"] == "chrome" else BLACK
-            self.patch("rear", -hw1 * 0.24, hw1 * 0.24, yt + 0.055, yt + 0.082, trim_kind, nu=4, nv=1, off=0.008)
-            ply = yt - 0.28
+            self.patch("rear", -x_in_tail - 0.012, x_in_tail + 0.012, yt + 0.048, yt + 0.084, trim_kind, nu=8, nv=1, off=0.0065)
+            ply = yt - 0.255
         else:
             yt = c.belt(0.99)
+            th_rear_wrap = math.radians(52.0)
+            x_in_tall = max(c.hw - 0.22, hw1 - 0.16)
             for s in (1, -1):
-                self.patch("rear", s * (hw1 - 0.17), s * (c.hw + 0.02), yt - 0.45, yt + 0.09, BLACK, nu=2, nv=6, off=0.007)
-                self.patch("rear", s * (hw1 - 0.145), s * (c.hw + 0.02), yt - 0.34, yt - 0.02, TAIL, nu=2, nv=5, off=0.012)
-                self.patch("rear", s * (hw1 - 0.145), s * (c.hw + 0.02), yt - 0.02, yt + 0.068, AMBER, nu=2, nv=2, off=0.012)
-                self.patch("rear", s * (hw1 - 0.145), s * (c.hw + 0.02), yt - 0.425, yt - 0.34, REVERSE, nu=2, nv=1, off=0.012)
+                self.wrap_patch("rear", s, x_in_tall - 0.016, th_rear_wrap + math.radians(4.0), yt - 0.45, yt + 0.09,
+                                LINER, nu=6, nv=6, off=0.0032)
+                self.wrap_patch("rear", s, x_in_tall, th_rear_wrap, yt - 0.335, yt - 0.015,
+                                TAIL, nu=5, nv=5, off=0.0060, inset_u=0.002)
+                self.wrap_patch("rear", s, x_in_tall, th_rear_wrap, yt - 0.008, yt + 0.072,
+                                AMBER, nu=5, nv=2, off=0.0060, inset_u=0.002)
+                self.wrap_patch("rear", s, x_in_tall, th_rear_wrap, yt - 0.428, yt - 0.342,
+                                REVERSE, nu=5, nv=1, off=0.0060, inset_u=0.002)
             ply = v.get("plate_y", c.b + 0.45)
-        # Recessed dark license-plate pocket bezel + Michigan rear plate + overhead plate-lamp trim lip.
-        self.patch("rear", -0.215, 0.215, ply - 0.105, ply + 0.105, BLACK, nu=2, nv=1, off=0.004)
-        self.patch("rear", -0.1525, 0.1525, ply - 0.076, ply + 0.076, PLATE, nu=1, nv=1, off=0.010)
-        self.patch("rear", -0.185, 0.185, ply + 0.088, ply + 0.114, CHROME if v["bumper"] == "chrome" else GRAY, nu=2, nv=1, off=0.014)
+        # Beveled dark recessed license-plate pocket + Michigan rear plate + overhead plate-lamp trim brow.
+        self.patch("rear", -0.235, 0.235, ply - 0.112, ply + 0.112, LINER, nu=6, nv=2, off=0.0035)
+        self.patch("rear", -0.195, 0.195, ply - 0.096, ply + 0.096, BLACK, nu=4, nv=2, off=0.0055)
+        self.patch("rear", -0.1525, 0.1525, ply - 0.076, ply + 0.076, PLATE, nu=3, nv=2, off=0.0095)
+        self.patch("rear", -0.205, 0.205, ply + 0.086, ply + 0.118, CHROME if v["bumper"] == "chrome" else GRAY, nu=6, nv=1, off=0.0135)
 
     # --- separate parts ---
     def sweep(self, pts, nrms, profile, kind):
@@ -670,22 +791,21 @@ class Builder:
                 nrms.append(n)
             self.sweep(path, nrms, prof, kind)
             if style == "chrome":
-                rub = [(d - 0.004, -0.025), (d + 0.012, -0.02), (d + 0.012, 0.02), (d - 0.004, 0.025)]
-                self.sweep(path[3:-3], nrms[3:-3], rub, BLACK)
-            elif s > 0:
-                # Sculpted rear bumper upper scuff/step pad and recessed lower valance trim lip.
-                step_pad = [(d * 0.15, h / 2 - 0.002), (d * 0.72, h / 2 - 0.002), (d * 0.72, h / 2 + 0.010), (d * 0.15, h / 2 + 0.010)]
-                self.sweep(path[5:-5], nrms[5:-5], step_pad, BLACK)
-                rub_mid = [(d - 0.003, -0.016), (d + 0.008, -0.013), (d + 0.008, 0.013), (d - 0.003, 0.016)]
-                self.sweep(path[4:-4], nrms[4:-4], rub_mid, BLACK)
+                rub = [(d - 0.004, -0.022), (d + 0.007, -0.018), (d + 0.007, 0.018), (d - 0.004, 0.022)]
+                self.sweep(path[2:-2], nrms[2:-2], rub, BLACK)
+            else:
+                # Integrated flush satin-black bumper rub strip wrapping smoothly around both front and rear bumpers.
+                rub_mid = [(d - 0.003, -0.017), (d + 0.005, -0.014), (d + 0.005, 0.014), (d - 0.003, 0.017)]
+                self.sweep(path[2:-2], nrms[2:-2], rub_mid, BLACK)
+                if s > 0:
+                    # Clean upper trunk-load scuff pad recessed flush along the top rear bumper shelf.
+                    step_pad = [(d * 0.12, h / 2 - 0.002), (d * 0.68, h / 2 - 0.002), (d * 0.68, h / 2 + 0.007), (d * 0.12, h / 2 + 0.007)]
+                    self.sweep(path[6:-6], nrms[6:-6], step_pad, BLACK)
             if s > 0:
-                # Dual vertical bumper impact guards framing the center recess + passenger-side steel exhaust tailpipe.
-                for gx in (-0.34, 0.34):
-                    gz = c.z(end) + bulge * 0.85 + d * 0.65
-                    self.tag_all(gw.bm_box(self.bm, (gx, yb + 0.005, gz), (0.045, h * 0.78, 0.036), bevel=0.008, segs=1), BLACK)
-                ex_x = hw0 * 0.54
+                # Clean passenger-side steel exhaust tailpipe tucked neatly under the rear valance.
+                ex_x = hw0 * 0.56
                 ex_z = c.z(end)
-                self.tag_all(gw.bm_cyl(self.bm, (ex_x, yb - h * 0.66, ex_z - 0.18), (ex_x, yb - h * 0.66, ex_z + 0.05), 0.026, segs=10), GRAY)
+                self.tag_all(gw.bm_cyl(self.bm, (ex_x, yb - h * 0.64, ex_z - 0.18), (ex_x, yb - h * 0.64, ex_z + 0.055), 0.025, segs=12), GRAY)
 
     def wheels(self):
         c, v = self.c, self.c.v
@@ -866,14 +986,25 @@ def color_object(obj, car):
     amber_m = lk == AMBER
     if amber_m.any():
         ap = pg[lv[amber_m]]
+        amber_idx = np.flatnonzero(amber_m)
         front_a = ap[:, 2] < 0.0
         if front_a.any():
             yh = car.top(0.015) - 0.09
-            hh = 0.13 if car.v["bumper"] != "chrome" else 0.15
-            vy = np.abs(ap[:, 1] - yh) / max(hh * 0.5, 0.04)
-            glow = np.clip(1.0 - 0.65 * (vy ** 2), 0.22, 1.0)
-            amber_idx = np.flatnonzero(amber_m)[front_a]
-            rgba[amber_idx, :3] = np.array([0.56, 0.21, 0.016], np.float32) * glow[front_a, None]
+            hh = car.v["bumper"] != "chrome" and 0.13 or 0.15
+            vy = np.abs(ap[front_a, 1] - yh) / max(hh * 0.45, 0.035)
+            # Subtle Fresnel/bezel edge darkening + internal vertical optic flutes so amber lenses read flush and jewel-like.
+            flute_a = 0.86 + 0.14 * np.cos(ap[front_a, 0] * 140.0 + ap[front_a, 2] * 140.0)
+            glow = np.clip(1.0 - 0.55 * (vy ** 2), 0.28, 1.0) * flute_a
+            rgba[amber_idx[front_a], :3] = np.array([0.46, 0.15, 0.011], np.float32) * glow[:, None]
+        rear_a = ~front_a
+        if rear_a.any():
+            flute_ra = 0.85 + 0.15 * np.cos(ap[rear_a, 1] * 160.0)
+            rgba[amber_idx[rear_a], :3] = np.array([0.48, 0.17, 0.012], np.float32) * flute_ra[:, None]
+    tail_m = lk == TAIL
+    if tail_m.any():
+        tp = pg[lv[tail_m]]
+        flute_t = 0.82 + 0.18 * np.cos(tp[:, 1] * 170.0)
+        rgba[tail_m, :3] = np.array([0.34, 0.016, 0.011], np.float32) * flute_t[:, None]
     paint = lk == PAINT
     if paint.any():
         nrm = pn[loop_poly[paint]]
