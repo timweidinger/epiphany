@@ -332,18 +332,18 @@
         const holding = (sd === "l" && o.holdLeft) || (sd === "r" && o.holdRight);
         let armX, armY, armZ, elbowX, elbowY, elbowZ, wristX, wristY, wristZ, clavY, clavZ;
         if (holding) {
-          // Carrying clipboard (left) or coffee cup (right): steady forearm near waist/hip with subtle walk bounce.
+          // Carrying clipboard (left, palm supinated so board rests cleanly against palm/forearm) or coffee cup (right).
           const bounce = Math.sin(2 * ph - 0.3) * 0.018 * a;
           const wantArmOut = 0.075;
           armX = -((0.18 + bounce) - c.uaRestPitch);
           armY = -sgn * 0.06;
           armZ = sgn * (wantArmOut - c.uaRestOut);
-          elbowX = -Math.max(0.32, 0.78 - c.bakedElbowBend + bounce * 1.4);
-          elbowY = -sgn * 0.32;
+          elbowX = -Math.max(0.32, (sd === "l" ? 0.88 : 0.78) - c.bakedElbowBend + bounce * 1.4);
+          elbowY = -sgn * (sd === "l" ? 0.36 : 0.32);
           elbowZ = -sgn * clamp(c.faRestOut * 0.4, 0, 0.03);
           wristX = 0.04;
-          wristY = sgn * 0.06;
-          wristZ = -sgn * 0.03;
+          wristY = sd === "l" ? 0.82 : -0.06;
+          wristZ = sd === "l" ? 0.03 : 0.03;
           clavY = -sgn * 0.02 * a;
           clavZ = -sgn * 0.015;
         } else {
@@ -512,46 +512,46 @@
         out.elbR = [-1.06 - 0.16 * wave, 0.62 - 0.10 * plead, -0.02];
         out.wristR = [0.08 + 0.04 * plead, -0.14, 0.03];
       } else if (who === "glen") {
-        // Measured open-palm executive gestures: investor_exec_m rests with folded forearms along -X/+X.
-        // Put the majority of the outward Y swing on upperarm01 and keep wrist twist at zero so the
-        // suit jacket sleeve and inner white shirt cuff never clip or pinch at the left wrist.
+        // Measured asymmetric executive speaking gestures: investor_exec_m rests with folded forearms along -X/+X.
+        // Dominant right hand leads with open rhythmic emphasis while left hand stays steadier and lower near
+        // his jacket button; keep elbow X twist and wrist twist at zero so cuffs never clip or pinch.
         const sweep = Math.sin(t * 0.72 + 0.4);
-        const emph = 0.5 + 0.5 * Math.sin(t * 2.3 + sd);
-        out.spineX = (0.022 + 0.014 * emph) * tb;
-        out.spineY = sweep * 0.09 * tb;
-        out.headPitch = (0.038 * c1 + 0.012) * tb;
+        const emphR = 0.5 + 0.5 * Math.sin(t * 2.3 + sd);
+        const emphL = 0.5 + 0.5 * Math.sin(t * 1.45 + sd + 1.8);
+        out.spineX = (0.020 + 0.014 * emphR) * tb;
+        out.spineY = sweep * 0.085 * tb;
+        out.headPitch = (0.036 * c1 + 0.012) * tb;
         out.headYaw = sweep * 0.18 * tb;
-        out.armL = [-0.05 - 0.04 * emph, 0.48 + 0.06 * emph, 0.04 + 0.02 * emph];
-        out.elbL = [0.0, 0.46 + 0.06 * emph, -0.02 - 0.04 * wave];
+        out.armL = [0.02 - 0.02 * emphL, 0.44 + 0.03 * emphL, 0.03 + 0.01 * emphL];
+        out.elbL = [0.0, 0.48 + 0.03 * emphL, -0.01 - 0.02 * emphL];
         out.wristL = [0.0, 0.0, 0.0];
-        out.armR = [-0.05 - 0.05 * wave, -0.48 - 0.06 * emph, -0.04 - 0.02 * emph];
-        out.elbR = [0.0, -0.46 - 0.06 * emph, 0.02 + 0.04 * emph];
+        out.armR = [-0.11 - 0.07 * wave, -0.54 - 0.09 * emphR, -0.05 - 0.03 * emphR];
+        out.elbR = [0.0, -0.50 - 0.08 * emphR, 0.05 + 0.06 * emphR];
         out.wristR = [0.0, 0.0, 0.0];
       } else if (who === "dale") {
-        // Uncomfortable supervisor: slight apologetic shoulder lift, understated low hand gesture from clipboard edge.
+        // Uncomfortable supervisor: slight apologetic shoulder lift, understated low right-hand beat well clear of clipboard.
         const g1 = 0.5 + 0.5 * Math.sin(t * 2.5 + sd);
         out.spineX = 0.040 * tb;
         out.headPitch = (0.04 + 0.035 * c1) * tb;
         out.clavL = [0, 0, 0.035 * tb];
         out.clavR = [0, 0, -0.035 * tb];
-        out.armR = [-0.16 - 0.08 * g1, 0.04, -0.03];
-        out.elbR = [-0.60 - 0.10 * wave, 0.34 - 0.12 * g1, -0.02];
+        out.armR = [-0.06 - 0.07 * g1, 0.04, 0.04];
+        out.elbR = [-0.42 - 0.14 * wave, 0.18 - 0.06 * g1, -0.02];
         out.wristR = [0.02 * g1, -0.02 + 0.03 * c1, 0.02];
       } else if (who === "linda") {
-        // Composed seated HR posture (investor_exec_f): forearms stay poised low along the desk surface
-        // with level wrists and relaxed fingers (never lifting into a high claw or sinking into the desktop),
-        // plus a smooth horizontal right-hand glide when sliding the envelope forward.
-        const g1 = 0.5 + 0.5 * Math.sin(t * 2.6 + sd);
-        const g2 = Math.sin(t * 1.9 + 1.2);
-        out.spineX = 0.025 * tb + 0.075 * pushK;
-        out.spineY = g2 * 0.025 * tb - 0.035 * pushK;
-        out.headPitch = (0.035 * c1 + 0.012) * tb + 0.09 * pushK;
-        out.armR = [-0.03 - 0.04 * tb - 0.24 * pushK, -0.02 * tb - 0.05 * pushK, -0.02 - 0.03 * tb - 0.03 * pushK];
-        out.elbR = [-0.03 - 0.05 * tb * g1 - 0.12 * pushK, -0.08 * tb - 0.18 * pushK, 0.02 * tb * g2];
-        out.wristR = [-0.10 - 0.03 * tb * g1 - 0.04 * pushK, 0.04 * tb * g2, 0.02 * tb];
-        out.armL = [-0.03 - 0.02 * tb, 0.02 * tb, 0.02 + 0.015 * tb];
-        out.elbL = [-0.05 - 0.03 * tb * (1 - g1 * 0.4), 0.06 * tb, -0.02 * tb * g2];
-        out.wristL = [-0.11, 0, -0.02 * tb];
+        // Composed seated HR posture (investor_exec_f): hands remain gently clasped low on the desk blotter
+        // with relaxed curled fingers, opening subtly with her right hand when speaking or sliding the envelope.
+        const g1 = 0.5 + 0.5 * Math.sin(t * 2.4 + sd);
+        const g2 = Math.sin(t * 1.7 + 1.2);
+        out.spineX = 0.022 * tb + 0.075 * pushK;
+        out.spineY = g2 * 0.022 * tb - 0.035 * pushK;
+        out.headPitch = (0.032 * c1 + 0.012) * tb + 0.09 * pushK;
+        out.armR = [-0.01 - 0.03 * tb - 0.24 * pushK, 0.03 - 0.03 * tb - 0.05 * pushK, -0.01 - 0.02 * tb - 0.03 * pushK];
+        out.elbR = [-0.01 - 0.04 * tb * g1 - 0.12 * pushK, 0.05 - 0.07 * tb - 0.18 * pushK, 0.015 * tb * g2];
+        out.wristR = [-0.07 - 0.02 * tb * g1 - 0.04 * pushK, 0.04 - 0.03 * tb, -0.02];
+        out.armL = [-0.01 - 0.01 * tb, -0.03, 0.01];
+        out.elbL = [0.01 - 0.02 * tb * (1 - g1 * 0.3), -0.05 + 0.02 * tb, -0.01 * tb * g2];
+        out.wristL = [-0.07, -0.04, 0.02];
       }
       return out;
     }
@@ -626,6 +626,90 @@
       };
     }
 
+    // Exact 2D signed-outside distance from (x, z) to an axis-aligned rectangle [minX, minZ, maxX, maxZ] (0 inside).
+    function rectOutsideDist(x, z, rect) {
+      if (!rect) return Infinity;
+      const dx = Math.max(rect[0] - x, 0, x - rect[2]);
+      const dz = Math.max(rect[1] - z, 0, z - rect[3]);
+      return Math.hypot(dx, dz);
+    }
+
+    // Pure collision-clearance solver for the hauled pallet jack & carried 0.90 x 1.20 m parts box.
+    // Prevents the carried box from clipping diagonally through static bins (e.g. plant_floor_full_tubs) or racks
+    // when turning or steering around Press 4 and Staging.
+    function resolvePalletJackPose(playerPose, curJack, carryingBox, clearanceFn) {
+      const baseLead = carryingBox ? 0.90 : 0.96;
+      const pYaw = playerPose.yaw || 0;
+      const fx0 = -Math.sin(pYaw), fz0 = -Math.cos(pYaw);
+      const wantX = playerPose.x + fx0 * baseLead;
+      const wantZ = playerPose.z + fz0 * baseLead;
+      if (typeof clearanceFn !== "function") {
+        return { x: wantX, z: wantZ, yaw: pYaw, adjusted: false };
+      }
+      const minClear = carryingBox ? 0.14 : 0.10;
+      // 9 sample points covering the carried 0.90 x 1.20 m parts box footprint (center, 4 corners, 4 edge mids)
+      // plus the jack chassis pump block, or fork tips when empty.
+      const boxSamples = carryingBox
+        ? [
+            [0, -0.86], [-0.46, -0.26], [0.46, -0.26], [-0.46, -1.46], [0.46, -1.46],
+            [0, -0.26], [0, -1.46], [-0.46, -0.86], [0.46, -0.86],
+            [0, 0.02]
+          ]
+        : [[0, -0.78], [-0.26, -1.35], [0.26, -1.35], [0, 0.02]];
+
+      function worstClearance(jx, jz, jyaw) {
+        const fx = -Math.sin(jyaw), fz = -Math.cos(jyaw);
+        const rx = Math.cos(jyaw), rz = -Math.sin(jyaw);
+        let mn = Infinity;
+        for (let i = 0; i < boxSamples.length; i++) {
+          const sx = jx + rx * boxSamples[i][0] - fx * boxSamples[i][1];
+          const sz = jz + rz * boxSamples[i][0] - fz * boxSamples[i][1];
+          const c = clearanceFn(sx, sz);
+          if (c < mn) mn = c;
+        }
+        return mn;
+      }
+
+      if (worstClearance(wantX, wantZ, pYaw) >= minClear) {
+        return { x: wantX, z: wantZ, yaw: pYaw, adjusted: false };
+      }
+
+      // Search nearby steering yaw deflections & lead pull-ins to glide cleanly around adjacent bins without clipping.
+      const yawOffsets = [0, 0.18, -0.18, 0.36, -0.36, 0.56, -0.56, 0.78, -0.78, 1.05, -1.05, 1.35, -1.35, 1.65, -1.65];
+      const leadSteps = [baseLead, baseLead - 0.14, baseLead - 0.28, baseLead + 0.14];
+      const latSteps = [0, 0.22, -0.22, 0.44, -0.44];
+      const rightX = Math.cos(pYaw), rightZ = -Math.sin(pYaw);
+      let best = null;
+      let bestScore = Infinity;
+
+      for (let li = 0; li < leadSteps.length; li++) {
+        const ld = leadSteps[li];
+        for (let si = 0; si < latSteps.length; si++) {
+          const lat = latSteps[si];
+          const cx = playerPose.x + fx0 * ld + rightX * lat;
+          const cz = playerPose.z + fz0 * ld + rightZ * lat;
+          if (clearanceFn(cx, cz) < 0.12) continue;
+          for (let yi = 0; yi < yawOffsets.length; yi++) {
+            const dy = yawOffsets[yi];
+            const cy = wrapAngle(pYaw + dy);
+            const cl = worstClearance(cx, cz, cy);
+            if (cl < minClear) continue;
+            const score = Math.abs(dy) * 1.4 + Math.abs(ld - baseLead) * 1.8 + Math.abs(lat) * 2.2
+              + (curJack ? Math.abs(wrapAngle(cy - curJack.yaw)) * 0.25 : 0);
+            if (score < bestScore) {
+              bestScore = score;
+              best = { x: cx, z: cz, yaw: cy, adjusted: true };
+            }
+          }
+        }
+      }
+      if (best) return best;
+      if (curJack && worstClearance(curJack.x, curJack.z, curJack.yaw) >= minClear * 0.6) {
+        return { x: curJack.x, z: curJack.z, yaw: curJack.yaw, adjusted: true };
+      }
+      return { x: wantX, z: wantZ, yaw: pYaw, adjusted: true };
+    }
+
     return Object.freeze({
       STRIDE_LEN: STRIDE_LEN,
       STANCE_FRAC: STANCE_FRAC,
@@ -648,7 +732,9 @@
       computeGazeChain: computeGazeChain,
       computeSpeakerGesture: computeSpeakerGesture,
       computePressCycle: computePressCycle,
-      computeSmokerCycle: computeSmokerCycle
+      computeSmokerCycle: computeSmokerCycle,
+      rectOutsideDist: rectOutsideDist,
+      resolvePalletJackPose: resolvePalletJackPose
     });
   })();
 
@@ -918,6 +1004,71 @@
         }
       }, function () { morningSkyFixing = false; });
     }
+    // Decodes a base64 collision clearance grid (bodyField / headField) once per space mount for O(1) queries.
+    function unpackNavField(col) {
+      if (!col || !col.bodyField || typeof atob !== "function") return null;
+      function decode(b64) {
+        if (!b64) return null;
+        const bin = atob(b64);
+        const out = new Uint8Array(bin.length);
+        for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+        return out;
+      }
+      return {
+        x0: col.x0, z0: col.z0, cell: col.cell, cols: col.cols, rows: col.rows,
+        step: col.fieldStep || 0.01,
+        body: decode(col.bodyField),
+        head: decode(col.headField || col.bodyField),
+        footprints: col.footprints || {}
+      };
+    }
+    function sampleNavClearance(field, useHead, x, z) {
+      if (!field) return 1.0;
+      // plant_3d.js shiftCollision() already shifts x0, z0, and footprints into world space.
+      const c = Math.floor((x - field.x0) / field.cell);
+      const r = Math.floor((z - field.z0) / field.cell);
+      if (c < 0 || c >= field.cols || r < 0 || r >= field.rows) return 0;
+      const arr = useHead ? field.head : field.body;
+      return arr ? arr[r * field.cols + c] * field.step : 1.0;
+    }
+    // 2D head-height wall occlusion raymarch (0.01 ms) so wayfinding chevrons never bleed through solid cinderblock walls
+    // or closed locker banks. Samples strictly inside the segment (skipping the endpoint clearance margin).
+    function isSpaceLineOccluded(a, b) {
+      const f = space && space.navField;
+      if (!f || !a || !b) return false;
+      const dx = b.x - a.x, dz = b.z - a.z;
+      const dist = Math.hypot(dx, dz);
+      if (dist < 1.1) return false;
+      const startD = 0.25, endD = Math.max(startD, dist - 0.55);
+      const steps = Math.max(4, Math.ceil((endD - startD) / 0.16));
+      for (let i = 0; i <= steps; i++) {
+        const d = startD + (endD - startD) * (i / steps);
+        const sx = a.x + (dx / dist) * d;
+        const sz = a.z + (dz / dist) * d;
+        if (sampleNavClearance(f, true, sx, sz) < 0.03) return true;
+      }
+      return false;
+    }
+    // Floor clearance query for the hauled pallet jack & parts box: ignores the vacated static plant_floor_tub
+    // footprint once the box has been lifted off the floor, while enforcing exact solid clearance around low waist-high
+    // static bins (plant_floor_full_tubs, plant_floor_allhands_pallets) and every press/rack/wall in bodyField.
+    function floorClearanceForJack(x, z) {
+      const f = space && space.navField;
+      if (!f) return 1.0;
+      const fps = f.footprints || {};
+      let c = sampleNavClearance(f, false, x, z);
+      const tubFp = fps.plant_floor_tub;
+      if (tubFp && x >= tubFp[0] - 0.22 && x <= tubFp[2] + 0.22 && z >= tubFp[1] - 0.22 && z <= tubFp[3] + 0.22) {
+        c = 0.60;
+      }
+      if (fps.plant_floor_full_tubs) {
+        c = Math.min(c, BIOMECH.rectOutsideDist(x, z, fps.plant_floor_full_tubs));
+      }
+      if (fps.plant_floor_allhands_pallets) {
+        c = Math.min(c, BIOMECH.rectOutsideDist(x, z, fps.plant_floor_allhands_pallets));
+      }
+      return c;
+    }
     function ticketStale(t) { return t !== loading; }
     function enterSpace(id, then, opts) {
       leaveSpace();
@@ -935,7 +1086,7 @@
           return;
         }
         const props = new THREE.Group(); props.name = "prologue_props_" + id; K.scene.add(props);
-        space = { id: id, mount: m, props: props, plant: plant, real: plant && !m.standIn, timeOfDay: tod, at: runT };
+        space = { id: id, mount: m, props: props, plant: plant, real: plant && !m.standIn, timeOfDay: tod, at: runT, navField: unpackNavField(m && m.collision) };
         if (!plant) FP().setSpace({ collision: m.collision, spawn: m.spawn });
         if (id === "plant_lot" && tod === "morning") ensureMorningLotSky(m);
         try { BUILD[id](props); } catch (e) { console.error("[prologue] building " + id + ": " + (e && e.stack || e)); }
@@ -1367,10 +1518,14 @@
           local.chuteGroup = buildDischargeChute(props, dieExit, beltEntry, convDir);
         }
 
-        // Populate the full belt from the front stop back toward the chute entry (leaving room at the rear so
-        // the very first press stroke drops a fresh bracket down the chute immediately).
+        // Populate the full belt from the front stop back toward the chute entry with natural per-bracket
+        // spacing, lateral offset, and yaw jitter so stamped steel brackets look freshly stamped instead of cloned.
         const beltSList = [];
-        for (let s = BELT_LEAD_STOP; s >= local.beltStartS + 0.52; s -= BELT_SPACING) beltSList.push(s);
+        for (let s = BELT_LEAD_STOP, idx = 0; s >= local.beltStartS + 0.52; idx++) {
+          const pv = partVariation(idx);
+          beltSList.push(idx === 0 ? s : s + pv.gap * 0.45);
+          s -= BELT_SPACING + pv.gap;
+        }
         beltSList.reverse(); // rear [0] to lead [length - 1]
         for (let i = 0; i < beltSList.length; i++) {
           const item = spawnBeltBracket(props, beltSList[i], i);
@@ -1472,7 +1627,7 @@
         }
         local.dale = figure(props, "dale", wp("plant_floor_dale_start").setY(0), 0, { holdsClipboard: true, idlePose: "dale_office" });
         local.people.dale = local.dale;
-        // During the shift, operators tend Presses 1, 2, 3 synced to their press rams, plus subtle QC & rack workers.
+        // During the shift, operators tend Presses 1, 2, 3 synced to their press rams, plus active QC & rack patrol.
         if (isPress(phase)) {
           const pressOps = real
             ? [
@@ -1509,8 +1664,27 @@
             const mhAt = toSpaceWorld(24.0, -40.0, 0);
             const mh = figure(props, "mat_handler", mhAt, Math.PI / 2, { rackCheck: true, baseYaw: Math.PI / 2 });
             local.people.mat_handler = mh;
+            // Replace Dale's static wall-staring spot under the mezzanine with an active south-rack & floor
+            // inspection patrol using the calibrated walkPerson engine + clipboard rack-check pauses.
+            if (local.dale) {
+              local.dale.position.copy(toSpaceWorld(16.0, -19.2, 0));
+              local.dale.rotation.y = 0;
+              local.dale.userData.rackCheck = true;
+              local.dale.userData.patrol = {
+                stops: [
+                  { pos: toSpaceWorld(16.0, -19.2, 0), faceYaw: 0, dwell: 3.4 },
+                  { pos: toSpaceWorld(13.2, -19.2, 0), faceYaw: 0, dwell: 3.6 },
+                  { pos: toSpaceWorld(10.8, -19.2, 0), faceYaw: 0, dwell: 3.2 },
+                  { pos: toSpaceWorld(17.2, -21.2, 0), faceYaw: Math.PI, dwell: 2.8 }
+                ],
+                idx: 0,
+                dwellLeft: 1.6,
+                speed: 1.08
+              };
+            }
           }
         } else { local.running = false; local.winding = 1; }
+        if (phase === "walk_out") ensureWalkoutCoworkers();
         if (phase === "all_hands") buildCrowd(props, false);
         // The player's chair across the desk from Linda: epi-plant's marker (foot level, userData.seatY), or one of ours.
         const desk = wp("plant_floor_office_desk"), linda = wp("plant_floor_linda");
@@ -1663,16 +1837,16 @@
         upperleg01_r: [-0.02, -0.02, -0.012], lowerleg01_r: [0.04, 0, 0],
         fingerCurl: 0.05
       },
-      // Uneasy supervisor HR office stance (Dale): elbows tucked comfortably at midsection, left forearm cradling
-      // clipboard cleanly in front of his torso and right hand folded inward resting on the clipboard's right edge.
+      // Uneasy supervisor HR office stance (Dale): left forearm bent and supinated cleanly at midsection so his
+      // clipboard rests flush against his left palm and forearm with paper facing up/forward; right arm relaxed at side.
       dale_office: {
         hips: [0, -0.02, 0.015], spine03: [0.03, 0.02, -0.015],
-        clavicle_l: [0, 0.04, -0.020], clavicle_r: [0, -0.04, 0.020],
-        upperarm01_l: [-0.26, -0.08, 0.04], lowerarm01_l: [-1.14, -0.74, 0.06], wrist_l: [0.10, 0.10, -0.08],
-        upperarm01_r: [-0.28, 0.10, -0.04], lowerarm01_r: [-1.12, 0.84, -0.06], wrist_r: [0.08, -0.10, 0.08],
+        clavicle_l: [0, 0.03, -0.018], clavicle_r: [0, -0.02, 0.018],
+        upperarm01_l: [-0.20, -0.05, -0.04], lowerarm01_l: [-0.96, -0.42, 0.04], wrist_l: [0.04, 1.12, 0.04],
+        upperarm01_r: [0.02, 0.0, 0.035], lowerarm01_r: [-0.18, 0.12, -0.01], wrist_r: [0.02, -0.04, 0.02],
         upperleg01_l: [-0.02, 0.02, 0.010], lowerleg01_l: [0.04, 0, 0],
         upperleg01_r: [0.01, -0.02, -0.010], lowerleg01_r: [0.02, 0, 0],
-        fingerCurl: 0.40
+        fingerCurl: 0.16
       }
     };
     const ARM_YXZ = { upperarm01_l: true, lowerarm01_l: true, upperarm01_r: true, lowerarm01_r: true };
@@ -1715,30 +1889,66 @@
       curlFingers(b, preset.fingerCurl !== undefined ? preset.fingerCurl : 0.0);
       g.userData.idleBase = preset;
     }
+    // Printed 1995 Halvorsen Stamping shift roster sheet for supervisor & material-handler clipboards.
+    const clipboardPaperTex = K.canvasTex(256, 340, function (g, w, h) {
+      g.fillStyle = "#f2eee2"; g.fillRect(0, 0, w, h);
+      g.fillStyle = "#23303d"; g.fillRect(16, 18, w - 32, 24);
+      g.fillStyle = "#f2eee2"; g.font = "bold 12px sans-serif"; g.textAlign = "center";
+      g.fillText("HALVORSEN STAMPING - SHIFT 1", w / 2, 34);
+      g.fillStyle = "#2a3036"; g.font = "bold 10px monospace"; g.textAlign = "left";
+      g.fillText("LINE 4 ROSTER   10/17/95", 18, 58);
+      g.strokeStyle = "#8a94a0"; g.lineWidth = 1.5;
+      g.beginPath(); g.moveTo(16, 66); g.lineTo(w - 16, 66); g.stroke();
+      const rows = ["H. RUIZ", "M. NOWAK", "S. DOMBROWSKI", "D. PRICE", "R. HALVORSEN", "K. MEYER", "B. KOWALSKI", "T. NGUYEN"];
+      g.font = "11px monospace";
+      for (let i = 0; i < rows.length; i++) {
+        const y = 88 + i * 28;
+        g.strokeStyle = "#c8c4b8"; g.lineWidth = 1;
+        g.beginPath(); g.moveTo(16, y + 8); g.lineTo(w - 16, y + 8); g.stroke();
+        g.fillStyle = "#22262b"; g.fillText(rows[i], 20, y);
+        g.strokeStyle = "#48525c"; g.strokeRect(w - 42, y - 10, 12, 12);
+        if (i < 5) {
+          g.strokeStyle = i === 4 ? "#9e2a24" : "#22466e"; g.lineWidth = 2;
+          g.beginPath(); g.moveTo(w - 40, y - 4); g.lineTo(w - 36, y); g.lineTo(w - 31, y - 9); g.stroke();
+        }
+      }
+    });
+    clipboardPaperTex.anisotropy = 4;
     function attachClipboard(wrist, opts) {
       const cb = new THREE.Group();
       cb.name = "prologue_clipboard";
+      // Board lies parallel to the palm (YZ plane, thin along X) strictly on the palm side (-X = -0.038 m)
+      // so the masonite backing rests flush against the upturned left palm & forearm without ever slicing the hand.
       if (opts && opts.cradled) {
-        // Held neatly across the midsection with paper facing up/inward and clip toward the top edge.
-        cb.position.set(-0.02, -0.085, 0.048);
-        cb.rotation.set(-0.18, 0.22, 0.22);
+        cb.position.set(-0.038, 0.015, 0.032);
+        cb.rotation.set(0.06, -0.08, 0.04);
       } else {
-        cb.position.set(0.02, -0.09, 0.045);
-        cb.rotation.set(0.35, 0.15, -0.2);
+        cb.position.set(-0.036, 0.010, 0.025);
+        cb.rotation.set(0.04, -0.05, 0.02);
       }
-      mesh(new THREE.BoxGeometry(0.22, 0.008, 0.30), mat({ color: 0x6e4e30, roughness: 0.85 }), cb);
-      const sheet = mesh(new THREE.BoxGeometry(0.19, 0.004, 0.26), mat({ color: 0xebe8dc, roughness: 0.9 }), cb);
-      sheet.position.set(0, 0.005, 0.005);
-      const clip = mesh(new THREE.BoxGeometry(0.075, 0.012, 0.024), mat({ color: 0xbac2cc, metalness: 0.8, roughness: 0.3 }), cb);
-      clip.position.set(0, 0.009, -0.13);
+      // Masonite clipboard backing (0.007 m thick along X, 0.22 m wide along Y, 0.30 m tall along Z).
+      mesh(new THREE.BoxGeometry(0.007, 0.22, 0.30), mat({ color: 0x6e4e30, roughness: 0.84 }), cb);
+      // Crisp off-white printed paper roster sheet resting cleanly on the outward palm-facing (-X) side.
+      const sheet = mesh(new THREE.BoxGeometry(0.003, 0.194, 0.264), mat({ color: 0xffffff, map: clipboardPaperTex, roughness: 0.90 }), cb);
+      sheet.position.set(-0.0052, 0, -0.006);
+      // Brushed steel top spring clip (mounting plate + raised clamp bar + angled lever bail) at top edge (+Z).
+      const clipSteel = mat({ color: 0xc4ccd4, metalness: 0.86, roughness: 0.24 });
+      const clipBase = mesh(new THREE.BoxGeometry(0.006, 0.082, 0.026), clipSteel, cb);
+      clipBase.position.set(-0.0085, 0, 0.132);
+      const clipBar = mesh(new THREE.BoxGeometry(0.011, 0.064, 0.012), clipSteel, cb);
+      clipBar.position.set(-0.0135, 0, 0.123);
+      const clipBail = mesh(new THREE.BoxGeometry(0.005, 0.042, 0.022), clipSteel, cb);
+      clipBail.position.set(-0.0165, 0, 0.138);
+      clipBail.rotation.y = 0.28;
       wrist.add(cb);
       return cb;
     }
     function attachCaliper(wrist) {
       const cal = new THREE.Group();
       cal.name = "prologue_vernier_caliper";
-      cal.position.set(0.01, -0.088, 0.052);
-      cal.rotation.set(0.18, 0.22, -0.12);
+      // Mounted cleanly in the right hand's palm/thumb-index cradle (+X palm side) with jaws reaching toward the bracket.
+      cal.position.set(0.022, -0.112, 0.056);
+      cal.rotation.set(0.12, -0.06, -0.14);
       const steelMat = mat({ color: 0xd4dbe2, metalness: 0.86, roughness: 0.22 });
       const sliderMat = mat({ color: 0x8e98a4, metalness: 0.78, roughness: 0.30 });
       const dialMat = mat({ color: 0xf4f1e6, roughness: 0.45, metalness: 0.1 });
@@ -1880,18 +2090,33 @@
       if (def.stand) standUp(g);
       else if (g.userData.seatY !== undefined) sitDown(g);
       else if (g.userData.who === "linda") {
-        // Linda Marsh office desk rest pose: forearms level along desk with softly relaxed fingers (no claw or desktop sink).
+        // Linda Marsh office desk rest pose: forearms converged slightly into composed gently clasped hands
+        // resting softly on the desk blotter, with natural downward palmar finger curl (zero splayed spider fingers).
         const lindaDeskBase = {
-          upperarm01_l: [-0.03, 0, 0.02], lowerarm01_l: [-0.05, 0, 0], wrist_l: [-0.11, 0, 0],
-          upperarm01_r: [-0.03, 0, -0.02], lowerarm01_r: [-0.03, 0, 0], wrist_r: [-0.10, 0, 0]
+          upperarm01_l: [-0.01, -0.03, 0.01], lowerarm01_l: [0.01, -0.05, 0], wrist_l: [-0.07, -0.04, 0.02],
+          upperarm01_r: [-0.01, 0.03, -0.01], lowerarm01_r: [0.0, 0.05, 0], wrist_r: [-0.07, 0.04, -0.02]
         };
         ["l", "r"].forEach(function (sd) {
+          const sgn = sd === "l" ? 1 : -1;
           const ua = bones["upperarm01_" + sd], la = bones["lowerarm01_" + sd], wr = bones["wrist_" + sd];
           if (ua) { ua.rotation.order = "YXZ"; ua.rotation.set.apply(ua.rotation, lindaDeskBase["upperarm01_" + sd]); }
           if (la) { la.rotation.order = "YXZ"; la.rotation.set.apply(la.rotation, lindaDeskBase["lowerarm01_" + sd]); }
           if (wr) wr.rotation.set.apply(wr.rotation, lindaDeskBase["wrist_" + sd]);
+          // Gentle horizontal-hand palmar curl (+X) and subtle inward adduction so fingers rest gracefully together.
+          for (let f = 2; f <= 5; f++) {
+            const w = 0.85 + (f - 2) * 0.08;
+            const ad = sgn * ((f - 3.0) * 0.035);
+            const b1 = bones["finger" + f + "_1_" + sd];
+            const b2 = bones["finger" + f + "_2_" + sd];
+            const b3 = bones["finger" + f + "_3_" + sd];
+            if (b1) b1.rotation.set(0.16 * w, ad, 0);
+            if (b2) b2.rotation.set(0.20 * w, 0, 0);
+            if (b3) b3.rotation.set(0.14 * w, 0, 0);
+          }
+          const th1 = bones["finger1_1_" + sd], th2 = bones["finger1_2_" + sd];
+          if (th1) th1.rotation.set(0.08, -sgn * 0.08, 0);
+          if (th2) th2.rotation.set(0.10, 0, 0);
         });
-        curlFingers(bones, -0.12);
         g.userData.lindaDeskBase = lindaDeskBase;
       }
       else applyIdlePose(g);
@@ -1924,17 +2149,21 @@
       }
       if (g.userData.qcInspect) {
         if (bones.wrist_l) {
+          // Mount stamped steel L-bracket cleanly between left thumb pad and curled index/middle fingertips
+          // (-X palm side, clear of palm and knuckles so steel never impales his hand).
           const qcB = mesh(bracketGeo.clone(), bracketMat, bones.wrist_l);
           qcB.name = "prologue_qc_bracket";
-          qcB.scale.setScalar(1.15);
-          qcB.position.set(0.015, -0.092, 0.055);
-          qcB.rotation.set(0.32, 0.42, 0.14);
+          qcB.scale.setScalar(0.96);
+          qcB.position.set(-0.042, -0.118, 0.058);
+          qcB.rotation.set(-0.12, 0.28, 1.48);
           qcB.visible = true;
           g.userData.handBracket = qcB;
         }
         if (bones.wrist_r) {
           g.userData.caliper = attachCaliper(bones.wrist_r);
         }
+        curlSideFingers(bones, "l", 0.50);
+        curlSideFingers(bones, "r", 0.60);
       }
       if ((g.userData.rackCheck || g.userData.holdsClipboard) && bones.wrist_l && !g.userData.clipboard) {
         g.userData.clipboard = attachClipboard(bones.wrist_l, { cradled: g.userData.idlePose === "dale_office" });
@@ -1980,35 +2209,37 @@
       g.updateMatrixWorld(true);
       const hip = b.upperleg01_l.getWorldPosition(new THREE.Vector3()), o = g.getWorldPosition(new THREE.Vector3());
       g.userData.body.position.y = o.y + g.userData.seatY + 0.095 - hip.y;
-      // Ensure feet sit grounded on floor (y >= 0.065 for ankle joint height) without hovering or sinking.
+      // Ensure BOTH boots sit cleanly grounded on the VCT floor without bench-slat clipping or hovering.
       if (b.foot_l) {
         g.updateMatrixWorld(true);
-        const f = b.foot_l.getWorldPosition(new THREE.Vector3());
-        const footErr = (o.y + 0.075) - f.y;
-        if (Math.abs(footErr) > 0.015 && Math.abs(footErr) < 0.14) {
-          g.userData.body.position.y += footErr * 0.5;
+        const fL = b.foot_l.getWorldPosition(new THREE.Vector3());
+        const fR = b.foot_r ? b.foot_r.getWorldPosition(new THREE.Vector3()) : fL;
+        const footRestY = (g.userData.walkCalib && g.userData.walkCalib.l && g.userData.walkCalib.l.footRestY) || 0.078;
+        const footErr = (o.y + footRestY) - Math.min(fL.y, fR.y);
+        if (Math.abs(footErr) > 0.008 && Math.abs(footErr) < 0.16) {
+          g.userData.body.position.y += footErr * 0.85;
         }
       }
       g.userData.seatedBase = seatBase;
     }
-    // The seated executive body stood up (Glen): thighs swing down and narrow inward into a natural shoulder-width
-    // stance (eliminating bow-legged A-pose), shins vertical, feet flat on floor, and forearms open gently with
-    // zero wrist twist so the white shirt cuff never clips through the suit jacket sleeve.
+    // The seated executive body stood up (Glen): thighs swing down into a natural shoulder-width stance (~0.23 m
+    // between ankles, zero wide A-frame splay), shins plumb vertical, feet flat with subtle natural toe-out, and
+    // relaxed asymmetric executive forearms with zero wrist twist so cuffs never clip.
     function standUp(g) {
       const b = g.userData.bones;
       if (!b || !g.userData.body) return;
       g.userData.body.position.y = 0;
       ["l", "r"].forEach(function (sd) {
         const sgn = sd === "l" ? 1 : -1;
-        if (b["upperleg01_" + sd]) b["upperleg01_" + sd].rotation.set(1.34, 0, -sgn * 0.145);
-        if (b["lowerleg01_" + sd]) b["lowerleg01_" + sd].rotation.set(-1.32, 0, sgn * 0.085);
-        if (b["foot_" + sd]) b["foot_" + sd].rotation.set(0.02, -sgn * 0.04, -sgn * 0.06);
+        if (b["upperleg01_" + sd]) b["upperleg01_" + sd].rotation.set(1.35, -sgn * 0.05, 0);
+        if (b["lowerleg01_" + sd]) b["lowerleg01_" + sd].rotation.set(-1.34, sgn * 0.025, 0);
+        if (b["foot_" + sd]) b["foot_" + sd].rotation.set(-0.01, sgn * 0.28, 0);
       });
       const execBase = {
         spine03: [0.01, 0, 0],
         clavicle_l: [0, 0, -0.015], clavicle_r: [0, 0, 0.015],
-        upperarm01_l: [-0.05, 0.42, 0.04], lowerarm01_l: [0.0, 0.44, -0.02], wrist_l: [0.0, 0.0, 0.0],
-        upperarm01_r: [-0.05, -0.42, -0.04], lowerarm01_r: [0.0, -0.44, 0.02], wrist_r: [0.0, 0.0, 0.0]
+        upperarm01_l: [0.02, 0.44, 0.03], lowerarm01_l: [0.0, 0.46, -0.01], wrist_l: [0.0, 0.0, 0.0],
+        upperarm01_r: [-0.07, -0.46, -0.04], lowerarm01_r: [0.0, -0.44, 0.03], wrist_r: [0.0, 0.0, 0.0]
       };
       ["l", "r"].forEach(function (sd) {
         const ua = b["upperarm01_" + sd], la = b["lowerarm01_" + sd], wr = b["wrist_" + sd];
@@ -2080,7 +2311,7 @@
       });
       g.userData.walkNeckCounterYaw = pose.neckCounterYaw;
       // Preserve natural baked MPFB2 relaxed hand curl while walking; only close grip on a hand carrying a prop.
-      curlSideFingers(b, "l", holdLeft ? 0.40 : 0.0);
+      curlSideFingers(b, "l", holdLeft ? 0.18 : 0.0);
       curlSideFingers(b, "r", holdRight ? 0.36 : 0.0);
     }
     // Helper: blends a bone's rotation smoothly toward [rx, ry, rz] (with optional YXZ order).
@@ -2115,7 +2346,7 @@
         if (g.getWorldPosition(new THREE.Vector3()).distanceTo(spAt) > 9) return; // out of earshot
         g.userData.lookAt = toRoger ? "player" : g === sp ? (g.userData.center || null) : sp;
       });
-      if (toRoger) sp.userData.faceYaw = yawFrom(sp, camPos());
+      if (toRoger && sp.userData.seatY === undefined) sp.userData.faceYaw = yawFrom(sp, camPos());
     }
     const camPos = function () { return K.camera.position; };
     function yawFrom(g, p) { const o = g.getWorldPosition(new THREE.Vector3()); return Math.atan2(p.x - o.x, p.z - o.z); }
@@ -2403,39 +2634,55 @@
             }
           }
 
-          // 3b. QC inspector at plant_floor_qc_bench: hold stamped steel bracket in left hand cleanly above
-          // the granite surface plate while gauging its flange with the handheld Vernier caliper in right hand.
+          // 3b. QC inspector at plant_floor_qc_bench: hold stamped steel bracket between left thumb & fingertips
+          // while gauging its flange with a relaxed neutral ergonomic right caliper grip (zero wrist hyperextension).
           if (g.userData.qcInspect && space && space.id === "plant_floor") {
             if (isPress(phase) && local.running) {
               const cy = (runT + sd) % 7.2;
               const gaugeK = smoothStep(0.5, 1.4, cy) * (1 - smoothStep(4.2, 5.1, cy));
               const readK = smoothStep(4.8, 5.5, cy) * (1 - smoothStep(6.4, 7.0, cy));
               const tilt = Math.sin(runT * 1.9) * gaugeK;
-              if (b.upperarm01_l) { b.upperarm01_l.rotation.order = "YXZ"; b.upperarm01_l.rotation.set(-0.46 - 0.06 * gaugeK, -0.08, 0.06); }
-              if (b.lowerarm01_l) { b.lowerarm01_l.rotation.order = "YXZ"; b.lowerarm01_l.rotation.set(-1.18 - 0.08 * gaugeK, -0.34, 0.04); }
-              if (b.wrist_l) b.wrist_l.rotation.set(0.06, 0.14 + 0.10 * tilt, -0.05);
-              if (b.upperarm01_r) { b.upperarm01_r.rotation.order = "YXZ"; b.upperarm01_r.rotation.set(-0.48 - 0.12 * gaugeK + 0.04 * readK, 0.10 + 0.06 * gaugeK, -0.06); }
-              if (b.lowerarm01_r) { b.lowerarm01_r.rotation.order = "YXZ"; b.lowerarm01_r.rotation.set(-1.06 - 0.14 * gaugeK + 0.08 * readK, 0.42 + 0.16 * gaugeK + 0.04 * Math.sin(runT * 4.2) * gaugeK, -0.04); }
-              if (b.wrist_r) b.wrist_r.rotation.set(0.04 + 0.06 * readK, -0.08 + 0.08 * tilt, 0.04);
+              if (b.upperarm01_l) { b.upperarm01_l.rotation.order = "YXZ"; b.upperarm01_l.rotation.set(-0.34 - 0.04 * gaugeK, -0.06, 0.02); }
+              if (b.lowerarm01_l) { b.lowerarm01_l.rotation.order = "YXZ"; b.lowerarm01_l.rotation.set(-1.02 - 0.06 * gaugeK, -0.32, 0.02); }
+              if (b.wrist_l) b.wrist_l.rotation.set(0.02, 0.36 + 0.08 * tilt, -0.02);
+              if (b.upperarm01_r) { b.upperarm01_r.rotation.order = "YXZ"; b.upperarm01_r.rotation.set(-0.32 - 0.06 * gaugeK + 0.03 * readK, 0.08 + 0.04 * gaugeK, -0.02); }
+              if (b.lowerarm01_r) { b.lowerarm01_r.rotation.order = "YXZ"; b.lowerarm01_r.rotation.set(-0.90 - 0.08 * gaugeK + 0.06 * readK, 0.38 + 0.10 * gaugeK + 0.03 * Math.sin(runT * 4.2) * gaugeK, -0.02); }
+              if (b.wrist_r) b.wrist_r.rotation.set(-0.04 + 0.04 * readK, -0.30 + 0.06 * tilt, -0.04);
               if (b.spine03) {
-                b.spine03.rotation.x = 0.07 + 0.03 * gaugeK;
+                b.spine03.rotation.x = 0.06 + 0.03 * gaugeK;
                 b.spine03.rotation.y = -0.04 * gaugeK + 0.05 * readK;
               }
-              headPitch += 0.22 + 0.05 * gaugeK - 0.04 * readK;
+              headPitch += 0.20 + 0.05 * gaugeK - 0.04 * readK;
               headYawBias += -0.06 * gaugeK + 0.08 * readK;
             }
           }
 
-          // 3c. Subtle material handler at east pallet racks: scan upper & lower rack bays, tick off clipboard.
-          if (g.userData.rackCheck && space && space.id === "plant_floor") {
+          // 3c. Active rack-inspection patrol (Dale along south pallet racks & material handler on east racks):
+          // scan upper/lower rack bays, tick off clipboard, then walk smoothly via calibrated walkPerson to next bay.
+          if (g.userData.patrol && space && space.id === "plant_floor") {
+            if (isPress(phase) && local.running) {
+              const pat = g.userData.patrol;
+              pat.dwellLeft -= stepDt;
+              if (pat.dwellLeft <= 0) {
+                pat.idx = (pat.idx + 1) % pat.stops.length;
+                const nxt = pat.stops[pat.idx];
+                pat.dwellLeft = nxt.dwell;
+                walkPerson(g, [nxt.pos], pat.speed || 1.08, function () {
+                  g.userData.faceYaw = nxt.faceYaw;
+                });
+              }
+            }
+          }
+          if (g.userData.rackCheck && space && space.id === "plant_floor" && !g.userData.walking) {
             if (isPress(phase) && local.running) {
               const cy = (runT + sd * 1.4) % 9.2;
               const lookUpK = smoothStep(0.6, 1.5, cy) * (1 - smoothStep(3.8, 4.7, cy));
               const checkClipK = smoothStep(4.6, 5.4, cy) * (1 - smoothStep(7.8, 8.6, cy));
-              if (b.upperarm01_l) { b.upperarm01_l.rotation.order = "YXZ"; b.upperarm01_l.rotation.set(-0.30 - 0.12 * checkClipK, -0.05, 0.06); }
-              if (b.lowerarm01_l) { b.lowerarm01_l.rotation.order = "YXZ"; b.lowerarm01_l.rotation.set(-0.92 - 0.18 * checkClipK, -0.30, 0.05); }
-              if (b.upperarm01_r) { b.upperarm01_r.rotation.order = "YXZ"; b.upperarm01_r.rotation.set(-0.12 - 0.24 * checkClipK, 0.06 * checkClipK, -0.06); }
-              if (b.lowerarm01_r) { b.lowerarm01_r.rotation.order = "YXZ"; b.lowerarm01_r.rotation.set(-0.24 - 0.72 * checkClipK, 0.56 * checkClipK + 0.06 * Math.sin(runT * 7.2) * checkClipK, -0.04); }
+              if (b.upperarm01_l) { b.upperarm01_l.rotation.order = "YXZ"; b.upperarm01_l.rotation.set(-0.26 - 0.10 * checkClipK, -0.05, -0.03); }
+              if (b.lowerarm01_l) { b.lowerarm01_l.rotation.order = "YXZ"; b.lowerarm01_l.rotation.set(-0.92 - 0.14 * checkClipK, -0.36, 0.04); }
+              if (b.wrist_l) b.wrist_l.rotation.set(0.04, 1.04, 0.04);
+              if (b.upperarm01_r) { b.upperarm01_r.rotation.order = "YXZ"; b.upperarm01_r.rotation.set(-0.10 - 0.22 * checkClipK, 0.06 * checkClipK, 0.02); }
+              if (b.lowerarm01_r) { b.lowerarm01_r.rotation.order = "YXZ"; b.lowerarm01_r.rotation.set(-0.22 - 0.66 * checkClipK, 0.50 * checkClipK + 0.05 * Math.sin(runT * 7.2) * checkClipK, -0.02); }
               if (b.spine03) {
                 b.spine03.rotation.x = 0.02 - 0.06 * lookUpK + 0.06 * checkClipK;
                 b.spine03.rotation.y = Math.sin(runT * 0.5 + sd) * 0.10;
@@ -2445,11 +2692,34 @@
             }
           }
 
+          // 3d. Walk-out emotional beats: coworkers stationed quietly along Press 3 / main aisle turn their heads
+          // briefly as Roger passes with his box, then respectfully look back down.
+          if (g.userData.walkoutWatcher && phase === "walk_out" && space && space.id === "plant_floor") {
+            const pPos = camPos();
+            g.getWorldPosition(tmpSelfPos);
+            const distToRoger = Math.hypot(pPos.x - tmpSelfPos.x, pPos.z - tmpSelfPos.z);
+            if (distToRoger < 11.5 && g.userData.glancedAt < 0) {
+              g.userData.glancedAt = runT;
+            }
+            if (g.userData.glancedAt >= 0) {
+              const dtG = runT - g.userData.glancedAt;
+              if (dtG < 3.4 && distToRoger < 12.5) {
+                g.userData.lookAt = "player";
+                headPitch += 0.04;
+              } else {
+                g.userData.lookAt = null;
+                headPitch += 0.14;
+              }
+            } else {
+              headPitch += 0.08;
+            }
+          }
+
           // 4. Expressive speaking choreography for ALL story speakers (Stan, Devon, Marek, Hector, Glen, Dale, Linda).
           const isStorySpeaker = who === "stan" || who === "devon" || who === "marek" || who === "hector" || who === "glen" || who === "dale" || who === "linda";
           const pushK = who === "linda" && local.lindaPushUntil && runT < local.lindaPushUntil
             ? Math.sin(Math.min(1, (local.lindaPushUntil - runT) / 0.95) * Math.PI) : 0;
-          if (isStorySpeaker && !g.userData.pressTend) {
+          if (isStorySpeaker && !g.userData.pressTend && !g.userData.rackCheck && !g.userData.walkoutWatcher) {
             const gest = BIOMECH.computeSpeakerGesture(who, runT, sd, tb, { seated: g.userData.seatY !== undefined, pushK: pushK });
             if (b.jaw) b.jaw.rotation.x = gest.jaw;
             if (tb > 0.005 || pushK > 0.005) {
@@ -2489,7 +2759,7 @@
             } else if (!g.userData.badgeSwipeUntil || runT >= g.userData.badgeSwipeUntil) {
               // Smoothly relax arms back to character's natural idle/seated/executive base when done speaking.
               const restRef = who === "linda"
-                ? (g.userData.lindaDeskBase || { upperarm01_l: [-0.03, 0, 0.02], lowerarm01_l: [-0.05, 0, 0], wrist_l: [-0.11, 0, 0], upperarm01_r: [-0.03, 0, -0.02], lowerarm01_r: [-0.03, 0, 0], wrist_r: [-0.10, 0, 0] })
+                ? (g.userData.lindaDeskBase || { upperarm01_l: [-0.01, -0.03, 0.01], lowerarm01_l: [0.01, -0.05, 0], wrist_l: [-0.07, -0.04, 0.02], upperarm01_r: [-0.01, 0.03, -0.01], lowerarm01_r: [0.0, 0.05, 0], wrist_r: [-0.07, 0.04, -0.02] })
                 : (g.userData.seatedBase || g.userData.execBase || base);
               if (restRef) {
                 const relaxAlpha = Math.min(1, stepDt * 4.2);
@@ -2644,8 +2914,12 @@
       Object.keys(spots).forEach(function (who, i) {
         const mk = node("plant_locker_talk_" + i);
         const at = mk ? wp("plant_locker_talk_" + i).setY(0) : new THREE.Vector3(c.x + spots[who][0], 0, c.z + spots[who][1]);
-        const g = figure(props, who, at, Math.atan2(c.x - at.x, c.z - at.z));
-        if ((mk && mk.userData.seat) || (!mk && who === "devon")) {
+        const isSeated = !!((mk && mk.userData.seat) || (!mk && who === "devon"));
+        // Rotate bench-seated worker 90 degrees so he sits cleanly ACROSS the X-aligned oak locker bench
+        // (facing +Z into the open aisle with both boots grounded on the VCT floor and zero bench-slat clipping).
+        const initYaw = isSeated ? 0 : Math.atan2(c.x - at.x, c.z - at.z);
+        const g = figure(props, who, at, initYaw);
+        if (isSeated) {
           g.userData.seatY = mk && isFinite(mk.userData.seatY) ? mk.userData.seatY : 0.46;
           if (g.userData.body) sitDown(g);
         }
@@ -2929,11 +3203,19 @@
     const bracketMat = mat({ color: 0xffffff, map: bracketTex, bumpMap: bracketTex, bumpScale: 0.0004, metalness: 0.62, roughness: 0.46 });
 
     // ---------- Press 4 physical shift builders (chute, movable parts box, pallet jack, staging bay, 9:00 wall clock) ----------
+    // Realistic stamped-part settle variance: +-4.2 deg yaw, +-4.2 cm lateral drift, +-4.5 cm belt spacing jitter.
     function partVariation(seed) {
-      const s = seed + 1;
+      const s = (seed || 0) + 1;
+      const h1 = Math.sin(s * 12.9898 + 1.3) * 43758.5453;
+      const h2 = Math.sin(s * 78.233 + 4.7) * 43758.5453;
+      const h3 = Math.sin(s * 39.425 + 9.1) * 43758.5453;
+      const r1 = (h1 - Math.floor(h1)) * 2 - 1;
+      const r2 = (h2 - Math.floor(h2)) * 2 - 1;
+      const r3 = (h3 - Math.floor(h3)) * 2 - 1;
       return {
-        lat: (((s * 37) % 11) - 5) * 0.003,
-        yaw: (((s * 23) % 9) - 4) * 0.01
+        lat: r1 * 0.048,
+        yaw: r2 * 0.078, // +-4.5 deg
+        gap: r3 * 0.048
       };
     }
 
@@ -2951,7 +3233,7 @@
     function spawnBeltBracket(props, sPos, seed) {
       const v = partVariation(seed !== undefined ? seed : local.partSeed++);
       const b = mesh(bracketGeo.clone(), bracketMat, props);
-      const item = { mesh: b, s: sPos, lat: v.lat, yaw: v.yaw };
+      const item = { mesh: b, s: sPos, lat: v.lat, yaw: v.yaw, gap: v.gap };
       placeBracketOnBelt(item);
       return item;
     }
@@ -3029,7 +3311,7 @@
       const slope = Math.atan2(local.dieExit.y - local.beltEntry.y, Math.max(0.1, hDist));
       b.rotation.order = "YXZ";
       b.rotation.set(0, local.convBaseYaw + v.yaw, -slope);
-      local.chuteParts.push({ mesh: b, t: 0, dur: CHUTE_SLIDE_SEC, lat: v.lat, yaw: v.yaw, slope: slope });
+      local.chuteParts.push({ mesh: b, t: 0, dur: CHUTE_SLIDE_SEC, lat: v.lat, yaw: v.yaw, gap: v.gap, slope: slope });
       return true;
     }
 
@@ -3605,6 +3887,8 @@
             : startPos.clone().add(new THREE.Vector3(2.0, 0, 0)).setY(0);
           FP().setPose({ x: startPos.x, z: startPos.z, yaw: yawTo(startPos, door), pitch: 0 });
           if (local.dale) {
+            local.dale.userData.patrol = null;
+            local.dale.userData.rackCheck = false;
             local.dale.position.copy(daleStart);
             local.dale.rotation.y = Math.atan2(door.x - daleStart.x, door.z - daleStart.z);
           }
@@ -3647,12 +3931,14 @@
         if (resume) {
           enterSpace("plant_floor", function () {
             local.standing = true;
+            ensureWalkoutCoworkers();
             const d = wp("plant_floor_office_door"), ex = wp("plant_floor_door_entrance");
             const outAt = space && space.real ? new THREE.Vector3(d.x - 1.35, 0, d.z - 0.50) : new THREE.Vector3(d.x - 0.9, 0, d.z);
             FP().setPose({ x: outAt.x, z: outAt.z, yaw: yawTo(outAt, ex), pitch: 0 });
           });
           return;
         }
+        ensureWalkoutCoworkers();
         chain(["v_pro_dale_sorry", 0.6], function () {
           const officeDoor = node("plant_floor_office_door");
           if (officeDoor && officeDoor.userData && isFinite(officeDoor.userData.openDeg)) {
@@ -3751,8 +4037,37 @@
       local.dale.userData.lookAt = "player";
       local.dalePinned = false;
     }
+    function ensureWalkoutCoworkers() {
+      if (!space || space.id !== "plant_floor" || !space.props || local.walkoutCrewBuilt) return;
+      local.walkoutCrewBuilt = true;
+      local.people = local.people || {};
+      // Quietly station 3 coworkers along the Press 3 / main aisle sightline so the layoff walk-out lands
+      // emotionally instead of walking through an empty warehouse (all spots verified >= 0.55 m open concrete).
+      const spots = space.real
+        ? [
+            ["marek", toSpaceWorld(10.2, -25.2, 0), -2.35, "relaxed"],
+            ["hector", toSpaceWorld(4.8, -28.5, 0), 2.65, "clasped"],
+            ["stan", toSpaceWorld(2.6, -21.8, 0), -2.05, "hip_rest"]
+          ]
+        : [
+            ["marek", wp("plant_floor_door_entrance").add(new THREE.Vector3(4.5, 0, -4.5)).setY(0), -2.2, "relaxed"],
+            ["hector", wp("plant_floor_door_entrance").add(new THREE.Vector3(2.2, 0, -6.0)).setY(0), 2.5, "clasped"]
+          ];
+      spots.forEach(function (s) {
+        if (local.people[s[0]]) return;
+        const g = figure(space.props, s[0], s[1], s[2], {
+          idlePose: s[3],
+          faceYaw: s[2],
+          walkoutWatcher: true,
+          glancedAt: -1
+        });
+        local.people[s[0]] = g;
+      });
+    }
     function placeDaleInOffice() {
       if (!local.dale) return;
+      local.dale.userData.patrol = null;
+      local.dale.userData.rackCheck = false;
       local.dale.userData.walkToken = (local.dale.userData.walkToken || 0) + 1;
       local.dale.userData.walking = false;
       local.dale.userData.walk = null;
@@ -3877,15 +4192,23 @@
       const jackPos0 = jack.position.clone();
       const jackYaw0 = jack.rotation.y;
       const p = FP().getPose();
-      const fx = -Math.sin(p.yaw), fz = -Math.cos(p.yaw);
-      const jackTargetPos = new THREE.Vector3(tubPos0.x - fx * 0.86, 0, tubPos0.z - fz * 0.86);
+      // Compute clean collision-free approach yaw for the pallet jack so lifting never clips adjacent static tubs.
+      let approachYaw = p.yaw;
+      let fx = -Math.sin(approachYaw), fz = -Math.cos(approachYaw);
+      let jackTargetPos = new THREE.Vector3(tubPos0.x - fx * 0.86, 0, tubPos0.z - fz * 0.86);
+      if (floorClearanceForJack(jackTargetPos.x, jackTargetPos.z) < 0.14) {
+        const toPlayerYaw = Math.atan2(tubPos0.x - p.x, tubPos0.z - p.z) + Math.PI;
+        fx = -Math.sin(toPlayerYaw); fz = -Math.cos(toPlayerYaw);
+        approachYaw = toPlayerYaw;
+        jackTargetPos = new THREE.Vector3(tubPos0.x - fx * 0.86, 0, tubPos0.z - fz * 0.86);
+      }
       let pump1 = false, pump2 = false;
       sfx("sfx_metal_fit");
       tween(0.65, function (k) {
         if (k < 0.35) {
           const u = ease(k / 0.35);
           jack.position.lerpVectors(jackPos0, jackTargetPos, u);
-          jack.rotation.y = jackYaw0 + wrapA(p.yaw - jackYaw0) * u;
+          jack.rotation.y = jackYaw0 + wrapA(approachYaw - jackYaw0) * u;
           if (handle) handle.rotation.x = 0.46;
         } else {
           const u = (k - 0.35) / 0.65;
@@ -3893,15 +4216,15 @@
           if (!pump2 && u > 0.58) { pump2 = true; sfx("sfx_ratchet"); }
           if (handle) handle.rotation.x = 0.46 + Math.sin(u * Math.PI * 2) * 0.56;
           const lift = ease(u);
-          if (forks) forks.position.y = lift * 0.13;
-          // Forks contact the tub underside (0.13 m) at lift ~ 0.35 and lift skids cleanly 8.5 cm off floor.
+          if (forks) forks.position.y = lift * 0.145;
+          // Forks contact the tub underside (0.13 m) at lift ~ 0.35 and lift skids cleanly 10 cm off floor.
           const tubLift = Math.max(0, (lift - 0.34) / 0.66);
-          tub.position.set(tubPos0.x, tubLift * 0.085, tubPos0.z);
-          tub.rotation.y = tubYaw0 + wrapA(p.yaw - tubYaw0) * lift;
+          tub.position.set(tubPos0.x, tubLift * 0.10, tubPos0.z);
+          tub.rotation.y = tubYaw0 + wrapA(approachYaw - tubYaw0) * lift;
         }
       }, function () {
         if (forks) {
-          forks.position.y = 0.13;
+          forks.position.y = 0.145;
           forks.add(tub);
           // Offset box forward to z = -0.86 so its rear steel wall (-0.24) clears headboard (-0.17) and tiller (+0.08..+0.50).
           tub.position.set(0, -0.045, -0.86);
@@ -4357,19 +4680,26 @@
         placeCar(0);
         drive.needles = {};
         Object.keys(GAUGES).forEach(function (k) { drive.needles[k] = node("car_gauge_" + k + "_needle"); });
-        // Mount the glowing red overheat warning lamp directly on the instrument cluster plane beside the temp gauge.
+        // Mount the punchy glowing red overheat warning lamp & red-zone gauge glow directly on the instrument cluster.
         // Kept opaque (not transparent) so it renders crisply behind the transmissive cluster lens glass.
         const tempHost = drive.needles.temp && drive.needles.temp.parent;
         if (tempHost) {
           const lampMat = own(new THREE.MeshBasicMaterial({ map: tempLampTex, toneMapped: false, side: THREE.DoubleSide }));
-          const lamp = new THREE.Mesh(own(new THREE.PlaneGeometry(0.026, 0.014)), lampMat);
+          const lamp = new THREE.Mesh(own(new THREE.PlaneGeometry(0.032, 0.016)), lampMat);
           lamp.name = "prologue_dash_temp_lamp";
-          lamp.position.set(-0.044, 0.012, 0.006);
+          lamp.position.set(-0.042, 0.015, 0.008);
           lamp.visible = false;
           tempHost.add(lamp);
           drive.tempLamp = lamp;
-          const lampLight = new THREE.PointLight(0xff1e10, 0, 0.22, 2);
-          lampLight.position.set(-0.044, 0.012, 0.024);
+          const haloMat = own(new THREE.MeshBasicMaterial({ color: 0xff2412, transparent: true, opacity: 0, depthWrite: false, toneMapped: false, side: THREE.DoubleSide }));
+          const halo = new THREE.Mesh(own(new THREE.RingGeometry(0.014, 0.024, 20, 1, -Math.PI * 0.35, Math.PI * 0.55)), haloMat);
+          halo.name = "prologue_dash_temp_halo";
+          halo.position.set(0.002, 0.0, 0.005);
+          halo.visible = false;
+          tempHost.add(halo);
+          drive.tempHalo = halo;
+          const lampLight = new THREE.PointLight(0xff1e10, 0, 0.32, 2);
+          lampLight.position.set(-0.022, 0.014, 0.028);
           tempHost.add(lampLight);
           drive.tempLampLight = lampLight;
         }
@@ -4434,15 +4764,21 @@
       needle("speed", d.v * 2.237 / 120); // mph on a 120 mph dial
       needle("tach", (d.v > 0 ? 0.12 + 0.18 * d.v / CRUISE : 0.1) + Math.sin(d.t * 23) * 0.004);
       needle("fuel", 0.22);
-      const hot = d.temp >= 0.85 || d.t >= 15;
+      // Punchy glowing red temperature gauge warning as soon as the temp needle enters the red zone (~0.76 / 13.2 s).
+      const hot = d.temp >= 0.76 || d.t >= 13.2;
+      const redHeat = smoothStep(0.74, 0.94, d.temp);
+      const pulse = 0.5 + 0.5 * Math.sin(d.t * 8.5);
       if (d.tempLamp) {
         d.tempLamp.visible = hot;
         if (hot) {
-          const pulse = 0.88 + 0.12 * Math.sin(d.t * 7);
-          d.tempLamp.material.color.setRGB(pulse, pulse, pulse);
+          d.tempLamp.material.color.setRGB(1.35 + 0.45 * pulse, 0.85 + 0.25 * pulse, 0.82 + 0.20 * pulse);
         }
       }
-      if (d.tempLampLight) d.tempLampLight.intensity = hot ? 0.05 : 0;
+      if (d.tempHalo) {
+        d.tempHalo.visible = hot;
+        if (hot) d.tempHalo.material.opacity = (0.45 + 0.40 * pulse) * Math.max(0.55, redHeat);
+      }
+      if (d.tempLampLight) d.tempLampLight.intensity = hot ? (0.16 + 0.12 * pulse) * Math.max(0.65, redHeat) : 0;
       // Pulsing amber dash hazard triangles + thermal relay click when hazards are active.
       if (d.hazards) {
         d.hazardPhase = (d.hazardPhase + dt) % 0.72;
@@ -4466,7 +4802,14 @@
       } else {
         setDriveHint("");
       }
-      if (steam) { steam.setIntensity(Math.max(0, Math.min(1, (d.t - 17) / 3))); steam.update(dt, ctx.camera); }
+      // Subtle early hood-seam steam wisps as soon as temp enters the red zone (Layer 0 in car_steam.js: 0.02..0.32),
+      // building smoothly into dense billowing radiator plumes once braking to the red light at 17 s.
+      if (steam) {
+        const earlyWisp = smoothStep(0.74, 0.90, d.temp) * 0.30;
+        const fullPlume = Math.max(0, Math.min(1, (d.t - 17) / 2.8));
+        steam.setIntensity(Math.max(earlyWisp, fullPlume));
+        steam.update(dt, ctx.camera);
+      }
     }
 
     // Look-at thoughts here (STORY.LOOK_AT for the lot and the entrance), once per save: the crosshair rests on the
@@ -4550,18 +4893,20 @@
             cp.mesh.rotation.set(0, local.convBaseYaw + cp.yaw, -cp.slope * settle);
             if (k >= 1) {
               chute.splice(i, 1);
-              const item = { mesh: cp.mesh, s: local.beltStartS, lat: cp.lat, yaw: cp.yaw };
+              const item = { mesh: cp.mesh, s: local.beltStartS, lat: cp.lat, yaw: cp.yaw, gap: cp.gap || 0 };
               placeBracketOnBelt(item);
               local.conveyor.unshift(item);
             }
           }
 
-          // Advance the belt queue from front to rear so every bracket stops cleanly behind the one ahead.
+          // Advance the belt queue from front to rear so every bracket stops cleanly behind the one ahead
+          // with realistic slight per-bracket spacing variance.
           const conv = local.conveyor;
           const step = BELT_SPEED * dt * speed;
           for (let i = conv.length - 1; i >= 0; i--) {
             const it = conv[i];
-            const maxS = i === conv.length - 1 ? BELT_LEAD_STOP : conv[i + 1].s - BELT_MIN_GAP;
+            const minGap = BELT_MIN_GAP + (it.gap || 0) * 0.55;
+            const maxS = i === conv.length - 1 ? BELT_LEAD_STOP : conv[i + 1].s - minGap;
             if (it.s < maxS) {
               it.s = Math.min(maxS, it.s + step);
               placeBracketOnBelt(it);
@@ -4569,17 +4914,17 @@
           }
         }
 
-        // Drive the held pallet jack smoothly ahead of Roger (grounded at y = 0, handle clear in front of lifted box).
+        // Drive the held pallet jack smoothly ahead of Roger with live obstacle-clearance steering so the carried
+        // parts box NEVER clips diagonally through adjacent static tubs/bins (e.g. plant_floor_full_tubs).
         if (local.holdingJack && !local.jackAnimating && local.jackGroup && FP()) {
           const p = FP().getPose();
-          const fx = -Math.sin(p.yaw), fz = -Math.cos(p.yaw);
-          const wantX = p.x + fx * 1.16;
-          const wantZ = p.z + fz * 1.16;
+          const curJack = { x: local.jackGroup.position.x, z: local.jackGroup.position.z, yaw: local.jackGroup.rotation.y };
+          const solved = BIOMECH.resolvePalletJackPose(p, curJack, !!local.carryingBox, space && space.navField ? floorClearanceForJack : null);
           const alpha = Math.min(1, dt * 14);
-          local.jackGroup.position.x += (wantX - local.jackGroup.position.x) * alpha;
+          local.jackGroup.position.x += (solved.x - local.jackGroup.position.x) * alpha;
           local.jackGroup.position.y = 0;
-          local.jackGroup.position.z += (wantZ - local.jackGroup.position.z) * alpha;
-          local.jackGroup.rotation.y += wrapA(p.yaw - local.jackGroup.rotation.y) * Math.min(1, dt * 12);
+          local.jackGroup.position.z += (solved.z - local.jackGroup.position.z) * alpha;
+          local.jackGroup.rotation.y += wrapA(solved.yaw - local.jackGroup.rotation.y) * Math.min(1, dt * 12);
           let moveSpeed = 0;
           if (local.jackPrevPose && dt > 1e-4) {
             moveSpeed = Math.hypot(p.x - local.jackPrevPose.x, p.z - local.jackPrevPose.z) / dt;
@@ -4901,7 +5246,26 @@
       }
       // The car's rim on its painted body shell only: all 120 largest of its 347 meshes cost about 1 ms a frame.
       const rim = phase === "to_car" ? /^gw_car_paint$/ : null;
-      return obj ? { key: phase + ":" + place, obj: obj, place: place, hint: hintOverride || PHASE_TEXT[phase], rim: rim } : null;
+      // Doorway/corridor threshold waypoints + fast 2D wall-occlusion check so wayfinding chevrons route through
+      // open corridor thresholds instead of bleeding through solid cinderblock walls onto BADGE IN or closed lockers.
+      let waypoints = null;
+      if (space && space.real && space.id === "plant_entrance") {
+        if (phase === "locker_room" && !local.talkStarted) {
+          waypoints = [toSpaceWorld(1.05, -11.5, 1.38), toSpaceWorld(18.75, -11.5, 1.38)];
+        } else if ((phase === "locker_room" && local.talkDone) || (phase === "clear_locker" && !local.bagged)) {
+          waypoints = [toSpaceWorld(1.05, -11.5, 1.38), toSpaceWorld(18.9, -11.5, 1.38), toSpaceWorld(23.14, -12.6, 1.38)];
+        } else if (phase === "clock_in") {
+          waypoints = [toSpaceWorld(18.75, -11.5, 1.38), toSpaceWorld(0.2, -11.5, 1.38)];
+        } else if (phase === "clear_locker" && local.bagged) {
+          waypoints = [toSpaceWorld(18.75, -11.5, 1.38), toSpaceWorld(0.0, -11.5, 1.38), toSpaceWorld(0.0, -4.2, 1.38)];
+        }
+      } else if (space && space.real && space.id === "plant_floor") {
+        if (phase === "walk_out" && local.standing) {
+          waypoints = [toSpaceWorld(21.4, -19.75, 1.38)];
+        }
+      }
+      const occFn = space && space.navField ? isSpaceLineOccluded : null;
+      return obj ? { key: phase + ":" + place, obj: obj, place: place, hint: hintOverride || PHASE_TEXT[phase], rim: rim, waypoints: waypoints, isOccluded: occFn } : null;
     }
     // True while the player is in a space the game's own gates do not know: a stand-in room.
     const ownsView = function () { return alive && !!(space && !space.plant); };

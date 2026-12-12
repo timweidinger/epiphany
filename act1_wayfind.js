@@ -19,6 +19,28 @@
     "</svg>";
   const XRAY_M = 30, NEAR_M = 3.5, ARRIVE_M = 2.0, LOOK_COS = Math.cos(0.35), HINT_SEC = 20, PROGRESS_M = 1.5;
 
+  // Pure. Selects the visible wayfinding anchor: direct target when unobstructed, else the furthest unobstructed
+  // doorway/corridor threshold waypoint along the route, else marks the anchor occluded so the 2D chevron never
+  // bleeds through solid walls onto unrelated signs or closed locker doors.
+  function pickAnchor(camPos, targetPos, waypoints, isOccludedFn) {
+    if (typeof isOccludedFn !== "function") {
+      return { pos: targetPos, occluded: false, viaWaypoint: false };
+    }
+    if (!isOccludedFn(camPos, targetPos)) {
+      return { pos: targetPos, occluded: false, viaWaypoint: false };
+    }
+    if (Array.isArray(waypoints) && waypoints.length > 0) {
+      for (let i = waypoints.length - 1; i >= 0; i--) {
+        const wp = waypoints[i];
+        if (!wp) continue;
+        if (!isOccludedFn(camPos, wp)) {
+          return { pos: wp, occluded: false, viaWaypoint: true };
+        }
+      }
+    }
+    return { pos: targetPos, occluded: true, viaWaypoint: false };
+  }
+
   // Pure. dist: meters to the destination; cos: how squarely the camera faces it. show: the outline, until the player
   // is close and looking; xray: disabled so translucent bounding cubes never slice through vehicles or nearby props;
   // arrow: until the player has reached it (within E reach, ARRIVE_M).
@@ -143,9 +165,46 @@
     ghost.visible = false;
     ctx.scene.add(ghost);
     let srcKey = "", key = null, fade = 0, xray = 0, st = null, hintText = null, hintDue = false, boxAt = -1, activeMode = "shell";
+    let occAt = -1, lastOccluded = false, lastViaWaypoint = false, arrowAlpha = 1;
+    let cachedOccluders = null, occluderSceneKey = "";
     const box = new THREE.Box3(), center = new THREE.Vector3(), size = new THREE.Vector3(), camDir = new THREE.Vector3(), tmp = new THREE.Vector3();
-    const ray = new THREE.Ray(), sphere = new THREE.Sphere();
+    const ray = new THREE.Ray(), sphere = new THREE.Sphere(), anchorVec = new THREE.Vector3(), occDir = new THREE.Vector3();
+    const raycaster = THREE.Raycaster ? new THREE.Raycaster() : null;
     const list = function (obj) { return obj ? (Array.isArray(obj) ? obj : [obj]) : []; };
+
+    function isDescendantOf(obj, roots) {
+      for (let p = obj; p; p = p.parent) {
+        if (roots.indexOf(p) !== -1) return true;
+      }
+      return false;
+    }
+
+    function collectOccluders(targetObjs) {
+      if (!raycaster || !ctx.scene || typeof ctx.scene.traverse !== "function") return [];
+      const out = [];
+      ctx.scene.traverse(function (o) {
+        if (!o.isMesh || !o.visible || o === ghost) return;
+        if (isDescendantOf(o, [shells, ghost]) || isDescendantOf(o, targetObjs)) return;
+        const m = Array.isArray(o.material) ? o.material[0] : o.material;
+        if (!m || m.visible === false || (m.transparent && m.opacity < 0.85)) return;
+        const nm = o.name || "";
+        if (/wall|locker|partition|column|pillar|door|ceiling|office/i.test(nm)) out.push(o);
+      });
+      return out;
+    }
+
+    function sceneRayOccluded(camPos, dstPos, targetObjs) {
+      if (!raycaster || !cachedOccluders || !cachedOccluders.length) return false;
+      occDir.set(dstPos.x - camPos.x, dstPos.y - camPos.y, dstPos.z - camPos.z);
+      const len = occDir.length();
+      if (len < 0.65) return false;
+      occDir.multiplyScalar(1 / len);
+      raycaster.set(camPos, occDir);
+      raycaster.near = 0.15;
+      raycaster.far = len - 0.35;
+      const hits = raycaster.intersectObjects(cachedOccluders, false);
+      return !!(hits && hits.length > 0);
+    }
 
     // Rims on the target's visible meshes, the largest first, leaving out parts too small to read as its outline.
     function setShells(objs, rim, profile) {
@@ -196,7 +255,7 @@
       const cam = ctx.camera;
       if (!target || !target.obj) target = null;
       const k = target ? target.key : null;
-      if (k !== key) { key = k; fade = 0; xray = 0; boxAt = -1; hintDue = false; }
+      if (k !== key) { key = k; fade = 0; xray = 0; boxAt = -1; occAt = -1; lastOccluded = false; lastViaWaypoint = false; hintDue = false; }
       const objs = target ? list(target.obj) : [];
       const profile = rimProfile(target);
       setShells(objs, target && target.rim, profile);
@@ -244,20 +303,48 @@
         s.matrix.copy(s.userData.src.matrixWorld);
       }
 
-      // The arrow: at the screen edge toward the destination while it is off screen, else above it pointing down.
+      // Wall-occlusion & doorway-threshold clamping: never float a 2D chevron through solid walls onto unrelated
+      // wall signs or closed locker doors. Route through the furthest visible doorway threshold, or fade out when occluded.
+      const hasCustomOcc = typeof target.isOccluded === "function";
+      if (!hasCustomOcc && raycaster) {
+        const scKey = srcKey + ":" + (ctx.scene.children ? ctx.scene.children.length : 0);
+        if (scKey !== occluderSceneKey || !cachedOccluders) {
+          cachedOccluders = collectOccluders(objs);
+          occluderSceneKey = scKey;
+        }
+      }
+      if (occAt < 0 || elapsed - occAt > 0.08) {
+        occAt = elapsed;
+        const occFn = hasCustomOcc
+          ? target.isOccluded
+          : (cachedOccluders && cachedOccluders.length
+              ? function (a, b) { return sceneRayOccluded(a, b, objs); }
+              : null);
+        const picked = pickAnchor(cam.position, center, target.waypoints, occFn);
+        anchorVec.set(picked.pos.x, picked.pos.y, picked.pos.z);
+        lastOccluded = !!picked.occluded;
+        lastViaWaypoint = !!picked.viaWaypoint;
+      }
+
+      // The arrow: at the screen edge toward the visible anchor while off screen, else above it pointing down.
+      // When occluded behind a solid wall with no visible threshold, smoothly fade the on-screen chevron out.
       const W = window.innerWidth, Hh = window.innerHeight;
-      tmp.copy(center).project(cam);
-      const behind = center.clone().sub(cam.position).dot(camDir) < 0;
+      tmp.copy(anchorVec).project(cam);
+      const behind = anchorVec.clone().sub(cam.position).dot(camDir) < 0;
       let ax = null, ay = 0, ang = 0;
       const e = d.arrow ? edge(tmp.x, tmp.y, behind, W, Hh, 30) : null;
+      const wantArrowVis = d.arrow && (!lastOccluded || !!e) ? (lastOccluded ? 0.35 : 0.88) : 0;
+      arrowAlpha = ease(arrowAlpha, wantArrowVis, wantArrowVis < arrowAlpha ? 12 : 8);
       if (e) { ax = e.x; ay = e.y; ang = e.angle; }
-      else if (d.arrow) {
-        tmp.set(center.x, box.max.y + 0.15, center.z).project(cam);
+      else if (d.arrow && !lastOccluded) {
+        const markerY = lastViaWaypoint ? anchorVec.y : (box.max.y + 0.15);
+        tmp.set(anchorVec.x, markerY, anchorVec.z).project(cam);
         const bob = Math.sin(elapsed * Math.PI * 2 / 1.8) * 3;
         ax = (tmp.x + 1) / 2 * W; ay = Math.max(30, (1 - tmp.y) / 2 * Hh - 22 + bob); ang = Math.PI / 2; // subtle micro-marker above it
       }
-      if (ax !== null) {
+      if (ax !== null && arrowAlpha > 0.03) {
         ctx.arrow.style.display = "block";
+        ctx.arrow.style.opacity = arrowAlpha.toFixed(2);
         ctx.arrow.style.transform = "translate(" + Math.round(ax - 21) + "px," + Math.round(ay - 21) + "px) rotate(" + ang.toFixed(3) + "rad)";
       } else ctx.arrow.style.display = "none";
 
@@ -268,11 +355,11 @@
       if (hintDue && hintText && ctx.notice(hintText) !== false) { hintDue = false; st.shown = true; }
       else if (hintDue && !hintText) { hintDue = false; st.shown = true; }
     }
-    function view() { return { key: key, mode: activeMode, fade: Math.round(fade * 100) / 100, xray: Math.round(xray * 100) / 100, shells: shells.children.length, stallT: st ? Math.round(st.t * 10) / 10 : 0, hintShown: !!(st && st.shown), arrow: ctx.arrow.style.display === "block", place: ctx.place.textContent }; }
+    function view() { return { key: key, mode: activeMode, fade: Math.round(fade * 100) / 100, xray: Math.round(xray * 100) / 100, shells: shells.children.length, stallT: st ? Math.round(st.t * 10) / 10 : 0, hintShown: !!(st && st.shown), arrow: ctx.arrow.style.display === "block", occluded: lastOccluded, viaWaypoint: lastViaWaypoint, place: ctx.place.textContent }; }
     return { update: update, view: view };
   }
 
-  const api = { create: create, decide: decide, stall: stall, edge: edge, rimProfile: rimProfile, COLOR: COLOR, MARKER_SVG: MARKER_SVG, HINT_SEC: HINT_SEC, NEAR_M: NEAR_M, XRAY_M: XRAY_M };
+  const api = { create: create, decide: decide, stall: stall, edge: edge, rimProfile: rimProfile, pickAnchor: pickAnchor, COLOR: COLOR, MARKER_SVG: MARKER_SVG, HINT_SEC: HINT_SEC, NEAR_M: NEAR_M, XRAY_M: XRAY_M };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   if (typeof window !== "undefined") window.EPIPHANY_WAYFIND = api;
 })();

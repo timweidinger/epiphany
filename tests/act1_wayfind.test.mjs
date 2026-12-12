@@ -121,3 +121,77 @@ test("Wayfinding uses refined 1995 warm amber-brass micro-markers and subtle Fre
     if (prevWin === undefined) delete globalThis.window; else globalThis.window = prevWin;
   }
 });
+
+test("Wayfinding wall-occlusion routes through visible doorway thresholds and suppresses through-wall chevrons", () => {
+  const cam = { x: 0, y: 1.6, z: -13.15 };
+  const target = { x: 18.9, y: 1.1, z: -11.04 };
+  const wpTurn = { x: 1.05, y: 1.38, z: -11.5 };
+  const wpDoor = { x: 18.75, y: 1.38, z: -11.5 };
+
+  // Direct line of sight clear -> uses direct target.
+  const clear = way.pickAnchor(cam, target, [wpTurn, wpDoor], () => false);
+  assert.deepEqual(clear, { pos: target, occluded: false, viaWaypoint: false });
+
+  // Target & far doorway occluded behind corridor wall, but corridor turn threshold is visible -> routes to wpTurn.
+  const routed = way.pickAnchor(cam, target, [wpTurn, wpDoor], (_a, b) => b.x > 5);
+  assert.deepEqual(routed, { pos: wpTurn, occluded: false, viaWaypoint: true });
+
+  // Everything occluded behind solid wall -> marks occluded so on-screen chevron never bleeds onto BADGE IN placard.
+  const blocked = way.pickAnchor(cam, target, [wpTurn, wpDoor], () => true);
+  assert.deepEqual(blocked, { pos: target, occluded: true, viaWaypoint: false });
+
+  // Verify create().update() hides the on-screen 2D chevron when occluded behind a solid wall.
+  class Vec3 {
+    constructor(x = 0, y = 0, z = 0) { this.x = x; this.y = y; this.z = z; }
+    set(x, y, z) { this.x = x; this.y = y; this.z = z; return this; }
+    copy(v) { this.x = v.x; this.y = v.y; this.z = v.z; return this; }
+    clone() { return new Vec3(this.x, this.y, this.z); }
+    sub(v) { this.x -= v.x; this.y -= v.y; this.z -= v.z; return this; }
+    length() { return Math.hypot(this.x, this.y, this.z); }
+    normalize() { const l = this.length() || 1; this.x /= l; this.y /= l; this.z /= l; return this; }
+    dot(v) { return this.x * v.x + this.y * v.y + this.z * v.z; }
+    project() { return this.set(0.05, 0.1, 0.5); }
+  }
+  class Box3 {
+    constructor() { this.min = new Vec3(Infinity, Infinity, Infinity); this.max = new Vec3(-Infinity, -Infinity, -Infinity); }
+    makeEmpty() { this.min.set(Infinity, Infinity, Infinity); this.max.set(-Infinity, -Infinity, -Infinity); return this; }
+    isEmpty() { return this.min.x > this.max.x; }
+    expandByObject() { this.min.set(18.5, 0, -11.5); this.max.set(19.3, 2.1, -10.6); return this; }
+    getCenter(t) { return t.set(18.9, 1.05, -11.05); }
+    getSize(t) { return t.set(0.8, 2.1, 0.9); }
+    distanceToPoint(p) { return Math.hypot(p.x - 18.9, p.y - 1.05, p.z + 11.05); }
+  }
+  class Sphere { constructor(r = 1) { this.radius = r; } copy(s) { this.radius = s.radius; return this; } applyMatrix4() { return this; } }
+  class Ray { set() { return this; } intersectsBox() { return false; } }
+  class Obj {
+    constructor(name = "") { this.name = name; this.children = []; this.position = new Vec3(); this.scale = new Vec3(1, 1, 1); this.visible = true; this.userData = {}; this.matrix = { copy() {} }; this.matrixWorld = {}; }
+    add(c) { this.children.push(c); }
+    remove(c) { const i = this.children.indexOf(c); if (i >= 0) this.children.splice(i, 1); }
+    updateWorldMatrix() {}
+    traverse(fn) { fn(this); this.children.forEach((c) => c.traverse(fn)); }
+  }
+  const THREE = {
+    FrontSide: 0, BackSide: 1, GreaterDepth: 5,
+    Color: class { constructor(c) { this.hex = c; } },
+    ShaderMaterial: class { constructor(o) { Object.assign(this, o); } },
+    LineBasicMaterial: class { constructor(o) { Object.assign(this, o); } },
+    BoxGeometry: class {}, EdgesGeometry: class {},
+    Group: Obj, Mesh: Obj, LineSegments: Obj, Box3, Vector3: Vec3, Ray, Sphere
+  };
+  const scene = new Obj("scene");
+  const camera = { position: new Vec3(0, 1.6, -13.15), getWorldDirection: (t) => t.set(1, 0, 0) };
+  const arrow = { style: { display: "block", opacity: "0.88", transform: "" } };
+  const place = { textContent: "" };
+  const doorRoot = new Obj("plant_entrance_men_locker_door");
+  doorRoot.uuid = "door-uuid-1";
+  const prevWin = globalThis.window;
+  globalThis.window = { innerWidth: 1600, innerHeight: 900 };
+  try {
+    const wf = way.create({ THREE, scene, camera, arrow, place, notice: () => true });
+    wf.update(0.5, { key: "locker_room:Locker room", obj: doorRoot, place: "Locker room", hint: "Head down the hall.", isOccluded: () => true }, 1.0);
+    assert.equal(wf.view().occluded, true, "reports occluded state");
+    assert.equal(arrow.style.display, "none", "hides on-screen chevron when target is behind a solid wall");
+  } finally {
+    if (prevWin === undefined) delete globalThis.window; else globalThis.window = prevWin;
+  }
+});

@@ -265,3 +265,52 @@ test("Locker room idle and speaking poses keep elbows tucked, avoid forearm clip
   assert.match(proSrc, /stan:\s*\{\s*node:\s*"worker_mechanic"[^}]*idle:\s*"hip_rest"/);
   assert.match(proSrc, /relaxed:\s*\{[\s\S]*?fingerCurl:\s*0\.0/);
 });
+
+test("Pallet jack haul clearance solver keeps carried parts box clear of static full_tubs across turning arcs", () => {
+  const tubFp = floorCol.footprints.plant_floor_tub;
+  const fullTubs = floorCol.footprints.plant_floor_full_tubs;
+  const jackClearance = (x, z) => {
+    let c = clearanceAt(x, z);
+    if (tubFp && x >= tubFp[0] - 0.22 && x <= tubFp[2] + 0.22 && z >= tubFp[1] - 0.22 && z <= tubFp[3] + 0.22) c = 0.60;
+    if (fullTubs) c = Math.min(c, B.rectOutsideDist(x, z, fullTubs));
+    return c;
+  };
+  // Stress test poses right next to plant_floor_full_tubs aiming directly across the static bins.
+  const stressPoses = [
+    { x: 20.6, z: -33.6, yaw: Math.PI + 0.42 },
+    { x: 22.95, z: -33.8, yaw: Math.PI - 0.16 },
+    { x: 20.3, z: -32.4, yaw: Math.PI + 0.72 },
+    { x: 23.1, z: -31.8, yaw: Math.PI - 0.45 }
+  ];
+  const boxSamples = [
+    [0, -0.86], [-0.46, -0.26], [0.46, -0.26], [-0.46, -1.46], [0.46, -1.46]
+  ];
+  for (const pose of stressPoses) {
+    const solved = B.resolvePalletJackPose(pose, null, true, jackClearance);
+    assertAllFinite(solved, "resolvedPalletJack");
+    const fx = -Math.sin(solved.yaw), fz = -Math.cos(solved.yaw);
+    const rx = Math.cos(solved.yaw), rz = -Math.sin(solved.yaw);
+    for (const [lx, lz] of boxSamples) {
+      const sx = solved.x + rx * lx - fx * lz;
+      const sz = solved.z + rz * lx - fz * lz;
+      const insideFullTubs = sx > fullTubs[0] && sx < fullTubs[2] && sz > fullTubs[1] && sz < fullTubs[3];
+      assert.ok(!insideFullTubs, `carried box sample (${sx.toFixed(2)}, ${sz.toFixed(2)}) must never clip plant_floor_full_tubs`);
+      assert.ok(jackClearance(sx, sz) >= 0.08, `carried box sample (${sx.toFixed(2)}, ${sz.toFixed(2)}) keeps floor clearance >= 0.08 m`);
+    }
+  }
+});
+
+test("Dale clipboard palm-side grip, QC pinch/caliper, seated bench 90 deg rotation, Linda clasp, and Glen asymmetry are wired", () => {
+  // Dale clipboard is palm-aligned (thin along X, strictly on -X palm side) with printed roster & spring clip.
+  assert.match(proSrc, /clipboardPaperTex/);
+  assert.match(proSrc, /BoxGeometry\(0\.007, 0\.22, 0\.30\)/);
+  assert.match(proSrc, /cb\.position\.set\(-0\.038, 0\.015, 0\.032\)/);
+  // QC bracket mounted cleanly on -X thumb/fingertip pinch side with curled grip.
+  assert.match(proSrc, /qcB\.position\.set\(-0\.042, -0\.118, 0\.058\)/);
+  // Seated locker bench worker rotated 90 degrees (yaw = 0) across X-aligned oak slats.
+  assert.match(proSrc, /const initYaw = isSeated \? 0 : Math\.atan2/);
+  // Glen speaking gesture is genuinely asymmetric (right hand leads higher/wider than left).
+  const glenG = B.computeSpeakerGesture("glen", 2.4, 1.5, 1.0, {});
+  assert.ok(glenG.armR[0] < glenG.armL[0] - 0.08, "Glen right arm leads higher than steadier left arm");
+  assert.ok(Math.abs(glenG.armR[1]) > Math.abs(glenG.armL[1]) + 0.06, "Glen gestures asymmetrically in yaw");
+});

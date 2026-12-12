@@ -168,3 +168,37 @@ test("Edited prologue shift files contain zero em dashes", () => {
     assert.ok(!src.includes("\u2014"), `${name} must not contain em dashes`);
   }
 });
+
+test("Living floor upgrades: mezzanine rack patrol, walk-out coworkers, Press 4 bracket variance, and early drive steam/temp warning", () => {
+  // Dale south-rack inspection patrol stops must be 100% open floor (replacing wall-staring spot under mezzanine).
+  const patrolStops = [
+    ["rack_east", 16.0, -19.2],
+    ["rack_mid", 13.2, -19.2],
+    ["rack_west", 10.8, -19.2],
+    ["mezz_scan", 17.2, -21.2]
+  ];
+  for (const [label, x, z] of patrolStops) {
+    const cl = clearanceAt(x, z);
+    assert.ok(cl >= 0.45, `patrol stop ${label} (${x}, ${z}) clearance ${cl.toFixed(2)} m >= 0.45 m`);
+  }
+  assert.match(proSrc, /local\.dale\.userData\.patrol\s*=/);
+
+  // Walk-out coworkers stationed quietly along Press 3 / main aisle must be collision-free.
+  const walkoutSpots = [
+    ["walkout_marek", 10.2, -25.2],
+    ["walkout_hector", 4.8, -28.5],
+    ["walkout_stan", 2.6, -21.8]
+  ];
+  for (const [label, x, z] of walkoutSpots) {
+    const cl = clearanceAt(x, z);
+    assert.ok(cl >= 0.45, `walkout coworker ${label} (${x}, ${z}) clearance ${cl.toFixed(2)} m >= 0.45 m`);
+  }
+  assert.match(proSrc, /function ensureWalkoutCoworkers\(/);
+  assert.match(proSrc, /walkoutWatcher/);
+
+  // Press 4 belt brackets have realistic yaw/lateral/spacing variance and Drive Home triggers early wisps + red temp warning.
+  assert.match(proSrc, /yaw:\s*r2\s*\*\s*0\.078/);
+  assert.match(proSrc, /const hot = d\.temp >= 0\.76 \|\| d\.t >= 13\.2/);
+  assert.match(proSrc, /const earlyWisp = smoothStep\(0\.74, 0\.90, d\.temp\)/);
+  assert.match(proSrc, /prologue_dash_temp_halo/);
+});
