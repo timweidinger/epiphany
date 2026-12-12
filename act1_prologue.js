@@ -29,8 +29,359 @@
   // Phases after the all-hands has been called: the crowd stands in the break area.
   const AFTER_CALL = ["all_hands", "follow", "take_envelope", "return_badge", "walk_out"];
 
+  // ---------- Character Biomechanics Engine (MPFB2 identity-rest rig: +X left, +Y up, +Z forward) ----------
+  const BIOMECH = (function () {
+    const STRIDE_LEN = 1.22; // meters per full 2-step gait cycle (2 * PI rad)
+    const MAX_TURN_RATE = 4.2; // rad/s grounded turning cap
+    const ACCEL_SEC = 0.35;
+    const DECEL_SEC = 0.30;
+
+    function clamp(v, lo, hi) {
+      if (!isFinite(v)) return lo;
+      return v < lo ? lo : v > hi ? hi : v;
+    }
+    function wrapAngle(a) {
+      if (!isFinite(a)) return 0;
+      while (a > Math.PI) a -= 2 * Math.PI;
+      while (a < -Math.PI) a += 2 * Math.PI;
+      return a;
+    }
+    function smoothStep(a, b, x) {
+      if (b <= a) return x >= b ? 1 : 0;
+      const t = clamp((x - a) / (b - a), 0, 1);
+      return t * t * (3 - 2 * t);
+    }
+    function hashSeed(name, idx) {
+      const s = String(name || "worker");
+      let h = (idx || 0) * 2654435761;
+      for (let i = 0; i < s.length; i++) h = ((h << 5) - h + s.charCodeAt(i)) | 0;
+      return ((h >>> 0) % 10000) / 1000 + 0.73;
+    }
+    // Smooth grounded angular turning (never snaps instantaneously).
+    function stepTurn(curYaw, targetYaw, dt, maxRate) {
+      const d = wrapAngle(targetYaw - curYaw);
+      const rate = maxRate || MAX_TURN_RATE;
+      const stepDt = clamp(dt || 0, 0, 0.1);
+      const speed = Math.min(rate, Math.abs(d) * 6.8 + 0.9);
+      const maxStep = speed * stepDt;
+      const delta = Math.abs(d) <= maxStep ? d : Math.sign(d) * maxStep;
+      return { yaw: wrapAngle(curYaw + delta), err: wrapAngle(d - delta), turnRate: stepDt > 1e-5 ? delta / stepDt : 0 };
+    }
+    // Distance-locked stride phase increment: 2*PI rad per STRIDE_LEN meters moved.
+    function advanceStridePhase(phase, distMoved) {
+      const d = Math.max(0, isFinite(distMoved) ? distMoved : 0);
+      return (isFinite(phase) ? phase : 0) + (d / STRIDE_LEN) * Math.PI * 2;
+    }
+    // Full biomechanical walking pose at cycle phase (0 = left heel-strike, pi/2 = left mid-stance, pi = right heel-strike).
+    function computeWalkPose(phase, amp, speedRatio) {
+      const ph = isFinite(phase) ? phase : 0;
+      const a = clamp(amp, 0, 1);
+      const sr = clamp(speedRatio === undefined ? 1 : speedRatio, 0, 1.5);
+      const cph = Math.cos(ph);
+      const sph = Math.sin(ph);
+      // Double-frequency vertical pelvis bob: lowest (-0.036 m) at double-support heel-strike, highest (0) at mid-stance.
+      const pelvisBobY = -Math.abs(cph) * 0.036 * a;
+      // Single-frequency lateral weight shift over the stance leg (+X left at ph = pi/2, -X right at ph = 3*pi/2).
+      const pelvisShiftX = sph * 0.022 * a;
+      // Axial counter-rotation: left leg forward (cph > 0) rotates left hip forward (-Y), chest counter-rotates (+Y).
+      const pelvisYaw = -cph * 0.072 * a;
+      // Stance hip drop: left mid-stance (sph > 0) drops unsupported right hip (+Z roll).
+      const pelvisRoll = sph * 0.034 * a;
+      const trunkLean = (0.030 + 0.022 * sr) * a;
+
+      function sidePose(sd) {
+        const sgn = sd === "l" ? 1 : -1;
+        const p = sd === "l" ? ph : ph + Math.PI;
+        const cp = Math.cos(p);
+        const sp = Math.sin(p);
+        // Thigh: -X forward flexion at heel-strike (p=0), +X extension at toe-off (p=pi).
+        const hipX = (-cp * 0.45 - 0.04) * a;
+        const hipZ = sgn * (0.014 - sp * 0.012 * a);
+        // Knee (+X flexion ONLY): ~0.10-0.14 rad cushion at heel-strike, ~0.05 rad mid-stance, up to ~0.88 rad mid-swing.
+        const swingKnee = Math.pow(Math.max(0, -Math.sin(p + 0.35)), 1.45) * 0.84;
+        const stanceKnee = Math.pow(Math.max(0, Math.cos(p - 0.45)), 3.0) * 0.14;
+        const kneeX = (0.05 + swingKnee + stanceKnee) * a;
+        // Ankle: dorsiflex (-X) on heel-strike -> flat stance -> plantarflex (+X) on toe-off push.
+        const heelDorsi = -Math.pow(Math.max(0, Math.cos(p + 0.18)), 2.0) * 0.22;
+        const toePlantar = Math.pow(Math.max(0, -Math.cos(p - 0.15)), 2.0) * 0.28;
+        const swingDorsi = -Math.max(0, -sp) * 0.08;
+        const footX = (heelDorsi + toePlantar + swingDorsi) * a;
+        const toeX = -Math.pow(Math.max(0, -Math.cos(p - 0.10)), 1.8) * 0.32 * a;
+        // Opposite-phase arm counter-swing with natural outward carry angle (+sgn) clear of hips.
+        const armX = (cp * 0.40 - 0.04) * a;
+        const armY = -sgn * 0.035 * a;
+        const armZ = sgn * (0.048 + 0.014 * a);
+        // Elbow bends more on forward swing (cp < 0) than backswing, always natural flexion (-X).
+        const fwdSwing = Math.max(0, -cp);
+        const elbowX = -(0.18 + 0.36 * fwdSwing) * a;
+        const elbowY = -sgn * (0.06 + 0.08 * fwdSwing) * a;
+        const elbowZ = sgn * 0.02;
+        // Subtle clavicle protraction/retraction follow-through.
+        const clavY = sgn * cp * 0.045 * a;
+        const clavZ = -sgn * 0.015;
+        const wristZ = -sgn * 0.04;
+        return {
+          upperleg: [hipX, 0, hipZ],
+          lowerleg: [kneeX, 0, 0],
+          foot: [footX, 0, 0],
+          toe: [toeX, 0, 0],
+          clavicle: [0, clavY, clavZ],
+          upperarm: [armX, armY, armZ],
+          lowerarm: [elbowX, elbowY, elbowZ],
+          wrist: [0, 0, wristZ]
+        };
+      }
+
+      return {
+        pelvisBobY: pelvisBobY,
+        pelvisShiftX: pelvisShiftX,
+        hips: [0, pelvisYaw, pelvisRoll],
+        spine03: [trunkLean, cph * 0.032 * a, -pelvisRoll * 0.90],
+        spine02: [0.015 * a, cph * 0.048 * a, 0],
+        spine01: [0, cph * 0.052 * a, 0],
+        neckCounterYaw: -cph * 0.048 * a,
+        l: sidePose("l"),
+        r: sidePose("r")
+      };
+    }
+    // Aperiodic human weight-shifting sway (shifts feet every 6-11 s with natural dwells, not a uniform sine wave).
+    function computeWeightShift(t, seed) {
+      const sd = isFinite(seed) ? seed : 1.0;
+      const period = 6.2 + ((sd * 1.73) % 4.6); // 6.2..10.8 s per dwell-shift segment
+      const u = (Math.max(0, t) + sd * 3.1) / period;
+      const seg = Math.floor(u);
+      const frac = u - seg;
+      function targetAt(n) {
+        const v = Math.sin(n * 12.9898 + sd * 78.233) * 43758.5453;
+        const r = v - Math.floor(v);
+        if (r < 0.36) return -1.0;
+        if (r > 0.64) return 1.0;
+        return (r - 0.5) * 2.2;
+      }
+      const prev = targetAt(seg);
+      const next = targetAt(seg + 1);
+      // Hold stance for ~76% of the segment, then shift weight smoothly over the final ~24%.
+      const k = smoothStep(0.76, 1.0, frac);
+      const micro = Math.sin(t * (0.41 + (sd % 0.13)) + sd * 2.1) * 0.08;
+      return clamp(prev + (next - prev) * k + micro, -1.1, 1.1);
+    }
+    // Per-character breathing cycle at 0.21-0.28 Hz with natural faster-inhale / slower-exhale profile.
+    function computeBreathing(t, seed) {
+      const sd = isFinite(seed) ? seed : 1.0;
+      const hz = 0.21 + ((sd * 0.37) % 0.07); // 0.21..0.28 Hz
+      const ph = (t * hz * Math.PI * 2) + sd * 2.3;
+      const raw = 0.5 + 0.5 * Math.sin(ph);
+      return Math.pow(raw, 1.35) - 0.42; // [-0.42..+0.58]
+    }
+    // Splits gaze naturally across upper torso, neck, and head with anatomical clamps.
+    function computeGazeChain(targetYaw, targetPitch) {
+      const y = clamp(targetYaw, -0.95, 0.95);
+      const p = clamp(targetPitch, -0.44, 0.44);
+      return {
+        spineYaw: y * 0.18,
+        neckYaw: y * 0.38,
+        headYaw: y * 0.44,
+        neckPitch: p * 0.36,
+        headPitch: p * 0.64
+      };
+    }
+    // Expressive per-character speaking gesture offsets (MPFB2 local axes, YXZ arms).
+    function computeSpeakerGesture(who, t, seed, talkBlend, opts) {
+      const tb = clamp(talkBlend, 0, 1);
+      const sd = isFinite(seed) ? seed : 1.0;
+      const seated = !!(opts && opts.seated);
+      const pushK = clamp((opts && opts.pushK) || 0, 0, 1);
+      // Compound organic speech cadence (avoids metronomic single sine).
+      const c1 = Math.sin(t * 4.3 + sd);
+      const c2 = Math.sin(t * 7.1 + sd * 2.4);
+      const c3 = Math.sin(t * 2.1 + sd * 0.7);
+      const beat = clamp(0.55 * c1 + 0.30 * c2 + 0.15 * c3, -1, 1);
+      const wave = 0.5 + 0.5 * beat;
+      const jaw = Math.max(0, 0.022 + 0.032 * wave + 0.018 * Math.max(0, c2)) * tb;
+      const out = {
+        spineX: 0, spineY: 0, headPitch: 0, headYaw: 0, jaw: jaw,
+        clavL: [0, 0, 0], clavR: [0, 0, 0],
+        armL: null, elbL: null, wristL: null,
+        armR: null, elbR: null, wristR: null
+      };
+      if (tb <= 0.005 && pushK <= 0.005) return out;
+
+      if (who === "stan") {
+        // Expansive, joking open-hand gestures in front of chest (inward Ry keeps forearms natural, never T-pose spread).
+        const open = 0.5 + 0.5 * Math.sin(t * 2.8 + sd);
+        out.spineX = (0.035 + 0.020 * open) * tb;
+        out.spineY = c3 * 0.055 * tb;
+        out.headPitch = (0.045 * c1 + 0.02) * tb;
+        out.headYaw = c3 * 0.075 * tb;
+        out.armL = [-0.26 - 0.14 * open, -0.06, 0.06 + 0.04 * open];
+        out.elbL = [-0.78 - 0.16 * wave, -0.26 + 0.14 * open, 0.04];
+        out.wristL = [0.06 * open, -0.06 * open, -0.05];
+        out.armR = [-0.30 - 0.16 * wave, 0.06, -0.06 - 0.04 * open];
+        out.elbR = [-0.82 - 0.18 * open, 0.26 - 0.14 * open, -0.04];
+        out.wristR = [0.06 * wave, 0.06 * open, 0.05];
+      } else if (who === "devon") {
+        // Quick energetic gestures (seated on locker bench or standing in break room).
+        const q = Math.sin(t * 5.2 + sd);
+        const q2 = 0.5 + 0.5 * q;
+        out.spineX = (seated ? 0.06 : 0.035) * tb;
+        out.spineY = c3 * 0.045 * tb;
+        out.headPitch = (0.055 * c1 - (seated ? 0.04 : 0)) * tb;
+        out.armR = [seated ? -0.44 - 0.14 * q2 : -0.34 - 0.16 * q2, 0.06, -0.06];
+        out.elbR = [seated ? -0.88 - 0.18 * q2 : -0.84 - 0.20 * q2, 0.24 - 0.12 * q2, -0.04];
+        out.wristR = [0.05 * q2, 0.06 * q, 0.05];
+        out.armL = [seated ? -0.34 - 0.06 * wave : -0.22 - 0.10 * wave, -0.06, 0.06];
+        out.elbL = [seated ? -0.68 - 0.10 * wave : -0.68 - 0.12 * wave, -0.22 + 0.10 * wave, 0.04];
+        out.wristL = [0.04 * wave, 0, -0.04];
+      } else if (who === "marek") {
+        // Understated, dry veteran: subtle economical right hand lift and dry head-shake.
+        const lift = 0.5 + 0.5 * Math.sin(t * 2.2 + sd);
+        out.spineX = 0.02 * tb;
+        out.headPitch = (0.04 + 0.03 * c3) * tb;
+        out.headYaw = Math.sin(t * 3.1 + sd) * 0.11 * tb;
+        out.armR = [-0.20 - 0.12 * lift, 0.05, -0.05];
+        out.elbR = [-0.60 - 0.16 * wave, 0.18 - 0.08 * lift, -0.04];
+        out.wristR = [0.04 * lift, 0.05 * c1, 0.04];
+      } else if (who === "hector") {
+        // Tense, anxious clasped/rubbing hands in front of waist.
+        const rub = Math.sin(t * 4.4 + sd);
+        out.spineX = 0.040 * tb;
+        out.headPitch = (0.06 + 0.04 * c1) * tb;
+        out.clavL = [0, 0.03 * tb, 0.035 * tb];
+        out.clavR = [0, -0.03 * tb, -0.035 * tb];
+        out.armL = [-0.14 - 0.04 * rub, -0.04, 0.03];
+        out.elbL = [-0.62 - 0.08 * rub, -0.58 - 0.06 * rub, 0.03];
+        out.wristL = [0.04, 0.05 * rub, -0.05];
+        out.armR = [-0.16 + 0.04 * rub, 0.04, -0.03];
+        out.elbR = [-0.64 + 0.08 * rub, 0.58 - 0.06 * rub, -0.03];
+        out.wristR = [0.04, -0.05 * rub, 0.05];
+      } else if (who === "glen") {
+        // Measured open-palm executive gestures (investor_exec_m has inward-rest forearms; gentle external shoulder rotation opens hands cleanly).
+        const sweep = Math.sin(t * 0.72 + 0.4);
+        const emph = 0.5 + 0.5 * Math.sin(t * 2.5 + sd);
+        out.spineX = (0.025 + 0.015 * emph) * tb;
+        out.spineY = sweep * 0.10 * tb;
+        out.headPitch = (0.042 * c1 + 0.015) * tb;
+        out.headYaw = sweep * 0.20 * tb;
+        // Externally rotate shoulders & gently open forearms outward without crossing or twisting.
+        out.armL = [-0.12 - 0.10 * emph, 0.22 + 0.14 * emph, 0.10 + 0.05 * emph];
+        out.elbL = [-0.12 - 0.12 * wave, 0.18 + 0.14 * emph, 0.04];
+        out.wristL = [0.05 * emph, -0.06 * emph, -0.03];
+        out.armR = [-0.14 - 0.12 * wave, -0.22 - 0.14 * emph, -0.10 - 0.05 * emph];
+        out.elbR = [-0.14 - 0.14 * emph, -0.18 - 0.14 * emph, -0.04];
+        out.wristR = [0.05 * wave, 0.06 * emph, 0.03];
+      } else if (who === "dale") {
+        // Uncomfortable supervisor: slight apologetic shoulder lift, understated low hand gesture.
+        const g1 = 0.5 + 0.5 * Math.sin(t * 2.5 + sd);
+        out.spineX = 0.045 * tb;
+        out.headPitch = (0.05 + 0.04 * c1) * tb;
+        out.clavL = [0, 0, 0.045 * tb];
+        out.clavR = [0, 0, -0.045 * tb];
+        out.armR = [-0.22 - 0.12 * g1, 0.05, -0.05];
+        out.elbR = [-0.62 - 0.14 * wave, 0.10 - 0.12 * g1, -0.04];
+        out.wristR = [0.04 * g1, 0.05 * c1, 0.04];
+      } else if (who === "linda") {
+        // Composed seated HR posture (investor_exec_f): understated poised desk gestures + smooth right-hand envelope slide reach.
+        const g1 = 0.5 + 0.5 * Math.sin(t * 2.9 + sd);
+        const g2 = Math.sin(t * 2.1 + 1.2);
+        out.spineX = 0.030 * tb + 0.085 * pushK;
+        out.spineY = g2 * 0.03 * tb - 0.04 * pushK;
+        out.headPitch = (0.040 * c1 + 0.015) * tb + 0.10 * pushK;
+        out.armR = [-0.12 * tb - 0.42 * pushK, -0.04 * tb - 0.06 * pushK, -0.05 * tb - 0.04 * pushK];
+        out.elbR = [-0.16 * tb * g1 - 0.18 * pushK, -0.18 * tb - 0.24 * pushK, 0.04 * tb * g2];
+        out.wristR = [0.06 * tb * g1 + 0.08 * pushK, 0.06 * tb * g2, 0.03 * tb];
+        out.armL = [-0.04 * tb, 0.03 * tb, 0.03 * tb];
+        out.elbL = [-0.08 * tb * (1 - g1 * 0.4), 0.10 * tb, -0.03 * tb * g2];
+        out.wristL = [0.03 * tb, 0, -0.02 * tb];
+      }
+      return out;
+    }
+    // 4-stage press-tending loop synced to press ram phase [0..1):
+    // 0.00-0.25 reach twin palm buttons -> 0.25-0.46 lean back & watch stamp -> 0.46-0.72 retrieve & inspect -> 0.72-1.00 turn & drop into side tub.
+    function computePressCycle(u, tubSide) {
+      const cy = ((u % 1) + 1) % 1;
+      const side = tubSide < 0 ? -1 : 1;
+      const palmK = smoothStep(0.02, 0.11, cy) * (1 - smoothStep(0.21, 0.28, cy));
+      const watchK = smoothStep(0.24, 0.32, cy) * (1 - smoothStep(0.44, 0.50, cy));
+      const reachInK = smoothStep(0.47, 0.56, cy) * (1 - smoothStep(0.62, 0.69, cy));
+      const inspectK = smoothStep(0.58, 0.64, cy) * (1 - smoothStep(0.74, 0.80, cy));
+      const turnK = smoothStep(0.73, 0.83, cy) * (1 - smoothStep(0.92, 0.99, cy));
+      const dropK = smoothStep(0.81, 0.87, cy) * (1 - smoothStep(0.90, 0.95, cy));
+      const hasBracket = cy >= 0.54 && cy <= 0.89;
+      return {
+        bodyYawDelta: side * 0.62 * turnK,
+        spineX: 0.03 + 0.09 * palmK - 0.05 * watchK + 0.11 * reachInK + 0.06 * inspectK + 0.10 * dropK,
+        spineY: side * 0.22 * turnK,
+        kneeX: 0.04 + 0.06 * palmK + 0.07 * reachInK + 0.08 * dropK,
+        armL: [
+          -0.14 - 0.74 * palmK - 0.14 * watchK - 0.36 * inspectK - 0.14 * turnK,
+          -0.16 * palmK - 0.18 * inspectK,
+          0.06 + 0.04 * palmK
+        ],
+        elbL: [
+          -0.22 - 0.46 * palmK - 0.34 * watchK - 0.78 * inspectK - 0.20 * turnK,
+          -0.12 * palmK - 0.34 * inspectK,
+          0.04
+        ],
+        armR: [
+          -0.14 - 0.74 * palmK - 0.14 * watchK - 0.92 * reachInK - 0.52 * inspectK - 0.56 * turnK - 0.26 * dropK,
+          0.16 * palmK - 0.14 * reachInK + 0.16 * inspectK,
+          -0.06 - 0.04 * palmK
+        ],
+        elbR: [
+          -0.22 - 0.46 * palmK - 0.34 * watchK - 0.34 * reachInK - 0.94 * inspectK - 0.46 * turnK + 0.24 * dropK,
+          0.12 * palmK + 0.36 * inspectK + 0.14 * turnK,
+          -0.04
+        ],
+        headPitch: 0.14 * palmK - 0.08 * watchK + 0.16 * reachInK + 0.24 * inspectK + 0.20 * dropK,
+        headYaw: side * 0.24 * turnK,
+        hasBracket: hasBracket
+      };
+    }
+    // Realistic 7.4 s smoking cycle: hip-shifted idle -> raise cig to lips + head tilt -> drag -> lower -> head tilt back exhale.
+    function computeSmokerCycle(t, phaseOffset) {
+      const cy = ((t + (phaseOffset || 0)) % 7.4 + 7.4) % 7.4;
+      const raise = smoothStep(2.6, 3.65, cy) * (1 - smoothStep(4.75, 5.65, cy));
+      const dragGlow = smoothStep(3.55, 4.10, cy) * (1 - smoothStep(4.65, 5.15, cy));
+      const exhale = smoothStep(5.35, 5.95, cy) * (1 - smoothStep(6.55, 7.25, cy));
+      return {
+        raise: raise,
+        dragGlow: dragGlow,
+        exhale: exhale,
+        exhaling: cy > 5.45 && cy < 6.75,
+        armR: [-0.24 - raise * 1.02, 0.12 + raise * 0.26, -0.06 + raise * 0.14],
+        elbR: [-0.56 - raise * 0.82, 0.24 + raise * 0.72, -0.04 + raise * 0.10],
+        wristR: [raise * 0.24, 0, 0.08],
+        // Casual left hand resting near hip/pocket.
+        armL: [0.06, -0.06, 0.18],
+        elbL: [-0.46, -0.42, -0.12],
+        headPitch: raise * 0.11 - exhale * 0.18,
+        headYaw: -raise * 0.08 + exhale * 0.06
+      };
+    }
+
+    return Object.freeze({
+      STRIDE_LEN: STRIDE_LEN,
+      MAX_TURN_RATE: MAX_TURN_RATE,
+      ACCEL_SEC: ACCEL_SEC,
+      DECEL_SEC: DECEL_SEC,
+      clamp: clamp,
+      wrapAngle: wrapAngle,
+      smoothStep: smoothStep,
+      hashSeed: hashSeed,
+      stepTurn: stepTurn,
+      advanceStridePhase: advanceStridePhase,
+      computeWalkPose: computeWalkPose,
+      computeWeightShift: computeWeightShift,
+      computeBreathing: computeBreathing,
+      computeGazeChain: computeGazeChain,
+      computeSpeakerGesture: computeSpeakerGesture,
+      computePressCycle: computePressCycle,
+      computeSmokerCycle: computeSmokerCycle
+    });
+  })();
+
   // Saturday in the garage: Friday's grocery bag (thermos and photo) on the floor by the bench, after a played prologue.
-  if (window.EPIPHANY_ACT1) window.EPIPHANY_ACT1.addStage(function (K) {
+  if (typeof window !== "undefined" && window.EPIPHANY_ACT1) window.EPIPHANY_ACT1.addStage(function (K) {
     const THREE = K.THREE;
     const bag = new THREE.Group(); K.group.add(bag);
     const part = function (w, h, d, color, x, y, z, opts) { const m = K.mesh(new THREE.BoxGeometry(w, h, d), K.mat(Object.assign({ color: color, roughness: 0.95 }, opts || {})), bag); m.position.set(x, y, z); };
@@ -770,17 +1121,47 @@
         }
         local.dale = figure(props, "dale", wp("plant_floor_dale_start").setY(0), 0);
         local.people.dale = local.dale;
-        // During the shift three of the crew work the other presses.
+        // During the shift, operators tend Presses 1, 2, 3 synced to their press rams, plus subtle QC & rack workers.
         if (isPress(phase)) {
-          [["marek", "plant_floor_coworker_1", 0.0, 1], ["devon", "plant_floor_coworker_2", 2.15, -1], ["hector", "plant_floor_coworker_3", 4.3, 1]].forEach(function (c) {
-            if (!node(c[1])) return;
-            const g = figure(props, c[0], wp(c[1]).setY(0), Math.PI);
+          const pressOps = real
+            ? [
+                ["devon", toSpaceWorld(-10.85, -33.42, 0), "plant_floor_press_1_ram", 0.0, -1],
+                ["marek", toSpaceWorld(-3.35, -33.42, 0), "plant_floor_press_2_ram", 0.34, 1],
+                ["hector", toSpaceWorld(4.15, -33.42, 0), "plant_floor_press_3_ram", 0.67, 1]
+              ]
+            : [
+                ["devon", node("plant_floor_coworker_2") ? wp("plant_floor_coworker_2").setY(0) : null, "plant_floor_press_1_ram", 0.0, -1],
+                ["marek", node("plant_floor_coworker_1") ? wp("plant_floor_coworker_1").setY(0) : null, "plant_floor_press_2_ram", 0.34, 1],
+                ["hector", node("plant_floor_coworker_3") ? wp("plant_floor_coworker_3").setY(0) : null, "plant_floor_press_3_ram", 0.67, 1]
+              ];
+          pressOps.forEach(function (c) {
+            if (!c[1]) return;
+            const g = figure(props, c[0], c[1], Math.PI);
             g.userData.pressTend = true;
             g.userData.pressBaseYaw = Math.PI;
-            g.userData.pressPhase = c[2];
-            g.userData.tubSide = c[3];
+            g.userData.pressRamNode = c[2];
+            g.userData.pressCycleU = c[3];
+            g.userData.pressStrokeParity = 0;
+            g.userData.ramPrevY = null;
+            g.userData.ramFalling = false;
+            g.userData.ramSynced = false;
+            g.userData.tubSide = c[4];
             local.people[c[0]] = g;
           });
+          if (real) {
+            // Subtle background QC inspector at the new QC inspection bench (collision-free front side, facing -Z).
+            const qcAt = toSpaceWorld(15.5, -44.85, 0);
+            const qc = figure(props, "qc_inspector", qcAt, Math.PI);
+            qc.userData.qcInspect = true;
+            qc.userData.baseYaw = Math.PI;
+            local.people.qc_inspector = qc;
+            // Subtle background material handler checking staged pallets along the east racks (clear of haul aisle).
+            const mhAt = toSpaceWorld(24.0, -40.0, 0);
+            const mh = figure(props, "mat_handler", mhAt, Math.PI / 2);
+            mh.userData.rackCheck = true;
+            mh.userData.baseYaw = Math.PI / 2;
+            local.people.mat_handler = mh;
+          }
         } else { local.running = false; local.winding = 1; }
         if (phase === "all_hands") buildCrowd(props, false);
         // The player's chair across the desk from Linda: epi-plant's marker (foot level, userData.seatY), or one of ours.
@@ -857,57 +1238,63 @@
       lot_walker_1: { node: "worker_mechanic", scale: 0.99, tint: 0x6b7766, idle: "relaxed" },
       lot_walker_2: { node: "worker_packer", scale: 0.96, tint: 0x8a6d56, idle: "relaxed" },
       corridor_1: { node: "worker_carpenter", scale: 1.01, tint: 0x4f6478, idle: "relaxed" },
-      corridor_2: { node: "worker_machinist_young", scale: 0.96, tint: 0x765c66, idle: "relaxed" }
+      corridor_2: { node: "worker_machinist_young", scale: 0.96, tint: 0x765c66, idle: "relaxed" },
+      qc_inspector: { node: "worker_packer", scale: 0.99, tint: 0x5c6d7e, idle: "relaxed" },
+      mat_handler: { node: "worker_machinist", scale: 1.01, tint: 0x6e755c, idle: "relaxed" }
     };
     const FABRIC = /flannel|shirt|jacket|hoodie|canvas|cargo|pants|vest|worksuit|sweater|trouser/;
     // Relaxed standing idle pose presets (glTF +Z forward, +Y up, +X left; all bones rest at identity).
-    // Uses YXZ Euler order on arms so Rx swings a hanging limb forward (+Z) and Ry then folds it cleanly across the chest.
+    // Uses YXZ Euler order on arms so Rx swings a hanging limb forward (+Z), Ry sweeps across chest, and +sgn Rz gives outward hip clearance.
     const IDLE_POSES = {
       // Arms hanging naturally at sides with slight shoulder drop, soft elbow bend, clear of thighs, gentle finger curl.
       relaxed: {
         hips: [0, 0, 0.014], spine03: [0.02, 0.02, -0.014],
-        clavicle_l: [0, 0, -0.03], clavicle_r: [0, 0, 0.03],
-        upperarm01_l: [-0.04, 0, -0.02], lowerarm01_l: [-0.20, -0.08, 0.03], wrist_l: [0, 0, -0.06],
-        upperarm01_r: [0.03, 0, 0.02], lowerarm01_r: [-0.16, 0.08, -0.03], wrist_r: [0, 0, 0.06],
-        upperleg01_l: [-0.02, 0, 0.005], lowerleg01_l: [0.04, 0, 0],
+        clavicle_l: [0, 0, -0.02], clavicle_r: [0, 0, 0.02],
+        upperarm01_l: [-0.04, 0, 0.055], lowerarm01_l: [-0.22, -0.08, 0.03], wrist_l: [0, 0, -0.06],
+        upperarm01_r: [0.03, 0, -0.055], lowerarm01_r: [-0.18, 0.08, -0.03], wrist_r: [0, 0, 0.06],
+        upperleg01_l: [-0.02, 0, 0.012], lowerleg01_l: [0.04, 0, 0],
+        upperleg01_r: [0.01, 0, -0.012], lowerleg01_r: [0.02, 0, 0],
         fingerCurl: 0.22
       },
       // Arms folded across the chest (natural waiting/listening stance; YXZ bends elbows forward then sweeps inward).
       crossed: {
-        hips: [0, 0, -0.015], spine03: [-0.03, -0.02, 0.015],
-        clavicle_l: [0, 0.06, -0.02], clavicle_r: [0, -0.06, 0.02],
-        upperarm01_l: [-0.34, -0.10, 0.08], lowerarm01_l: [-1.18, -1.28, 0.14], wrist_l: [0.05, 0, -0.14],
-        upperarm01_r: [-0.40, 0.10, -0.09], lowerarm01_r: [-1.26, 1.30, -0.14], wrist_r: [0.05, 0, 0.14],
-        upperleg01_r: [-0.03, 0, -0.005], lowerleg01_r: [0.05, 0, 0],
-        fingerCurl: 0.30
+        hips: [0, 0, -0.015], spine03: [-0.02, -0.02, 0.015],
+        clavicle_l: [0, 0.05, -0.015], clavicle_r: [0, -0.05, 0.015],
+        upperarm01_l: [-0.30, -0.14, 0.05], lowerarm01_l: [-1.20, -1.36, 0.08], wrist_l: [0.02, 0, -0.04],
+        upperarm01_r: [-0.36, 0.14, -0.05], lowerarm01_r: [-1.26, 1.38, -0.08], wrist_r: [0.02, 0, 0.04],
+        upperleg01_l: [0.01, 0, 0.012], lowerleg01_l: [0.02, 0, 0],
+        upperleg01_r: [-0.03, 0, -0.012], lowerleg01_r: [0.05, 0, 0],
+        fingerCurl: 0.34
       },
-      // One hand resting casually on the hip/belt, other arm hanging relaxed clear of the thigh.
+      // One hand resting casually near the hip/belt, other arm hanging relaxed clear of the thigh.
       hip_rest: {
         hips: [0, -0.02, 0.016], spine03: [0.01, 0.03, -0.016],
-        clavicle_l: [0, -0.03, 0.03], clavicle_r: [0, 0, 0.03],
-        upperarm01_l: [0.12, -0.10, 0.34], lowerarm01_l: [-0.62, -0.92, -0.42], wrist_l: [0.06, 0, 0.22],
-        upperarm01_r: [-0.03, 0, 0.02], lowerarm01_r: [-0.18, 0.08, -0.03], wrist_r: [0, 0, 0.06],
-        upperleg01_l: [-0.03, 0.02, 0.01], lowerleg01_l: [0.05, 0, 0],
-        fingerCurl: 0.24
-      },
-      // Hands loosely clasped in front of the waist.
-      clasped: {
-        hips: [0, 0.015, -0.012], spine03: [0.025, -0.015, 0.012],
-        clavicle_l: [0, 0.04, -0.02], clavicle_r: [0, -0.04, 0.02],
-        upperarm01_l: [-0.14, -0.06, 0.04], lowerarm01_l: [-0.74, -0.62, 0.04], wrist_l: [-0.06, 0, -0.08],
-        upperarm01_r: [-0.16, 0.06, -0.04], lowerarm01_r: [-0.78, 0.62, -0.04], wrist_r: [-0.06, 0, 0.08],
-        upperleg01_r: [-0.02, -0.02, -0.005], lowerleg01_r: [0.04, 0, 0],
+        clavicle_l: [0, -0.02, -0.015], clavicle_r: [0, 0, 0.02],
+        upperarm01_l: [0.06, -0.08, 0.24], lowerarm01_l: [-0.52, -0.78, -0.26], wrist_l: [0.04, 0, 0.12],
+        upperarm01_r: [-0.03, 0, -0.055], lowerarm01_r: [-0.20, 0.08, -0.03], wrist_r: [0, 0, 0.06],
+        upperleg01_l: [-0.03, 0.02, 0.014], lowerleg01_l: [0.05, 0, 0],
+        upperleg01_r: [0.01, 0, -0.012], lowerleg01_r: [0.02, 0, 0],
         fingerCurl: 0.26
+      },
+      // Hands resting naturally clasped low at belt level (elbows close to sides, wrists straight).
+      clasped: {
+        hips: [0, 0.015, -0.012], spine03: [0.02, -0.015, 0.012],
+        clavicle_l: [0, 0.02, -0.015], clavicle_r: [0, -0.02, 0.015],
+        upperarm01_l: [0.02, 0.06, 0.02], lowerarm01_l: [-0.34, -0.56, 0.02], wrist_l: [0.02, 0, -0.03],
+        upperarm01_r: [0.01, -0.06, -0.02], lowerarm01_r: [-0.36, 0.56, -0.02], wrist_r: [0.02, 0, 0.03],
+        upperleg01_l: [0.01, 0, 0.012], lowerleg01_l: [0.02, 0, 0],
+        upperleg01_r: [-0.02, -0.02, -0.012], lowerleg01_r: [0.04, 0, 0],
+        fingerCurl: 0.36
       }
     };
     const ARM_YXZ = { upperarm01_l: true, lowerarm01_l: true, upperarm01_r: true, lowerarm01_r: true };
     const IDLE_BONES = [
-      "hips", "spine03", "spine02", "spine01",
+      "hips", "spine03", "spine02", "spine01", "neck01", "jaw",
       "clavicle_l", "clavicle_r",
       "upperarm01_l", "lowerarm01_l", "wrist_l",
       "upperarm01_r", "lowerarm01_r", "wrist_r",
-      "upperleg01_l", "lowerleg01_l", "foot_l",
-      "upperleg01_r", "lowerleg01_r", "foot_r"
+      "upperleg01_l", "lowerleg01_l", "foot_l", "toe1_1_l",
+      "upperleg01_r", "lowerleg01_r", "foot_r", "toe1_1_r"
     ];
     function curlFingers(b, amt) {
       ["l", "r"].forEach(function (sd) {
@@ -934,8 +1321,22 @@
         if (r) bn.rotation.set(r[0], r[1], r[2]);
         else bn.rotation.set(0, 0, 0);
       }
+      if (b.hips && g.userData.hipsRestPos) b.hips.position.copy(g.userData.hipsRestPos);
       curlFingers(b, preset.fingerCurl || 0.22);
       g.userData.idleBase = preset;
+    }
+    function attachClipboard(wrist) {
+      const cb = new THREE.Group();
+      cb.name = "prologue_clipboard";
+      cb.position.set(0.02, -0.09, 0.045);
+      cb.rotation.set(0.35, 0.15, -0.2);
+      mesh(new THREE.BoxGeometry(0.22, 0.008, 0.30), mat({ color: 0x6e4e30, roughness: 0.85 }), cb);
+      const sheet = mesh(new THREE.BoxGeometry(0.19, 0.004, 0.26), mat({ color: 0xebe8dc, roughness: 0.9 }), cb);
+      sheet.position.set(0, 0.005, 0.005);
+      const clip = mesh(new THREE.BoxGeometry(0.075, 0.012, 0.024), mat({ color: 0xbac2cc, metalness: 0.8, roughness: 0.3 }), cb);
+      clip.position.set(0, 0.009, -0.13);
+      wrist.add(cb);
+      return cb;
     }
     const NPC_RADIUS = 0.26;
     const people = []; // every figure in the current space
@@ -969,7 +1370,8 @@
     function figure(parent, who, at, yaw) {
       const g = new THREE.Group(); g.name = "prologue_" + who; parent.add(g);
       g.position.copy(at); g.rotation.y = yaw || 0;
-      g.userData.who = who; g.userData.headYaw = 0;
+      g.userData.who = who; g.userData.headYaw = 0; g.userData.headPitch = 0;
+      g.userData.idleSeed = BIOMECH.hashSeed(who, people.length);
       people.push(g);
       if (!dress(g)) g.userData.stub = person(g, 0x3a4a5a, 1.76);
       return g;
@@ -1008,7 +1410,8 @@
         if (def.tint) o.material = Array.isArray(o.material) ? o.material.map(tint) : tint(o.material);
       });
       g.add(body); g.userData.body = body; g.userData.bones = bones;
-      if (g.userData.idleSeed === undefined) g.userData.idleSeed = (people.indexOf(g) + 1) * 1.37;
+      if (bones.hips) g.userData.hipsRestPos = bones.hips.position.clone();
+      if (g.userData.idleSeed === undefined) g.userData.idleSeed = BIOMECH.hashSeed(g.userData.who, people.indexOf(g));
       if (def.stand) standUp(g);
       else if (g.userData.seatY !== undefined) sitDown(g);
       else applyIdlePose(g);
@@ -1032,12 +1435,15 @@
         g.userData.cigEmberMat = emberMat;
         g.userData.cigLight = emberLight;
       }
-      if (g.userData.pressTend && bones.wrist_r) {
+      if ((g.userData.pressTend || g.userData.qcInspect) && bones.wrist_r) {
         const hb = mesh(bracketGeo.clone(), bracketMat, bones.wrist_r);
         hb.position.set(0, -0.09, 0.05);
         hb.rotation.set(0.4, 0.3, 0);
-        hb.visible = false;
+        hb.visible = !!g.userData.qcInspect;
         g.userData.handBracket = hb;
+      }
+      if ((g.userData.qcInspect || g.userData.rackCheck) && bones.wrist_l) {
+        g.userData.clipboard = attachClipboard(bones.wrist_l);
       }
       return true;
     }
@@ -1045,78 +1451,122 @@
     function standUpFromBench(g) {
       if (g.userData.seatY === undefined) return;
       g.userData.seatY = undefined;
+      g.userData.seatedBase = null;
       if (g.userData.body) g.userData.body.position.y = 0;
       applyIdlePose(g);
     }
-    // A standing body sat down on a bench (seat height seatY): thighs forward from the hips, shins down from the
-    // knees, relaxed hands resting near the thighs, and the hips lowered onto the seat.
+    // A standing body sat down cleanly on a bench (seat height seatY): thighs forward, feet planted flat on floor,
+    // relaxed elbows resting near knees, natural slight forward lean.
     function sitDown(g) {
       const b = g.userData.bones;
-      if (!b.upperleg01_l) return;
+      if (!b || !b.upperleg01_l || !g.userData.body) return;
+      g.userData.body.position.y = 0;
+      if (b.hips && g.userData.hipsRestPos) b.hips.position.copy(g.userData.hipsRestPos);
+      const seatBase = {
+        spine03: [0.10, 0, 0],
+        upperarm01_l: [-0.30, -0.08, 0.08], lowerarm01_l: [-0.56, -0.22, 0.04], wrist_l: [0.02, 0, -0.05],
+        upperarm01_r: [-0.32, 0.08, -0.08], lowerarm01_r: [-0.60, 0.22, -0.04], wrist_r: [0.02, 0, 0.05]
+      };
       ["l", "r"].forEach(function (sd) {
         const sgn = sd === "l" ? 1 : -1;
-        if (b["upperleg01_" + sd]) b["upperleg01_" + sd].rotation.set(-1.45, 0, sgn * 0.05);
-        if (b["lowerleg01_" + sd]) b["lowerleg01_" + sd].rotation.set(1.45, 0, 0);
-        if (b["upperarm01_" + sd]) b["upperarm01_" + sd].rotation.set(-0.28, -sgn * 0.14, -sgn * 0.10);
-        if (b["lowerarm01_" + sd]) b["lowerarm01_" + sd].rotation.set(-0.62, -sgn * 0.24, -sgn * 0.08);
+        if (b["upperleg01_" + sd]) b["upperleg01_" + sd].rotation.set(-1.46, sgn * 0.04, sgn * 0.06);
+        if (b["lowerleg01_" + sd]) b["lowerleg01_" + sd].rotation.set(1.46, 0, 0);
+        if (b["foot_" + sd]) b["foot_" + sd].rotation.set(0, 0, 0);
+        if (b["toe1_1_" + sd]) b["toe1_1_" + sd].rotation.set(0, 0, 0);
+        const ua = b["upperarm01_" + sd], la = b["lowerarm01_" + sd], wr = b["wrist_" + sd];
+        if (ua) { ua.rotation.order = "YXZ"; ua.rotation.set.apply(ua.rotation, seatBase["upperarm01_" + sd]); }
+        if (la) { la.rotation.order = "YXZ"; la.rotation.set.apply(la.rotation, seatBase["lowerarm01_" + sd]); }
+        if (wr) wr.rotation.set.apply(wr.rotation, seatBase["wrist_" + sd]);
       });
-      if (b.spine03) b.spine03.rotation.set(0.08, 0, 0);
+      if (b.spine03) b.spine03.rotation.set(seatBase.spine03[0], 0, 0);
       curlFingers(b, 0.28);
       g.updateMatrixWorld(true);
       const hip = b.upperleg01_l.getWorldPosition(new THREE.Vector3()), o = g.getWorldPosition(new THREE.Vector3());
-      g.userData.body.position.y += o.y + g.userData.seatY + 0.1 - hip.y;
+      g.userData.body.position.y = o.y + g.userData.seatY + 0.095 - hip.y;
+      // Ensure feet sit grounded on floor (y >= 0.065 for ankle joint height) without hovering or sinking.
+      if (b.foot_l) {
+        g.updateMatrixWorld(true);
+        const f = b.foot_l.getWorldPosition(new THREE.Vector3());
+        const footErr = (o.y + 0.075) - f.y;
+        if (Math.abs(footErr) > 0.015 && Math.abs(footErr) < 0.14) {
+          g.userData.body.position.y += footErr * 0.5;
+        }
+      }
+      g.userData.seatedBase = seatBase;
     }
-    // The seated body stood up: the thighs swing down from the hips and the shins back under the knees (the bones'
-    // rest rotations are identity in the figure's frame), then the body drops until its feet are on the floor.
+    // The seated executive body stood up (Glen): thighs swing down, shins under knees, feet flat on floor,
+    // and inward-resting executive forearms open gently into a natural standing executive base pose.
     function standUp(g) {
       const b = g.userData.bones;
+      if (!b || !g.userData.body) return;
+      g.userData.body.position.y = 0;
       ["l", "r"].forEach(function (sd) {
         const sgn = sd === "l" ? 1 : -1;
         if (b["upperleg01_" + sd]) b["upperleg01_" + sd].rotation.set(1.34, 0, sgn * 0.02);
         if (b["lowerleg01_" + sd]) b["lowerleg01_" + sd].rotation.set(-1.34, 0, 0);
+        if (b["foot_" + sd]) b["foot_" + sd].rotation.set(0, 0, 0);
       });
+      // Natural standing executive base pose (gently externally rotates shoulders so forearms rest cleanly in front of waist).
+      const execBase = {
+        spine03: [0.01, 0, 0],
+        clavicle_l: [0, 0, -0.015], clavicle_r: [0, 0, 0.015],
+        upperarm01_l: [-0.04, 0.16, 0.08], lowerarm01_l: [-0.04, 0.12, 0.03], wrist_l: [0, 0, -0.03],
+        upperarm01_r: [-0.04, -0.16, -0.08], lowerarm01_r: [-0.04, -0.12, -0.03], wrist_r: [0, 0, 0.03]
+      };
+      ["l", "r"].forEach(function (sd) {
+        const ua = b["upperarm01_" + sd], la = b["lowerarm01_" + sd], wr = b["wrist_" + sd];
+        if (ua) { ua.rotation.order = "YXZ"; ua.rotation.set.apply(ua.rotation, execBase["upperarm01_" + sd]); }
+        if (la) { la.rotation.order = "YXZ"; la.rotation.set.apply(la.rotation, execBase["lowerarm01_" + sd]); }
+        if (wr) wr.rotation.set.apply(wr.rotation, execBase["wrist_" + sd]);
+      });
+      g.userData.execBase = execBase;
       if (!b.foot_l) return;
       g.updateMatrixWorld(true);
       const f = b.foot_l.getWorldPosition(new THREE.Vector3()), o = g.getWorldPosition(new THREE.Vector3());
-      g.userData.body.position.y += o.y + 0.08 - f.y;
+      g.userData.body.position.y = o.y + 0.08 - f.y;
     }
-    // Multi-joint procedural walk cycle: hip swing, natural swing/stance knee flexion, ankle roll,
-    // counter-swinging arms with dynamic elbow bend, and torso/pelvis counter-twist. amt=0 restores idle pose.
-    function stride(g, ph, amt) {
-      const b = g.userData.bones; if (!b || CREW[g.userData.who].stand) return;
+    // Distance-locked biomechanical walk pose driven by BIOMECH.computeWalkPose. amt=0 restores idle pose.
+    function stride(g, ph, amt, speedRatio) {
+      const b = g.userData.bones; if (!b || (CREW[g.userData.who] && CREW[g.userData.who].stand)) return;
       if (amt <= 0.001) {
         applyIdlePose(g);
         return;
       }
+      const pose = BIOMECH.computeWalkPose(ph, amt, speedRatio === undefined ? 1 : speedRatio);
+      const scaleInv = 1 / ((CREW[g.userData.who] && CREW[g.userData.who].scale) || 1);
+      if (b.hips && g.userData.hipsRestPos) {
+        b.hips.position.set(
+          g.userData.hipsRestPos.x + pose.pelvisShiftX * scaleInv,
+          g.userData.hipsRestPos.y + pose.pelvisBobY * scaleInv,
+          g.userData.hipsRestPos.z
+        );
+      }
+      if (b.hips) b.hips.rotation.set(pose.hips[0], pose.hips[1], pose.hips[2]);
+      if (b.spine03) b.spine03.rotation.set(pose.spine03[0], pose.spine03[1], pose.spine03[2]);
+      if (b.spine02) b.spine02.rotation.set(pose.spine02[0], pose.spine02[1], pose.spine02[2]);
+      if (b.spine01) b.spine01.rotation.set(pose.spine01[0], pose.spine01[1], pose.spine01[2]);
       ["l", "r"].forEach(function (sd) {
-        const sgn = sd === "l" ? 1 : -1;
-        const p = sd === "l" ? ph : ph + Math.PI;
-        const sp = Math.sin(p);
-        // Thigh swings forward (-X) during swing and extends backward (+X) at push-off.
-        const hipX = (-sp * 0.50 - 0.04) * amt;
-        // Knee bends (+X) cleanly during swing clearance and cushions subtly on stance heel-strike.
-        const swingKnee = Math.pow(Math.max(0, Math.cos(p - 0.55)), 1.5) * 0.86;
-        const stanceKnee = Math.pow(Math.max(0, Math.sin(p - 1.1)), 2.0) * 0.16;
-        const kneeX = (0.06 + swingKnee + stanceKnee) * amt;
-        // Foot dorsiflexes (-X) at heel strike and plantarflexes (+X) pushing off the trailing toe.
-        const footX = (-sp * 0.24 + Math.max(0, -Math.sin(p + 0.35)) * 0.26) * amt;
-        // Arm counter-swings opposite the same-side leg with natural dynamic elbow flexion, clear of hips.
-        const armX = (sp * 0.44 - 0.03) * amt;
-        const elbowX = -(0.28 + 0.36 * Math.max(0, -sp)) * amt;
-        if (b["upperleg01_" + sd]) b["upperleg01_" + sd].rotation.set(hipX, 0, sgn * 0.015);
-        if (b["lowerleg01_" + sd]) b["lowerleg01_" + sd].rotation.set(kneeX, 0, 0);
-        if (b["foot_" + sd]) b["foot_" + sd].rotation.set(footX, 0, 0);
-        if (b["clavicle_" + sd]) b["clavicle_" + sd].rotation.set(0, -sgn * sp * 0.04 * amt, -sgn * 0.02);
-        if (b["upperarm01_" + sd]) { b["upperarm01_" + sd].rotation.order = "YXZ"; b["upperarm01_" + sd].rotation.set(armX, -sgn * 0.04 * amt, -sgn * 0.015); }
-        if (b["lowerarm01_" + sd]) { b["lowerarm01_" + sd].rotation.order = "YXZ"; b["lowerarm01_" + sd].rotation.set(elbowX, -sgn * 0.08 * amt, sgn * 0.02); }
-        if (b["wrist_" + sd]) b["wrist_" + sd].rotation.set(0, 0, -sgn * 0.05);
+        const s = pose[sd];
+        if (b["upperleg01_" + sd]) b["upperleg01_" + sd].rotation.set(s.upperleg[0], s.upperleg[1], s.upperleg[2]);
+        if (b["lowerleg01_" + sd]) b["lowerleg01_" + sd].rotation.set(s.lowerleg[0], s.lowerleg[1], s.lowerleg[2]);
+        if (b["foot_" + sd]) b["foot_" + sd].rotation.set(s.foot[0], s.foot[1], s.foot[2]);
+        if (b["toe1_1_" + sd]) b["toe1_1_" + sd].rotation.set(s.toe[0], s.toe[1], s.toe[2]);
+        if (b["clavicle_" + sd]) b["clavicle_" + sd].rotation.set(s.clavicle[0], s.clavicle[1], s.clavicle[2]);
+        if (b["upperarm01_" + sd]) { b["upperarm01_" + sd].rotation.order = "YXZ"; b["upperarm01_" + sd].rotation.set(s.upperarm[0], s.upperarm[1], s.upperarm[2]); }
+        if (b["lowerarm01_" + sd]) { b["lowerarm01_" + sd].rotation.order = "YXZ"; b["lowerarm01_" + sd].rotation.set(s.lowerarm[0], s.lowerarm[1], s.lowerarm[2]); }
+        if (b["wrist_" + sd]) b["wrist_" + sd].rotation.set(s.wrist[0], s.wrist[1], s.wrist[2]);
       });
-      const tw = Math.sin(ph) * amt, sw = Math.cos(ph) * amt;
-      if (b.hips) b.hips.rotation.set(0, tw * 0.085, sw * 0.038);
-      if (b.spine03) b.spine03.rotation.set(0.05 * amt, -tw * 0.11, -sw * 0.038);
-      if (b.spine02) b.spine02.rotation.set(0.02 * amt, -tw * 0.04, 0);
-      if (b.spine01) b.spine01.rotation.set(0, -tw * 0.05, 0);
+      g.userData.walkNeckCounterYaw = pose.neckCounterYaw;
       curlFingers(b, 0.22);
+    }
+    // Helper: blends a bone's rotation smoothly toward [rx, ry, rz] (with optional YXZ order).
+    function blendBoneRot(bn, target, alpha, yxz) {
+      if (!bn || !target) return;
+      if (yxz) bn.rotation.order = "YXZ";
+      const k = BIOMECH.clamp(alpha, 0, 1);
+      bn.rotation.x += (target[0] - bn.rotation.x) * k;
+      bn.rotation.y += (target[1] - bn.rotation.y) * k;
+      bn.rotation.z += (target[2] - bn.rotation.z) * k;
     }
     // Who is talking: the others turn their heads to the speaker; a line to Roger turns everyone to the player.
     const SPEAKER = { "Stan Dombrowski": "stan", "Devon Price": "devon", "Marek Nowak": "marek", "Hector Ruiz": "hector", "Glen Whitlock": "glen", "Dale Pruitt": "dale", "Linda Marsh": "linda" };
@@ -1137,7 +1587,7 @@
       Object.keys(ppl).forEach(function (k) {
         const g = ppl[k];
         if (k === "dale" && local.dalePinned) return; // walking over to Roger
-      if (id === "v_pa_allhands") return; // the PA is not Dale in the room
+        if (id === "v_pa_allhands") return; // the PA is not Dale in the room
         if (g.getWorldPosition(new THREE.Vector3()).distanceTo(spAt) > 9) return; // out of earshot
         g.userData.lookAt = toRoger ? "player" : g === sp ? (g.userData.center || null) : sp;
       });
@@ -1145,79 +1595,215 @@
     }
     const camPos = function () { return K.camera.position; };
     function yawFrom(g, p) { const o = g.getWorldPosition(new THREE.Vector3()); return Math.atan2(p.x - o.x, p.z - o.z); }
-    const wrapA = function (a) { while (a > Math.PI) a -= 2 * Math.PI; while (a < -Math.PI) a += 2 * Math.PI; return a; };
+    const wrapA = BIOMECH.wrapAngle;
     const tmpLook = new THREE.Vector3();
+    const tmpPeer = new THREE.Vector3();
     const tmpSmokePos = new THREE.Vector3();
-    function smoothStep(a, b, x) { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); }
+    const tmpSelfPos = new THREE.Vector3();
+    const smoothStep = BIOMECH.smoothStep;
+
+    // Frame-driven, continuous, distance-locked walking controller (zero foot skating, smooth turns & head anticipation).
+    function tickWalkPerson(g, dt) {
+      const w = g.userData.walk;
+      if (!w) return;
+      const stepDt = BIOMECH.clamp(dt, 0, 0.1);
+      if (w.idx >= w.pts.length) {
+        // Smoothly ramp stride amplitude down to 0 so feet settle naturally to idle stance without freezing mid-air.
+        w.curSpeed = Math.max(0, w.curSpeed - (w.targetSpeed / BIOMECH.DECEL_SEC) * stepDt);
+        w.amp = Math.max(0, w.amp - stepDt / BIOMECH.DECEL_SEC);
+        w.headLeadYaw *= Math.max(0, 1 - stepDt * 7);
+        g.position.y = 0;
+        if (w.amp <= 0.01) {
+          g.userData.walking = false;
+          g.userData.walk = null;
+          g.userData.dirX = 0;
+          g.userData.dirZ = 0;
+          g.userData.walkNeckCounterYaw = 0;
+          stride(g, w.phase, 0, 0);
+          if (w.done) w.done();
+        } else {
+          stride(g, w.phase, w.amp, w.curSpeed / Math.max(0.2, w.targetSpeed));
+        }
+        return;
+      }
+      const target = w.pts[w.idx];
+      const dx = target.x - g.position.x;
+      const dz = target.z - g.position.z;
+      const segDist = Math.hypot(dx, dz);
+      // Total remaining distance to final waypoint (only slow down for the final stop, not intermediate corners).
+      let remTotal = segDist;
+      for (let j = w.idx; j < w.pts.length - 1; j++) {
+        remTotal += Math.hypot(w.pts[j + 1].x - w.pts[j].x, w.pts[j + 1].z - w.pts[j].z);
+      }
+      const desiredYaw = segDist > 1e-4 ? Math.atan2(dx, dz) : g.rotation.y;
+      const turn = BIOMECH.stepTurn(g.rotation.y, desiredYaw, stepDt, BIOMECH.MAX_TURN_RATE);
+      g.rotation.y = turn.yaw;
+      // Head-leads-turn anticipation: look into the current turn and slightly ahead toward the next waypoint near corners.
+      let leadYaw = BIOMECH.wrapAngle(desiredYaw - g.rotation.y);
+      if (w.idx + 1 < w.pts.length && segDist < 1.35) {
+        const nxt = w.pts[w.idx + 1];
+        const nxtYaw = Math.atan2(nxt.x - target.x, nxt.z - target.z);
+        const cornerWeight = 1 - BIOMECH.clamp(segDist / 1.35, 0, 1);
+        leadYaw = BIOMECH.wrapAngle(leadYaw + BIOMECH.wrapAngle(nxtYaw - desiredYaw) * cornerWeight * 0.65);
+      }
+      w.headLeadYaw += (BIOMECH.clamp(leadYaw * 0.65, -0.48, 0.48) - w.headLeadYaw) * Math.min(1, stepDt * 7.5);
+
+      // Compute smoothly ramped speed: accelerate over 0.35 s, slightly ease on sharp corners, decelerate over final 0.30 s.
+      const stopDist = 0.5 * w.targetSpeed * BIOMECH.DECEL_SEC + 0.08;
+      const stopFactor = remTotal < stopDist ? BIOMECH.clamp(remTotal / stopDist, 0.16, 1) : 1;
+      const turnFactor = 1 - 0.28 * BIOMECH.clamp(Math.abs(turn.err) / 1.2, 0, 1);
+      const wantSpeed = w.targetSpeed * stopFactor * turnFactor;
+      const accelRate = wantSpeed > w.curSpeed ? (w.targetSpeed / BIOMECH.ACCEL_SEC) : (w.targetSpeed / BIOMECH.DECEL_SEC);
+      const dv = wantSpeed - w.curSpeed;
+      const maxDv = accelRate * stepDt;
+      w.curSpeed += Math.abs(dv) <= maxDv ? dv : Math.sign(dv) * maxDv;
+
+      const stepDist = Math.min(segDist, Math.max(0, w.curSpeed * stepDt));
+      if (segDist > 1e-4 && stepDist > 0) {
+        const nx = dx / segDist, nz = dz / segDist;
+        g.position.x += nx * stepDist;
+        g.position.z += nz * stepDist;
+        g.position.y = 0;
+        g.userData.dirX = nx;
+        g.userData.dirZ = nz;
+      }
+      // Strictly distance-locked stride phase: NEVER advances when stationary, NEVER resets between corners!
+      w.phase = BIOMECH.advanceStridePhase(w.phase, stepDist);
+      g.userData.walkPhase = w.phase;
+      const speedRatio = BIOMECH.clamp(w.curSpeed / Math.max(0.2, w.targetSpeed), 0, 1.2);
+      const wantAmp = BIOMECH.clamp(speedRatio * 1.08, 0, 1);
+      w.amp += (wantAmp - w.amp) * Math.min(1, stepDt * 9.5);
+      stride(g, w.phase, w.amp, speedRatio);
+
+      // Advance waypoint when reached (tight tolerance on final stop, smooth cornering radius on intermediate pts).
+      const arriveTol = (w.idx === w.pts.length - 1) ? 0.045 : 0.16;
+      if (segDist - stepDist <= arriveTol) {
+        if (w.idx === w.pts.length - 1) {
+          g.position.x = target.x;
+          g.position.z = target.z;
+          g.position.y = 0;
+        }
+        w.idx++;
+      }
+    }
+
     function tickPeople(dt) {
+      const stepDt = BIOMECH.clamp(dt, 0, 0.1);
       const inOffice = phase === "take_envelope" || phase === "return_badge" || phase === "walk_out";
+      const inAllHands = phase === "all_hands";
+      const tensionTarget = inAllHands ? (local.allHandsTensionTarget || 0) : 0;
+      local.allHandsTension = (local.allHandsTension || 0) + (tensionTarget - (local.allHandsTension || 0)) * Math.min(1, stepDt * 1.4);
+
       for (let i = 0; i < people.length; i++) {
         const g = people[i];
         if (!g.userData.body && !dress(g)) continue;
         if (!g.visible) continue;
-        if (g.userData.faceYaw !== undefined && !g.userData.walking) {
-          const d = wrapA(g.userData.faceYaw - g.rotation.y), st = 2.5 * dt;
-          g.rotation.y += Math.abs(d) < st ? d : Math.sign(d) * st;
+
+        if (g.userData.walking && g.userData.walk) {
+          tickWalkPerson(g, stepDt);
+        } else if (g.userData.faceYaw !== undefined) {
+          const tRes = BIOMECH.stepTurn(g.rotation.y, g.userData.faceYaw, stepDt, 2.8);
+          g.rotation.y = tRes.yaw;
         }
+
         const b = g.userData.bones;
         let headPitch = 0;
         let headYawBias = 0;
+        let spineTalkYaw = 0;
+        const who = g.userData.who;
+        const sd = g.userData.idleSeed || 1.0;
+        const def = CREW[who];
+
+        // Smooth speaking blend for every character when local.activeSpeaker matches them.
+        const isTalking = local.activeSpeaker === who && !g.userData.walking;
+        g.userData.talkBlend = (g.userData.talkBlend || 0) + ((isTalking ? 1 : 0) - (g.userData.talkBlend || 0)) * Math.min(1, stepDt * (isTalking ? 5.2 : 3.2));
+        const tb = g.userData.talkBlend;
+
         if (b && !g.userData.walking) {
-          const sd = g.userData.idleSeed || 0;
-          const breath = Math.sin(runT * (1.28 + (sd % 0.35)) + sd);
-          const sway = Math.sin(runT * (0.36 + (sd % 0.14)) + sd * 1.7);
+          const breath = BIOMECH.computeBreathing(runT, sd);
+          const weightShift = BIOMECH.computeWeightShift(runT, sd);
+          const seated = g.userData.seatY !== undefined || who === "linda";
           const base = g.userData.idleBase;
-          if (b.spine02) b.spine02.rotation.x = breath * 0.016;
-          if (base) {
-            if (b.hips) b.hips.rotation.z = (base.hips ? base.hips[2] : 0) + sway * 0.014;
-            if (b.spine03) {
-              b.spine03.rotation.z = (base.spine03 ? base.spine03[2] : 0) - sway * 0.012;
-              b.spine03.rotation.y = (base.spine03 ? base.spine03[1] : 0) + sway * 0.018;
+          const scaleInv = 1 / ((def && def.scale) || 1);
+
+          // 0. Natural chest breathing (0.21-0.28 Hz) + aperiodic 6-11 s weight-shifting sway.
+          if (b.spine02) b.spine02.rotation.x = breath * 0.018;
+          if (b.spine01) b.spine01.rotation.x = breath * 0.010;
+          if (base && !seated) {
+            const tension = g.userData.isAllHandsCrowd ? (local.allHandsTension || 0) : 0;
+            const shiftAmp = 1 + tension * 0.35;
+            if (b.hips) {
+              b.hips.rotation.z = (base.hips ? base.hips[2] : 0) + weightShift * 0.020 * shiftAmp;
+              if (g.userData.hipsRestPos) {
+                b.hips.position.set(
+                  g.userData.hipsRestPos.x + weightShift * 0.016 * shiftAmp * scaleInv,
+                  g.userData.hipsRestPos.y,
+                  g.userData.hipsRestPos.z
+                );
+              }
             }
-            if (b.clavicle_l) b.clavicle_l.rotation.z = (base.clavicle_l ? base.clavicle_l[2] : 0) + breath * 0.008;
-            if (b.clavicle_r) b.clavicle_r.rotation.z = (base.clavicle_r ? base.clavicle_r[2] : 0) - breath * 0.008;
-          } else if (CREW[g.userData.who] && CREW[g.userData.who].stand && b.spine03) {
-            b.spine03.rotation.z = -sway * 0.012;
+            if (b.spine03) {
+              b.spine03.rotation.x = (base.spine03 ? base.spine03[0] : 0) + tension * 0.025;
+              b.spine03.rotation.z = (base.spine03 ? base.spine03[2] : 0) - weightShift * 0.016 * shiftAmp;
+              b.spine03.rotation.y = (base.spine03 ? base.spine03[1] : 0) + weightShift * 0.020;
+            }
+            // Subtle knee softening on the unloaded leg during weight shift.
+            if (b.lowerleg01_l) b.lowerleg01_l.rotation.x = (base.lowerleg01_l ? base.lowerleg01_l[0] : 0.02) + Math.max(0, -weightShift) * 0.055;
+            if (b.lowerleg01_r) b.lowerleg01_r.rotation.x = (base.lowerleg01_r ? base.lowerleg01_r[0] : 0.02) + Math.max(0, weightShift) * 0.055;
+            // Clavicle rise on inhale: +Z raises left shoulder, -Z raises right shoulder.
+            if (b.clavicle_l) b.clavicle_l.rotation.z = (base.clavicle_l ? base.clavicle_l[2] : -0.02) + breath * 0.012;
+            if (b.clavicle_r) b.clavicle_r.rotation.z = (base.clavicle_r ? base.clavicle_r[2] : 0.02) - breath * 0.012;
+          } else if (def && def.stand) {
+            if (b.hips && g.userData.hipsRestPos) {
+              b.hips.position.set(g.userData.hipsRestPos.x + weightShift * 0.008 * scaleInv, g.userData.hipsRestPos.y, g.userData.hipsRestPos.z);
+              b.hips.rotation.set(0, 0, weightShift * 0.010);
+            }
+            if (b.spine03) {
+              b.spine03.rotation.set(0.01 + breath * 0.008, weightShift * 0.012, -weightShift * 0.008);
+            }
+            if (b.clavicle_l) b.clavicle_l.rotation.set(0, 0, -0.015 + breath * 0.012);
+            if (b.clavicle_r) b.clavicle_r.rotation.set(0, 0, 0.015 - breath * 0.012);
+          } else if (seated) {
+            if (b.spine03) {
+              b.spine03.rotation.set((g.userData.seatedBase ? g.userData.seatedBase.spine03[0] : 0.02) + breath * 0.010, 0, -weightShift * 0.008);
+            }
+            if (b.clavicle_l) b.clavicle_l.rotation.set(0, 0, breath * 0.010);
+            if (b.clavicle_r) b.clavicle_r.rotation.set(0, 0, -breath * 0.010);
           }
 
-          // 1. Smoking coworker at the 5:41 AM smokers pad: periodic drag gesture, glowing ember, rising smoke wisps.
+          // 1. Smoking coworker at the 5:41 AM smokers pad: asymmetric hip-shifted smoking loop + exhale tilt.
           if (g.userData.isSmoker) {
-            const cy = (runT + (g.userData.smokePhase || 0)) % 6.8;
-            const raise = smoothStep(3.0, 3.9, cy) * (1 - smoothStep(4.9, 5.7, cy));
-            if (b.upperarm01_r) {
-              b.upperarm01_r.rotation.order = "YXZ";
-              b.upperarm01_r.rotation.set(-0.26 - raise * 1.04, 0.12 + raise * 0.28, 0.04 - raise * 0.18);
-            }
-            if (b.lowerarm01_r) {
-              b.lowerarm01_r.rotation.order = "YXZ";
-              b.lowerarm01_r.rotation.set(-0.58 - raise * 0.80, 0.24 + raise * 0.74, -0.04 + raise * 0.12);
-            }
-            if (b.wrist_r) b.wrist_r.rotation.set(raise * 0.25, 0, 0.08);
-            const dragGlow = smoothStep(3.7, 4.2, cy) * (1 - smoothStep(4.7, 5.2, cy));
+            const sm = BIOMECH.computeSmokerCycle(runT, g.userData.smokePhase || 0);
+            if (b.upperarm01_r) { b.upperarm01_r.rotation.order = "YXZ"; b.upperarm01_r.rotation.set(sm.armR[0], sm.armR[1], sm.armR[2]); }
+            if (b.lowerarm01_r) { b.lowerarm01_r.rotation.order = "YXZ"; b.lowerarm01_r.rotation.set(sm.elbR[0], sm.elbR[1], sm.elbR[2]); }
+            if (b.wrist_r) b.wrist_r.rotation.set(sm.wristR[0], sm.wristR[1], sm.wristR[2]);
+            if (b.upperarm01_l) { b.upperarm01_l.rotation.order = "YXZ"; b.upperarm01_l.rotation.set(sm.armL[0], sm.armL[1], sm.armL[2]); }
+            if (b.lowerarm01_l) { b.lowerarm01_l.rotation.order = "YXZ"; b.lowerarm01_l.rotation.set(sm.elbL[0], sm.elbL[1], sm.elbL[2]); }
             if (g.userData.cigEmberMat) {
-              g.userData.cigEmberMat.color.setRGB(1.0, 0.32 + dragGlow * 0.44, 0.05 + dragGlow * 0.18);
+              g.userData.cigEmberMat.color.setRGB(1.0, 0.32 + sm.dragGlow * 0.48, 0.05 + sm.dragGlow * 0.20);
             }
-            if (g.userData.cigLight) g.userData.cigLight.intensity = 0.18 + dragGlow * 0.42;
+            if (g.userData.cigLight) g.userData.cigLight.intensity = 0.18 + sm.dragGlow * 0.45;
             if (g.userData.cigEmber) {
-              g.userData.smokeEmit = (g.userData.smokeEmit || 0) - dt;
+              g.userData.smokeEmit = (g.userData.smokeEmit || 0) - stepDt;
               if (g.userData.smokeEmit <= 0) {
                 g.userData.smokeEmit = 0.42;
                 g.userData.cigEmber.getWorldPosition(tmpSmokePos);
                 spawnSmoke(tmpSmokePos, 0.42, 2.3, 0.03, -0.02);
               }
-              if (cy > 5.0 && cy < 6.2) {
-                g.userData.exhaleEmit = (g.userData.exhaleEmit || 0) - dt;
+              if (sm.exhaling) {
+                g.userData.exhaleEmit = (g.userData.exhaleEmit || 0) - stepDt;
                 if (g.userData.exhaleEmit <= 0) {
-                  g.userData.exhaleEmit = 0.22;
+                  g.userData.exhaleEmit = 0.20;
                   const o = g.getWorldPosition(tmpSmokePos);
                   o.y += 1.56;
                   o.x += Math.sin(g.rotation.y) * 0.18;
                   o.z += Math.cos(g.rotation.y) * 0.18;
-                  spawnSmoke(o, 0.68, 2.7, Math.sin(g.rotation.y) * 0.12, Math.cos(g.rotation.y) * 0.12);
+                  spawnSmoke(o, 0.68, 2.7, Math.sin(g.rotation.y) * 0.14, Math.cos(g.rotation.y) * 0.14);
                 }
               }
             }
-            headPitch += raise * 0.12;
+            headPitch += sm.headPitch;
+            headYawBias += sm.headYaw;
             if (g.userData.nodUntil && runT < g.userData.nodUntil) {
               const nk = 1 - (g.userData.nodUntil - runT) / 0.85;
               headPitch += Math.sin(nk * Math.PI) * 0.28;
@@ -1227,35 +1813,46 @@
           // 2. Badge-swipe arm raise at the lot door reader or hallway time clock.
           if (g.userData.badgeSwipeUntil && runT < g.userData.badgeSwipeUntil) {
             const sk = Math.sin(Math.min(1, (g.userData.badgeSwipeUntil - runT) / 0.65) * Math.PI);
-            if (b.upperarm01_r) { b.upperarm01_r.rotation.order = "YXZ"; b.upperarm01_r.rotation.set(-0.78 * sk, 0.12 * sk, 0); }
+            if (b.upperarm01_r) { b.upperarm01_r.rotation.order = "YXZ"; b.upperarm01_r.rotation.set(-0.78 * sk, 0.12 * sk, -0.04); }
             if (b.lowerarm01_r) { b.lowerarm01_r.rotation.order = "YXZ"; b.lowerarm01_r.rotation.set(-0.62 * sk, 0.18 * sk, 0); }
           }
 
-          // 3. Adjacent press-floor operators: realistic press-tending cycles that halt and look up on the PA call.
+          // 3. Press-floor operators (Press 1, 2, 3): 4-stage ram-synchronized tending loop.
           if (g.userData.pressTend && space && space.id === "plant_floor") {
             if (isPress(phase) && local.running) {
               g.userData.pressHalted = false;
-              const cy = (runT + (g.userData.pressPhase || 0)) % 6.4;
-              const side = g.userData.tubSide || 1;
-              const palmK = smoothStep(0.15, 0.9, cy) * (1 - smoothStep(2.0, 2.55, cy));
-              const pickK = smoothStep(2.45, 3.25, cy) * (1 - smoothStep(3.75, 4.25, cy));
-              const turnK = smoothStep(3.75, 4.55, cy) * (1 - smoothStep(5.25, 6.05, cy));
-              const dropK = smoothStep(4.35, 4.8, cy) * (1 - smoothStep(5.0, 5.4, cy));
-              g.rotation.y = (g.userData.pressBaseYaw || Math.PI) + side * 0.72 * turnK;
-              const armLX = -0.18 - palmK * 0.72 - turnK * 0.18;
-              const armRX = -0.18 - palmK * 0.72 - pickK * 0.95 - turnK * 0.56 - dropK * 0.28;
-              const elbLX = -0.24 - palmK * 0.45 - turnK * 0.18;
-              const elbRX = -0.24 - palmK * 0.45 - pickK * 0.38 - turnK * 0.52 + dropK * 0.25;
-              if (b.upperarm01_l) { b.upperarm01_l.rotation.order = "YXZ"; b.upperarm01_l.rotation.set(armLX, -0.18 * palmK, -0.08 * palmK); }
-              if (b.lowerarm01_l) { b.lowerarm01_l.rotation.order = "YXZ"; b.lowerarm01_l.rotation.set(elbLX, -0.1 * palmK, 0.04); }
-              if (b.upperarm01_r) { b.upperarm01_r.rotation.order = "YXZ"; b.upperarm01_r.rotation.set(armRX, 0.18 * palmK - 0.15 * pickK, 0.08 * palmK); }
-              if (b.lowerarm01_r) { b.lowerarm01_r.rotation.order = "YXZ"; b.lowerarm01_r.rotation.set(elbRX, 0.14 * palmK + 0.18 * turnK, -0.04); }
-              if (b.spine03) {
-                b.spine03.rotation.x = 0.04 + palmK * 0.08 + pickK * 0.12 + dropK * 0.10;
-                b.spine03.rotation.y = side * 0.16 * turnK;
+              const ram = g.userData.pressRamNode ? node(g.userData.pressRamNode) : null;
+              if (ram) {
+                const ry = ram.position.y;
+                if (g.userData.ramPrevY !== null) {
+                  const dy = ry - g.userData.ramPrevY;
+                  if (Math.abs(dy) > 0.0004) g.userData.ramSynced = true;
+                  if (dy < -0.0005) g.userData.ramFalling = true;
+                  else if (g.userData.ramFalling && dy > 0.0005) {
+                    g.userData.ramFalling = false;
+                    // Every 2nd ram stroke anchors the operator's retrieve/inspect stage (u = 0.46) directly to ram bottom-out.
+                    g.userData.pressStrokeParity = ((g.userData.pressStrokeParity || 0) + 1) % 2;
+                    if (g.userData.pressStrokeParity === 0) g.userData.pressCycleU = 0.46;
+                  }
+                }
+                g.userData.ramPrevY = ry;
               }
-              if (g.userData.handBracket) g.userData.handBracket.visible = cy >= 2.95 && cy <= 4.9;
-              headPitch += 0.14 * (palmK + pickK) + 0.18 * dropK;
+              g.userData.pressCycleU = ((g.userData.pressCycleU || 0) + stepDt / 6.0) % 1.0;
+              const pc = BIOMECH.computePressCycle(g.userData.pressCycleU, g.userData.tubSide || 1);
+              g.rotation.y = (g.userData.pressBaseYaw || Math.PI) + pc.bodyYawDelta;
+              if (b.upperarm01_l) { b.upperarm01_l.rotation.order = "YXZ"; b.upperarm01_l.rotation.set(pc.armL[0], pc.armL[1], pc.armL[2]); }
+              if (b.lowerarm01_l) { b.lowerarm01_l.rotation.order = "YXZ"; b.lowerarm01_l.rotation.set(pc.elbL[0], pc.elbL[1], pc.elbL[2]); }
+              if (b.upperarm01_r) { b.upperarm01_r.rotation.order = "YXZ"; b.upperarm01_r.rotation.set(pc.armR[0], pc.armR[1], pc.armR[2]); }
+              if (b.lowerarm01_r) { b.lowerarm01_r.rotation.order = "YXZ"; b.lowerarm01_r.rotation.set(pc.elbR[0], pc.elbR[1], pc.elbR[2]); }
+              if (b.lowerleg01_l) b.lowerleg01_l.rotation.x = pc.kneeX;
+              if (b.lowerleg01_r) b.lowerleg01_r.rotation.x = pc.kneeX;
+              if (b.spine03) {
+                b.spine03.rotation.x = pc.spineX;
+                b.spine03.rotation.y = pc.spineY;
+              }
+              if (g.userData.handBracket) g.userData.handBracket.visible = pc.hasBracket;
+              headPitch += pc.headPitch;
+              headYawBias += pc.headYaw;
             } else if (!local.running) {
               if (!g.userData.pressHalted) {
                 g.userData.pressHalted = true;
@@ -1263,90 +1860,250 @@
                 applyIdlePose(g);
                 g.userData.faceYaw = (g.userData.pressBaseYaw || Math.PI) + (g.userData.tubSide || 1) * 0.65;
               }
-              // Immediately look up toward the overhead PA speakers when the line stops.
-              headPitch -= 0.28;
-              headYawBias += Math.sin(runT * 0.9 + sd) * 0.18;
+              headPitch -= 0.26;
+              headYawBias += Math.sin(runT * 0.85 + sd) * 0.16;
             }
           }
 
-          // 4. Linda Marsh: subtle measured seated hand/head speaking gestures and envelope slide reach.
-          if (g.userData.who === "linda" && inOffice) {
-            const talking = local.activeSpeaker === "linda";
-            g.userData.talkBlend = (g.userData.talkBlend || 0) + ((talking ? 1 : 0) - (g.userData.talkBlend || 0)) * Math.min(1, dt * 4.5);
-            const tb = g.userData.talkBlend;
-            const pushK = local.lindaPushUntil && runT < local.lindaPushUntil ? Math.sin(Math.min(1, (local.lindaPushUntil - runT) / 0.95) * Math.PI) : 0;
-            const g1 = Math.sin(runT * 3.1) * 0.5 + 0.5;
-            const g2 = Math.sin(runT * 2.3 + 1.4);
-            if (b.spine03) {
-              b.spine03.rotation.x = 0.04 * tb + 0.08 * pushK + breath * 0.01;
-              b.spine03.rotation.y = g2 * 0.03 * tb;
+          // 3b. Subtle QC inspector at plant_floor_qc_bench: inspect stamped bracket & jot measurements on clipboard.
+          if (g.userData.qcInspect && space && space.id === "plant_floor") {
+            if (isPress(phase) && local.running) {
+              const cy = (runT + sd) % 8.4;
+              const inspectK = smoothStep(0.6, 1.5, cy) * (1 - smoothStep(4.0, 4.9, cy));
+              const jotK = smoothStep(4.6, 5.4, cy) * (1 - smoothStep(7.2, 7.9, cy));
+              const tilt = Math.sin(runT * 2.2) * inspectK;
+              if (b.upperarm01_l) { b.upperarm01_l.rotation.order = "YXZ"; b.upperarm01_l.rotation.set(-0.28 - 0.10 * jotK, -0.05, 0.05); }
+              if (b.lowerarm01_l) { b.lowerarm01_l.rotation.order = "YXZ"; b.lowerarm01_l.rotation.set(-1.08 - 0.12 * jotK, -0.32, 0.05); }
+              if (b.wrist_l) b.wrist_l.rotation.set(0.12, 0.18, -0.08);
+              if (b.upperarm01_r) { b.upperarm01_r.rotation.order = "YXZ"; b.upperarm01_r.rotation.set(-0.44 - 0.28 * inspectK - 0.06 * jotK, 0.08 + 0.12 * jotK, -0.06); }
+              if (b.lowerarm01_r) { b.lowerarm01_r.rotation.order = "YXZ"; b.lowerarm01_r.rotation.set(-0.90 - 0.22 * inspectK - 0.12 * jotK, 0.34 + 0.36 * jotK + 0.08 * Math.sin(runT * 6.5) * jotK, -0.04); }
+              if (b.wrist_r) b.wrist_r.rotation.set(0.06 * inspectK, 0.24 * tilt, 0.04);
+              if (b.spine03) {
+                b.spine03.rotation.x = 0.07 + 0.04 * jotK;
+                b.spine03.rotation.y = -0.06 * inspectK + 0.08 * jotK;
+              }
+              headPitch += 0.22 + 0.06 * jotK - 0.06 * inspectK;
+              headYawBias += -0.10 * inspectK + 0.14 * jotK;
             }
-            if (b.upperarm01_r) { b.upperarm01_r.rotation.order = "YXZ"; b.upperarm01_r.rotation.set(-0.24 * tb - 0.38 * pushK, 0.10 * tb, 0); }
-            if (b.lowerarm01_r) { b.lowerarm01_r.rotation.order = "YXZ"; b.lowerarm01_r.rotation.set(-0.38 * tb * g1 - 0.22 * pushK, 0.16 * tb, 0.10 * tb * g2); }
-            if (b.wrist_r) b.wrist_r.rotation.set(-0.20 * tb * g1, 0.12 * tb * g2, 0.10 * tb);
-            if (b.upperarm01_l) { b.upperarm01_l.rotation.order = "YXZ"; b.upperarm01_l.rotation.set(-0.08 * tb, -0.06 * tb, 0); }
-            if (b.lowerarm01_l) { b.lowerarm01_l.rotation.order = "YXZ"; b.lowerarm01_l.rotation.set(-0.14 * tb * (1 - g1 * 0.5), -0.08 * tb, -0.05 * tb * g2); }
-            headPitch += (Math.sin(runT * 3.8) * 0.055 + 0.025) * tb + 0.08 * pushK;
+          }
+
+          // 3c. Subtle material handler at east pallet racks: scan upper & lower rack bays, tick off clipboard.
+          if (g.userData.rackCheck && space && space.id === "plant_floor") {
+            if (isPress(phase) && local.running) {
+              const cy = (runT + sd * 1.4) % 9.2;
+              const lookUpK = smoothStep(0.6, 1.5, cy) * (1 - smoothStep(3.8, 4.7, cy));
+              const checkClipK = smoothStep(4.6, 5.4, cy) * (1 - smoothStep(7.8, 8.6, cy));
+              if (b.upperarm01_l) { b.upperarm01_l.rotation.order = "YXZ"; b.upperarm01_l.rotation.set(-0.30 - 0.12 * checkClipK, -0.05, 0.06); }
+              if (b.lowerarm01_l) { b.lowerarm01_l.rotation.order = "YXZ"; b.lowerarm01_l.rotation.set(-0.92 - 0.18 * checkClipK, -0.30, 0.05); }
+              if (b.upperarm01_r) { b.upperarm01_r.rotation.order = "YXZ"; b.upperarm01_r.rotation.set(-0.12 - 0.24 * checkClipK, 0.06 * checkClipK, -0.06); }
+              if (b.lowerarm01_r) { b.lowerarm01_r.rotation.order = "YXZ"; b.lowerarm01_r.rotation.set(-0.24 - 0.72 * checkClipK, 0.56 * checkClipK + 0.06 * Math.sin(runT * 7.2) * checkClipK, -0.04); }
+              if (b.spine03) {
+                b.spine03.rotation.x = 0.02 - 0.06 * lookUpK + 0.06 * checkClipK;
+                b.spine03.rotation.y = Math.sin(runT * 0.5 + sd) * 0.10;
+              }
+              headPitch += -0.26 * lookUpK + 0.24 * checkClipK;
+              headYawBias += Math.sin(runT * 0.65 + sd) * 0.22 * (1 - checkClipK * 0.7);
+            }
+          }
+
+          // 4. Expressive speaking choreography for ALL story speakers (Stan, Devon, Marek, Hector, Glen, Dale, Linda).
+          const isStorySpeaker = who === "stan" || who === "devon" || who === "marek" || who === "hector" || who === "glen" || who === "dale" || who === "linda";
+          const pushK = who === "linda" && local.lindaPushUntil && runT < local.lindaPushUntil
+            ? Math.sin(Math.min(1, (local.lindaPushUntil - runT) / 0.95) * Math.PI) : 0;
+          if (isStorySpeaker && !g.userData.pressTend) {
+            const gest = BIOMECH.computeSpeakerGesture(who, runT, sd, tb, { seated: g.userData.seatY !== undefined, pushK: pushK });
+            if (b.jaw) b.jaw.rotation.x = gest.jaw;
+            if (tb > 0.005 || pushK > 0.005) {
+              const armAlpha = Math.min(1, stepDt * 7.5);
+              if (who === "linda") {
+                // Linda's rest arms sit on the desk at identity; set her gestures directly scaled by tb / pushK.
+                if (b.spine03) { b.spine03.rotation.x = gest.spineX + breath * 0.010; b.spine03.rotation.y = gest.spineY; }
+                blendBoneRot(b.upperarm01_r, gest.armR, armAlpha, true);
+                blendBoneRot(b.lowerarm01_r, gest.elbR, armAlpha, true);
+                blendBoneRot(b.wrist_r, gest.wristR, armAlpha, false);
+                blendBoneRot(b.upperarm01_l, gest.armL, armAlpha, true);
+                blendBoneRot(b.lowerarm01_l, gest.elbL, armAlpha, true);
+                blendBoneRot(b.wrist_l, gest.wristL, armAlpha, false);
+              } else {
+                const restRef = g.userData.seatedBase || g.userData.execBase || base || IDLE_POSES.relaxed;
+                const mix = function (idleArr, talkArr) {
+                  const a0 = idleArr || [0, 0, 0];
+                  if (!talkArr) return a0;
+                  return [a0[0] + (talkArr[0] - a0[0]) * tb, a0[1] + (talkArr[1] - a0[1]) * tb, a0[2] + (talkArr[2] - a0[2]) * tb];
+                };
+                if (b.spine03) {
+                  b.spine03.rotation.x += gest.spineX;
+                  b.spine03.rotation.y += gest.spineY;
+                }
+                if (b.clavicle_l && gest.clavL) { b.clavicle_l.rotation.y += gest.clavL[1]; b.clavicle_l.rotation.z += gest.clavL[2]; }
+                if (b.clavicle_r && gest.clavR) { b.clavicle_r.rotation.y += gest.clavR[1]; b.clavicle_r.rotation.z += gest.clavR[2]; }
+                if (gest.armL) blendBoneRot(b.upperarm01_l, mix(restRef.upperarm01_l, gest.armL), armAlpha, true);
+                if (gest.elbL) blendBoneRot(b.lowerarm01_l, mix(restRef.lowerarm01_l, gest.elbL), armAlpha, true);
+                if (gest.wristL) blendBoneRot(b.wrist_l, mix(restRef.wrist_l, gest.wristL), armAlpha, false);
+                if (gest.armR) blendBoneRot(b.upperarm01_r, mix(restRef.upperarm01_r, gest.armR), armAlpha, true);
+                if (gest.elbR) blendBoneRot(b.lowerarm01_r, mix(restRef.lowerarm01_r, gest.elbR), armAlpha, true);
+                if (gest.wristR) blendBoneRot(b.wrist_r, mix(restRef.wrist_r, gest.wristR), armAlpha, false);
+              }
+              headPitch += gest.headPitch;
+              headYawBias += gest.headYaw;
+              spineTalkYaw += gest.spineY;
+            } else if (!g.userData.badgeSwipeUntil || runT >= g.userData.badgeSwipeUntil) {
+              // Smoothly relax arms back to character's natural idle/seated/executive base when done speaking.
+              const restRef = who === "linda"
+                ? { upperarm01_l: [0, 0, 0], lowerarm01_l: [0, 0, 0], wrist_l: [0, 0, 0], upperarm01_r: [0, 0, 0], lowerarm01_r: [0, 0, 0], wrist_r: [0, 0, 0] }
+                : (g.userData.seatedBase || g.userData.execBase || base);
+              if (restRef) {
+                const relaxAlpha = Math.min(1, stepDt * 4.2);
+                // Break Room All-Hands tension: coworkers fold/clasp arms more defensively when layoff news hits.
+                const tDef = g.userData.isAllHandsCrowd ? (local.allHandsTension || 0) : 0;
+                const defPose = tDef > 0.15 && who !== "glen" && who !== "dale" ? IDLE_POSES.crossed : null;
+                const targetOf = function (k) {
+                  const r0 = restRef[k] || [0, 0, 0];
+                  if (!defPose || !defPose[k] || g.userData.idlePose === "crossed" || (def && def.idle === "crossed")) return r0;
+                  const rd = defPose[k];
+                  const m = tDef * 0.55;
+                  return [r0[0] + (rd[0] - r0[0]) * m, r0[1] + (rd[1] - r0[1]) * m, r0[2] + (rd[2] - r0[2]) * m];
+                };
+                blendBoneRot(b.upperarm01_l, targetOf("upperarm01_l"), relaxAlpha, true);
+                blendBoneRot(b.lowerarm01_l, targetOf("lowerarm01_l"), relaxAlpha, true);
+                blendBoneRot(b.wrist_l, targetOf("wrist_l"), relaxAlpha, false);
+                blendBoneRot(b.upperarm01_r, targetOf("upperarm01_r"), relaxAlpha, true);
+                blendBoneRot(b.lowerarm01_r, targetOf("lowerarm01_r"), relaxAlpha, true);
+                blendBoneRot(b.wrist_r, targetOf("wrist_r"), relaxAlpha, false);
+              }
+            }
+          }
+
+          // 4b. Linda Marsh calm folder glance when quiet, direct steady eye contact when speaking or pushing envelope.
+          if (who === "linda" && inOffice) {
             if (!g.userData.lookAt) g.userData.lookAt = "player";
+            const folderCycle = (runT * 0.22 + 0.4) % 1;
+            const folderGlance = (1 - tb) * (1 - pushK) * smoothStep(0.55, 0.72, folderCycle) * (1 - smoothStep(0.86, 0.98, folderCycle));
+            headPitch += folderGlance * 0.22;
           }
 
-          // 5. Dale Pruitt in the office: uncomfortable weight shifts and averted glances.
-          if (g.userData.who === "dale" && inOffice) {
-            const daleTalk = local.activeSpeaker === "dale";
-            const shift = Math.sin(runT * 0.68 + 0.4) * 0.028;
-            if (b.hips) b.hips.rotation.z = shift;
-            if (b.spine03) {
-              b.spine03.rotation.z = -shift * 0.85;
-              b.spine03.rotation.x = 0.035 + (daleTalk ? 0.03 : 0);
-            }
-            if (daleTalk) {
-              // Apologetic slight shoulder raise and eye contact when speaking his line.
-              if (b.clavicle_l) b.clavicle_l.rotation.z = -0.06;
-              if (b.clavicle_r) b.clavicle_r.rotation.z = 0.06;
-              headPitch += 0.04 * Math.sin(runT * 3.2);
-            } else {
-              // Periodically averts his eyes downward or sideways while Linda speaks.
-              const avert = smoothStep(0.1, 0.7, Math.sin(runT * 0.55));
+          // 5. Dale Pruitt in the office (or pulling Roger aside): uncomfortable shifts, brief hand-to-neck tension, averted gaze.
+          if (who === "dale" && (inOffice || (inAllHands && local.dalePinned))) {
+            const daleTalk = tb > 0.25;
+            if (!daleTalk) {
+              const avert = smoothStep(0.05, 0.65, Math.sin(runT * 0.52 + 0.6));
               headPitch += 0.16 * avert;
-              headYawBias += 0.24 * Math.sin(runT * 0.42 + 1.1) * avert;
+              headYawBias += 0.22 * Math.sin(runT * 0.41 + 1.1) * avert;
+              // Occasional brief uncomfortable hand-to-back-of-neck / collar gesture while listening in office.
+              if (inOffice) {
+                const nkCy = (runT + 3.2) % 11.5;
+                const nkRub = smoothStep(7.2, 8.1, nkCy) * (1 - smoothStep(9.4, 10.3, nkCy));
+                if (nkRub > 0.01) {
+                  blendBoneRot(b.upperarm01_r, [-1.18 * nkRub, 0.24 * nkRub, -0.34 * nkRub], Math.min(1, stepDt * 6), true);
+                  blendBoneRot(b.lowerarm01_r, [-1.42 * nkRub, 0.52 * nkRub, -0.06 * nkRub], Math.min(1, stepDt * 6), true);
+                  headPitch += 0.06 * nkRub;
+                }
+              }
             }
           }
+
+          // 6. Listener micro-life: subtle acknowledgment nods + Break Room tense sideways glances at coworkers.
+          if (local.activeSpeaker && !isTalking && !g.userData.pressTend && !g.userData.qcInspect && !g.userData.rackCheck) {
+            const nodCy = (runT + sd * 2.1) % (5.4 + (sd % 2.8));
+            if (nodCy < 0.75) {
+              headPitch += Math.sin((nodCy / 0.75) * Math.PI) * 0.085;
+            }
+            // Subtle occasional natural glance-away micro-saccade.
+            const sacCy = (runT + sd * 3.7) % (7.2 + (sd % 3.1));
+            if (sacCy > 5.8 && sacCy < 6.9) {
+              const sk = Math.sin(((sacCy - 5.8) / 1.1) * Math.PI);
+              headYawBias += (sd % 2 > 1 ? 1 : -1) * 0.10 * sk;
+            }
+          }
+          if (g.userData.isAllHandsCrowd && local.allHandsTension > 0.25 && !isTalking) {
+            const tens = local.allHandsTension;
+            // Lower chin slightly in heavy silence; exchange brief sideways glances with neighbor coworker.
+            headPitch += 0.11 * tens;
+            const glCy = (runT + sd * 1.9) % (6.8 + (sd % 2.4));
+            if (glCy > 4.6 && glCy < 6.1 && g.userData.glancePeer) {
+              const gk = Math.sin(((glCy - 4.6) / 1.5) * Math.PI);
+              g.getWorldPosition(tmpSelfPos);
+              g.userData.glancePeer.getWorldPosition(tmpPeer);
+              const peerYaw = wrapA(Math.atan2(tmpPeer.x - tmpSelfPos.x, tmpPeer.z - tmpSelfPos.z) - g.rotation.y);
+              headYawBias += BIOMECH.clamp(peerYaw, -0.65, 0.65) * 0.65 * gk * tens;
+            }
+          }
+        } else if (b && g.userData.walking && b.jaw) {
+          b.jaw.rotation.x = 0;
         }
+
+        // 7. Cervical-thoracic gaze chain: smoothly distribute yaw & pitch across spine01, neck01, and head.
         const head = b && b.head; if (!head) continue;
-        const t = g.userData.lookAt === "player" ? camPos() : g.userData.lookAt && g.userData.lookAt.isObject3D ? g.userData.lookAt.getWorldPosition(tmpLook) : g.userData.lookAt;
-        let want = 0;
-        if (t) { const o = g.getWorldPosition(new THREE.Vector3()); want = Math.max(-0.75, Math.min(0.75, wrapA(Math.atan2(t.x - o.x, t.z - o.z) - g.rotation.y))); }
-        want = Math.max(-0.75, Math.min(0.75, want + headYawBias));
-        g.userData.headYaw += (want - g.userData.headYaw) * Math.min(1, dt * 4);
-        head.rotation.y = g.userData.headYaw;
-        g.userData.headPitch = (g.userData.headPitch || 0) + (headPitch - (g.userData.headPitch || 0)) * Math.min(1, dt * 5);
-        head.rotation.x = g.userData.headPitch;
+        let wantYaw = 0;
+        let wantPitch = headPitch;
+        if (g.userData.walking && g.userData.walk) {
+          wantYaw = (g.userData.walk.headLeadYaw || 0) + (g.userData.walkNeckCounterYaw || 0);
+          wantPitch = 0;
+        } else {
+          const t = g.userData.lookAt === "player"
+            ? camPos()
+            : g.userData.lookAt && g.userData.lookAt.isObject3D
+              ? g.userData.lookAt.getWorldPosition(tmpLook)
+              : g.userData.lookAt;
+          if (t) {
+            g.getWorldPosition(tmpSelfPos);
+            const horiz = Math.hypot(t.x - tmpSelfPos.x, t.z - tmpSelfPos.z);
+            wantYaw = BIOMECH.clamp(wrapA(Math.atan2(t.x - tmpSelfPos.x, t.z - tmpSelfPos.z) - g.rotation.y), -0.85, 0.85);
+            // Natural vertical elevation pitch (e.g., seated Devon looks UP at standing speakers!).
+            const selfEyeY = tmpSelfPos.y + (g.userData.seatY !== undefined || who === "linda" ? 1.18 : 1.62);
+            const targetEyeY = g.userData.lookAt === "player"
+              ? t.y
+              : (g.userData.lookAt && g.userData.lookAt.isObject3D
+                  ? t.y + (g.userData.lookAt.userData.seatY !== undefined || g.userData.lookAt.userData.who === "linda" ? 1.18 : 1.62)
+                  : t.y);
+            if (horiz > 0.35 && isFinite(targetEyeY)) {
+              const elevPitch = -Math.atan2(targetEyeY - selfEyeY, horiz);
+              wantPitch += BIOMECH.clamp(elevPitch, -0.32, 0.28);
+            }
+          }
+          wantYaw = BIOMECH.clamp(wantYaw + headYawBias, -0.92, 0.92);
+        }
+        wantPitch = BIOMECH.clamp(wantPitch, -0.42, 0.42);
+        g.userData.headYaw = (g.userData.headYaw || 0) + (wantYaw - (g.userData.headYaw || 0)) * Math.min(1, stepDt * 4.8);
+        g.userData.headPitch = (g.userData.headPitch || 0) + (wantPitch - (g.userData.headPitch || 0)) * Math.min(1, stepDt * 5.2);
+        const chainGaze = BIOMECH.computeGazeChain(g.userData.headYaw, g.userData.headPitch);
+        if (!g.userData.walking && b.spine01 && !g.userData.pressTend) {
+          b.spine01.rotation.y = chainGaze.spineYaw + spineTalkYaw * 0.25;
+        }
+        if (b.neck01) {
+          b.neck01.rotation.y = chainGaze.neckYaw;
+          b.neck01.rotation.x = chainGaze.neckPitch;
+        }
+        head.rotation.y = chainGaze.headYaw;
+        head.rotation.x = chainGaze.headPitch;
       }
     }
 
     // ---------- The locker room (ACT1_STORY.md section 14.1) ----------
-    // Four of the first shift stand between the lockers and the bench, in a loose ring about 3 m in from Roger's locker
-    // (epi-plant's plant_locker_talk_0..3 marks, when the room has them).
-    // epi-plant's marks: plant_locker_talk_0 is a bench seat (Marek, tying his boots), 1 to 3 stand, all facing
-    // plant_locker_talk_center.
+    // Four of the first shift gather between the lockers and the oak bench: Devon seated on the bench
+    // (plant_locker_talk_0) looking up at the standing crew (Stan, Marek, Hector on plant_locker_talk_1..3).
     function buildLockerCrew(props) {
       const lk = wp("plant_entrance_locker");
       const c = node("plant_locker_talk_center") ? wp("plant_locker_talk_center").setY(0) : new THREE.Vector3(lk.x - 2.9, 0, lk.z - 1.6);
-      const spots = { marek: [0.85, 0.6], stan: [0.75, -0.55], devon: [-0.7, -0.6], hector: [-0.8, 0.45] };
+      const spots = { devon: [-0.7, -0.6], stan: [0.75, -0.55], marek: [0.85, 0.6], hector: [-0.8, 0.45] };
       local.people = {};
       Object.keys(spots).forEach(function (who, i) {
         const mk = node("plant_locker_talk_" + i);
         const at = mk ? wp("plant_locker_talk_" + i).setY(0) : new THREE.Vector3(c.x + spots[who][0], 0, c.z + spots[who][1]);
         const g = figure(props, who, at, Math.atan2(c.x - at.x, c.z - at.z));
-        if (mk && mk.userData.seat) { g.userData.seatY = isFinite(mk.userData.seatY) ? mk.userData.seatY : 0.46; if (g.userData.body) sitDown(g); }
-        g.userData.center = c.clone().setY(1.6); local.people[who] = g;
+        if ((mk && mk.userData.seat) || (!mk && who === "devon")) {
+          g.userData.seatY = mk && isFinite(mk.userData.seatY) ? mk.userData.seatY : 0.46;
+          if (g.userData.body) sitDown(g);
+        }
+        g.userData.center = c.clone().setY(1.6);
+        local.people[who] = g;
       });
       local.talkCenter = c;
     }
-    // Staggered visible departure of Stan, Devon, Hector, and Marek toward the locker room exit corridor.
+    // Staggered visible departure of Devon, Stan, Marek, and Hector toward the locker room exit corridor.
     function departLockerCrew() {
       const ppl = local.people || {};
-      const order = ["devon", "stan", "hector", "marek"];
+      const order = ["devon", "stan", "marek", "hector"];
       const exitPts = space && space.real
         ? [toSpaceWorld(20.2, -11.5), toSpaceWorld(18.0, -11.5), toSpaceWorld(9.5, -11.5)]
         : [wp("plant_entrance_time_clock").setY(0)];
@@ -1361,7 +2118,7 @@
           if (space.real) {
             if (who === "hector") pts = [toSpaceWorld(26.85, -12.3), toSpaceWorld(26.85, -11.5)].concat(exitPts);
             else if (who === "stan") pts = [toSpaceWorld(26.8, -11.5)].concat(exitPts);
-            else if (who === "marek") pts = [toSpaceWorld(25.0, -11.55)].concat(exitPts);
+            else if (who === "marek" || who === "devon") pts = [toSpaceWorld(25.0, -11.55)].concat(exitPts);
           }
           walkPerson(g, pts, 1.15 + idx * 0.04, function () { g.visible = false; });
         });
@@ -1500,8 +2257,16 @@
         const g = figure(props, s.who, s.at, yaw);
         g.userData.faceYaw = yaw;
         g.userData.lookAt = glen;
+        g.userData.isAllHandsCrowd = true;
         local.people[s.who] = g;
       });
+      // Pair adjacent coworkers for subtle uncomfortable sideways glances when Glen announces the eliminations.
+      [["stan", "marek"], ["hector", "devon"], ["extra_d", "extra_a"], ["extra_b", "extra_c"]].forEach(function (pair) {
+        const a = local.people[pair[0]], b2 = local.people[pair[1]];
+        if (a && b2) { a.userData.glancePeer = b2; b2.userData.glancePeer = a; }
+      });
+      local.allHandsTension = 0;
+      local.allHandsTensionTarget = 0;
       const daleAt = breakRoomDaleSpot(S);
       const daleYaw = Math.atan2(S.x - daleAt.x, S.z - daleAt.z);
       const dale = figure(props, "dale", daleAt, daleYaw);
@@ -2057,6 +2822,8 @@
         if (g !== gen) { window.removeEventListener(ev, fin); clearSp(); return; }
         const at = thought ? null : voiceAt(id);
         if (!thought) focusOn(id);
+        if (id === "v_ah_mgr_leaner") local.allHandsTensionTarget = Math.max(local.allHandsTensionTarget || 0, 0.55);
+        else if (id === "v_ah_mgr_staffing" || id === "v_ah_mgr_thanks" || id === "v_ah_marek" || id === "v_ah_hector" || id === "v_ah_stan") local.allHandsTensionTarget = 1.0;
         if (spKey) { local.activeSpeaker = spKey; local.activeLineId = id; }
         startedAt = runT;
         const ok = K.line(id, at ? { at: at } : undefined);
@@ -2269,27 +3036,33 @@
     }
     function hhmm(min) { const m = Math.round(min) % 1440; return String(Math.floor(m / 60)).padStart(2, "0") + ":" + String(m % 60).padStart(2, "0"); }
     function walkPerson(p, path, speed, done) {
-      const pts = path.map(function (q) { return q.clone(); });
+      const pts = path.map(function (q) { return q.clone().setY(0); });
       const token = (p.userData.walkToken = (p.userData.walkToken || 0) + 1);
-      let i = 0;
-      p.userData.walking = true; p.userData.faceYaw = undefined;
-      (function leg() {
-        if (p.userData.walkToken !== token) return;
-        if (i >= pts.length) { p.userData.walking = false; p.userData.dirX = 0; p.userData.dirZ = 0; stride(p, 0, 0); if (done) done(); return; }
-        const from = p.position.clone(), to = pts[i++], dist = from.distanceTo(to), sec = Math.max(0.2, dist / speed);
-        const hdist = Math.hypot(to.x - from.x, to.z - from.z);
-        p.userData.dirX = hdist > 1e-4 ? (to.x - from.x) / hdist : 0;
-        p.userData.dirZ = hdist > 1e-4 ? (to.z - from.z) / hdist : 0;
-        p.rotation.y = Math.atan2(to.x - from.x, to.z - from.z);
-        tween(sec, function (k) {
+      p.userData.faceYaw = undefined;
+      if (!pts.length) {
+        p.userData.walking = false;
+        p.userData.walk = null;
+        p.userData.dirX = 0; p.userData.dirZ = 0;
+        stride(p, p.userData.walkPhase || 0, 0, 0);
+        if (done) done();
+        return;
+      }
+      const prevWalk = p.userData.walk;
+      p.userData.walking = true;
+      p.userData.walk = {
+        pts: pts,
+        idx: 0,
+        targetSpeed: Math.max(0.35, speed || 1.15),
+        curSpeed: prevWalk ? prevWalk.curSpeed : 0,
+        amp: prevWalk ? prevWalk.amp : 0,
+        phase: isFinite(p.userData.walkPhase) ? p.userData.walkPhase : 0,
+        headLeadYaw: prevWalk ? prevWalk.headLeadYaw : 0,
+        token: token,
+        done: function () {
           if (p.userData.walkToken !== token) return;
-          const ph = k * sec * 5.6;
-          const ramp = Math.min(1, k * sec / 0.22, (1 - k) * sec / 0.22);
-          p.position.lerpVectors(from, to, k);
-          p.position.y = (0.5 - 0.5 * Math.cos(2 * ph)) * 0.032 * ramp;
-          stride(p, ph, ramp);
-        }, leg);
-      })();
+          if (done) done();
+        }
+      };
     }
     // The player's place on the line: at the station, facing the out-conveyor's end, eyes on the belt.
     function atStation() {
@@ -2335,8 +3108,9 @@
       if (!local.dale) return;
       local.dale.userData.walkToken = (local.dale.userData.walkToken || 0) + 1;
       local.dale.userData.walking = false;
+      local.dale.userData.walk = null;
       local.dale.userData.dirX = 0; local.dale.userData.dirZ = 0;
-      stride(local.dale, 0, 0);
+      stride(local.dale, 0, 0, 0);
       local.dale.position.copy(officeDaleSpot());
       faceDaleAtRoger();
     }
@@ -3340,7 +4114,43 @@
       lookAt: function (name) { const v = wp(name), ty = v.y < 0.35 ? 1.35 : v.y, p = FP().getPose(); FP().setPose({ x: p.x, z: p.z, yaw: Math.atan2(-(v.x - p.eyeX), -(v.z - p.eyeZ)), pitch: Math.atan2(ty - p.eyeY, Math.hypot(v.x - p.eyeX, v.z - p.eyeZ)) }); return "ok"; },
       tapGauge: function () { return tapDriveGauge() ? "ok" : "not_available"; },
       toggleHazards: function () { return toggleDriveHazards() ? "ok" : "not_available"; },
-      dismissShot: function () { return dismissShot() ? "ok" : "not_in_shot"; }
+      dismissShot: function () { return dismissShot() ? "ok" : "not_in_shot"; },
+      // Read-only live biomechanics snapshot of every visible character in the current space (for proofs & tests).
+      inspectPeople: function () {
+        const out = [];
+        const keys = ["hips", "spine03", "spine02", "spine01", "neck01", "head", "upperleg01_l", "lowerleg01_l", "foot_l", "upperleg01_r", "lowerleg01_r", "foot_r", "upperarm01_l", "lowerarm01_l", "upperarm01_r", "lowerarm01_r"];
+        for (let i = 0; i < people.length; i++) {
+          const g = people[i];
+          const b = g.userData.bones || {};
+          const bones = {};
+          let nanCount = 0;
+          for (let j = 0; j < keys.length; j++) {
+            const k = keys[j], bn = b[k];
+            if (!bn) continue;
+            const r = [bn.rotation.x, bn.rotation.y, bn.rotation.z];
+            if (!isFinite(r[0]) || !isFinite(r[1]) || !isFinite(r[2])) nanCount++;
+            bones[k] = r.map(function (v) { return Math.round(v * 1000) / 1000; });
+          }
+          const wp3 = g.getWorldPosition(new THREE.Vector3());
+          out.push({
+            who: g.userData.who,
+            vis: isShownObj(g),
+            pos: [wp3.x, wp3.y, wp3.z].map(function (v) { return Math.round(v * 1000) / 1000; }),
+            yaw: Math.round(g.rotation.y * 1000) / 1000,
+            walking: !!g.userData.walking,
+            walkPhase: Math.round((g.userData.walkPhase || 0) * 1000) / 1000,
+            walkAmp: g.userData.walk ? Math.round(g.userData.walk.amp * 1000) / 1000 : 0,
+            seated: g.userData.seatY !== undefined || g.userData.who === "linda",
+            activeSpeaker: local.activeSpeaker || null,
+            talkBlend: Math.round((g.userData.talkBlend || 0) * 1000) / 1000,
+            headYaw: Math.round((g.userData.headYaw || 0) * 1000) / 1000,
+            headPitch: Math.round((g.userData.headPitch || 0) * 1000) / 1000,
+            nanCount: nanCount,
+            bones: bones
+          });
+        }
+        return out;
+      }
     };
     // Wayfinding (act1_wayfind.js): what the step wants the player to reach, the place's name, and the step's line
     // as the stall hint. A node with meshes is cued itself; an empty one gets its E target or a door-sized marker.
@@ -3418,5 +4228,7 @@
     return { update: update, dispose: dispose, view: view, ownsView: ownsView, wayTarget: wayTarget, cameraOverride: cameraOverride, focusDistance: focusDistance, inShot: function () { return !!shot; }, dismissShot: dismissShot, blocksControlsCard: blocksControlsCard, isAlive: function () { return alive; } };
   }
 
-  window.EPIPHANY_PROLOGUE = { create: create };
+  const API = { create: create, biomech: BIOMECH };
+  if (typeof window !== "undefined") window.EPIPHANY_PROLOGUE = API;
+  if (typeof module !== "undefined" && module.exports) module.exports = API;
 })();
