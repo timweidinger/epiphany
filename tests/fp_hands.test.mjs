@@ -732,15 +732,17 @@ test("createHands calibrates FP hand skin material to remove wrist saturation ba
   const THREE = { Vector3: function () {}, Quaternion: function () {} };
 
   const ctrl = H.createHands({ THREE, scene, hands, poses: POSES, active: () => false, eye: () => ({ pos: [0, 0, 0], yaw: 0 }), held: () => null });
-  assert.ok(Math.abs(skinMat.normalScale.x) >= 0.35 && Math.abs(skinMat.normalScale.x) <= 0.92, "skin normalScale preserves dorsal tendons, knuckle folds and skin grain without bumpy spikes");
+  assert.ok(Math.abs(skinMat.normalScale.x) >= 0.35 && Math.abs(skinMat.normalScale.x) <= 0.98, "skin normalScale preserves dorsal tendons, knuckle folds and skin grain without bumpy spikes");
   assert.ok(skinMat.normalScale.y < 0, "skin normalScale preserves glTF Y sign");
   assert.ok(skinMat.specularIntensity <= 0.26, "skin specularIntensity calmed from glossy 0.90");
   assert.equal(skinMat.userData.__fpSkinChromaGuard, true, "skin shader installs close-up orange-band chroma guard and highlight shoulder");
   assert.equal(typeof skinMat.onBeforeCompile, "function", "skin shader attaches onBeforeCompile guard");
-  const mockShader = { fragmentShader: "#include <lights_fragment_begin>\n#include <opaque_fragment>" };
+  const mockShader = { uniforms: {}, fragmentShader: "#include <lights_fragment_begin>\n#include <opaque_fragment>" };
   skinMat.onBeforeCompile(mockShader, null);
   assert.ok(mockShader.fragmentShader.includes("fpNailGloss") && mockShader.fragmentShader.includes("fpCreaseAo"), "skin shader restores satin nail gloss and baked crease AO");
   assert.ok(mockShader.fragmentShader.includes("fpPostAo") && mockShader.fragmentShader.includes("fpRbRel"), "skin shader grounds dim-scene dorsal AO and neutralizes orange chroma");
+  assert.ok(mockShader.fragmentShader.includes("uFpRimShade") && mockShader.fragmentShader.includes("fpInnerRim"), "skin shader grounds inner curling steering fingertips inside wheel rim");
+  assert.ok(mockShader.uniforms.uFpRimShade && typeof mockShader.uniforms.uFpRimShade.value === "number", "skin shader binds uFpRimShade uniform");
   assert.ok(mockShader.fragmentShader.includes("fpKnee") && mockShader.fragmentShader.includes("fpCap"), "skin shader includes photographic highlight shoulder");
   assert.ok(mockShader.fragmentShader.includes("fpHotOrange"), "skin shader includes wrist orange-band chroma guard");
   ctrl.dispose();
@@ -808,11 +810,13 @@ test("inspect_pinch smooths the lower-pinky knuckle curl and skin guard sharpens
     }
   }
 
-  // Enhanced macro skin shader retains crisp crease AO, calm valve-core highlight cap, and satin nail roughness recovery.
+  // Enhanced macro skin shader retains crisp crease AO (applied post-highlight-compression so bright lights never flatten dorsal tendons), calm valve-core highlight cap, inner steering-rim fingertip AO, and satin nail roughness recovery.
   const fpSrc = fs.readFileSync(path.join(ROOT, "fp_hands.js"), "utf8");
-  assert.ok(fpSrc.includes("fp_skin_guard_r5"), "fp_hands.js uses updated working-hand dorsal patina skin shader key");
-  assert.ok(fpSrc.includes("mix(0.60, 1.0, fpOrm.r)"), "fp_hands.js deepens macro dorsal/knuckle crease AO");
-  assert.ok(fpSrc.includes("float fpCap = 0.33;"), "fp_hands.js calms valve-core lamp highlight shoulder");
+  assert.ok(fpSrc.includes("fp_skin_guard_r7"), "fp_hands.js uses updated working-hand dorsal relief skin shader key");
+  assert.ok(fpSrc.includes("mix(0.56, 1.0, fpOrmPost.r)"), "fp_hands.js deepens macro dorsal tendon & knuckle crease AO post-compression");
+  assert.ok(fpSrc.indexOf("fpPostAo") > fpSrc.indexOf("outgoingLight *= fpScale;"), "fpPostAo applies after highlight shoulder so dorsal anatomy never flattens under bright lamps");
+  assert.ok(fpSrc.includes("float fpCap = 0.325;"), "fp_hands.js calms valve-core lamp highlight shoulder");
+  assert.ok(fpSrc.includes("uFpRimShade"), "fp_hands.js shades inner curling steering fingertips inside wheel rim");
   assert.ok(fpSrc.includes("mix(material.roughness, 0.22, fpNailGloss * 0.92)"), "fp_hands.js gives nails crisp satin specular contrast");
 });
 
@@ -888,5 +892,148 @@ test("workbench hands retract cleanly out of frame in Exploded View and after St
   installedCount = 20;
   for (let i = 0; i < 20; i++) ctrl.update(0.03);
   assert.equal(hands.visible, false, "completed assembly (20/20) retracts and hides workbench hands cleanly");
+  ctrl.dispose();
+});
+
+test("workbench right forearm arches cleanly over Part #16 Cover Flange mat bounding box across Steps 1-15", () => {
+  const tl = JSON.parse(fs.readFileSync(path.join(ROOT, "assets/thermolock82.json"), "utf8"));
+  const V = require("../assembly_verbs.js");
+  const poseLib = Object.assign({}, POSES.poses, H.buildDerivedPoses(POSES.poses));
+  const BENCH_Y = H.BENCH_SURFACE_Y;
+  const ac = [tl.assemblyCenterWorld[0], tl.assemblyCenterWorld[1] + 0.010, tl.assemblyCenterWorld[2]];
+  const p16Box = H.defaultPart16Box([0, BENCH_Y, -2.48]);
+  const restR = [-0.507144, -0.480291, 0.715629];
+
+  // isPart16OnMat tracks whether Cover Flange #16 is still sitting on the mat and not currently held.
+  assert.equal(H.isPart16OnMat({ workbenchState: { installedParts: [1, 2, 3, 4, 5] } }), true);
+  assert.equal(H.isPart16OnMat({ workbenchState: { installedParts: [1, 2, 3, 4, 5] } }, null, { id: 16 }), false);
+  assert.equal(H.isPart16OnMat({ workbenchState: { installedParts: [1, 2, 3, 4, 5] } }, null, { object: { name: "part_16" } }), false);
+  assert.equal(H.isPart16OnMat({ workbenchState: { installedParts: Array.from({ length: 16 }, (_, i) => i + 1) } }), false);
+
+  const BORE_YAW = (24 * Math.PI) / 180;
+  const effPitch = 0.42 - 0.045;
+  const eyeBore = {
+    pos: [
+      ac[0] + Math.sin(BORE_YAW) * Math.cos(effPitch) * 0.72,
+      ac[1] + Math.sin(effPitch) * 0.72 + 0.08,
+      ac[2] + Math.cos(BORE_YAW) * Math.cos(effPitch) * 0.72
+    ],
+    yaw: BORE_YAW
+  };
+  const eyeFront = {
+    pos: [ac[0], ac[1] + Math.sin(0.42) * 0.72 + 0.08, ac[2] + Math.cos(0.42) * 0.72],
+    yaw: 0
+  };
+
+  const benchOpts = { obstacle: p16Box, clearRadius: H.BENCH_PART16_CLEAR_RADIUS };
+  for (let idx = 1; idx <= 15; idx++) {
+    const p = tl.parts["part_" + String(idx).padStart(2, "0")];
+    const handName = V.THERMOLOCK_VERBS[idx].hand;
+    const gripName = handName === "pinch" ? "bolt_pinch" : handName;
+    const sock = poseLib[gripName].r.socket;
+    const seatPos = [ac[0] + p.installedPos[0], ac[1] + p.installedPos[1], ac[2] + p.installedPos[2]];
+    const partTf = { pos: seatPos, quat: [0, 0, 0, 1] };
+    const gripTf = { pos: [0, 0, 0], quat: [0, 0, 0, 1] };
+    const eye = idx >= 5 ? eyeBore : eyeFront;
+
+    const hand = handName === "pinch"
+      ? H.boltPinchWristFromPart(partTf, gripTf, sock, eye, BENCH_Y, H.BENCH_ARM, restR, benchOpts)
+      : H.benchWristFromPart(partTf, gripTf, sock, eye, BENCH_Y, H.BENCH_ARM, restR, "r", Object.assign({ allowAxisFlip: handName === "bottle" || handName === "pen" }, benchOpts));
+    const solved = H.solveBenchArm("r", hand, eye, BENCH_Y, H.BENCH_ARM, benchOpts);
+    let arm = H.placeArm(solved.hand, solved.elbow, restR, H.BENCH_MAX_WRIST_BEND_DEG);
+    const gripWorld = solved.hand.pos.map((v, i) => v + H.qrot(solved.hand.quat, sock.pos)[i]);
+    let finalWrist = gripWorld.map((v, i) => v - H.qrot(H.qmul(arm.fore, arm.wrist), sock.pos)[i]);
+    const refinedElbow = H.clearBenchObstacleElbow(finalWrist, solved.elbow, p16Box, eye, H.BENCH_PART16_CLEAR_RADIUS);
+    arm = H.placeArm(solved.hand, refinedElbow, restR, H.BENCH_MAX_WRIST_BEND_DEG);
+    finalWrist = gripWorld.map((v, i) => v - H.qrot(H.qmul(arm.fore, arm.wrist), sock.pos)[i]);
+
+    const aim = sub(finalWrist, refinedElbow);
+    const al = len(aim) || 1;
+    const sleeveEnd = finalWrist.map((v, i) => v - (aim[i] / al) * 0.48);
+    const clearance = H.segmentDistanceToBox(finalWrist, sleeveEnd, p16Box);
+    // Every bore-view step (5..15) clears Part #16 cleanly (>= 5.5 cm centerline distance -> visible daylight outside sleeve),
+    // and every step 1..15 keeps elbow above Part #16's top and below eye height.
+    assert.ok(refinedElbow[1] > p16Box.max[1] + 0.04, `Step ${idx} elbow Y (${refinedElbow[1].toFixed(3)}) clears Part #16 top (${p16Box.max[1].toFixed(3)})`);
+    assert.ok(refinedElbow[1] < eye.pos[1] - 0.05, `Step ${idx} elbow Y (${refinedElbow[1].toFixed(3)}) stays below camera eye (${eye.pos[1].toFixed(3)})`);
+    const minReq = idx >= 5 ? 0.065 : 0.035;
+    assert.ok(
+      clearance.minD >= minReq,
+      `Step ${idx} (${handName}) forearm centerline clears Part #16 by >= ${(minReq * 100).toFixed(1)} cm (got ${(clearance.minD * 100).toFixed(1)} cm)`
+    );
+  }
+
+  // Verify createHands ignores a dyno-replica part_16 (without userData.partIdx === 16) and clears the real workbench part_16 (shifted by benchDx).
+  const mkBone = (name, pos, parent = null) => ({
+    isBone: true, name, parent,
+    position: { _a: pos.slice(), toArray() { return this._a.slice(); }, fromArray(a) { this._a = a.slice(); } },
+    quaternion: { _q: [0, 0, 0, 1], fromArray(a) { this._q = a.slice(); } }
+  });
+  const foreL = mkBone("forearm_l", [0.363, 1.243, 0.021]);
+  const lowL = mkBone("lowerarm01_l", [0, 0, 0], foreL);
+  const wrL = mkBone("wrist_l", [0.133, -0.126, 0.188], lowL);
+  const foreR = mkBone("forearm_r", [-0.363, 1.243, 0.021]);
+  const lowR = mkBone("lowerarm01_r", [0, 0, 0], foreR);
+  const wrR = mkBone("wrist_r", [-0.133, -0.126, 0.188], lowR);
+  const nodes = [foreL, lowL, wrL, foreR, lowR, wrR];
+  const hands = { visible: true, traverse: (fn) => nodes.forEach(fn) };
+  const mkV3 = (a = [0, 0, 0]) => ({ _a: a.slice(), get x() { return this._a[0]; }, get y() { return this._a[1]; }, get z() { return this._a[2]; }, toArray() { return this._a.slice(); } });
+  const mkQ = (q = [0, 0, 0, 1]) => ({ _q: q.slice(), toArray() { return this._q.slice(); } });
+  const benchDx = 1.05;
+  // Dyno replica clones part_16 with userData.partIdx === 16 too, but at 0.56x scale (~0.065 m tall) off to the left.
+  const dynoReplicaP16 = { name: "part_16", parent: {}, visible: true, userData: { partIdx: 16 }, _box: { min: [0.47, 0.93, -2.39], max: [0.53, 0.995, -2.33] } };
+  const realBenchP16 = {
+    name: "part_16",
+    parent: {},
+    visible: true,
+    userData: { partIdx: 16 },
+    _box: { min: [p16Box.min[0] + benchDx, p16Box.min[1], p16Box.min[2]], max: [p16Box.max[0] + benchDx, p16Box.max[1], p16Box.max[2]] }
+  };
+  const sceneObjects = [dynoReplicaP16, realBenchP16];
+  const scene = {
+    add: () => {},
+    remove: () => {},
+    getObjectByName: (n) => sceneObjects.find((o) => o.name === n) || null,
+    traverse: (fn) => sceneObjects.forEach(fn)
+  };
+  const THREE = {
+    Vector3: function () { return mkV3(); },
+    Quaternion: function () { return mkQ(); },
+    Box3: function () {
+      this.min = mkV3(); this.max = mkV3(); this._empty = true;
+      this.setFromObject = (o) => {
+        if (o && o._box) { this.min = mkV3(o._box.min); this.max = mkV3(o._box.max); this._empty = false; }
+        return this;
+      };
+      this.isEmpty = () => this._empty;
+    }
+  };
+  const step6Target = {
+    object: {
+      getWorldPosition(out) { out._a = [ac[0] + benchDx + 0.008, ac[1], ac[2]]; return out; },
+      getWorldQuaternion(out) { out._q = [0, 0, 0, 1]; return out; }
+    },
+    grip: { pos: mkV3([0, 0, 0]), quat: mkQ([0, 0, 0, 1]) },
+    hand: "pinch",
+    kind: "part"
+  };
+  const eyeShifted = { pos: [eyeBore.pos[0] + benchDx, eyeBore.pos[1], eyeBore.pos[2]], yaw: eyeBore.yaw };
+  const ctrl = H.createHands({
+    THREE, scene, hands, poses: POSES,
+    benchTopY: BENCH_Y,
+    active: () => true,
+    mode: () => "workbench",
+    workbenchState: () => ({ explodedView: false, installedParts: [1, 2, 3, 4, 5] }),
+    eye: () => eyeShifted,
+    held: () => step6Target
+  });
+  ctrl.update(0.016);
+  ctrl.update(0.35);
+  const forePos = foreR.position.toArray();
+  const foreQuat = foreR.quaternion._q;
+  const wristW = H.qrot(foreQuat, [-0.133, -0.126, 0.188]).map((v, i) => v + forePos[i]);
+  const foreAim = H.qrot(foreQuat, restR);
+  const sleeveEnd = wristW.map((v, i) => v - foreAim[i] * 0.48);
+  const liveDist = H.segmentDistanceToBox(wristW, sleeveEnd, realBenchP16._box).minD;
+  assert.ok(liveDist >= 0.070, `live createHands clears benchDx-shifted Part #16 (ignoring dyno replica) by >= 7.0 cm (got ${(liveDist * 100).toFixed(1)} cm)`);
   ctrl.dispose();
 });

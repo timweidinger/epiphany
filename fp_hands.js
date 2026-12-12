@@ -16,8 +16,13 @@
 
   const BENCH_SURFACE_Y = 0.904;
   const BENCH_WRIST_CLEARANCE = 0.048;
-  const BENCH_ELBOW_CLEARANCE = 0.064;
-  const BENCH_SHOULDER_CLEARANCE = 0.072;
+  const BENCH_ELBOW_CLEARANCE = 0.145;
+  const BENCH_SHOULDER_CLEARANCE = 0.155;
+  const BENCH_PART16_CLEAR_RADIUS = 0.088;
+  const BENCH_PART16_MAT_OFFSET = {
+    min: [0.1177, 0.001, 0.1096],
+    max: [0.2418, 0.1165, 0.2508]
+  };
   const BENCH_MAX_WRIST_BEND_DEG = 38;
   const CAR_MAX_WRIST_BEND_DEG = 20;
   const PHONE_MAX_WRIST_BEND_DEG = 20;
@@ -26,13 +31,13 @@
   // Right forearm rest direction in fp_hands.glb (from lowerarm01_r to wrist_r).
   const DEFAULT_REST_AXIS_R = [-0.507144, -0.480291, 0.715629];
 
-  // Bench-mode arm anchor: seated camera-side and above the oak workbench plane so the right
-  // forearm enters cleanly above the front edge of the bench without dipping through the mat.
+  // Bench-mode arm anchor: seated camera-side and well above the oak workbench plane so the right
+  // forearm arches naturally over the mat parts without dipping through standing assemblies.
   const BENCH_ARM = {
-    shoulder_r: [0.24, -0.34, 0.22],
-    upper: 0.34,
-    forearm: 0.32,
-    pole_r: [0.75, -0.38, 0.28]
+    shoulder_r: [0.28, -0.23, 0.20],
+    upper: 0.35,
+    forearm: 0.33,
+    pole_r: [0.84, 0.04, 0.08]
   };
 
   // Relaxed down-at-the-sides idle pose for empty-handed walking in FP (out of the chest viewport).
@@ -41,9 +46,9 @@
     pitchRad: -1.30
   };
 
-  // Workbench idle rest pose tucked camera-side behind the viewport edge and above the benchtop.
+  // Workbench idle rest pose tucked camera-side behind the viewport edge and above the front mat row.
   const BENCH_REST_R = {
-    pos: [0.32, -0.34, 0.24],
+    pos: [0.34, -0.22, 0.22],
     pitchRad: -0.40
   };
 
@@ -150,6 +155,110 @@
       if (typeof st.step === "number" && st.step >= total) return true;
     }
     return false;
+  }
+
+  // Returns true while Part #16 (standing Cover Flange) is still resting on the front-right mat slot
+  // and is not currently the part being picked up.
+  function isPart16OnMat(cfg, globalRef, held) {
+    if (held) {
+      if (held.id === 16) return false;
+      const obj = held.object;
+      if (obj && (obj.name === "part_16" || (obj.userData && obj.userData.partIdx === 16))) return false;
+    }
+    const c = cfg || {};
+    if (typeof c.part16OnMat === "function") return !!c.part16OnMat();
+    if (typeof c.part16OnMat === "boolean") return c.part16OnMat;
+    let st = null;
+    if (typeof c.workbenchState === "function") {
+      st = c.workbenchState();
+    } else if (c.workbenchState && typeof c.workbenchState === "object") {
+      st = c.workbenchState;
+    }
+    if (!st) {
+      const g = globalRef || (typeof globalThis !== "undefined" ? globalThis : null);
+      const epi = g && g.__EPIPHANY__ ? g.__EPIPHANY__ : null;
+      if (epi && typeof epi.getState === "function") st = epi.getState();
+    }
+    if (st && typeof st === "object") {
+      if (Array.isArray(st.installedParts)) return st.installedParts.indexOf(16) === -1;
+      if (typeof st.step === "number") return st.step < 16;
+    }
+    return false;
+  }
+
+  // Default world-space AABB of Part #16 resting on the workbench mat relative to matCenter [x, benchY, z].
+  function defaultPart16Box(matCenter) {
+    const mc = matCenter || [0, BENCH_SURFACE_Y, -2.48];
+    return {
+      min: [mc[0] + BENCH_PART16_MAT_OFFSET.min[0], mc[1] + BENCH_PART16_MAT_OFFSET.min[1], mc[2] + BENCH_PART16_MAT_OFFSET.min[2]],
+      max: [mc[0] + BENCH_PART16_MAT_OFFSET.max[0], mc[1] + BENCH_PART16_MAT_OFFSET.max[1], mc[2] + BENCH_PART16_MAT_OFFSET.max[2]]
+    };
+  }
+
+  // Closest distance from line segment a->b to an axis-aligned box { min, max }.
+  function segmentDistanceToBox(a, b, box) {
+    const mn = box.min, mx = box.max;
+    let minD = 1e9, minT = 0, closestPt = a;
+    const steps = 48;
+    for (let i = 0; i <= steps; i++) {
+      const t = i / steps;
+      const px = a[0] + (b[0] - a[0]) * t;
+      const py = a[1] + (b[1] - a[1]) * t;
+      const pz = a[2] + (b[2] - a[2]) * t;
+      const cx = clamp(px, mn[0], mx[0]);
+      const cy = clamp(py, mn[1], mx[1]);
+      const cz = clamp(pz, mn[2], mx[2]);
+      const d = Math.hypot(px - cx, py - cy, pz - cz);
+      if (d < minD) { minD = d; minT = t; closestPt = [px, py, pz]; }
+    }
+    return { minD: minD, minT: minT, closestPt: closestPt };
+  }
+
+  // Lifts and subtly biases the right workbench elbow away from a standing mat obstacle (Cover Flange #16)
+  // so the full rolled-sleeve forearm centerline glides cleanly over it with visible daylight while keeping
+  // the elbow on the player's side of the wrist and comfortably below eye height.
+  function clearBenchObstacleElbow(wristPos, elbowIn, obstacle, eye, clearRadius) {
+    if (!obstacle || !obstacle.min || !obstacle.max) return elbowIn;
+    const r = typeof clearRadius === "number" && isFinite(clearRadius) ? clearRadius : BENCH_PART16_CLEAR_RADIUS;
+    const elbow = elbowIn.slice();
+    const baseLen = Math.max(0.24, vlen(vsub(elbow, wristPos)));
+    const maxY = eye ? eye.pos[1] - 0.06 : 1.25;
+    const c = eye ? Math.cos(eye.yaw) : 1;
+    const sn = eye ? Math.sin(eye.yaw) : 0;
+    const eyeRight = [c, 0, -sn];
+    const eyeBack = [sn, 0, c]; // points toward player/camera
+    const clampPlayerSide = function (pt) {
+      const rel = vsub(pt, wristPos);
+      const backDot = vdot(rel, eyeBack);
+      if (backDot < 0.14) {
+        const push = 0.14 - backDot;
+        pt[0] += eyeBack[0] * push;
+        pt[2] += eyeBack[2] * push;
+      }
+      if (pt[1] > maxY) pt[1] = maxY;
+    };
+    for (let iter = 0; iter < 16; iter++) {
+      const dir = vnorm(vsub(elbow, wristPos));
+      const sleeveEnd = vadd(wristPos, vscale(dir, 0.48));
+      const res = segmentDistanceToBox(wristPos, sleeveEnd, obstacle);
+      if (res.minD >= r) break;
+      const deficit = r - res.minD;
+      const lever = Math.max(0.10, res.minT * 0.48);
+      const scale = (baseLen / lever) * deficit * 0.92;
+      const isLeftOfObs = wristPos[0] < obstacle.min[0] - 0.03 && (!eye || eye.yaw < 0.15);
+      const rightWeight = isLeftOfObs ? -0.28 : 0.46;
+      const upWeight = isLeftOfObs ? 1.40 : 1.12;
+      elbow[1] += scale * upWeight;
+      elbow[0] += eyeRight[0] * scale * rightWeight - eyeBack[0] * scale * 0.16;
+      elbow[2] += eyeRight[2] * scale * rightWeight - eyeBack[2] * scale * 0.16;
+      clampPlayerSide(elbow);
+      const ndir = vnorm(vsub(elbow, wristPos));
+      elbow[0] = wristPos[0] + ndir[0] * baseLen;
+      elbow[1] = wristPos[1] + ndir[1] * baseLen;
+      elbow[2] = wristPos[2] + ndir[2] * baseLen;
+      clampPlayerSide(elbow);
+    }
+    return elbow;
   }
 
   function buildSleeveTexture(THREE, style) {
@@ -451,10 +560,41 @@
 
   // Bench-mode wrist target: rolls about the part's grip +X axis so the forearm axis aligns naturally
   // back toward the follow-X shoulder without over-kinking upward, then enforces the bench-plane wrist floor.
-  function benchWristFromPart(part, grip, socket, eye, benchSurfaceY, armSpec, restAxis, side) {
+  // When an unassembled mat obstacle (e.g. Part #16) sits in front-right, chooses an ergonomic overhand roll
+  // that lifts the wrist & sleeve cleanly over the obstacle while keeping the palm facing downward/left.
+  function benchWristFromPart(part, grip, socket, eye, benchSurfaceY, armSpec, restAxis, side, opts) {
     const s = side === "l" ? "l" : "r";
     const A = armSpec || BENCH_ARM;
     const axisR = restAxis || (s === "l" ? mirrorPos(DEFAULT_REST_AXIS_R) : DEFAULT_REST_AXIS_R);
+    const obs = s === "r" && opts && opts.obstacle ? opts.obstacle : null;
+    if (obs && eye) {
+      const surfY = typeof benchSurfaceY === "number" && isFinite(benchSurfaceY) ? benchSurfaceY : BENCH_SURFACE_Y;
+      const minWristY = surfY + BENCH_WRIST_CLEARANCE;
+      const flips = opts.allowAxisFlip ? [false, true] : [false];
+      let bestScore = -1e9;
+      let bestHand = null;
+      for (let fi = 0; fi < flips.length; fi++) {
+        const baseQ = flips[fi] ? qmul(grip.quat, [0, 1, 0, 0]) : grip.quat;
+        for (let i = 0; i < 24; i++) {
+          const th = (i / 24) * Math.PI * 2;
+          const rollX = [Math.sin(th / 2), 0, 0, Math.cos(th / 2)];
+          const cand = wristFromPart(part, { pos: grip.pos, quat: qmul(baseQ, rollX) }, socket);
+          if (cand.pos[1] < minWristY) continue;
+          const slv = solveBenchArm("r", cand, eye, surfY, A, opts);
+          const armC = placeArm(slv.hand, slv.elbow, axisR, BENCH_MAX_WRIST_BEND_DEG);
+          const dirC = vnorm(vsub(slv.elbow, slv.hand.pos));
+          const rObs = segmentDistanceToBox(slv.hand.pos, vadd(slv.hand.pos, vscale(dirC, 0.48)), obs);
+          const palmOut = qrot(qmul(slv.hand.quat, socket.quat), [0, 0, 1]);
+          const penUp = Math.max(0, palmOut[1] - 0.15) * 180;
+          const score = Math.min(rObs.minD, 0.095) * 1600 + (cand.pos[1] - surfY) * 100 - armC.bend * 1.8 - penUp;
+          if (score > bestScore) {
+            bestScore = score;
+            bestHand = cand;
+          }
+        }
+      }
+      if (bestHand) return bestHand;
+    }
     const gq = qmul(part.quat, grip.quat);
     const gp = vadd(part.pos, qrot(part.quat, grip.pos));
     const sInv = qconj(socket.quat);
@@ -462,7 +602,7 @@
     const shLocal = benchShoulderLocal(s, gp, eye, A);
     const shWorld = eye ? eyeToWorld(eye, shLocal) : [gp[0] + (s === "l" ? -0.24 : 0.24), gp[1] + 0.25, gp[2] + 0.45];
     const toSh = vnorm(vsub(shWorld, gp));
-    const desiredDir = vnorm(vadd([0, 0.12, 0], toSh));
+    const desiredDir = vnorm(vadd([0, 0.22, 0], toSh));
     const dLocal = qrot(qconj(gq), desiredDir);
     const cosTerm = u[1] * dLocal[1] + u[2] * dLocal[2];
     const sinTerm = u[1] * dLocal[2] - u[2] * dLocal[1];
@@ -573,15 +713,21 @@
 
   // Right-hand workbench bolt-pinch solver: aligns the thumb-index pinch onto the M6 flange bolt head from
   // slightly above-right so the palm and tucked fingers stay cleanly above and clear of the valve housing ribs.
-  function boltPinchWristFromPart(part, grip, socket, eye, benchSurfaceY, armSpec, restAxis) {
+  function boltPinchWristFromPart(part, grip, socket, eye, benchSurfaceY, armSpec, restAxis, opts) {
     const A = armSpec || BENCH_ARM;
     const axisR = restAxis || DEFAULT_REST_AXIS_R;
     const gripWorld = vadd(part.pos, qrot(part.quat, grip.pos));
     const yq = eye ? eyeYawQuat(eye) : [0, 0, 0, 1];
     const shLocal = benchShoulderLocal("r", gripWorld, eye, A);
     const shWorld = eye ? eyeToWorld(eye, shLocal) : vadd(gripWorld, [0.24, 0.25, 0.45]);
+    const surfY = typeof benchSurfaceY === "number" && isFinite(benchSurfaceY) ? benchSurfaceY : BENCH_SURFACE_Y;
+    if (shWorld[1] < surfY + BENCH_SHOULDER_CLEARANCE) shWorld[1] = surfY + BENCH_SHOULDER_CLEARANCE;
     const poleWorld = qrot(yq, A.pole_r);
-    const approxElbow = solveElbow(shWorld, gripWorld, A.upper, A.forearm, poleWorld);
+    let approxElbow = solveElbow(shWorld, gripWorld, A.upper, A.forearm, poleWorld);
+    if (approxElbow[1] < surfY + BENCH_ELBOW_CLEARANCE) approxElbow[1] = surfY + BENCH_ELBOW_CLEARANCE;
+    if (opts && opts.obstacle) {
+      approxElbow = clearBenchObstacleElbow(gripWorld, approxElbow, opts.obstacle, eye, opts.clearRadius);
+    }
     const aim = vnorm(vsub(gripWorld, approxElbow));
     const baseQ = qFromTo(axisR, aim);
     const curPalm = qrot(qmul(baseQ, socket.quat), [0, 0, 1]);
@@ -668,9 +814,10 @@
     return { pos: hand.pos, quat: hand.quat, elbow: elbow, shoulder: shWorld };
   }
 
-  // Bench-mode arm solver with world-space clearance guards and subtle horizontal shoulder follow-X
-  // so wrist, shoulder, and elbow stay above the oak workbench plane and wrists never over-kink across the mat.
-  function solveBenchArm(s, hand, eye, benchSurfaceY, armSpec) {
+  // Bench-mode arm solver with world-space clearance guards, subtle horizontal shoulder follow-X,
+  // and optional standing-part obstacle avoidance (Part #16 Cover Flange) so the forearm arch glides
+  // cleanly over the assembly mat without clipping standing parts.
+  function solveBenchArm(s, hand, eye, benchSurfaceY, armSpec, opts) {
     const A = armSpec || BENCH_ARM;
     const surfaceY = typeof benchSurfaceY === "number" && isFinite(benchSurfaceY) ? benchSurfaceY : BENCH_SURFACE_Y;
     const minWristY = surfaceY + BENCH_WRIST_CLEARANCE;
@@ -682,8 +829,12 @@
     const shWorld = eyeToWorld(eye, shLocal);
     if (shWorld[1] < minShoulderY) shWorld[1] = minShoulderY;
     const yq = eyeYawQuat(eye);
-    const elbow = solveElbow(shWorld, wristPos, A.upper, A.forearm, qrot(yq, poleLocal));
+    let elbow = solveElbow(shWorld, wristPos, A.upper, A.forearm, qrot(yq, poleLocal));
     if (elbow[1] < minElbowY) elbow[1] = minElbowY;
+    if (s === "r" && opts && opts.obstacle) {
+      elbow = clearBenchObstacleElbow(wristPos, elbow, opts.obstacle, eye, opts.clearRadius);
+      if (elbow[1] < minElbowY) elbow[1] = minElbowY;
+    }
     return {
       hand: { pos: wristPos, quat: hand.quat },
       shoulder: shWorld,
@@ -764,6 +915,7 @@
     const ARM = P.arm;
     const bones = {};
     const cuffEntries = [];
+    const skinRimShadeUniform = { value: 0.0 };
     let skinCtTex = null;
     let skinAlbedoTex = null;
     function sanitizeSkinAlbedo(srcTex) {
@@ -813,10 +965,10 @@
     }
     function calibrateSkinMaterial(mat) {
       if (!mat) return;
-      // Preserve tactile dorsal tendons, knuckle folds, pores and subtle palm creases cleanly in close-up lighting.
+      // Preserve tactile dorsal tendons, veins, knuckle folds, pores and calm palm creases cleanly in close-up lighting.
       if (mat.normalScale && typeof mat.normalScale.set === "function") {
-        const sy = mat.normalScale.y < 0 ? -0.88 : 0.88;
-        mat.normalScale.set(0.88, sy);
+        const sy = mat.normalScale.y < 0 ? -0.94 : 0.94;
+        mat.normalScale.set(0.94, sy);
       }
       // Keep skin matte-satin rather than glossy plastic under overhead garage lamps.
       if (typeof mat.specularIntensity === "number" && mat.specularIntensity > 0.26) {
@@ -843,7 +995,7 @@
         hu.setSkinCtMap(mat, skinCtTex);
       }
       // Photographic soft-knee highlight shoulder, warm chromaticity retention, satin fingernail gloss recovery,
-      // and subtle baked crease AO so close-up hands read as real macro anatomy without blowing out to cream plastic.
+      // inner steering-rim fingertip AO grounding, and baked crease/tendon AO so close-up hands read as real macro anatomy.
       if (!mat.userData) mat.userData = {};
       if (!mat.userData.__fpSkinChromaGuard) {
         mat.userData.__fpSkinChromaGuard = true;
@@ -851,10 +1003,16 @@
         const prevKey = typeof mat.customProgramCacheKey === "function" ? mat.customProgramCacheKey : null;
         mat.customProgramCacheKey = function () {
           const base = prevKey ? String(prevKey.call(this) || "") : "";
-          return base ? base + "|fp_skin_guard_r5" : "fp_skin_guard_r5";
+          return base ? base + "|fp_skin_guard_r7" : "fp_skin_guard_r7";
         };
         mat.onBeforeCompile = function (shader, renderer) {
           if (prevCompile) prevCompile.call(this, shader, renderer);
+          if (shader && shader.uniforms) {
+            shader.uniforms.uFpRimShade = skinRimShadeUniform;
+          }
+          if (shader && typeof shader.fragmentShader === "string" && shader.fragmentShader.indexOf("uFpRimShade") === -1) {
+            shader.fragmentShader = "uniform float uFpRimShade;\n" + shader.fragmentShader;
+          }
           if (shader && typeof shader.fragmentShader === "string" && shader.fragmentShader.indexOf("fpNailGloss") === -1) {
             shader.fragmentShader = shader.fragmentShader.replace(
               "#include <lights_fragment_begin>",
@@ -865,7 +1023,7 @@
               "  float fpNailGloss = 1.0 - smoothstep(0.24, 0.44, fpOrm.g);\n" +
               "  material.roughness = mix(material.roughness, 0.22, fpNailGloss * 0.92);\n" +
               "  float fpCreaseAo = mix(0.60, 1.0, fpOrm.r);\n" +
-              "  float fpSkinGrain = mix(1.04, 0.90, smoothstep(0.48, 0.88, fpOrm.g) * (1.0 - fpNailGloss));\n" +
+              "  float fpSkinGrain = mix(1.04, 0.90, smoothstep(0.46, 0.88, fpOrm.g) * (1.0 - fpNailGloss));\n" +
               "  float fpMicroShade = fpCreaseAo * fpSkinGrain;\n" +
               "  material.diffuseColor *= fpMicroShade;\n" +
               "  material.diffuseContribution *= fpMicroShade;\n" +
@@ -877,13 +1035,6 @@
             shader.fragmentShader = shader.fragmentShader.replace(
               "#include <opaque_fragment>",
               "{\n" +
-              "#ifdef USE_ROUGHNESSMAP\n" +
-              "  vec3 fpOrmPost = texture2D(roughnessMap, vRoughnessMapUv).rgb;\n" +
-              "  float fpNailPost = 1.0 - smoothstep(0.24, 0.44, fpOrmPost.g);\n" +
-              "  float fpPostAo = mix(0.64, 1.0, fpOrmPost.r);\n" +
-              "  float fpPostGrain = mix(1.05, 0.87, smoothstep(0.46, 0.88, fpOrmPost.g) * (1.0 - fpNailPost));\n" +
-              "  outgoingLight *= fpPostAo * fpPostGrain;\n" +
-              "#endif\n" +
               "  float fpLum = dot(outgoingLight, vec3(0.2126, 0.7152, 0.0722));\n" +
               "  float fpMaxC = max(outgoingLight.r, max(outgoingLight.g, outgoingLight.b));\n" +
               "  float fpMinC = min(outgoingLight.r, min(outgoingLight.g, outgoingLight.b));\n" +
@@ -892,8 +1043,8 @@
               "  float fpHotOrange = smoothstep(0.46, 0.82, fpSat) * smoothstep(0.36, 0.70, fpRbRel);\n" +
               "  vec3 fpWarmNeutral = vec3(fpLum * 1.11, fpLum * 0.96, fpLum * 0.83);\n" +
               "  outgoingLight = mix(outgoingLight, fpWarmNeutral, fpHotOrange * 0.42);\n" +
-              "  float fpKnee = 0.15;\n" +
-              "  float fpCap = 0.33;\n" +
+              "  float fpKnee = 0.145;\n" +
+              "  float fpCap = 0.325;\n" +
               "  float fpExcess = max(fpLum - fpKnee, 0.0);\n" +
               "  float fpTargetLum = fpKnee + (fpCap - fpKnee) * (fpExcess / (fpExcess + (fpCap - fpKnee)));\n" +
               "  float fpScale = fpLum > 1e-4 ? (fpTargetLum / fpLum) : 1.0;\n" +
@@ -901,6 +1052,15 @@
               "  float fpComp = smoothstep(fpKnee, fpCap * 1.6, fpLum);\n" +
               "  float fpNewLum = dot(outgoingLight, vec3(0.2126, 0.7152, 0.0722));\n" +
               "  outgoingLight = max(mix(vec3(fpNewLum), outgoingLight, 1.0 + 0.08 * fpComp), vec3(0.0));\n" +
+              "#ifdef USE_ROUGHNESSMAP\n" +
+              "  vec3 fpOrmPost = texture2D(roughnessMap, vRoughnessMapUv).rgb;\n" +
+              "  float fpNailPost = 1.0 - smoothstep(0.24, 0.44, fpOrmPost.g);\n" +
+              "  float fpPostAo = mix(0.56, 1.0, fpOrmPost.r);\n" +
+              "  float fpPostGrain = mix(1.06, 0.87, smoothstep(0.45, 0.88, fpOrmPost.g) * (1.0 - fpNailPost));\n" +
+              "  outgoingLight *= fpPostAo * fpPostGrain;\n" +
+              "#endif\n" +
+              "  float fpInnerRim = uFpRimShade * smoothstep(0.168, 0.122, abs(vViewPosition.x));\n" +
+              "  outgoingLight *= mix(1.0, 0.68, fpInnerRim);\n" +
               "}\n#include <opaque_fragment>"
             );
           }
@@ -991,7 +1151,10 @@
     function yawQuat(eye) { return eyeYawQuat(eye); }
 
     let cachedBenchSurfaceY = null;
+    let cachedMatCenter = null;
     let benchBox = null;
+    let part16Box = null;
+    let cachedPart16Obj = null;
     function getBenchSurfaceY() {
       if (typeof cfg.benchTopY === "function") {
         const v = cfg.benchTopY();
@@ -1007,6 +1170,10 @@
           benchBox.setFromObject(mat);
           if (!benchBox.isEmpty() && isFinite(benchBox.max.y) && benchBox.max.y > 0.4 && benchBox.max.y < 1.5) {
             cachedBenchSurfaceY = benchBox.max.y;
+            if (typeof benchBox.getCenter === "function") {
+              const mc = benchBox.getCenter(new THREE.Vector3());
+              cachedMatCenter = [mc.x, cachedBenchSurfaceY, mc.z];
+            }
             return cachedBenchSurfaceY;
           }
         }
@@ -1014,13 +1181,67 @@
       return BENCH_SURFACE_Y;
     }
 
-    function poseSide(s, hand, grip, eye, armSpec, benchSurfaceY, maxBendDeg) {
+    function findBenchPart16() {
+      if (cachedPart16Obj && cachedPart16Obj.parent) return cachedPart16Obj;
+      if (!cfg.scene || !THREE || typeof THREE.Box3 !== "function") return null;
+      const tmpBox = new THREE.Box3();
+      let best = null;
+      let bestScore = -1e9;
+      const consider = function (o) {
+        if (!o || o.visible === false) return;
+        const isP16 = (o.userData && o.userData.partIdx === 16) || o.name === "part_16";
+        if (!isP16) return;
+        tmpBox.setFromObject(o);
+        if (tmpBox.isEmpty()) return;
+        const h = tmpBox.max.y - tmpBox.min.y;
+        // Full-scale workbench Cover Flange #16 is ~0.115 m tall; scaled dyno/shipping replicas are <= 0.068 m.
+        if (h < 0.085) return;
+        let score = h * 100 + (o.userData && o.userData.partIdx === 16 ? 20 : 0);
+        if (cachedMatCenter) {
+          const cx = 0.5 * (tmpBox.min.x + tmpBox.max.x);
+          const cz = 0.5 * (tmpBox.min.z + tmpBox.max.z);
+          score -= Math.hypot(cx - cachedMatCenter[0], cz - cachedMatCenter[2]) * 10;
+        }
+        if (score > bestScore) {
+          bestScore = score;
+          best = o;
+        }
+      };
+      if (typeof cfg.scene.traverse === "function") {
+        cfg.scene.traverse(consider);
+      } else if (typeof cfg.scene.getObjectByName === "function") {
+        consider(cfg.scene.getObjectByName("part_16"));
+      }
+      cachedPart16Obj = best;
+      return best;
+    }
+
+    function getPart16Obstacle(benchSurfaceY, held) {
+      if (!isPart16OnMat(cfg, typeof globalThis !== "undefined" ? globalThis : null, held)) return null;
+      if (cfg.scene && THREE && typeof THREE.Box3 === "function") {
+        const p16 = findBenchPart16();
+        if (p16 && p16.visible !== false) {
+          if (!part16Box) part16Box = new THREE.Box3();
+          part16Box.setFromObject(p16);
+          if (!part16Box.isEmpty() && isFinite(part16Box.max.y) && part16Box.max.y > benchSurfaceY + 0.05 && part16Box.max.y < benchSurfaceY + 0.25) {
+            return {
+              min: [part16Box.min.x, part16Box.min.y, part16Box.min.z],
+              max: [part16Box.max.x, part16Box.max.y, part16Box.max.z]
+            };
+          }
+        }
+      }
+      const mc = cachedMatCenter ? [cachedMatCenter[0], benchSurfaceY, cachedMatCenter[2]] : [0, benchSurfaceY, -2.48];
+      return defaultPart16Box(mc);
+    }
+
+    function poseSide(s, hand, grip, eye, armSpec, benchSurfaceY, maxBendDeg, benchOpts) {
       const sd = sides[s];
       const A = armSpec || ARM;
       let poseHand = hand;
       let elbow;
       if (typeof benchSurfaceY === "number" && isFinite(benchSurfaceY)) {
-        const solved = solveBenchArm(s, hand, eye, benchSurfaceY, A);
+        const solved = solveBenchArm(s, hand, eye, benchSurfaceY, A, benchOpts);
         poseHand = solved.hand;
         elbow = solved.elbow;
       } else {
@@ -1029,16 +1250,24 @@
         const yq = yawQuat(eye);
         elbow = hand.elbow || solveElbow(toWorld(eye, sh), hand.pos, A.upper, A.forearm, qrot(yq, pole));
       }
-      const arm = placeArm(poseHand, elbow, sd.restAxis, maxBendDeg);
+      let arm = placeArm(poseHand, elbow, sd.restAxis, maxBendDeg);
       let finalWristPos = poseHand.pos;
       if (hand.socketPos && typeof maxBendDeg === "number" && isFinite(maxBendDeg)) {
         // Re-pin the grip socket to its exact world anchor when wrist bend is clamped so fingers never drift off handles.
         const gripWorld = vadd(poseHand.pos, qrot(poseHand.quat, hand.socketPos));
-        const clampedHandQuat = qnorm(qmul(arm.fore, arm.wrist));
+        let clampedHandQuat = qnorm(qmul(arm.fore, arm.wrist));
         finalWristPos = vsub(gripWorld, qrot(clampedHandQuat, hand.socketPos));
         if (typeof benchSurfaceY === "number" && isFinite(benchSurfaceY)) {
           const minWristY = benchSurfaceY + BENCH_WRIST_CLEARANCE;
           if (finalWristPos[1] < minWristY) finalWristPos = [finalWristPos[0], minWristY, finalWristPos[2]];
+          if (s === "r" && benchOpts && benchOpts.obstacle) {
+            const refinedElbow = clearBenchObstacleElbow(finalWristPos, elbow, benchOpts.obstacle, eye, benchOpts.clearRadius);
+            if (refinedElbow[1] < benchSurfaceY + BENCH_ELBOW_CLEARANCE) refinedElbow[1] = benchSurfaceY + BENCH_ELBOW_CLEARANCE;
+            arm = placeArm(poseHand, refinedElbow, sd.restAxis, maxBendDeg);
+            clampedHandQuat = qnorm(qmul(arm.fore, arm.wrist));
+            finalWristPos = vsub(gripWorld, qrot(clampedHandQuat, hand.socketPos));
+            if (finalWristPos[1] < minWristY) finalWristPos = [finalWristPos[0], minWristY, finalWristPos[2]];
+          }
         }
       }
       const fb = bones["forearm_" + s];
@@ -1145,7 +1374,7 @@
     let lastBenchGrip = "relaxed";
 
     const _p = new THREE.Vector3(), _q = new THREE.Quaternion();
-    function heldTargetPose(h, eye, benchSurfaceY, armSpec) {
+    function heldTargetPose(h, eye, benchSurfaceY, armSpec, benchOpts) {
       const side = h.side === "l" ? "l" : "r";
       const useBench = typeof benchSurfaceY === "number" && isFinite(benchSurfaceY);
       h.object.getWorldPosition(_p);
@@ -1194,7 +1423,7 @@
       } else if (isInspect) {
         hand = inspectWristFromPart(partTf, gripTf, sockTf, eye, armSpec || INSPECT_ARM, sides[side].restAxis);
       } else if (isBenchPinch && side === "r") {
-        hand = boltPinchWristFromPart(partTf, gripTf, sockTf, eye, benchSurfaceY, armSpec || BENCH_ARM, sides[side].restAxis);
+        hand = boltPinchWristFromPart(partTf, gripTf, sockTf, eye, benchSurfaceY, armSpec || BENCH_ARM, sides[side].restAxis, benchOpts);
       } else if (h.kind === "saw") {
         // Exact anatomical pistol-grip placement with tactile Beat 10 sawing recoil & wrist follow-through.
         let sawGripUse = gripTf;
@@ -1215,7 +1444,11 @@
           if (hand.pos[1] < minWristY) hand.pos = [hand.pos[0], minWristY, hand.pos[2]];
         }
       } else if (useBench) {
-        hand = benchWristFromPart(partTf, gripTf, sockTf, eye, benchSurfaceY, armSpec || BENCH_ARM, sides[side].restAxis, side);
+        const allowAxisFlip = h.hand === "bottle" || h.hand === "pen";
+        const useOpts = benchOpts && benchOpts.obstacle
+          ? Object.assign({ allowAxisFlip: allowAxisFlip }, benchOpts)
+          : benchOpts;
+        hand = benchWristFromPart(partTf, gripTf, sockTf, eye, benchSurfaceY, armSpec || BENCH_ARM, sides[side].restAxis, side, useOpts);
       } else {
         hand = wristFromPart(partTf, gripTf, sockTf);
       }
@@ -1229,7 +1462,10 @@
     function update(dt) {
       const on = cfg.active();
       cfg.hands.visible = on;
-      if (!on) return;
+      if (!on) {
+        skinRimShadeUniform.value = 0.0;
+        return;
+      }
       if (cfg.sleeveStyle) setSleeveStyle(cfg.sleeveStyle());
       const eye = cfg.eye();
       const mode = cfg.mode ? cfg.mode() : "fp";
@@ -1240,7 +1476,10 @@
       sides.r.blend.step(stepDt);
       const h = cfg.held();
       if (mode === "workbench") {
+        skinRimShadeUniform.value = 0.0;
         const benchSurfaceY = getBenchSurfaceY();
+        const part16Obs = getPart16Obstacle(benchSurfaceY, h);
+        const benchOpts = part16Obs ? { obstacle: part16Obs, clearRadius: BENCH_PART16_CLEAR_RADIUS } : null;
         const restR = benchRestHand("r", eye);
         const retract = shouldRetractBench();
         if (retract) {
@@ -1257,12 +1496,12 @@
             pos: vlerp(restR.pos, lastBenchHand.pos, benchReach),
             quat: qslerp(restR.quat, lastBenchHand.quat, benchReach)
           } : restR;
-          poseSide("r", retractHand, benchReach > 0.35 ? lastBenchGrip : "relaxed", eye, BENCH_ARM, benchSurfaceY, BENCH_MAX_WRIST_BEND_DEG);
+          poseSide("r", retractHand, benchReach > 0.35 ? lastBenchGrip : "relaxed", eye, BENCH_ARM, benchSurfaceY, BENCH_MAX_WRIST_BEND_DEG, benchOpts);
           poseSide("l", benchRestHand("l", eye), "relaxed", eye, BENCH_ARM, null);
           return;
         }
         if (h && (poseLib[h.hand] || h.kind === "wrench" || h.kind === "torque")) {
-          const target = heldTargetPose(h, eye, benchSurfaceY, BENCH_ARM);
+          const target = heldTargetPose(h, eye, benchSurfaceY, BENCH_ARM, benchOpts);
           benchReach = benchReach < 0.7 ? 0.78 : Math.min(1, benchReach + (1 - benchReach) * (1 - Math.exp(-stepDt * 22)));
           if (benchReach > 0.995) benchReach = 1;
           lastBenchHand = { pos: target.pos, quat: target.quat };
@@ -1272,7 +1511,7 @@
             quat: qslerp(restR.quat, target.quat, benchReach),
             socketPos: target.socketPos
           };
-          poseSide("r", hand, target.grip, eye, BENCH_ARM, benchSurfaceY, BENCH_MAX_WRIST_BEND_DEG);
+          poseSide("r", hand, target.grip, eye, BENCH_ARM, benchSurfaceY, BENCH_MAX_WRIST_BEND_DEG, benchOpts);
         } else {
           benchReach = Math.max(0, benchReach - benchReach * (1 - Math.exp(-stepDt * 12)));
           if (benchReach < 0.01) { benchReach = 0; lastBenchHand = null; }
@@ -1280,7 +1519,7 @@
             pos: vlerp(restR.pos, lastBenchHand.pos, benchReach),
             quat: qslerp(restR.quat, lastBenchHand.quat, benchReach)
           } : restR;
-          poseSide("r", hand, benchReach > 0.35 ? lastBenchGrip : "relaxed", eye, BENCH_ARM, benchReach > 0 ? benchSurfaceY : null, BENCH_MAX_WRIST_BEND_DEG);
+          poseSide("r", hand, benchReach > 0.35 ? lastBenchGrip : "relaxed", eye, BENCH_ARM, benchReach > 0 ? benchSurfaceY : null, BENCH_MAX_WRIST_BEND_DEG, benchReach > 0 ? benchOpts : null);
         }
         poseSide("l", benchRestHand("l", eye), "relaxed", eye, BENCH_ARM, null);
         return;
@@ -1288,6 +1527,7 @@
       benchReach = 0;
       lastBenchHand = null;
       if (h && poseLib[h.hand]) {
+        skinRimShadeUniform.value = 0.0;
         const isSaw = h.kind === "saw";
         const isPhone = h.kind === "phone";
         const isInspect = h.kind === "inspect";
@@ -1302,18 +1542,21 @@
       } else if (seated === "car" || seated === true) {
         const wheel = findNearestSteeringWheel(eye);
         if (wheel) {
+          skinRimShadeUniform.value = 1.0;
           wheel.updateWorldMatrix(true, false);
           wheel.getWorldPosition(_wp);
           const driveState = detectCarDriveMotion(_wp.toArray(), stepDt);
           poseSide("r", carWheelHand("r", eye, wheel, driveState), CAR_WHEEL_R.grip, eye, CAR_ARM, null, CAR_MAX_WRIST_BEND_DEG);
           poseSide("l", carWheelHand("l", eye, wheel, driveState), CAR_WHEEL_R.grip, eye, CAR_ARM, null, CAR_MAX_WRIST_BEND_DEG);
         } else {
+          skinRimShadeUniform.value = 0.0;
           prevWheelPos = null;
           wheelMovingSmooth = 0;
           poseSide("r", idleHand("r", eye), "relaxed", eye, ARM);
           poseSide("l", idleHand("l", eye), "relaxed", eye, ARM);
         }
       } else {
+        skinRimShadeUniform.value = 0.0;
         prevWheelPos = null;
         wheelMovingSmooth = 0;
         poseSide("r", idleHand("r", eye), "relaxed", eye, ARM);
@@ -1356,6 +1599,8 @@
     BENCH_WRIST_CLEARANCE: BENCH_WRIST_CLEARANCE,
     BENCH_ELBOW_CLEARANCE: BENCH_ELBOW_CLEARANCE,
     BENCH_SHOULDER_CLEARANCE: BENCH_SHOULDER_CLEARANCE,
+    BENCH_PART16_CLEAR_RADIUS: BENCH_PART16_CLEAR_RADIUS,
+    BENCH_PART16_MAT_OFFSET: BENCH_PART16_MAT_OFFSET,
     BENCH_MAX_WRIST_BEND_DEG: BENCH_MAX_WRIST_BEND_DEG,
     CAR_MAX_WRIST_BEND_DEG: CAR_MAX_WRIST_BEND_DEG,
     PHONE_MAX_WRIST_BEND_DEG: PHONE_MAX_WRIST_BEND_DEG,
@@ -1371,6 +1616,10 @@
     SLEEVE_STYLES: SLEEVE_STYLES,
     sleeveStyleForState: sleeveStyleForState,
     shouldRetractWorkbenchHands: shouldRetractWorkbenchHands,
+    isPart16OnMat: isPart16OnMat,
+    defaultPart16Box: defaultPart16Box,
+    segmentDistanceToBox: segmentDistanceToBox,
+    clearBenchObstacleElbow: clearBenchObstacleElbow,
     buildDerivedPoses: buildDerivedPoses,
     qmul: qmul, qrot: qrot, qslerp: qslerp, mirrorQuat: mirrorQuat,
     wristFromPart: wristFromPart,
