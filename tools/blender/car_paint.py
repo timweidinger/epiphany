@@ -179,13 +179,13 @@ def paint_texels(P, N, cov, ts, rng):
     up = N[..., 1]
     col = np.broadcast_to(PAINT_BASE, P.shape).astype(np.float32).copy()
     col *= (1 + 0.05 * (fbm3(P, 0.6, 3) - 0.5))[..., None]
-    # Sun fade on the tops: keep deep metallic forest-green rich without chalking out at grazing windshield angles
-    fade = np.clip((up - 0.4) / 0.5, 0, 1) * 0.075
-    gray = col.mean(axis=-1, keepdims=True) * 1.12
+    # Sun fade on the tops: keep deep metallic forest-green rich without chalking out on the open hood or roof
+    fade = np.clip((up - 0.4) / 0.5, 0, 1) * 0.045
+    gray = col.mean(axis=-1, keepdims=True) * 1.06
     col = col * (1 - fade[..., None]) + gray * fade[..., None]
-    rough = np.full(x.shape, 0.36, np.float32)
-    metal = np.full(x.shape, 0.55, np.float32)
-    coat = np.where(up > 0.45, 0.52, 0.75).astype(np.float32)
+    rough = np.full(x.shape, 0.28, np.float32)
+    metal = np.full(x.shape, 0.62, np.float32)
+    coat = np.where(up > 0.45, 0.84, 0.92).astype(np.float32)
 
     # Road film: low on the body, heaviest behind each wheel, streaked by the spray
     import car_frame as cf
@@ -202,19 +202,19 @@ def paint_texels(P, N, cov, ts, rng):
     rough = rough + 0.30 * g
     coat = coat * (1 - 0.6 * g)
 
-    # Garage dust on the tops, mottled, with two wipe marks where hands open the hood and lean on the fender
+    # Subtle garage dust on the tops, preserving glossy clearcoat reflections across the open hood and roof
     dusty = np.clip((up - 0.55) / 0.40, 0, 1)
-    d = dusty * (0.14 + 0.14 * fbm3(P, 0.25, 17) + 0.08 * fbm3(P, 0.02, 18, 3))
+    d = dusty * (0.055 + 0.065 * fbm3(P, 0.25, 17) + 0.035 * fbm3(P, 0.02, 18, 3))
     wipes = np.zeros_like(x)
     for (wx, wz, rx, rz, k) in ((0.05, -1.92, 0.16, 0.035, 0.85), (-0.78, -1.45, 0.05, 0.20, 0.6)):
         e = ((x - wx) / rx) ** 2 + ((z - wz) / rz) ** 2
         wipes = np.maximum(wipes, np.clip(1.6 - e, 0, 1) * k * (0.7 + 0.3 * vnoise3(P * 300, 19)))
     d = d * (1 - wipes)
-    dust_col = np.array([0.064, 0.062, 0.054], np.float32)
+    dust_col = np.array([0.052, 0.054, 0.048], np.float32)
     col = col * (1 - d[..., None]) + dust_col * d[..., None]
-    rough = rough + 0.9 * d
-    metal = metal * (1 - 1.2 * d)
-    coat = coat * (1 - 2.4 * d)
+    rough = rough + 0.38 * d
+    metal = metal * (1 - 0.55 * d)
+    coat = coat * (1 - 0.65 * d)
 
     # Dried water spots on the tops: faint mineral rings
     spots = np.zeros_like(x)
@@ -320,7 +320,7 @@ def build_material(col_img, mr_img, swirl_img):
     nm.inputs["Strength"].default_value = 0.6
     nt.links.new(s.outputs["Color"], nm.inputs["Color"])
     nt.links.new(nm.outputs["Normal"], bsdf.inputs["Coat Normal"])
-    bsdf.inputs["Coat Roughness"].default_value = 0.10
+    bsdf.inputs["Coat Roughness"].default_value = 0.08
     bsdf.inputs["Coat IOR"].default_value = 1.5
     return mat
 

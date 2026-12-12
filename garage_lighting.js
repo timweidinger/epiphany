@@ -324,6 +324,16 @@
     let fenderToolsGrounded = false;
     let valveWeepCrustAdded = false;
     let tireCardboardShadowAdded = false;
+    let fanHeadNode = null;
+    let fanHeadBaseYaw = 0;
+    let fanBladesNode = null;
+    let radioNode = null;
+    let radioDialMat = null;
+    let radioLedMat = null;
+    let radioDialGlow = null;
+    let phoneHandsetNode = null;
+    let phoneHandsetRestPos = null;
+    const phonePivotOffset = THREE && typeof THREE.Vector3 === "function" ? new THREE.Vector3() : null;
     const dynoCondDummy = THREE && typeof THREE.Object3D === "function" ? new THREE.Object3D() : null;
 
     const sunFixture = FIXTURE_LIST.filter(function (f) { return f.kind === "sun"; })[0];
@@ -648,10 +658,114 @@
       return benchLampOn;
     }
 
+    function syncRadioDialGlow() {
+      const breath = 0.065 * Math.sin(animElapsed * 0.85) + 0.025 * Math.sin(animElapsed * 2.15 + 0.7);
+      if (radioDialMat) {
+        if (radioDialMat.emissive && typeof radioDialMat.emissive.setRGB === "function") {
+          radioDialMat.emissive.setRGB(1.0, 0.56, 0.11);
+        }
+        radioDialMat.emissiveIntensity = lastMorning ? (0.68 + breath * 0.55) : (2.25 + breath * 2.2);
+      }
+      if (radioLedMat) {
+        radioLedMat.emissiveIntensity = lastMorning ? 1.25 : (2.45 + breath * 1.4);
+      }
+      if (radioDialGlow) {
+        radioDialGlow.intensity = lastMorning ? (0.03 + breath * 0.02) : (0.16 + breath * 0.08);
+      }
+    }
+
+    function updateGarageLife(step) {
+      if (!scene || typeof scene.getObjectByName !== "function") return;
+      if (!fanHeadNode) {
+        const fh = scene.getObjectByName("prop_fan_head");
+        if (fh) {
+          fanHeadNode = fh;
+          fanHeadBaseYaw = (fh.userData && typeof fh.userData.baseYawRad === "number")
+            ? fh.userData.baseYawRad
+            : (fh.rotation ? fh.rotation.y : 0);
+        }
+      }
+      if (!fanBladesNode) {
+        const fb = scene.getObjectByName("prop_fan_blades");
+        if (fb) fanBladesNode = fb;
+      }
+      if (fanBladesNode && fanBladesNode.rotation && step > 0) {
+        fanBladesNode.rotation.x = (fanBladesNode.rotation.x + step * 14.5) % (Math.PI * 2);
+      }
+      if (fanHeadNode && fanHeadNode.rotation) {
+        fanHeadNode.rotation.y = fanHeadBaseYaw + Math.sin(animElapsed * 0.24) * 0.30;
+      }
+
+      if (!radioNode) {
+        const rn = scene.getObjectByName("prop_shop_radio");
+        if (rn) {
+          radioNode = rn;
+          if (typeof rn.traverse === "function") {
+            rn.traverse(function (o) {
+              if (!o.isMesh || !o.material) return;
+              const ms = Array.isArray(o.material) ? o.material : [o.material];
+              for (let i = 0; i < ms.length; i++) {
+                const m = ms[i];
+                if (!m || !m.name) continue;
+                if (m.name === "Mat_Radio_Dial") radioDialMat = m;
+                else if (m.name === "Mat_Radio_Power_LED") radioLedMat = m;
+              }
+            });
+          }
+          if (!radioDialGlow && THREE && typeof THREE.PointLight === "function" && typeof rn.add === "function") {
+            radioDialGlow = new THREE.PointLight(0xff9426, 0.16, 0.48, 2.0);
+            radioDialGlow.name = "radio_dial_glow";
+            radioDialGlow.position.set(0.02, 0.125, 0.105);
+            radioDialGlow.castShadow = false;
+            radioDialGlow.userData = { ptIgnore: true };
+            rn.add(radioDialGlow);
+            ownedObjects.push(radioDialGlow);
+          }
+        }
+      }
+      if (radioDialMat || radioLedMat || radioDialGlow) {
+        syncRadioDialGlow();
+      }
+
+      if (!phoneHandsetNode) {
+        const hs = scene.getObjectByName("prop_phone_handset");
+        if (hs && hs.position) {
+          phoneHandsetNode = hs;
+          phoneHandsetRestPos = { x: hs.position.x, y: hs.position.y, z: hs.position.z };
+        }
+      }
+      if (phoneHandsetNode && phoneHandsetRestPos && phoneHandsetNode.position && phoneHandsetNode.rotation) {
+        const dx = phoneHandsetNode.position.x - phoneHandsetRestPos.x;
+        const dy = phoneHandsetNode.position.y - phoneHandsetRestPos.y;
+        const dz = phoneHandsetNode.position.z - phoneHandsetRestPos.z;
+        const liftDist = Math.sqrt(dx * dx + dy * dy + dz * dz);
+        if (liftDist > 0.04) {
+          // Turn the lifted handset once per frame (idempotent across depth pre-pass and color pass) around its
+          // grip handle axis so its recessed concentric acoustic perforation grids face the caller/camera cleanly.
+          if (phoneHandsetNode.rotation.y < 1.0) {
+            if (phonePivotOffset && typeof phoneHandsetNode.quaternion === "object" && typeof phonePivotOffset.applyQuaternion === "function") {
+              phoneHandsetNode.updateMatrix();
+              phonePivotOffset.set(0, 0, 0.020).applyQuaternion(phoneHandsetNode.quaternion);
+              phoneHandsetNode.position.add(phonePivotOffset);
+            }
+            phoneHandsetNode.rotation.y += Math.PI;
+            phoneHandsetNode.rotation.z = -phoneHandsetNode.rotation.z;
+            if (typeof phoneHandsetNode.updateMatrixWorld === "function") {
+              phoneHandsetNode.updateMatrixWorld(true);
+            }
+          }
+          phoneHandsetNode.userData.acousticFacingCaller = true;
+        } else if (phoneHandsetNode.userData) {
+          phoneHandsetNode.userData.acousticFacingCaller = false;
+        }
+      }
+    }
+
     function update(dt) {
       const step = typeof dt === "number" && isFinite(dt) && dt >= 0 ? Math.min(dt, 0.25) : 0;
       animElapsed += step;
       if (!lockerBoxRestenciled || !assemblyVisePolished || !redundantTowelCleared || !coolantPuddleUpgraded) polishGarageProps(scene);
+      updateGarageLife(step);
       updateDynoCondensation(THREE, scene, animElapsed, dynoCondDummy);
       if (dustMotes) dustMotes.update(animElapsed, lastMorning);
       if (sunDapple) sunDapple.update(animElapsed, lastMorning);
@@ -713,6 +827,7 @@
       });
       polishDynoScene(scene);
       polishGarageProps(scene);
+      syncRadioDialGlow();
       aimBeam(lastMorning);
       if (dustMotes) dustMotes.setTime(lastMorning);
       if (sunDapple) sunDapple.setTime(lastMorning);
@@ -1086,6 +1201,14 @@
       doorPanelMats.length = 0;
       windowTrimMats.length = 0;
       rightBayTubeMat = null;
+      fanHeadNode = null;
+      fanBladesNode = null;
+      radioNode = null;
+      radioDialMat = null;
+      radioLedMat = null;
+      radioDialGlow = null;
+      phoneHandsetNode = null;
+      phoneHandsetRestPos = null;
       if (underHoodBounce && underHoodBounce.parent) underHoodBounce.parent.remove(underHoodBounce);
       if (dawnFloorBounce) {
         if (dawnFloorBounce.target && dawnFloorBounce.target.parent) dawnFloorBounce.target.parent.remove(dawnFloorBounce.target);
@@ -3135,16 +3258,15 @@
     return src.replace(sample + " )", sample + ", " + PAINT_MAP_BIAS + " )");
   }
 
-  // The car is a 15-year-old daily driver parked outside most of its life: the clear coat on the upward-facing
-  // panels (hood, roof, trunk lid) is sun-faded and lightly oxidized, so it is rougher and thinner in blotches
-  // while keeping its deep dark green pigment (the baked texture already carries the dust and mild fade; pulling
-  // back the pale dust wash in map_fragment keeps both diffuse and metallic specular rich dark green under the
-  // close overhead shop fixture).
+  // The car is a 15-year-old daily driver kept in a Detroit home garage: the clear coat keeps a rich glossy
+  // automotive reflection across the raised open hood, roof, and fenders so overhead shop tubes cast crisp specular
+  // highlights along the stamped hood creases, while subtle top-panel blotch wear adds lived-in depth without
+  // turning the open hood matte or chalky teal.
   function weatherCarPaint(THREE, m) {
     if (!m || m.userData.weathered) return;
     m.userData.weathered = true;
-    m.envMapIntensity = 0.36;
-    if (typeof m.clearcoatRoughness === "number") m.clearcoatRoughness = Math.max(m.clearcoatRoughness, 0.24);
+    m.envMapIntensity = 0.62;
+    if (typeof m.clearcoatRoughness === "number") m.clearcoatRoughness = Math.min(m.clearcoatRoughness, 0.14);
     m.onBeforeCompile = function (shader) {
       shader.vertexShader = shader.vertexShader
         .replace("#include <common>", "#include <common>\nvarying vec3 vPaintUp;\nvarying vec3 vPaintPos;")
@@ -3154,30 +3276,30 @@
         .replace("#include <map_fragment>", [
           "#include <map_fragment>",
           "float paintUp = smoothstep(0.35, 0.78, normalize(vPaintUp).y);",
-          "diffuseColor.rgb *= mix(vec3(1.0), vec3(0.32, 0.46, 0.39), paintUp);"
+          "diffuseColor.rgb *= mix(vec3(1.0), vec3(0.30, 0.39, 0.34), paintUp);"
         ].join("\n"))
         .replace("#include <roughnessmap_fragment>", blurredChunk(THREE, "roughnessmap_fragment", "texture2D( roughnessMap, vRoughnessMapUv"))
         .replace("#include <metalnessmap_fragment>", blurredChunk(THREE, "metalnessmap_fragment", "texture2D( metalnessMap, vMetalnessMapUv"))
         .replace("#include <lights_physical_fragment>", [
           blurredChunk(THREE, "lights_physical_fragment", "texture2D( clearcoatMap, vClearcoatMapUv"),
           "float paintBlotch = brickFbm(vPaintPos.xz * 3.0 + vPaintPos.y * 1.7);",
-          "float paintSun = paintUp * smoothstep(0.25, 0.7, paintBlotch);",
-          "material.clearcoatRoughness = mix(max(material.clearcoatRoughness, 0.30), 0.58, max(paintSun, paintUp * 0.75));",
-          "material.clearcoat *= 1.0 - 0.88 * paintUp;",
-          "material.roughness = mix(max(material.roughness, mix(0.30, 0.50, paintUp)), min(0.72, material.roughness + 0.14), paintSun);"
+          "float paintSun = paintUp * smoothstep(0.28, 0.74, paintBlotch);",
+          "material.clearcoatRoughness = mix(0.08, 0.18, paintSun);",
+          "material.clearcoat = max(material.clearcoat, mix(0.86, 0.96, 1.0 - paintSun * 0.35));",
+          "material.roughness = mix(max(material.roughness, 0.24), min(0.42, material.roughness + 0.08), paintSun);"
         ].join("\n"))
         .replace("#include <lights_fragment_end>", [
           "#include <lights_fragment_end>",
-          "float paintGrazing = paintUp * pow(1.0 - clamp(dot(geometryNormal, geometryViewDir), 0.0, 1.0), 1.45);",
-          "reflectedLight.indirectSpecular *= (1.0 - 0.86 * paintGrazing);",
-          "reflectedLight.directSpecular *= (1.0 - 0.76 * paintGrazing);",
+          "float paintGrazing = paintUp * pow(1.0 - clamp(dot(geometryNormal, geometryViewDir), 0.0, 1.0), 1.75);",
+          "reflectedLight.indirectSpecular *= (1.0 - 0.42 * paintGrazing);",
+          "reflectedLight.directSpecular *= (1.0 - 0.56 * paintGrazing);",
           "#ifdef USE_CLEARCOAT",
-          "  clearcoatSpecularIndirect *= (1.0 - 0.92 * paintGrazing);",
-          "  clearcoatSpecularDirect *= (1.0 - 0.85 * paintGrazing);",
+          "  clearcoatSpecularIndirect *= (1.0 - 0.38 * paintGrazing);",
+          "  clearcoatSpecularDirect *= (1.0 - 0.52 * paintGrazing);",
           "#endif"
         ].join("\n"));
     };
-    m.customProgramCacheKey = function () { return "gw_car_paint_weathered_v5"; };
+    m.customProgramCacheKey = function () { return "gw_car_paint_weathered_v6"; };
     m.needsUpdate = true;
   }
 

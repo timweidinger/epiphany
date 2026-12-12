@@ -130,18 +130,27 @@ def top_columns(z):
     xg = 0.5 * (xs + x_eo) + 0.010 * min(1.0, hg / 0.3)  # side glass bows out a little
     yg = 0.5 * (ys + y_eo)
     half = [(xs, ys), (xg, yg), (x_eo, y_eo), (x_ei, y_ei)]
+    yt_c = yt
+    if z < -0.96 and z > -2.01:
+        hz = _smooth((z - (-2.01)) / 0.16) * _smooth(((-0.96) - z) / 0.14)
+        yt_c = yt + 0.0145 * hz
+    else:
+        hz = 0.0
     for f in CROWN_F:
         x = f * x_ei
         yc = y_ei + (yt - y_ei) * (1.0 - f**2.2)
-        if z < -0.96 and z > -2.01:
-            # Subtle 1990s stamped hood character ridge (twin shoulder creases framing a gentle center power dome).
-            hz = _smooth((z - (-2.01)) / 0.18) * _smooth(((-0.96) - z) / 0.14)
-            if f < 0.50:
-                yc += 0.0065 * hz * (1.0 - (f / 0.50) ** 2)
+        if hz > 0.0:
+            # 1990s stamped Detroit sedan hood: twin longitudinal power-bulge creases framing a subtle center ridge.
+            if abs(f - 0.60) < 0.02:
+                yc -= 0.0028 * hz
+            elif abs(f - 0.46) < 0.02:
+                yc += 0.0042 * hz
+            elif abs(f - 0.24) < 0.02:
+                yc += 0.0110 * hz
         half.append((x, yc))
     left = [(-x, y) for x, y in half]
     right = [(x, y) for x, y in reversed(half)]
-    return left + [(0.0, yt)] + right
+    return left + [(0.0, yt_c)] + right
 
 
 # Band rows below the shoulder: (y target, outward offset) for the sides, the front face and the rear face
@@ -318,10 +327,16 @@ def build_cage():
         out = c - np.array([0.0, 0.55, float(np.clip(c[2], -1.35, 1.35))])
         if np.dot(nrm, out) < 0:
             quads[i] = q[::-1]
-    creases = set()
+    creases = {}
     for s in range(n):  # open bottom edge
         a, b = B[s][N_BAND - 1], B[(s + 1) % n][N_BAND - 1]
-        creases.add((min(a, b), max(a, b)))
+        creases[(min(a, b), max(a, b))] = 1.0
+    # Subtle stamped longitudinal hood character creases (twin power-bulge shoulders at c=5,9 and soft center ridge at c=7)
+    for r in range(R - 1):
+        if Z_ROWS[r] >= -1.97 and Z_ROWS[r + 1] <= -0.95:
+            for c_idx, weight in ((5, 0.36), (9, 0.36), (7, 0.24)):
+                a, b = T[r][c_idx], T[r + 1][c_idx]
+                creases[(min(a, b), max(a, b))] = weight
     return np.array(verts), quads, panel, creases
 
 
@@ -340,8 +355,8 @@ def subdivided_skin(levels=3):
     ekey = {tuple(sorted(e.vertices)): e.index for e in me.edges}
     crease = me.attributes.new("crease_edge", "FLOAT", "EDGE")
     vals = np.zeros(len(me.edges), dtype=np.float32)
-    for a, b in creases:
-        vals[ekey[(a, b)]] = 1.0
+    for (a, b), w in creases.items():
+        vals[ekey[(a, b)]] = w
     crease.data.foreach_set("value", vals)
     obj = bpy.data.objects.new("car_skin_tmp", me)
     gw.link(obj)

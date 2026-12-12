@@ -484,3 +484,79 @@ test("sunlit dust motes, window exterior backplate, and clean dispose teardown w
     globalThis.Image = prevImg;
   }
 });
+
+test("garage micro-motion animates pedestal fan spin/oscillation, warm night-to-dawn radio dial glow, and idempotent lifted phone handset acoustic orientation", async () => {
+  const vm = await import("node:vm");
+  const fs = await import("node:fs");
+  const fakeDoc = {
+    createElement: () => ({ width: 0, height: 0, getContext: () => ({ createLinearGradient: () => ({ addColorStop() {} }), createRadialGradient: () => ({ addColorStop() {} }), clearRect() {}, fillRect() {}, beginPath() {}, closePath() {}, moveTo() {}, lineTo() {}, ellipse() {}, fill() {} }) }),
+    createElementNS: () => ({})
+  };
+  const ctx = { console, performance: { now: () => 0 }, document: fakeDoc, URL, Image: class { set src(_) {} } };
+  ctx.globalThis = ctx; ctx.window = ctx; ctx.self = ctx;
+  vm.runInNewContext(fs.readFileSync(new URL("../dist/vendor/three-bundle.js", import.meta.url), "utf8"), ctx);
+  const T = ctx.THREE;
+
+  const scene = new T.Scene();
+  const fanHead = new T.Group();
+  fanHead.name = "prop_fan_head";
+  fanHead.rotation.y = 2.8;
+  fanHead.userData.baseYawRad = 2.8;
+  const fanBlades = new T.Group();
+  fanBlades.name = "prop_fan_blades";
+  fanHead.add(fanBlades);
+  scene.add(fanHead);
+
+  const radio = new T.Group();
+  radio.name = "prop_shop_radio";
+  const dialMat = new T.MeshStandardMaterial({ name: "Mat_Radio_Dial", emissive: new T.Color(0xff9922), emissiveIntensity: 1.5 });
+  const ledMat = new T.MeshStandardMaterial({ name: "Mat_Radio_Power_LED", emissive: new T.Color(0xff2211), emissiveIntensity: 2.0 });
+  radio.add(new T.Mesh(new T.BoxGeometry(0.18, 0.024, 0.01), [dialMat, ledMat]));
+  scene.add(radio);
+
+  const handset = new T.Group();
+  handset.name = "prop_phone_handset";
+  handset.position.set(-0.05, 1.56, -3.00);
+  scene.add(handset);
+
+  const rig = GL.install({ THREE: T, scene, lookdev: { applyCleanShadowBias: (l) => { l.castShadow = true; } } });
+  rig.update(0.10);
+
+  // Fan blades spin and head oscillates gently
+  const bladeX0 = fanBlades.rotation.x;
+  const headY0 = fanHead.rotation.y;
+  assert.ok(bladeX0 > 1.0, "fan blades advance smoothly around local +X");
+  rig.update(0.20);
+  assert.notEqual(fanBlades.rotation.x, bladeX0, "fan blades keep rotating");
+  assert.notEqual(fanHead.rotation.y, headY0, "fan head oscillates smoothly around local +Y");
+  assert.ok(Math.abs(fanHead.rotation.y - 2.8) <= 0.31, "fan oscillation sweep stays bounded within +/-0.30 rad");
+
+  // Radio dial glows warmly at night and dims gracefully at dawn
+  const dialNight = dialMat.emissiveIntensity;
+  const glowLight = radio.getObjectByName("radio_dial_glow");
+  assert.ok(glowLight && glowLight.userData.ptIgnore === true, "raster-only radio_dial_glow attached to prop_shop_radio");
+  assert.ok(dialNight > 2.0, `night radio dial emissive (${dialNight}) glows warmly > 2.0`);
+  const glowNight = glowLight.intensity;
+  rig.apply(true);
+  assert.ok(dialMat.emissiveIntensity < 1.0 && dialMat.emissiveIntensity < dialNight * 0.5, "radio dial dims gracefully at dawn");
+  assert.ok(glowLight.intensity < glowNight * 0.4, "radio_dial_glow point light dims at dawn");
+
+  // Phone handset stays untouched on the cradle, and turns acoustic grilles toward caller idempotently when lifted
+  assert.equal(handset.userData.acousticFacingCaller, false, "cradled handset keeps wall-facing rest orientation");
+  assert.equal(handset.rotation.y, 0, "cradled handset rotation.y untouched");
+  handset.position.set(0.155, 1.502, -2.865);
+  handset.rotation.set(0.18, -0.48, -0.24);
+  rig.update(0.016);
+  const flippedY = handset.rotation.y;
+  const flippedZ = handset.position.z;
+  assert.equal(handset.userData.acousticFacingCaller, true, "lifted handset turns acoustic hole grids toward caller");
+  assert.ok(Math.abs(flippedY - (-0.48 + Math.PI)) < 1e-6, "lifted handset rotates by +PI around Y");
+  // Simulate second render pass within the same frame (depth pre-pass + color pass)
+  rig.update(0.0);
+  assert.equal(handset.rotation.y, flippedY, "lifted handset orientation is idempotent across multi-pass rendering");
+  assert.equal(handset.position.z, flippedZ, "lifted handset pivot offset is not double-applied");
+
+  // Clean disposal removes radio_dial_glow with zero dangling objects
+  rig.dispose();
+  assert.equal(radio.getObjectByName("radio_dial_glow"), undefined, "radio_dial_glow cleanly removed on dispose");
+});

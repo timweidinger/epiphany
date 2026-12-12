@@ -251,3 +251,28 @@ test("headlamp lenses avoid high-frequency moire, antenna clears open hood, glas
   assert.ok((latchMat.pbrMetallicRoughness.roughnessFactor ?? 1.0) >= 0.55,
     "gw_car_latch_steel roughness must stay weathered dull zinc >= 0.55");
 });
+
+test("open hood exterior preserves glossy clearcoat and stamped longitudinal power-bulge creases", () => {
+  const { gltf, nodeByName, matByName } = parseCarGlb();
+  const hoodSkin = nodeByName.get("car_hood_skin");
+  assert.ok(hoodSkin, "car_hood_skin must exist");
+
+  const paintMat = matByName.get("gw_car_paint");
+  assert.ok(paintMat, "gw_car_paint material must exist");
+  const coatExt = paintMat.extensions && paintMat.extensions.KHR_materials_clearcoat;
+  assert.ok(coatExt, "gw_car_paint must export KHR_materials_clearcoat for glossy exterior hood reflections");
+  assert.ok((coatExt.clearcoatRoughnessFactor ?? 1.0) <= 0.10,
+    `gw_car_paint clearcoatRoughnessFactor (${coatExt.clearcoatRoughnessFactor}) must stay glossy <= 0.10`);
+
+  const bodySrc = fs.readFileSync(path.join(ROOT, "tools", "blender", "car_body.py"), "utf8");
+  assert.match(bodySrc, /twin longitudinal power-bulge creases/, "car_body.py must sculpt twin longitudinal hood power-bulge creases");
+  assert.match(bodySrc, /for c_idx, weight in \(\(5, 0\.36\), \(9, 0\.36\), \(7, 0\.24\)\)/, "car_body.py must apply Catmull-Clark hood stamp edge creases");
+
+  const paintSrc = fs.readFileSync(path.join(ROOT, "tools", "blender", "car_paint.py"), "utf8");
+  assert.match(paintSrc, /coat = np\.where\(up > 0\.45, 0\.84, 0\.92\)/, "car_paint.py must preserve glossy top-panel clearcoat");
+
+  const lightingSrc = fs.readFileSync(path.join(ROOT, "garage_lighting.js"), "utf8");
+  assert.match(lightingSrc, /gw_car_paint_weathered_v6/, "garage_lighting.js must use v6 glossy hood clearcoat shader");
+  assert.doesNotMatch(lightingSrc, /material\.clearcoat \*= 1\.0 - 0\.88 \* paintUp/, "must not strip 88% of open-hood clearcoat");
+  assert.doesNotMatch(lightingSrc, /\u2014/, "zero em dashes in garage_lighting.js");
+});

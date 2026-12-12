@@ -84,3 +84,42 @@ test("Wall phone coiled cord clears sleeve/wrist via cubic Bezier, M6 bolts pinc
   assert.match(gameSrc, /dynoCondBeadGeo\.dispose\(\);[\s\S]*dynoVaporSheenTex\.dispose\(\);/, "dyno condensation beads and vapor sheen dispose cleanly");
   assert.doesNotMatch(fpHandsSrc, /\u2014/, "zero em dashes in fp_hands.js");
 });
+
+test("garage.glb replaces duplicate pink shelf jugs with varied automotive containers and adds recessed handset acoustic hole grids", () => {
+  const buf = fs.readFileSync(path.join(ROOT, "assets", "garage.glb"));
+  assert.equal(buf.toString("ascii", 0, 4), "glTF");
+  const jsonLen = buf.readUInt32LE(12);
+  const gltf = JSON.parse(buf.subarray(20, 20 + jsonLen).toString("utf8"));
+  const matByName = new Map(gltf.materials.map((m) => [m.name, m]));
+  const nodeByName = new Map(gltf.nodes.map((n) => [n.name, n]));
+
+  // Duplicate pink retail jugs eliminated in favor of varied 1995 Detroit automotive containers
+  assert.equal(matByName.has("Mat_PH_all_purpose_cleaner"), false, "duplicate pink all_purpose_cleaner jugs must be removed");
+  for (const mName of [
+    "Mat_Label_SolventTin",
+    "Mat_Label_GearOil",
+    "Mat_GearOil_Amber",
+    "Mat_Label_Antifreeze",
+    "Mat_Antifreeze_Dark",
+  ]) {
+    assert.ok(matByName.has(mName), `garage.glb must include varied automotive shelf container material ${mName}`);
+  }
+
+  // Wall phone handset carries satin bakelite + dark recessed acoustic cavity materials and multi-ring micro-hole geometry
+  assert.ok(matByName.has("Mat_Phone_Handset_Bakelite"), "handset must use Mat_Phone_Handset_Bakelite material");
+  assert.ok(matByName.has("Mat_Phone_Acoustic_Cavity"), "handset must use Mat_Phone_Acoustic_Cavity dark bore material");
+  const handsetNode = nodeByName.get("prop_phone_handset");
+  assert.ok(handsetNode && handsetNode.mesh !== undefined, "prop_phone_handset mesh node must exist");
+  let handsetVerts = 0;
+  for (const prim of gltf.meshes[handsetNode.mesh].primitives) {
+    handsetVerts += gltf.accessors[prim.attributes.POSITION].count;
+  }
+  assert.ok(handsetVerts >= 3000, `prop_phone_handset (${handsetVerts} verts) must carry rich concentric acoustic perforation grids`);
+
+  // Articulated fan & shop radio nodes stay live dynamic objects
+  for (const liveName of ["prop_fan_base", "prop_fan_head", "prop_fan_blades", "prop_shop_radio"]) {
+    const node = nodeByName.get(liveName);
+    assert.ok(node, `garage.glb must contain living micro-motion node ${liveName}`);
+    assert.equal(node.extras && node.extras.dynamic, true, `${liveName} must be marked dynamic for runtime animation`);
+  }
+});

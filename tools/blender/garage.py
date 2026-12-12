@@ -2170,6 +2170,25 @@ def build_materials():
         np.zeros((256, 256), dtype=np.float32),
     ], axis=-1)
     mats["phone_cream"] = make_pbr_mat("Mat_Vintage_Cream", pc_base, pc_orm, _sobel_normal(pc_g, 0.6), normal_strength=0.12)
+    # Satin-worn vintage bakelite for the wall telephone handset: warmer grip polish, subtle mold micro-grain, soft clearcoat
+    hb_n = _fbm(256, [4, 14, 42], 1911)
+    hb_w = _fbm(256, [10, 32], 1912)
+    hb_base = np.clip(
+        np.array([0.70, 0.65, 0.54], dtype=np.float32)
+        * (1.0 - 0.10 * hb_n[:, :, None] * np.array([0.04, 0.42, 0.96], dtype=np.float32))
+        * (0.93 + 0.07 * hb_w[:, :, None]),
+        0.05, 0.84
+    )
+    hb_orm = np.stack([
+        np.clip(0.88 + 0.12 * hb_w, 0.76, 1.0),
+        np.clip(0.24 + 0.16 * hb_n + 0.06 * hb_w, 0.22, 0.46),
+        np.zeros((256, 256), dtype=np.float32),
+    ], axis=-1)
+    mats["phone_handset_bakelite"] = make_pbr_mat(
+        "Mat_Phone_Handset_Bakelite", hb_base, hb_orm, _sobel_normal(hb_w, 0.75), normal_strength=0.14,
+        clearcoat=0.38, coat_roughness=0.22
+    )
+    mats["phone_acoustic_cavity"] = make_simple_mat("Mat_Phone_Acoustic_Cavity", (0.010, 0.010, 0.012), roughness=0.94, metallic=0.0)
     mats["rubber_black"] = make_simple_mat("Mat_Rubber_Black", (0.068, 0.072, 0.078), roughness=0.72, metallic=0.0)
     mats["tire_rubber"] = make_simple_mat("Mat_Tire_Rubber", (0.056, 0.060, 0.066), roughness=0.74, metallic=0.0)
     mats["foam_charcoal"] = make_simple_mat("Mat_Packing_Foam", (0.032, 0.035, 0.040), roughness=0.92, metallic=0.0)
@@ -2325,6 +2344,74 @@ def build_materials():
     mats["label_valvoline"] = make_pbr_mat(
         "Mat_Label_Valvoline", vl_img, pz_orm, _height_to_normal(ol_n, 0.8), normal_strength=0.16, clearcoat=0.32
     )
+
+    # Distinct 1995 Detroit home-garage shelf containers replacing duplicate pink retail bottles:
+    # 1) Vintage lithographed metal Mineral Spirits solvent tin
+    sv_n = _fbm(S_ol, [6, 20, 56], 791)
+    sv_img = np.zeros((S_ol, S_ol, 3), dtype=np.float32)
+    sv_img[:, :, :] = (0.74, 0.70, 0.58)
+    _draw_rect(sv_img, 10, 12, 246, 244, (0.12, 0.16, 0.24))
+    _draw_rect(sv_img, 16, 18, 240, 238, (0.78, 0.73, 0.60))
+    _draw_rect(sv_img, 16, 18, 240, 96, (0.58, 0.11, 0.08))
+    _draw_rect(sv_img, 16, 96, 240, 112, (0.12, 0.16, 0.26))
+    _draw_text(sv_img, 16, 32, "MINERAL", 4, (0.90, 0.88, 0.80), center_w=224)
+    _draw_text(sv_img, 16, 62, "SPIRITS", 4, (0.90, 0.88, 0.80), center_w=224)
+    _draw_text(sv_img, 16, 130, "PAINT THINNER", 2, (0.14, 0.16, 0.22), center_w=224)
+    _draw_text(sv_img, 16, 162, "SOLVENT", 4, (0.54, 0.10, 0.08), center_w=224)
+    _draw_text(sv_img, 16, 206, "1 QT  FLAMMABLE", 2, (0.16, 0.16, 0.18), center_w=224)
+    sv_img = _weather_label_img(sv_img, sv_n, grime_strength=0.36, desat=0.16)
+    sv_orm = np.stack([
+        np.clip(0.82 + 0.18 * sv_n, 0.60, 1.0),
+        np.clip(0.36 + 0.20 * (1.0 - sv_n), 0.26, 0.62),
+        np.clip(0.38 + 0.24 * sv_n, 0.25, 0.68),
+    ], axis=-1)
+    mats["label_solvent_tin"] = make_pbr_mat(
+        "Mat_Label_SolventTin", sv_img, sv_orm, _sobel_normal(sv_n, 1.2), normal_strength=0.22, clearcoat=0.18
+    )
+
+    # 2) Amber-gold 80W-90 hypoid gear oil bottle with tapered pour spout
+    go_n = _fbm(S_ol, [5, 16, 44], 792)
+    go_img = np.zeros((S_ol, S_ol, 3), dtype=np.float32)
+    go_img[:, :, :] = (0.10, 0.09, 0.08)
+    _draw_rect(go_img, 12, 16, 244, 240, (0.64, 0.36, 0.06))
+    _draw_rect(go_img, 18, 22, 238, 234, (0.11, 0.10, 0.09))
+    _draw_rect(go_img, 18, 22, 238, 86, (0.68, 0.38, 0.06))
+    _draw_text(go_img, 18, 38, "HYPOID", 4, (0.08, 0.07, 0.06), center_w=220)
+    _draw_text(go_img, 18, 108, "80W-90", 5, (0.86, 0.62, 0.16), center_w=220)
+    _draw_text(go_img, 18, 164, "GEAR LUBE", 3, (0.84, 0.80, 0.70), center_w=220)
+    _draw_text(go_img, 18, 204, "GL-5  32 FL OZ", 2, (0.68, 0.44, 0.12), center_w=220)
+    go_img = _weather_label_img(go_img, go_n, grime_strength=0.32, desat=0.14)
+    go_orm = np.stack([
+        np.clip(0.84 + 0.16 * go_n, 0.64, 1.0),
+        np.clip(0.36 + 0.22 * (1.0 - go_n), 0.24, 0.64),
+        np.full((S_ol, S_ol), 0.04, dtype=np.float32),
+    ], axis=-1)
+    mats["label_gear_oil"] = make_pbr_mat(
+        "Mat_Label_GearOil", go_img, go_orm, _height_to_normal(go_n, 0.9), normal_strength=0.16, clearcoat=0.22
+    )
+    mats["gear_oil_amber"] = make_simple_mat("Mat_GearOil_Amber", (0.50, 0.25, 0.032), roughness=0.42, metallic=0.0, clearcoat=0.18)
+
+    # 3) Dark charcoal-forest 1-gallon ethylene glycol antifreeze jug
+    af_n = _fbm(S_ol, [6, 18, 52], 793)
+    af_img = np.zeros((S_ol, S_ol, 3), dtype=np.float32)
+    af_img[:, :, :] = (0.05, 0.18, 0.10)
+    _draw_rect(af_img, 12, 16, 244, 240, (0.78, 0.64, 0.08))
+    _draw_rect(af_img, 18, 22, 238, 234, (0.06, 0.16, 0.10))
+    _draw_rect(af_img, 18, 22, 238, 92, (0.78, 0.62, 0.08))
+    _draw_text(af_img, 18, 38, "ALL-SEASON", 3, (0.06, 0.10, 0.07), center_w=220)
+    _draw_text(af_img, 18, 114, "ANTIFREEZE", 3, (0.86, 0.86, 0.80), center_w=220)
+    _draw_text(af_img, 18, 158, "COOLANT", 4, (0.76, 0.64, 0.14), center_w=220)
+    _draw_text(af_img, 18, 204, "1 U.S. GALLON", 2, (0.78, 0.78, 0.72), center_w=220)
+    af_img = _weather_label_img(af_img, af_n, grime_strength=0.38, desat=0.16)
+    af_orm = np.stack([
+        np.clip(0.82 + 0.18 * af_n, 0.60, 1.0),
+        np.clip(0.46 + 0.22 * (1.0 - af_n), 0.34, 0.74),
+        np.zeros((S_ol, S_ol), dtype=np.float32),
+    ], axis=-1)
+    mats["label_antifreeze"] = make_pbr_mat(
+        "Mat_Label_Antifreeze", af_img, af_orm, _height_to_normal(af_n, 0.9), normal_strength=0.18
+    )
+    mats["antifreeze_dark"] = make_simple_mat("Mat_Antifreeze_Dark", (0.032, 0.072, 0.052), roughness=0.54, metallic=0.0)
 
     # Brushed/Blued Steel Carpenter's Framing Square with Stamped White-Chalked Inch Graduations (256x256)
     S_fs = 256
@@ -3297,6 +3384,130 @@ def bm_oil_quart_bottle(bm, uv_layer, base_pos_gltf, body_mat, cap_mat, label_ma
         x_l, x_r = (-0.035, +0.035) if sgn_z > 0 else (+0.035, -0.035)
         vs = [bm.verts.new(_xf(x_l, 0.030, lz)), bm.verts.new(_xf(x_r, 0.030, lz)),
               bm.verts.new(_xf(x_r, 0.146, lz)), bm.verts.new(_xf(x_l, 0.146, lz))]
+        f = bm.faces.new(vs)
+        f.material_index = label_mat
+        for lp, uv in zip(f.loops, ((0.02, 0.02), (0.98, 0.02), (0.98, 0.98), (0.02, 0.98))):
+            lp[uv_layer].uv = uv
+        created_custom.add(f)
+    return created_custom
+
+
+def bm_solvent_tin(bm, uv_layer, base_pos_gltf, metal_mat, cap_mat, label_mat, yaw_deg=0.0):
+    """Build a vintage rectangular F-style metal mineral-spirits solvent tin with rolled seams, spout, wire bail, and labels."""
+    ox, oy, oz = base_pos_gltf
+    c_y, s_y = math.cos(math.radians(yaw_deg)), math.sin(math.radians(yaw_deg))
+
+    def _xf(lx, ly, lz):
+        return g2b(ox + lx * c_y + lz * s_y, oy + ly, oz - lx * s_y + lz * c_y)
+
+    t_bm = bmesh.new()
+    w, h, d = 0.114, 0.194, 0.068
+    bm_beveled_box(t_bm, (0.0, h * 0.5, 0.0), (w, h, d), bevel_w=0.004, segs=1, mat_idx=metal_mat)
+    # Rolled galvanized top & bottom chime rims
+    bm_beveled_box(t_bm, (0.0, h + 0.002, 0.0), (w + 0.004, 0.005, d + 0.004), bevel_w=0.0012, segs=1, mat_idx=metal_mat)
+    bm_beveled_box(t_bm, (0.0, 0.003, 0.0), (w + 0.004, 0.005, d + 0.004), bevel_w=0.0012, segs=1, mat_idx=metal_mat)
+    # Offset raised screw-neck pour spout + crimson knurled metal cap
+    bm_cyl(t_bm, (0.030, h + 0.012, 0.0), 0.0135, 0.0135, 0.018, axis="Y", segs=14, mat_idx=metal_mat)
+    bm_cyl(t_bm, (0.030, h + 0.023, 0.0), 0.0155, 0.0150, 0.012, axis="Y", segs=14, mat_idx=cap_mat)
+    # Top wire carry bail resting neatly toward the opposite end
+    bail_pts = [(-0.036, h + 0.004, -0.016), (-0.036, h + 0.018, -0.014), (-0.010, h + 0.020, 0.0),
+                (-0.036, h + 0.018, +0.014), (-0.036, h + 0.004, +0.016)]
+    bm_tube_gltf(t_bm, bail_pts, 0.0020, segs=6, mat_idx=metal_mat)
+    m_t = Matrix.Translation(g2b(ox, oy, oz)) @ Matrix.Rotation(math.radians(yaw_deg), 4, "Z")
+    bmesh.ops.transform(t_bm, matrix=m_t, verts=t_bm.verts)
+    me_t = bpy.data.meshes.new("_tmp_solvent_tin")
+    t_bm.to_mesh(me_t)
+    t_bm.free()
+    bm.from_mesh(me_t)
+    bpy.data.meshes.remove(me_t)
+
+    created_custom = set()
+    for sgn_z in (+1.0, -1.0):
+        lz = sgn_z * (d * 0.5 + 0.0008)
+        x_l, x_r = (-w * 0.45, +w * 0.45) if sgn_z > 0 else (+w * 0.45, -w * 0.45)
+        vs = [bm.verts.new(_xf(x_l, 0.018, lz)), bm.verts.new(_xf(x_r, 0.018, lz)),
+              bm.verts.new(_xf(x_r, h - 0.016, lz)), bm.verts.new(_xf(x_l, h - 0.016, lz))]
+        f = bm.faces.new(vs)
+        f.material_index = label_mat
+        for lp, uv in zip(f.loops, ((0.02, 0.02), (0.98, 0.02), (0.98, 0.98), (0.02, 0.98))):
+            lp[uv_layer].uv = uv
+        created_custom.add(f)
+    return created_custom
+
+
+def bm_gear_oil_bottle(bm, uv_layer, base_pos_gltf, body_mat, cap_mat, label_mat, yaw_deg=0.0):
+    """Build an amber 80W-90 hypoid gear-oil quart bottle with tapered conical pour spout and grip ribs."""
+    ox, oy, oz = base_pos_gltf
+    c_y, s_y = math.cos(math.radians(yaw_deg)), math.sin(math.radians(yaw_deg))
+
+    def _xf(lx, ly, lz):
+        return g2b(ox + lx * c_y + lz * s_y, oy + ly, oz - lx * s_y + lz * c_y)
+
+    g_bm = bmesh.new()
+    bm_beveled_box(g_bm, (0.0, 0.074, 0.0), (0.088, 0.148, 0.056), bevel_w=0.011, segs=1, mat_idx=body_mat)
+    # Tapered shoulder neck + tall conical dispensing spout + ribbed dark cap
+    bm_cyl(g_bm, (0.0, 0.156, 0.0), 0.036, 0.017, 0.024, axis="Y", segs=14, mat_idx=body_mat)
+    bm_cyl(g_bm, (0.0, 0.174, 0.0), 0.0175, 0.0175, 0.014, axis="Y", segs=14, mat_idx=cap_mat)
+    bm_cyl(g_bm, (0.0, 0.210, 0.0), 0.0155, 0.0042, 0.060, axis="Y", segs=14, mat_idx=body_mat)
+    bm_cyl(g_bm, (0.0, 0.242, 0.0), 0.0052, 0.0046, 0.010, axis="Y", segs=10, mat_idx=cap_mat)
+    # Molded grip ribs along side edges
+    for ry in (0.042, 0.068, 0.094, 0.120):
+        bm_box(g_bm, (0.0, ry, 0.0), (0.091, 0.004, 0.028), mat_idx=body_mat)
+    m_g = Matrix.Translation(g2b(ox, oy, oz)) @ Matrix.Rotation(math.radians(yaw_deg), 4, "Z")
+    bmesh.ops.transform(g_bm, matrix=m_g, verts=g_bm.verts)
+    me_g = bpy.data.meshes.new("_tmp_gear_oil")
+    g_bm.to_mesh(me_g)
+    g_bm.free()
+    bm.from_mesh(me_g)
+    bpy.data.meshes.remove(me_g)
+
+    created_custom = set()
+    for sgn_z in (+1.0, -1.0):
+        lz = sgn_z * 0.0288
+        x_l, x_r = (-0.034, +0.034) if sgn_z > 0 else (+0.034, -0.034)
+        vs = [bm.verts.new(_xf(x_l, 0.022, lz)), bm.verts.new(_xf(x_r, 0.022, lz)),
+              bm.verts.new(_xf(x_r, 0.132, lz)), bm.verts.new(_xf(x_l, 0.132, lz))]
+        f = bm.faces.new(vs)
+        f.material_index = label_mat
+        for lp, uv in zip(f.loops, ((0.02, 0.02), (0.98, 0.02), (0.98, 0.98), (0.02, 0.98))):
+            lp[uv_layer].uv = uv
+        created_custom.add(f)
+    return created_custom
+
+
+def bm_antifreeze_jug(bm, uv_layer, base_pos_gltf, body_mat, cap_mat, label_mat, yaw_deg=0.0):
+    """Build a heavy-duty 1-gallon dark charcoal-green antifreeze jug with molded side handle loop and yellow safety cap."""
+    ox, oy, oz = base_pos_gltf
+    c_y, s_y = math.cos(math.radians(yaw_deg)), math.sin(math.radians(yaw_deg))
+
+    def _xf(lx, ly, lz):
+        return g2b(ox + lx * c_y + lz * s_y, oy + ly, oz - lx * s_y + lz * c_y)
+
+    a_bm = bmesh.new()
+    # Main lower tank + offset shoulder + molded hollow side carry handle on -X
+    bm_beveled_box(a_bm, (0.012, 0.098, 0.0), (0.128, 0.196, 0.102), bevel_w=0.014, segs=1, mat_idx=body_mat)
+    bm_beveled_box(a_bm, (0.026, 0.214, 0.0), (0.098, 0.056, 0.088), bevel_w=0.012, segs=1, mat_idx=body_mat)
+    # Recessed side handle bar + top/bottom bridge struts on -X side
+    bm_beveled_box(a_bm, (-0.064, 0.148, 0.0), (0.022, 0.118, 0.032), bevel_w=0.005, segs=1, mat_idx=body_mat)
+    bm_beveled_box(a_bm, (-0.042, 0.205, 0.0), (0.056, 0.024, 0.034), bevel_w=0.005, segs=1, mat_idx=body_mat)
+    bm_beveled_box(a_bm, (-0.042, 0.088, 0.0), (0.056, 0.024, 0.034), bevel_w=0.005, segs=1, mat_idx=body_mat)
+    # Offset threaded spout & safety-yellow cap on +X shoulder
+    bm_cyl(a_bm, (0.044, 0.252, 0.0), 0.019, 0.018, 0.028, axis="Y", segs=14, mat_idx=body_mat)
+    bm_cyl(a_bm, (0.044, 0.270, 0.0), 0.0215, 0.0215, 0.018, axis="Y", segs=14, mat_idx=cap_mat)
+    m_a = Matrix.Translation(g2b(ox, oy, oz)) @ Matrix.Rotation(math.radians(yaw_deg), 4, "Z")
+    bmesh.ops.transform(a_bm, matrix=m_a, verts=a_bm.verts)
+    me_a = bpy.data.meshes.new("_tmp_antifreeze_jug")
+    a_bm.to_mesh(me_a)
+    a_bm.free()
+    bm.from_mesh(me_a)
+    bpy.data.meshes.remove(me_a)
+
+    created_custom = set()
+    for sgn_z in (+1.0, -1.0):
+        lz = sgn_z * 0.0518
+        x_l, x_r = (-0.040, +0.066) if sgn_z > 0 else (+0.066, -0.040)
+        vs = [bm.verts.new(_xf(x_l, 0.036, lz)), bm.verts.new(_xf(x_r, 0.036, lz)),
+              bm.verts.new(_xf(x_r, 0.176, lz)), bm.verts.new(_xf(x_l, 0.176, lz))]
         f = bm.faces.new(vs)
         f.material_index = label_mat
         for lp, uv in zip(f.loops, ((0.02, 0.02), (0.98, 0.02), (0.98, 0.98), (0.02, 0.98))):
@@ -5531,19 +5742,50 @@ def build_workbench_zone(mats):
     keypad_obj.location = (0, 0, 0)
     objs.append(keypad_obj)
 
-    # Molded handset: a bowed grip between two lathe-turned cups whose grille faces rest against the faceplate
+    # Molded Western Electric G-type handset: ergonomic bowed bakelite grip between two lathe-turned
+    # screw-cap cups with stepped cap parting-line collars, dished acoustic faces, and concentric dark micro-hole grids.
     bm = bmesh.new()
-    cup = [(0.0, 0.0120), (0.012, 0.0114), (0.021, 0.0084), (0.0265, 0.0020), (0.0278, -0.0070), (0.0272, -0.0128),
-           (0.0240, -0.0145), (0.0120, -0.0145), (0.0, -0.0145)]
-    for cyy in (0.080, -0.080):
-        bm_lathe_gltf(bm, (0.0, cyy, -0.002), cup, segs=40, mat_idx=0)
-        # Grille: a center hole and a ring of six, as dark disks just proud of the cup face
-        for gi in range(7):
-            ga = gi * math.pi / 3.0
-            gr = 0.0 if gi == 6 else 0.0085
-            bm_cyl(bm, (math.cos(ga) * gr, cyy + math.sin(ga) * gr, -0.0168), 0.0017, 0.0017, 0.0006, axis="Z", segs=10, mat_idx=1)
-    bm_tube_gltf(bm, [(0.0, 0.076, 0.003), (0.0, 0.045, 0.010), (0.0, 0.0, 0.0125), (0.0, -0.045, 0.010), (0.0, -0.076, 0.003)], 0.0118, segs=18, mat_idx=0)
-    objs.append(finish_obj("prop_phone_handset", bm, [mats["phone_cream"], mats["rubber_black"]], loc_gltf=(1.432, 1.558, -3.000), uv_scale=4.0, smooth_angle=40.0))
+    # Profile (radius, local_z relative to cz=-0.002): rounded back dome (+z), stepped threaded cap collar seam,
+    # rounded acoustic rim, and subtly dished concave acoustic face (-z) so micro-perforations sit recessed inside.
+    cup_ear = [
+        (0.0008, 0.0124), (0.0110, 0.0118), (0.0205, 0.0086), (0.0262, 0.0024),
+        (0.0282, -0.0036), (0.0279, -0.0056), (0.0266, -0.0062), (0.0280, -0.0070),
+        (0.0276, -0.0124), (0.0252, -0.0148), (0.0218, -0.0150), (0.0188, -0.0136),
+        (0.0120, -0.0126), (0.0012, -0.0122),
+    ]
+    cup_mouth = [
+        (0.0008, 0.0120), (0.0105, 0.0114), (0.0195, 0.0084), (0.0254, 0.0022),
+        (0.0272, -0.0038), (0.0269, -0.0058), (0.0256, -0.0064), (0.0270, -0.0072),
+        (0.0264, -0.0128), (0.0238, -0.0154), (0.0196, -0.0154), (0.0156, -0.0132),
+        (0.0092, -0.0118), (0.0012, -0.0114),
+    ]
+    def _add_acoustic_grid(cyy, rings, dish_z_center, dish_z_edge, dish_r_edge):
+        # Concentric acoustic perforation holes with subtle chamfered rim collars and deep dark inner cavities
+        for ring_r, count, hole_r in rings:
+            for hi in range(count):
+                ang = (2.0 * math.pi * hi / count) if count > 1 else 0.0
+                hx = math.cos(ang) * ring_r
+                hy = cyy + math.sin(ang) * ring_r
+                t_dish = min(1.0, (ring_r / max(dish_r_edge, 1e-4)) ** 1.6)
+                hz = -0.002 + dish_z_center + (dish_z_edge - dish_z_center) * t_dish
+                # Outer subtle dimple bezel collar (bakelite) + recessed deep matte-black acoustic hole bore
+                bm_cyl(bm, (hx, hy, hz - 0.00035), hole_r * 1.24, hole_r * 1.06, 0.0007, axis="Z", segs=12, mat_idx=0)
+                bm_cyl(bm, (hx, hy, hz - 0.00065), hole_r, hole_r * 0.92, 0.0014, axis="Z", segs=12, mat_idx=1)
+
+    # Earpiece (+0.080): 1 center + 6 inner + 12 middle + 18 outer = 37 concentric acoustic holes
+    bm_lathe_gltf(bm, (0.0, 0.080, -0.002), cup_ear, segs=44, mat_idx=0)
+    _add_acoustic_grid(0.080, [(0.0, 1, 0.00145), (0.0054, 6, 0.00130), (0.0108, 12, 0.00122), (0.0158, 18, 0.00112)], -0.0122, -0.0138, 0.0190)
+
+    # Mouthpiece (-0.080): 1 center + 6 inner + 12 outer = 19 concentric acoustic holes in deeper mouthpiece cup
+    bm_lathe_gltf(bm, (0.0, -0.080, -0.002), cup_mouth, segs=44, mat_idx=0)
+    _add_acoustic_grid(-0.080, [(0.0, 1, 0.00158), (0.0056, 6, 0.00142), (0.0114, 12, 0.00132)], -0.0114, -0.0134, 0.0160)
+
+    # Bowed ergonomic bakelite grip handle + flared transition collars + bottom coiled-cord strain-relief boss
+    bm_tube_gltf(bm, [(0.0, 0.076, 0.003), (0.0, 0.045, 0.010), (0.0, 0.0, 0.0122), (0.0, -0.045, 0.010), (0.0, -0.076, 0.003)], 0.0116, segs=20, mat_idx=0)
+    bm_cyl(bm, (0.0, -0.099, -0.002), 0.0052, 0.0044, 0.0085, axis="Y", segs=12, mat_idx=0)
+    handset_obj = finish_obj("prop_phone_handset", bm, [mats["phone_handset_bakelite"], mats["phone_acoustic_cavity"]], loc_gltf=(1.432, 1.558, -3.000), uv_scale=4.0, smooth_angle=40.0)
+    handset_obj["dynamic"] = True
+    objs.append(handset_obj)
 
     return objs
 
@@ -7491,13 +7733,17 @@ def _build_slotted_shelving_unit(name, loc_gltf, yaw_deg, mats, bay_variant=Fals
     # Additional mat indices appended to billets mesh:
     # 3=oil_yellow, 4=oil_blue, 5=tool_red, 6=oil_white, 7=chrome, 8=shop_towel_blue,
     # 9=cardboard, 10=label_brake_cleaner, 11=label_wd_lube, 12=label_motor_oil, 13=dark_iron,
-    # 14=parts_box_labels, 15=label_pennzoil, 16=label_valvoline, 17=galv_steel, 18=used_oil
+    # 14=parts_box_labels, 15=label_pennzoil, 16=label_valvoline, 17=galv_steel, 18=used_oil,
+    # 19=gear_oil_amber, 20=antifreeze_dark, 21=label_solvent_tin, 22=label_gear_oil, 23=label_antifreeze
     uv_l = bm.loops.layers.uv.verify()
     clutter_custom_uv = set()
     if bay_variant:
-        # Shelf 2 (y=0.920): Pennzoil-yellow 10W-30 & Valvoline-blue 5W-30 1-qt oil jugs + chrome socket organizer rail!
+        # Floor under Shelf 1 (y=0.000): Heavy-duty 1-gallon dark charcoal-forest antifreeze jug (replaces duplicate pink jug)
+        clutter_custom_uv.update(bm_antifreeze_jug(bm, uv_l, (+0.07, 0.000, +0.05), body_mat=20, cap_mat=3, label_mat=23, yaw_deg=18.0))
+        # Shelf 2 (y=0.920): Pennzoil-yellow 10W-30 & Valvoline-blue 5W-30 1-qt oil jugs + amber 80W-90 gear oil bottle + chrome socket rail!
         clutter_custom_uv.update(bm_oil_quart_bottle(bm, uv_l, (-0.42, 0.920, -0.09), body_mat=3, cap_mat=13, label_mat=15, yaw_deg=14.0))
         clutter_custom_uv.update(bm_oil_quart_bottle(bm, uv_l, (-0.31, 0.920, -0.10), body_mat=4, cap_mat=3, label_mat=16, yaw_deg=-8.0))
+        clutter_custom_uv.update(bm_gear_oil_bottle(bm, uv_l, (-0.11, 0.920, -0.06), body_mat=19, cap_mat=13, label_mat=22, yaw_deg=16.0))
         # Crimson socket organizer rail with 8 gleaming graduated chrome sockets on front-right of Shelf 2!
         bm_box(bm, (+0.08, 0.925, +0.135), (0.22, 0.010, 0.024), rot_euler_gltf=(0.0, -0.10, 0.0), mat_idx=5)
         for sk_i in range(8):
@@ -7527,9 +7773,10 @@ def _build_slotted_shelving_unit(name, loc_gltf, yaw_deg, mats, bay_variant=Fals
         # Shelf 4 (y=1.900): Sharpie-labeled "GASKETS" auto-parts box in clean center pocket
         clutter_custom_uv.update(bm_sharpie_parts_box(bm, uv_l, (+0.04, 1.900, -0.04), (0.21, 0.155, 0.19), band_idx=1, yaw_deg=-8.0, box_mat=9, label_mat=14))
     else:
-        # Back-right HERO shelving: Sharpie-labeled "WATER PUMP" & "SHOP RAGS" boxes, Pennzoil/Valvoline quarts,
-        # old galvanized steel oil-drain spout funnel, brake-cleaner & penetrant cans, embossed blue shop-towel roll!
+        # Back-right HERO shelving: Sharpie-labeled "WATER PUMP" & "SHOP RAGS" boxes, vintage metal mineral-spirits tin,
+        # Pennzoil/Valvoline quarts, old galvanized steel oil-drain spout funnel, brake-cleaner & penetrant cans, blue shop-towel roll!
         # Placed cleanly clear of prop_family_photo (S2 x=0.03, z=0.15), prop_shop_radio (S3 x=+0.21, z=+0.045) & flat cartons!
+        clutter_custom_uv.update(bm_solvent_tin(bm, uv_l, (-0.11, 0.920, -0.06), metal_mat=17, cap_mat=5, label_mat=21, yaw_deg=-22.0))
         prev_cf = set(bm.faces)
         bm_labeled_can(bm, (+0.25, 0.920 + 0.1075, -0.06), 0.032, 0.215, mat_idx=10, cap_mat_idx=5, segs=14, yaw_deg=-18.0)
         bm_labeled_can(bm, (+0.34, 1.900 + 0.095, -0.11), 0.029, 0.190, mat_idx=11, cap_mat_idx=5, segs=14, yaw_deg=26.0)
@@ -7563,24 +7810,23 @@ def _build_slotted_shelving_unit(name, loc_gltf, yaw_deg, mats, bay_variant=Fals
          mats["oil_yellow"], mats["oil_blue"], mats["tool_red"], mats["oil_white"],
          mats["chrome"], mats["shop_towel_blue"], mats["cardboard"],
          mats["label_brake_cleaner"], mats["label_wd_lube"], mats["label_motor_oil"], mats["dark_iron"],
-         mats["parts_box_labels"], mats["label_pennzoil"], mats["label_valvoline"], mats["galv_steel"], mats["used_oil"]],
+         mats["parts_box_labels"], mats["label_pennzoil"], mats["label_valvoline"], mats["galv_steel"], mats["used_oil"],
+         mats["gear_oil_amber"], mats["antifreeze_dark"], mats["label_solvent_tin"], mats["label_gear_oil"], mats["label_antifreeze"]],
         smooth_angle=35.0, custom_uv=True
     ))
 
     if bay_variant:
-        # Floor under Shelf 1 (y=0.000): Real scanned cardboard carton + all-purpose cleaner + 1-gallon shop bottle!
+        # Floor under Shelf 1 (y=0.000): Real scanned cardboard carton + dark 1-gal antifreeze jug (above) + 1-gallon shop bottle!
         _add_ph("cardboard_box_01", "fl_box", 0.78, (-0.22, 0.000, 0.01), yaw_d=-10.0, decimate=0.05)
-        _add_ph("all_purpose_cleaner", "fl_clean", 0.92, (+0.07, 0.000, 0.06), yaw_d=18.0, decimate=0.20, max_res=256)
         _add_ph("plastic_bottle_gallon", "fl_jug", 1.00, (+0.30, 0.000, 0.03), yaw_d=-32.0, decimate=0.06)
 
         # Shelf 1 (y=0.430): 6061 aluminum billet stock + cross-pein hammer + weathered metal oil tin!
         _add_ph("cross_pein_hammer", "s1_hammer", 0.94, (+0.14, 0.430 + 0.0115, +0.10), yaw_d=68.0, rx_d=90.0, decimate=0.25, max_res=256)
         _add_ph("oil_tin", "s1_oil", 0.96, (+0.34, 0.430, 0.00), yaw_d=22.0, decimate=0.20)
 
-        # Shelf 2 (y=0.920): PH-40 lubricant spray, spray cans, all-purpose cleaner, cordless drill, adjustable wrench, rag, oil tin!
+        # Shelf 2 (y=0.920): PH-40 lubricant spray, spray cans, amber gear oil bottle (above), cordless drill, adjustable wrench, rag, oil tin!
         _add_ph("lubricant_spray", "s2_lube", 1.06, (-0.36, 0.920, 0.08), yaw_d=28.0, decimate=0.14)
         _add_ph("spray_paint_bottles", "s2_sp1", 1.00, (-0.24, 0.920, -0.05), yaw_d=-48.0, decimate=0.18, submeshes=["spray_paint_bottles"])
-        _add_ph("all_purpose_cleaner", "s2_clean", 0.86, (-0.11, 0.920, -0.06), yaw_d=14.0, decimate=0.20, max_res=256)
         _add_ph("spray_paint_bottles", "s2_sp2_side", 0.96, (-0.02, 0.953, 0.09), yaw_d=26.0, rx_d=90.0, decimate=0.18, submeshes=["spray_paint_bottles_dirty"])
         _add_ph("Drill_01", "s2_drill", 1.00, (+0.15, 0.920, -0.05), yaw_d=-34.0, decimate=0.30, max_res=256)
         _add_ph("adjustable_wrench", "s2_wrench", 0.90, (+0.26, 0.920 + 0.0138, +0.11), yaw_d=76.0, rx_d=90.0, decimate=0.20, max_res=256)
@@ -7607,7 +7853,6 @@ def _build_slotted_shelving_unit(name, loc_gltf, yaw_deg, mats, bay_variant=Fals
 
         _add_ph("spray_paint_bottles", "s2_sp1", 1.00, (-0.36, 0.920, 0.05), yaw_d=-18.0, decimate=0.18, submeshes=["spray_paint_bottles"])
         _add_ph("lubricant_spray", "s2_lube1", 1.04, (-0.23, 0.920, -0.04), yaw_d=40.0, decimate=0.14)
-        _add_ph("all_purpose_cleaner", "s2_clean", 0.90, (-0.11, 0.920, -0.08), yaw_d=-24.0, decimate=0.20, max_res=256)
         _add_ph("oil_tin", "s2_oil", 0.94, (+0.16, 0.920, -0.08), yaw_d=14.0, decimate=0.20)
         _add_ph("lubricant_spray", "s2_lube2", 0.96, (+0.36, 0.920, 0.03), yaw_d=110.0, decimate=0.14)
 
@@ -7628,15 +7873,17 @@ def _make_radio_dial_material():
     u = xx / float(w)
     v = yy / float(h)
 
-    # Warm incandescent backlit amber scale gradient with recessed edge vignette
+    # Warm incandescent backlit amber scale gradient with twin side filament pilot-lamp hotspots
     edge_x = np.clip(np.minimum(u, 1.0 - u) / 0.06, 0.0, 1.0)
     edge_y = np.clip(np.minimum(v, 1.0 - v) / 0.12, 0.0, 1.0)
-    vig = 0.42 + 0.58 * (edge_x * edge_y) ** 0.55
-    lamp_glow = 0.85 + 0.22 * np.exp(-((u - 0.50) / 0.42) ** 2) * np.exp(-((v - 0.50) / 0.45) ** 2)
+    vig = 0.48 + 0.52 * (edge_x * edge_y) ** 0.55
+    lamp_l = np.exp(-((u - 0.16) / 0.24) ** 2) * np.exp(-((v - 0.50) / 0.52) ** 2)
+    lamp_r = np.exp(-((u - 0.84) / 0.24) ** 2) * np.exp(-((v - 0.50) / 0.52) ** 2)
+    lamp_glow = 0.80 + 0.34 * np.maximum(lamp_l, lamp_r)
     base = np.zeros((h, w, 3), dtype=np.float32)
-    base[..., 0] = np.clip(0.96 * vig * lamp_glow, 0.0, 1.0)
-    base[..., 1] = np.clip(0.64 * vig * lamp_glow, 0.0, 1.0)
-    base[..., 2] = np.clip(0.22 * vig * lamp_glow, 0.0, 1.0)
+    base[..., 0] = np.clip(1.00 * vig * lamp_glow, 0.0, 1.0)
+    base[..., 1] = np.clip(0.50 * vig * lamp_glow, 0.0, 1.0)
+    base[..., 2] = np.clip(0.09 * vig * lamp_glow, 0.0, 1.0)
 
     # Dark anodized top & bottom bezel borders
     dark = np.array([0.07, 0.06, 0.05], dtype=np.float32)
@@ -7685,7 +7932,7 @@ def _make_radio_dial_material():
     t_col.image = img
     nt.links.new(t_col.outputs["Color"], bsdf.inputs["Base Color"])
     nt.links.new(t_col.outputs["Color"], bsdf.inputs["Emission Color"])
-    bsdf.inputs["Emission Strength"].default_value = 1.15
+    bsdf.inputs["Emission Strength"].default_value = 1.95
     bsdf.inputs["Roughness"].default_value = 0.16
     bsdf.inputs["Metallic"].default_value = 0.0
     if "Coat Weight" in bsdf.inputs:
@@ -7810,13 +8057,15 @@ def _build_shop_radio_obj(mats):
             else:
                 lp[uv_l].uv = (v.x * 4.5, v.y * 4.5)
 
-    return finish_obj(
+    radio_obj = finish_obj(
         "prop_shop_radio",
         bm,
         [mats["dark_iron"], mats["brushed_stainless"], mats["rubber_black"], mats["chrome"], dial_mat, led_mat],
         custom_uv=True,
         smooth_angle=35.0,
     )
+    radio_obj["dynamic"] = True
+    return radio_obj
 
 
 def _extract_top_drawer_and_build(chest_body, mats):

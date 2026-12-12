@@ -201,7 +201,6 @@
     "polyhavenAssets": [
       "Drill_01",
       "adjustable_wrench",
-      "all_purpose_cleaner",
       "bench_vice_01",
       "bleach_bottle",
       "cardboard_box_01",
@@ -229,7 +228,7 @@
     "displaced3dBackWall": true,
     "displaced3dReliefMm": 10.0
   },
-  "totalTriangles": 321311,
+  "totalTriangles": 324966,
   "objectCount": 66,
   "objects": {
     "garage_floor": {
@@ -598,7 +597,7 @@
         1.558,
         -3.0
       ],
-      "triangles": 2120,
+      "triangles": 7632,
       "materials": 2
     },
     "prop_car": {
@@ -616,8 +615,8 @@
         0.0,
         -2.52
       ],
-      "triangles": 14636,
-      "materials": 27
+      "triangles": 14009,
+      "materials": 31
     },
     "prop_family_photo": {
       "positionGltf": [
@@ -643,8 +642,8 @@
         0.0,
         -1.16
       ],
-      "triangles": 24881,
-      "materials": 31
+      "triangles": 23651,
+      "materials": 35
     },
     "red_tool_chest": {
       "positionGltf": [
