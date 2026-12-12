@@ -340,6 +340,9 @@
     let fenderToolsGrounded = false;
     let valveWeepCrustAdded = false;
     let tireCardboardShadowAdded = false;
+    let tapeGunShadowAdded = false;
+    let tapeGunNode = null;
+    let tapeGunShadowMesh = null;
     let fanHeadNode = null;
     let fanHeadBaseYaw = 0;
     let fanBladesNode = null;
@@ -561,6 +564,68 @@
             ownedObjects.push(tMesh);
             tireCardboardShadowAdded = true;
           }
+        }
+      }
+      // Ground packing-tape dispenser (excluded from static bench AO because it moves during ship-box sealing)
+      // with a soft dual-contact ambient shadow under both its front roller/cheeks and rear grip heel foot.
+      if (!tapeGunShadowAdded && THREE && typeof THREE.PlaneGeometry === "function" &&
+          typeof THREE.Mesh === "function" && typeof THREE.DataTexture === "function") {
+        const tg = typeof targetScene.getObjectByName === "function" ? targetScene.getObjectByName("tape_gun") : null;
+        if (tg && typeof tg.add === "function") {
+          const W = 64, H = 32;
+          const px = new Uint8Array(W * H * 4);
+          for (let yi = 0; yi < H; yi++) {
+            const v = (yi + 0.5) / H * 2 - 1;
+            for (let xi = 0; xi < W; xi++) {
+              const u = (xi + 0.5) / W; // 0 = -0.040 m, 1 = +0.200 m (span 0.240 m)
+              const x = -0.040 + u * 0.240;
+              const z = v * 0.056;
+              // Crisp contact lobe under front roller & side cheeks (x ~ -0.002, z in [-0.032, 0.032])
+              const dFront = Math.pow((x + 0.002) / 0.030, 2) + Math.pow(z / 0.042, 2);
+              const lFront = dFront >= 1 ? 0 : Math.pow(1 - dFront, 1.35) * 0.88;
+              // Crisp contact lobe under rear pistol-grip rubber heel (x ~ +0.160, z in [-0.020, 0.020])
+              const dRear = Math.pow((x - 0.160) / 0.030, 2) + Math.pow(z / 0.028, 2);
+              const lRear = dRear >= 1 ? 0 : Math.pow(1 - dRear, 1.35) * 0.84;
+              // Gentle soft ambient occlusion under the suspended yellow tape roll (x ~ 0.065)
+              const dMid = Math.pow((x - 0.068) / 0.112, 2) + Math.pow(z / 0.048, 2);
+              const lMid = dMid >= 1 ? 0 : Math.pow(1 - dMid, 1.8) * 0.36;
+              const a = Math.min(0.92, Math.max(lFront, lRear, lMid));
+              px[(yi * W + xi) * 4 + 3] = Math.round(255 * a);
+            }
+          }
+          const tgTex = new THREE.DataTexture(px, W, H, THREE.RGBAFormat);
+          tgTex.magFilter = THREE.LinearFilter;
+          tgTex.minFilter = THREE.LinearFilter;
+          tgTex.needsUpdate = true;
+          const tgMat = new THREE.MeshBasicMaterial({
+            name: "tape_gun_contact_shadow_mat",
+            color: 0x000000,
+            map: tgTex,
+            transparent: true,
+            opacity: 0.78,
+            depthWrite: false,
+            polygonOffset: true,
+            polygonOffsetFactor: -2,
+            polygonOffsetUnits: -2,
+            fog: false
+          });
+          const tgGeo = new THREE.PlaneGeometry(0.240, 0.112);
+          tgGeo.rotateX(-Math.PI / 2);
+          const tgMesh = new THREE.Mesh(tgGeo, tgMat);
+          tgMesh.name = "tape_gun_contact_shadow";
+          tgMesh.position.set(0.080, 0.0007, 0.0);
+          tgMesh.renderOrder = 2;
+          tgMesh.castShadow = false;
+          tgMesh.receiveShadow = false;
+          tgMesh.userData.ptIgnore = true;
+          tg.add(tgMesh);
+          ownedTextures.push(tgTex);
+          ownedMaterials.push(tgMat);
+          ownedGeometries.push(tgGeo);
+          ownedObjects.push(tgMesh);
+          tapeGunNode = tg;
+          tapeGunShadowMesh = tgMesh;
+          tapeGunShadowAdded = true;
         }
       }
       // Relocate the sunken left-fender nut driver & floor-dropped ratchet cleanly up onto the left front fender
@@ -785,7 +850,10 @@
     function update(dt) {
       const step = typeof dt === "number" && isFinite(dt) && dt >= 0 ? Math.min(dt, 0.25) : 0;
       animElapsed += step;
-      if (!lockerBoxRestenciled || !assemblyVisePolished || !redundantTowelCleared || !coolantPuddleUpgraded) polishGarageProps(scene);
+      if (!lockerBoxRestenciled || !assemblyVisePolished || !redundantTowelCleared || !coolantPuddleUpgraded || !tapeGunShadowAdded) polishGarageProps(scene);
+      if (tapeGunShadowMesh && tapeGunNode) {
+        tapeGunShadowMesh.visible = !!(tapeGunNode.visible && tapeGunNode.position && Math.abs(tapeGunNode.position.y - 0.90) < 0.012);
+      }
       updateGarageLife(step);
       updateDynoCondensation(THREE, scene, animElapsed, dynoCondDummy);
       if (dustMotes) dustMotes.update(animElapsed, lastMorning);
@@ -1048,7 +1116,8 @@
       });
       windowTrimMats.forEach(function (m) {
         if (scene && scene.environment) m.envMap = scene.environment;
-        m.envMapIntensity = lastMorning ? 0.24 : 0.16;
+        const isCasing = !!(m.userData && m.userData.isWindowCasing);
+        m.envMapIntensity = isCasing ? (lastMorning ? 0.14 : 0.10) : (lastMorning ? 0.18 : 0.12);
         m.needsUpdate = true;
       });
       polishDynoScene(scene);
@@ -1177,7 +1246,7 @@
     // and unlit exterior backplate are also excluded so exterior jambs never sample noisy lightmap fireflies.
     const SHELL_BAKE_EXCLUDES = [
       "garage_door_panel_0", "garage_door_panel_1", "garage_door_panel_2", "garage_door_panel_3",
-      "garage_window", "window_glass", "window_backdrop", "garage_window_exterior"
+      "garage_window", "garage_window_casing", "window_glass", "window_backdrop", "garage_window_exterior"
     ];
     const shellBake = createBakedSet("assets/garage_shell_lightmap.json", false, SHELL_BAKE_EXCLUDES);
     const propsBake = createBakedSet("assets/garage_props_lightmap.json", true);
@@ -1214,30 +1283,41 @@
         const winClones = new Map();
         winNode.traverse(function (o) {
           if (!o.isMesh || !o.material || o.name === "window_glass" || o.name === "window_backdrop" || o.name === "garage_window_exterior") return;
+          const isCasing = o.name === "garage_window_casing";
           o.userData.skipLightmap = true;
-          o.userData.keepFrontShadowSide = true;
-          // Keep casting crisp mullion shadows into the room, but disable self-shadow receiving on the thin +/-Z jambs
-          // and center meeting stile where the nearly-parallel morning sun (aim.z = 0.02) otherwise produces shadow acne.
-          o.receiveShadow = false;
+          // Interior casing trim receives shadows from the brick wall so exterior dawn sun cannot bleed through
+          // the wall onto top/side trim bevels; thin sashes/mullions skip self-shadow receiving to prevent acne.
+          if (isCasing) {
+            o.receiveShadow = true;
+            o.castShadow = true;
+          } else {
+            o.userData.keepFrontShadowSide = true;
+            o.receiveShadow = false;
+          }
           const applyWinMat = function (orig) {
             if (!orig) return orig;
             const mn = (orig.name || "").toLowerCase();
-            if (mn.indexOf("brass") !== -1) return orig;
-            if (!winClones.has(orig)) {
+            if (mn.indexOf("brass") !== -1 || mn.indexOf("backing") !== -1) return orig;
+            const cloneKey = isCasing ? "casing:" + (orig.uuid || mn) : "sash:" + (orig.uuid || mn);
+            if (!winClones.has(cloneKey)) {
               const c = orig.clone();
               c.lightMap = null;
-              c.roughness = Math.max(typeof c.roughness === "number" ? c.roughness : 0.78, 0.78);
+              c.roughness = Math.max(typeof c.roughness === "number" ? c.roughness : 0.86, isCasing ? 0.90 : 0.86);
               if (c.roughnessMap) c.roughnessMap = null;
-              if (c.normalScale && typeof c.normalScale.set === "function") c.normalScale.set(0.28, 0.28);
-              c.shadowSide = THREE.FrontSide;
+              if (c.normalScale && typeof c.normalScale.set === "function") {
+                const ns = isCasing ? 0.16 : 0.24;
+                c.normalScale.set(ns, ns);
+              }
+              c.shadowSide = isCasing ? THREE.DoubleSide : THREE.FrontSide;
               if (scene && scene.environment) c.envMap = scene.environment;
-              c.envMapIntensity = lastMorning ? 0.24 : 0.16;
+              c.envMapIntensity = isCasing ? (lastMorning ? 0.14 : 0.10) : (lastMorning ? 0.18 : 0.12);
+              c.userData = Object.assign({}, c.userData || {}, { isWindowCasing: isCasing });
               c.needsUpdate = true;
-              winClones.set(orig, c);
+              winClones.set(cloneKey, c);
               windowTrimMats.push(c);
               ownedMaterials.push(c);
             }
-            return winClones.get(orig);
+            return winClones.get(cloneKey);
           };
           if (Array.isArray(o.material)) o.material = o.material.map(applyWinMat);
           else o.material = applyWinMat(o.material);
@@ -1436,6 +1516,9 @@
       rightBayTubeMat = null;
       fanHeadNode = null;
       fanBladesNode = null;
+      tapeGunNode = null;
+      tapeGunShadowMesh = null;
+      tapeGunShadowAdded = false;
       radioNode = null;
       radioDialMat = null;
       radioLedMat = null;

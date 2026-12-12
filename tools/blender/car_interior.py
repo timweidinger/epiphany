@@ -1239,12 +1239,25 @@ def build_headliner(parent):
         rbox(bm, (sx * 0.12, yv + 0.012, zv - 0.07), (0.012, 0.012, 0.012), 0.004, mat=1)
     finish("car_sun_visors", bm, [ms["visor"], ms["plastic_light"], ms["plastic"]], parent, smooth_angle=50.0)
 
-    # Rear-view mirror on its windshield button
+    # Rear-view mirror on a single authentic 1995 windshield-button ball-joint gooseneck stalk
     bm = gw.new_bm()
     mz = cf.WINDSHIELD_TOP[0] - 0.03
-    stem_top = (0.0, roof_inner_y(cf.WINDSHIELD_TOP[0] + 0.02) - 0.02, mz)
-    body = (0.0, stem_top[1] - 0.075, mz + 0.035)
-    gw.bm_cyl(bm, stem_top, body, 0.006, mat=0, segs=10)
+    z_btn = cf.WINDSHIELD_TOP[0] - 0.015
+    y_btn = car_body.top_y_at(0.0, z_btn) - 0.005  # flush against the inner upper windshield frit patch
+    body = (0.0, roof_inner_y(cf.WINDSHIELD_TOP[0] + 0.02) - 0.092, mz + 0.036)
+    # Molded wedge button shoe glued flush onto the upper windshield header glass
+    rbox(bm, (0.0, y_btn - 0.003, z_btn), (0.013, 0.008, 0.017), 0.003, mat=0, rot=rot_x(22))
+    # Single slender S-curved gooseneck stalk sweeping cleanly from windshield button down to the rear ball joint
+    stalk_pts = [
+        (0.0, y_btn - 0.003, z_btn),
+        (0.0, y_btn - 0.022, z_btn + 0.002),
+        (0.0, body[1] + 0.034, body[2] - 0.024),
+        (0.0, body[1] + 0.008, body[2] - 0.021),
+        (0.0, body[1] + 0.002, body[2] - 0.010),
+    ]
+    gw.bm_tube(bm, stalk_pts, 0.0040, mat=0, segs=12)
+    # Ball-joint swivel boss & collar seated cleanly at the rear center of the mirror housing
+    gw.bm_cyl(bm, (0.0, body[1] + 0.002, body[2] - 0.022), (0.0, body[1] + 0.001, body[2] - 0.008), 0.0072, mat=0, segs=14)
     rbox(bm, body, (0.118, 0.032, 0.019), 0.016, mat=0, rot=rot_x(-6), flat=(3, 1, 1))
     rbox(bm, (0.0, body[1], body[2] + 0.0185), (0.108, 0.024, 0.0018), 0.012, mat=1, rot=rot_x(-6))
     rbox(bm, (0.0, body[1] - 0.034, body[2] - 0.004), (0.012, 0.004, 0.006), 0.002, mat=0)

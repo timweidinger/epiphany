@@ -780,8 +780,12 @@ def build_skin(mats, root):
             continue
         if name == "hood":
             raw["hood_skin_src"] = bm.copy()
-        depth = 0.055 if name.startswith("door") else 0.022
-        car_body.roll_edges(bm, depth=depth, gap=0.0016 if name.startswith(("strip", "molding")) else 0.0022)
+        if name == "grille_surround":
+            finish_grille_surround(bm)
+            car_body.roll_edges(bm, depth=0.012, gap=0.0018)
+        else:
+            depth = 0.055 if name.startswith("door") else 0.022
+            car_body.roll_edges(bm, depth=depth, gap=0.0016 if name.startswith(("strip", "molding")) else 0.0022)
         mat = mats[PANEL_MAT.get(name, "paint")]
         oname = "car_hood_skin" if name == "hood" else ("car_door_skin_" + name[5:] if name.startswith("door_") else "car_" + name)
         # Keep exterior sheet-metal smooth across <= 35 deg curvature while splitting cleanly at 90-deg rolled flanges
@@ -1037,8 +1041,45 @@ def build_lamp(bm, name, mats, root, kind):
     gw.obj_from_bm(name + "_lens", bm, lmats, parent=root, smooth_angle=48.0, recalc=False)
 
 
+def finish_grille_surround(bm):
+    """Recess and chamfer the twin vertical front grille surround cheeks cleanly flush inside the fascia bezel
+    and below the radiator core support line so no proud upright tabs jut out past the headlamps or open hood lip."""
+    n = _avg_normal(bm)
+    y_cap = cf.RADIATOR_SUPPORT_TOP_Y + 0.005  # 0.705 m: flush with radiator support header & grille bezel
+    y_blend = y_cap - 0.038
+    # Measure lateral bounds of each cheek (left/right symmetric) so inboard & outboard edges chamfer smoothly back
+    ax_vals = [abs(v.co.x) for v in bm.verts]
+    ax_lo, ax_hi = min(ax_vals), max(ax_vals)
+    ax_mid = 0.5 * (ax_lo + ax_hi)
+    ax_half = max(1e-4, 0.5 * (ax_hi - ax_lo))
+    for v in bm.verts:
+        # 1. Recess entire cheek 9 mm behind the raw outer nose plane to sit flush inside headlamp/bumper fascia
+        recess = 0.009
+        # 2. Chamfer inboard & outboard vertical shoulders smoothly back another 7 mm into the grille & lamp bezels
+        edge_t = min(1.0, abs(abs(v.co.x) - ax_mid) / ax_half)
+        if edge_t > 0.55:
+            s = (edge_t - 0.55) / 0.45
+            recess += 0.007 * (s * s)
+        # 3. Smoothly curve and lower the upper crown flush with the radiator support line (Blender Z = glTF Y)
+        if v.co.z > y_blend:
+            ty = min(1.0, (v.co.z - y_blend) / max(1e-4, 0.745 - y_blend))
+            target_z = y_blend + (y_cap - y_blend) * (1.0 - (1.0 - ty) * (1.0 - ty))
+            v.co.z = min(v.co.z, target_z)
+            recess += 0.006 * (ty * ty)
+        v.co -= n * recess
+    bm.normal_update()
+
+
 def build_grille(bm, mats, root):
     n = _avg_normal(bm)
+    # Clamp the grille opening's top lip flush with the chamfered surround & radiator core support line
+    y_cap = cf.RADIATOR_SUPPORT_TOP_Y + 0.005
+    y_blend = y_cap - 0.035
+    for v in bm.verts:
+        if v.co.z > y_blend:
+            ty = min(1.0, (v.co.z - y_blend) / max(1e-4, 0.748 - y_blend))
+            v.co.z = min(v.co.z, y_blend + (y_cap - y_blend) * (1.0 - (1.0 - ty) * (1.0 - ty)))
+    bm.normal_update()
     xs = [v.co.x for v in bm.verts]
     zs = [v.co.z for v in bm.verts]  # Blender Z = glTF Y (height)
     ys = [v.co.y for v in bm.verts]  # Blender Y = -glTF Z (front is max y)

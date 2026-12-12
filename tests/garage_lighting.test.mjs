@@ -710,3 +710,87 @@ test("under-car floor-bounce fill and outdoor wing-mirror sky PMREM sync work cl
   rig.dispose();
   assert.equal(scene.getObjectByName("under_car_floor_bounce"), undefined, "under_car_floor_bounce cleanly removed on dispose");
 });
+
+test("sealed dawn window casing receives wall shadows with deep brick overlap and tape dispenser gets grounded contact shadow with clean teardown", async () => {
+  const vm = await import("node:vm");
+  const fs = await import("node:fs");
+  const path = await import("node:path");
+
+  // 1. Verify garage_shell.glb seats garage_window_casing deeply into the brick relief (minX <= -0.020) and overlaps the opening
+  const shellBuf = fs.readFileSync(path.resolve("assets/garage_shell.glb"));
+  const shellJson = JSON.parse(shellBuf.slice(20, 20 + shellBuf.readUInt32LE(12)).toString("utf8"));
+  const casingNode = shellJson.nodes.find((n) => n.name === "garage_window_casing");
+  assert.ok(casingNode && casingNode.mesh !== undefined, "garage_shell.glb must contain dedicated garage_window_casing child mesh");
+  const casingAcc = shellJson.accessors[shellJson.meshes[casingNode.mesh].primitives[0].attributes.POSITION];
+  assert.ok(casingAcc.min[0] <= -0.020, `garage_window_casing minX (${casingAcc.min[0].toFixed(4)} m) must seat past deepest -0.018 m mortar recess`);
+  assert.ok(casingAcc.max[1] >= 0.848, `garage_window_casing header maxY (${casingAcc.max[1].toFixed(4)} m) must overlap top brick opening`);
+
+  // 2. Verify garage_lighting.js enables brick-wall shadow receiving + matte roughness on garage_window_casing
+  //    while keeping thin sashes shadow-acne-free, and adds/toggles/disposes tape_gun_contact_shadow cleanly
+  const fakeCtx = {
+    createLinearGradient: () => ({ addColorStop() {} }),
+    createRadialGradient: () => ({ addColorStop() {} }),
+    clearRect() {}, fillRect() {}, beginPath() {}, closePath() {}, moveTo() {}, lineTo() {},
+    quadraticCurveTo() {}, arc() {}, ellipse() {}, fill() {}, stroke() {}, save() {}, restore() {},
+    translate() {}, rotate() {}, scale() {}, fillText() {}, strokeRect() {}
+  };
+  const fakeDoc = {
+    createElement: () => ({ width: 512, height: 256, getContext: () => fakeCtx }),
+    createElementNS: () => ({})
+  };
+  const ctx = { console, performance: { now: () => 0 }, document: fakeDoc, URL, Image: class { set src(_) {} } };
+  ctx.globalThis = ctx; ctx.window = ctx; ctx.self = ctx;
+  vm.runInNewContext(fs.readFileSync(new URL("../dist/vendor/three-bundle.js", import.meta.url), "utf8"), ctx);
+  const T = ctx.THREE;
+
+  const scene = new T.Scene();
+  const shell = new T.Group();
+  shell.name = "garage_shell";
+  const winGroup = new T.Group();
+  winGroup.name = "garage_window";
+  const trimMat = new T.MeshStandardMaterial({ name: "gw_house_door_paint", roughness: 0.36 });
+  const sashMesh = new T.Mesh(new T.BoxGeometry(0.24, 0.78, 1.62), trimMat);
+  sashMesh.name = "garage_window";
+  const casingMesh = new T.Mesh(new T.BoxGeometry(0.042, 0.86, 1.76), trimMat);
+  casingMesh.name = "garage_window_casing";
+  const glassMesh = new T.Mesh(new T.BoxGeometry(0.01, 0.7, 1.54), new T.MeshPhysicalMaterial({ name: "gw_window_glass", transparent: true }));
+  glassMesh.name = "window_glass";
+  winGroup.add(sashMesh, casingMesh, glassMesh);
+  shell.add(winGroup);
+  scene.add(shell);
+
+  const tapeGun = new T.Group();
+  tapeGun.name = "tape_gun";
+  tapeGun.position.set(1.55, 0.90, -2.86);
+  scene.add(tapeGun);
+
+  const prevDoc = globalThis.document;
+  const prevImg = globalThis.Image;
+  globalThis.document = fakeDoc;
+  globalThis.Image = class { set src(_) {} };
+  try {
+    const rig = GL.install({ THREE: T, scene });
+    rig.attachShell(shell);
+    assert.equal(casingMesh.receiveShadow, true, "garage_window_casing must receive brick-wall shadows to prevent dawn sun bleed");
+    assert.equal(sashMesh.receiveShadow, false, "thin window sashes keep receiveShadow=false to avoid grazing sun acne");
+    assert.ok(casingMesh.material.roughness >= 0.88, `garage_window_casing roughness (${casingMesh.material.roughness}) must stay matte >= 0.88`);
+    assert.ok(casingMesh.material.envMapIntensity <= 0.16, "garage_window_casing envMapIntensity must clamp grazing edge aliasing");
+
+    rig.apply(true);
+    rig.update(0.05);
+    const tgShadow = tapeGun.getObjectByName("tape_gun_contact_shadow");
+    assert.ok(tgShadow, "tape_gun must receive a grounded tape_gun_contact_shadow child mesh");
+    assert.equal(tgShadow.visible, true, "tape_gun_contact_shadow is visible when resting on workbench at y=0.90");
+
+    // Lifting the tape gun off the workbench hides the contact shadow immediately
+    tapeGun.position.y = 1.12;
+    rig.update(0.05);
+    assert.equal(tgShadow.visible, false, "tape_gun_contact_shadow hides while tape_gun is lifted off the workbench");
+
+    rig.dispose();
+    assert.equal(tapeGun.getObjectByName("tape_gun_contact_shadow"), undefined, "tape_gun_contact_shadow removed cleanly on dispose");
+  } finally {
+    globalThis.document = prevDoc;
+    globalThis.Image = prevImg;
+  }
+});

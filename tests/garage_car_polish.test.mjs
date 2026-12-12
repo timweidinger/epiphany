@@ -335,3 +335,30 @@ test("wing mirror uses silvered metallic glass, under-car exposes ribbed oil pan
   assert.match(carSrc, /PAINT_BASE\s*=\s*np\.array\(\[0\.012,\s*0\.048,\s*0\.029\]\)/,
     "garage_car.py inner hood PAINT_BASE must match car_paint.py deep forest-emerald");
 });
+
+test("rearview mirror uses a single windshield-button stalk reaching the glass header and front grille uprights sit recessed and chamfered flush", () => {
+  const { gltf, nodeByName } = parseCarGlb();
+
+  // 1. Single slender rearview mirror gooseneck stalk reaches up to the top windshield frit button (y >= 1.330)
+  const mirror = nodeByName.get("car_rearview_mirror");
+  assert.ok(mirror, "car_rearview_mirror node must exist");
+  const mb = meshBoundsLocal(gltf, mirror);
+  assert.ok(mb.max[1] >= 1.330, `car_rearview_mirror stalk/button maxY (${mb.max[1].toFixed(4)} m) must reach up into the top windshield header glass`);
+  assert.ok(meshVertexCount(gltf, mirror) >= 850, "car_rearview_mirror must include wedge windshield button, curved single stalk, and ball-joint boss");
+  const intSrc = fs.readFileSync(path.join(ROOT, "tools", "blender", "car_interior.py"), "utf8");
+  assert.match(intSrc, /windshield-button ball-joint gooseneck stalk/, "car_interior.py must build a single windshield-button ball-joint gooseneck stalk");
+  assert.match(intSrc, /gw\.bm_tube\(bm,\s*stalk_pts,\s*0\.0040/, "rearview mirror stalk must use a single slender 4.0 mm radius tube");
+
+  // 2. Exterior front grille surround uprights and grille opening sit recessed and chamfered flush with radiator core support
+  const surround = nodeByName.get("car_grille_surround");
+  const opening = nodeByName.get("car_grille_opening");
+  const headlampL = nodeByName.get("car_headlamp_l_lens");
+  assert.ok(surround && opening && headlampL, "car_grille_surround, car_grille_opening, and car_headlamp_l_lens must exist");
+  const sb = meshBoundsLocal(gltf, surround);
+  const ob = meshBoundsLocal(gltf, opening);
+  const hb = meshBoundsLocal(gltf, headlampL);
+  assert.ok(sb.max[1] <= 0.712, `car_grille_surround maxY (${sb.max[1].toFixed(4)} m) must stay flush <= 0.712 m with radiator support instead of jutting up as tabs`);
+  assert.ok(ob.max[1] <= 0.712, `car_grille_opening maxY (${ob.max[1].toFixed(4)} m) must stay flush <= 0.712 m with radiator support`);
+  assert.ok(sb.min[2] >= hb.min[2] + 0.002,
+    `car_grille_surround front z=${sb.min[2].toFixed(4)} must stay recessed flush behind headlamp bezel z=${hb.min[2].toFixed(4)}`);
+});

@@ -134,4 +134,20 @@ test("garage.glb replaces duplicate pink shelf jugs with varied automotive conta
   const patinaMaxY = Math.max(...gltf.meshes[patinaNode.mesh].primitives.map((p) => gltf.accessors[p.attributes.POSITION].max[1]));
   assert.ok(drainMaxY < 0.05, `garage_floor_drain maxY (${drainMaxY.toFixed(4)} m) must sit flush on floor and below collision band`);
   assert.ok(patinaMaxY < 0.02, `garage_floor_patina maxY (${patinaMaxY.toFixed(4)} m) must sit flush on floor`);
+
+  // Packing-tape dispenser rests flush at exact workbench elevation (y=0.900) with both front cheeks and rear heel at local y=0.000
+  const tapeGunNode = nodeByName.get("tape_gun");
+  assert.ok(tapeGunNode && tapeGunNode.mesh !== undefined, "garage.glb must include tape_gun node");
+  const tgY = (tapeGunNode.translation || [0, 0, 0])[1];
+  assert.ok(Math.abs(tgY - 0.90) <= 0.001, `tape_gun rest Y (${tgY.toFixed(4)} m) must match exact workbench top elevation 0.900 m`);
+  const tgPrims = gltf.meshes[tapeGunNode.mesh].primitives;
+  const redPrim = tgPrims.find((p) => gltf.materials[p.material]?.name === "Mat_ToolChest_Red");
+  const rubPrim = tgPrims.find((p) => gltf.materials[p.material]?.name === "Mat_Rubber_Black");
+  assert.ok(redPrim && rubPrim, "tape_gun must include Mat_ToolChest_Red side cheeks and Mat_Rubber_Black roller/heel");
+  const redMinY = gltf.accessors[redPrim.attributes.POSITION].min[1];
+  const rubMinY = gltf.accessors[rubPrim.attributes.POSITION].min[1];
+  const rubMaxX = gltf.accessors[rubPrim.attributes.POSITION].max[0];
+  assert.ok(redMinY <= 0.0005 && redMinY >= -0.001, `tape_gun red side cheek minY (${redMinY.toFixed(4)} m) must sit flush at y=0.000`);
+  assert.ok(rubMinY <= 0.0005 && rubMinY >= -0.001, `tape_gun rubber roller/heel minY (${rubMinY.toFixed(4)} m) must sit flush at y=0.000`);
+  assert.ok(rubMaxX >= 0.170, `tape_gun rubber heel maxX (${rubMaxX.toFixed(4)} m) must extend under the grip base`);
 });

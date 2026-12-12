@@ -809,18 +809,18 @@ WIN_Z0, WIN_Z1, WIN_Y0, WIN_Y1 = -0.36, 1.26, 1.26, 2.04
 def build_window(mats, root):
     zc, w, h = (WIN_Z0 + WIN_Z1) / 2, WIN_Z1 - WIN_Z0, WIN_Y1 - WIN_Y0
     bm = gw.new_bm()
-    paint = 0
-    lx = -0.11  # liner center, relative to the wall face (x = X0), going outward
-    gw.bm_box(bm, (lx, h - 0.010, 0), (0.24, 0.020, w), mat=paint, bevel=0.002, segs=1)
-    gw.bm_box(bm, (lx, 0.010, 0), (0.24, 0.020, w), mat=paint, bevel=0.002, segs=1)
+    paint, brass, backing = 0, 1, 2
+    lx = -0.12  # liner center, relative to the wall face (x = X0), going outward past the wall backing
+    gw.bm_box(bm, (lx, h - 0.010, 0), (0.26, 0.020, w), mat=paint, bevel=0.002, segs=1)
+    gw.bm_box(bm, (lx, 0.010, 0), (0.26, 0.020, w), mat=paint, bevel=0.002, segs=1)
     for sz in (-1, 1):
-        gw.bm_box(bm, (lx, h / 2, sz * (w / 2 - 0.010)), (0.24, h, 0.020), mat=paint, bevel=0.002, segs=1)
-    # stool (inside sill board) with ears, apron below, casing at the sides and head
-    gw.bm_box(bm, (0.018, 0.012, 0), (0.060, 0.024, w + 0.20), mat=paint, bevel=0.006, segs=2)
-    gw.bm_box(bm, (0.008, -0.040, 0), (0.016, 0.075, w + 0.10), mat=paint, bevel=0.004, segs=2)
+        gw.bm_box(bm, (lx, h / 2, sz * (w / 2 - 0.010)), (0.26, h, 0.020), mat=paint, bevel=0.002, segs=1)
+    # Exterior light-baffle flange behind the wall backing (5 cm perimeter overlap) so zero sky rays leak past the jambs
+    bx_flange = -0.238
+    gw.bm_box(bm, (bx_flange, h + 0.025, 0), (0.024, 0.060, w + 0.12), mat=backing)
+    gw.bm_box(bm, (bx_flange, -0.025, 0), (0.024, 0.060, w + 0.12), mat=backing)
     for sz in (-1, 1):
-        gw.bm_box(bm, (0.009, h / 2 + 0.012, sz * (w / 2 + 0.030)), (0.018, h - 0.024, 0.07), mat=paint, bevel=0.004, segs=2)
-    gw.bm_box(bm, (0.009, h + 0.035, 0), (0.018, 0.07, w + 0.13), mat=paint, bevel=0.004, segs=2)
+        gw.bm_box(bm, (bx_flange, h / 2, sz * (w / 2 + 0.025)), (0.024, h + 0.10, 0.060), mat=backing)
     # two sashes with a meeting stile; each sash has one horizontal muntin
     sx, st, sw = -0.105, 0.034, 0.045
     for z0, z1 in ((-w / 2 + 0.020, 0.012), (-0.012, w / 2 - 0.020)):
@@ -830,8 +830,18 @@ def build_window(mats, root):
         for z in (z0 + sw / 2, z1 - sw / 2):
             gw.bm_box(bm, (sx, h / 2, z), (st, h - 0.04 - 2 * sw + 0.002, sw), mat=paint, bevel=0.003, segs=1)
         gw.bm_box(bm, (sx, h / 2, zc2), (st * 0.7, 0.020, ww - 2 * sw + 0.002), mat=paint, bevel=0.002, segs=1)
-    gw.bm_cyl(bm, (sx + 0.020, h / 2 - 0.02, 0.0), (sx + 0.034, h / 2 - 0.02, 0.0), 0.011, mat=1, segs=14)  # sash lock
-    win = gw.obj_from_bm("garage_window", bm, [mats["paint_trim"], mats["brass"]], parent=root, loc_gltf=(X0, WIN_Y0, zc), smooth_angle=35.0)
+    gw.bm_cyl(bm, (sx + 0.020, h / 2 - 0.02, 0.0), (sx + 0.034, h / 2 - 0.02, 0.0), 0.011, mat=brass, segs=14)  # sash lock
+    win = gw.obj_from_bm("garage_window", bm, [mats["paint_trim"], mats["brass"], mats["backing"]], parent=root, loc_gltf=(X0, WIN_Y0, zc), smooth_angle=35.0)
+    # Interior casing trim, stool and apron as a dedicated shadow-receiving child seated deep into the brick relief
+    # (x = -0.024, 6 mm behind the deepest -0.018 mortar recess) with tight overlap over the brick opening so zero
+    # mortar gap or unshadowed exterior sunlight can ever create a white dashed seam along the header or jamb edges.
+    cbm = gw.new_bm()
+    gw.bm_box(cbm, (0.012, 0.012, 0), (0.072, 0.024, w + 0.20), mat=0, bevel=0.004, segs=2)
+    gw.bm_box(cbm, (-0.004, -0.040, 0), (0.040, 0.075, w + 0.10), mat=0, bevel=0.002, segs=1)
+    for sz in (-1, 1):
+        gw.bm_box(cbm, (-0.003, h / 2 + 0.016, sz * (w / 2 + 0.029)), (0.042, h + 0.008, 0.078), mat=0, bevel=0.0018, segs=1)
+    gw.bm_box(cbm, (-0.003, h + 0.031, 0), (0.042, 0.078, w + 0.144), mat=0, bevel=0.0018, segs=1)
+    gw.obj_from_bm("garage_window_casing", cbm, [mats["paint_trim"]], parent=win, smooth_angle=35.0)
     bm = gw.new_bm()
     gw.bm_box(bm, (sx, h / 2, 0), (0.003, h - 0.04 - sw, w - 0.04 - sw), mat=0)
     gw.obj_from_bm("window_glass", bm, [mats["glass"]], parent=win, smooth_angle=None)

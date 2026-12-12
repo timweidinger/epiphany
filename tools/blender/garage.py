@@ -7691,9 +7691,9 @@ def build_ship_box(mats):
     bm_beveled_box(bm, (-0.0185, 0.0095, 0.0), (0.0016, 0.0032, 0.052), rot_euler_gltf=(0, 0, math.radians(-22)), bevel_w=0.0004, segs=1, mat_idx=CHR)
     # Smooth flexible spring-steel tape wiper flap resting neatly behind the cutter shield
     bm_beveled_box(bm, (-0.0095, 0.024, 0.0), (0.0018, 0.018, 0.050), rot_euler_gltf=(0, 0, math.radians(-10)), bevel_w=0.0005, segs=1, mat_idx=RUB)
-    # Smooth beveled stamped-steel side cheeks framing both ends of the roller & cutter cleanly
+    # Smooth beveled stamped-steel side cheeks framing both ends of the roller & cutter, seated flush at y=0.000
     for side_z in (-0.0285, +0.0285):
-        bm_beveled_box(bm, (-0.006, 0.014, side_z), (0.024, 0.016, 0.0032), bevel_w=0.0010, segs=2, mat_idx=RED)
+        bm_beveled_box(bm, (-0.004, 0.011, side_z), (0.026, 0.022, 0.0036), bevel_w=0.0010, segs=2, mat_idx=RED)
     bm_beveled_box(bm, (0.0175, 0.053, pz), (0.090, 0.022, 0.0036), rot_euler_gltf=(0, 0, math.radians(67.4)), bevel_w=0.0010, segs=2, mat_idx=RED)  # frame arm
     bm_beveled_box(bm, (0.070, 0.0835, pz), (0.074, 0.020, 0.0036), rot_euler_gltf=(0, 0, math.radians(-18.2)), bevel_w=0.0010, segs=2, mat_idx=RED)
     bm_beveled_box(bm, (0.104, 0.073, -0.015), (0.020, 0.013, 0.032), bevel_w=0.0012, segs=2, mat_idx=RED)  # handle bracket
@@ -7703,7 +7703,9 @@ def build_ship_box(mats):
     bm_cyl(bm, (0.035, 0.095, 0.0), 0.0385, 0.0385, 0.0494, axis="Z", segs=36, mat_idx=KRA)     # its core
     bm_cyl(bm, (0.035, 0.095, 0.0), 0.030, 0.030, 0.052, axis="Z", segs=24, mat_idx=RED)        # hub
     bm_box(bm, (-0.010, 0.036, 0.0), (0.0006, 0.042, 0.048), rot_euler_gltf=(0, 0, math.radians(6)), mat_idx=TAPE)  # web to the roller
-    bm_cyl(bm, (0.135, 0.040, 0.0), 0.015, 0.016, 0.081, axis="Y", segs=20, rot_euler_gltf=(0, 0, math.radians(48)), mat_idx=RUB)  # grip
+    bm_cyl(bm, (0.134, 0.041, 0.0), 0.015, 0.016, 0.080, axis="Y", segs=20, rot_euler_gltf=(0, 0, math.radians(48)), mat_idx=RUB)  # grip
+    # Molded flat rubber heel foot on the pistol-grip base, resting dead-flush at y=0.000 on the oak workbench
+    bm_beveled_box(bm, (0.160, 0.007, 0.0), (0.028, 0.014, 0.030), bevel_w=0.0016, segs=2, mat_idx=RUB)
     gun = finish_obj("tape_gun", bm, [mats["rubber_black"], mats["chrome"], mats["tool_red"], mats["packing_tape"], mats["kraft"]],
                      loc_gltf=rests["tape_gun"][0], uv_scale=8.0, smooth_angle=45.0)
     out.append(gun)
