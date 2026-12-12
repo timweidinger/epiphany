@@ -732,14 +732,15 @@ test("createHands calibrates FP hand skin material to remove wrist saturation ba
   const THREE = { Vector3: function () {}, Quaternion: function () {} };
 
   const ctrl = H.createHands({ THREE, scene, hands, poses: POSES, active: () => false, eye: () => ({ pos: [0, 0, 0], yaw: 0 }), held: () => null });
-  assert.ok(Math.abs(skinMat.normalScale.x) >= 0.35 && Math.abs(skinMat.normalScale.x) <= 0.65, "skin normalScale preserves palm creases and skin grain without bumpy spikes");
+  assert.ok(Math.abs(skinMat.normalScale.x) >= 0.35 && Math.abs(skinMat.normalScale.x) <= 0.92, "skin normalScale preserves dorsal tendons, knuckle folds and skin grain without bumpy spikes");
   assert.ok(skinMat.normalScale.y < 0, "skin normalScale preserves glTF Y sign");
-  assert.ok(skinMat.specularIntensity <= 0.30, "skin specularIntensity calmed from glossy 0.90");
+  assert.ok(skinMat.specularIntensity <= 0.26, "skin specularIntensity calmed from glossy 0.90");
   assert.equal(skinMat.userData.__fpSkinChromaGuard, true, "skin shader installs close-up orange-band chroma guard and highlight shoulder");
   assert.equal(typeof skinMat.onBeforeCompile, "function", "skin shader attaches onBeforeCompile guard");
   const mockShader = { fragmentShader: "#include <lights_fragment_begin>\n#include <opaque_fragment>" };
   skinMat.onBeforeCompile(mockShader, null);
   assert.ok(mockShader.fragmentShader.includes("fpNailGloss") && mockShader.fragmentShader.includes("fpCreaseAo"), "skin shader restores satin nail gloss and baked crease AO");
+  assert.ok(mockShader.fragmentShader.includes("fpPostAo") && mockShader.fragmentShader.includes("fpRbRel"), "skin shader grounds dim-scene dorsal AO and neutralizes orange chroma");
   assert.ok(mockShader.fragmentShader.includes("fpKnee") && mockShader.fragmentShader.includes("fpCap"), "skin shader includes photographic highlight shoulder");
   assert.ok(mockShader.fragmentShader.includes("fpHotOrange"), "skin shader includes wrist orange-band chroma guard");
   ctrl.dispose();
@@ -807,9 +808,85 @@ test("inspect_pinch smooths the lower-pinky knuckle curl and skin guard sharpens
     }
   }
 
-  // Enhanced macro skin shader retains crisp crease AO and satin nail roughness recovery.
+  // Enhanced macro skin shader retains crisp crease AO, calm valve-core highlight cap, and satin nail roughness recovery.
   const fpSrc = fs.readFileSync(path.join(ROOT, "fp_hands.js"), "utf8");
-  assert.ok(fpSrc.includes("fp_skin_guard_r4"), "fp_hands.js uses updated macro patina skin shader key");
-  assert.ok(fpSrc.includes("mix(0.68, 1.0, fpOrm.r)"), "fp_hands.js deepens macro palmar/knuckle crease AO");
-  assert.ok(fpSrc.includes("mix(material.roughness, 0.24, fpNailGloss * 0.90)"), "fp_hands.js gives nails crisp satin specular contrast");
+  assert.ok(fpSrc.includes("fp_skin_guard_r5"), "fp_hands.js uses updated working-hand dorsal patina skin shader key");
+  assert.ok(fpSrc.includes("mix(0.60, 1.0, fpOrm.r)"), "fp_hands.js deepens macro dorsal/knuckle crease AO");
+  assert.ok(fpSrc.includes("float fpCap = 0.33;"), "fp_hands.js calms valve-core lamp highlight shoulder");
+  assert.ok(fpSrc.includes("mix(material.roughness, 0.22, fpNailGloss * 0.92)"), "fp_hands.js gives nails crisp satin specular contrast");
+});
+
+test("workbench hands retract cleanly out of frame in Exploded View and after Step 20/20 completion, and return when exiting Exploded View mid-assembly", () => {
+  assert.equal(H.shouldRetractWorkbenchHands({ workbenchState: { explodedView: false, installedParts: [1, 2, 3] } }), false);
+  assert.equal(H.shouldRetractWorkbenchHands({ workbenchState: { explodedView: true, installedParts: [1, 2, 3] } }), true);
+  assert.equal(H.shouldRetractWorkbenchHands({ workbenchState: { explodedView: false, installedParts: Array.from({ length: 20 }, (_, i) => i + 1) } }), true);
+  assert.equal(H.shouldRetractWorkbenchHands({ workbenchState: { explodedView: false, step: 20, totalSteps: 20 } }), true);
+  assert.equal(H.shouldRetractWorkbenchHands({}, { __EPIPHANY__: { getExplodedState: () => ({ active: false, animFactor: 0.45 }) } }), true);
+  assert.equal(H.shouldRetractWorkbenchHands({}, { __EPIPHANY__: { getExplodedState: () => ({ active: false, animFactor: 0 }), getState: () => ({ explodedView: false, installedParts: [1, 2] }) } }), false);
+
+  const mkBone = (name, pos, parent = null) => ({
+    isBone: true, name, parent,
+    position: { _a: pos.slice(), toArray() { return this._a.slice(); }, fromArray(a) { this._a = a.slice(); } },
+    quaternion: { _q: [0, 0, 0, 1], fromArray(a) { this._q = a.slice(); } }
+  });
+  const foreL = mkBone("forearm_l", [0.363, 1.243, 0.021]);
+  const lowL = mkBone("lowerarm01_l", [0, 0, 0], foreL);
+  const wrL = mkBone("wrist_l", [0.133, -0.126, 0.188], lowL);
+  const foreR = mkBone("forearm_r", [-0.363, 1.243, 0.021]);
+  const lowR = mkBone("lowerarm01_r", [0, 0, 0], foreR);
+  const wrR = mkBone("wrist_r", [-0.133, -0.126, 0.188], lowR);
+  const nodes = [foreL, lowL, wrL, foreR, lowR, wrR];
+  const hands = { visible: true, traverse: (fn) => nodes.forEach(fn) };
+  const scene = { add: () => {}, remove: () => {}, getObjectByName: () => null };
+  const mkV3 = (a = [0, 0, 0]) => ({ _a: a.slice(), toArray() { return this._a.slice(); } });
+  const mkQ = (q = [0, 0, 0, 1]) => ({ _q: q.slice(), toArray() { return this._q.slice(); } });
+  const THREE = { Vector3: function () { return mkV3(); }, Quaternion: function () { return mkQ(); } };
+
+  let exploded = false;
+  let installedCount = 12;
+  const boltTarget = {
+    object: {
+      getWorldPosition(out) { out._a = [0.16, 0.96, -2.35]; return out; },
+      getWorldQuaternion(out) { out._q = [0, 0, 0, 1]; return out; }
+    },
+    grip: { pos: mkV3([0, 0, 0]), quat: mkQ([0, 0, 0, 1]) },
+    hand: "pinch",
+    kind: "part"
+  };
+
+  const ctrl = H.createHands({
+    THREE, scene, hands, poses: POSES,
+    benchTopY: 0.904,
+    active: () => true,
+    mode: () => "workbench",
+    workbenchState: () => ({ explodedView: exploded, installedParts: Array.from({ length: installedCount }, (_, i) => i + 1) }),
+    eye: () => ({ pos: [0, 1.22, -2.10], yaw: 0 }),
+    held: () => boltTarget
+  });
+
+  // Mid-assembly (Step 12/20, Exploded View off): right hand reaches forward to pinch the bolt.
+  ctrl.update(0.016);
+  ctrl.update(0.25);
+  assert.equal(hands.visible, true, "hands stay visible while assembling mid-step");
+  const activeWristZ = H.qrot(foreR.quaternion._q, [-0.133, -0.126, 0.188])[2] + foreR.position.toArray()[2];
+  assert.ok(activeWristZ < -2.20, `active assembly hand reaches over bench (${activeWristZ.toFixed(3)})`);
+
+  // Toggle Exploded View on: hand smoothly retracts and hides cleanly even if held() still reports a bolt.
+  exploded = true;
+  for (let i = 0; i < 20; i++) ctrl.update(0.03);
+  assert.equal(hands.visible, false, "Exploded View retracts and hides workbench hands cleanly");
+
+  // Exit Exploded View while still at Step 12/20: hand returns smoothly to resume assembly.
+  exploded = false;
+  ctrl.update(0.016);
+  ctrl.update(0.25);
+  assert.equal(hands.visible, true, "exiting Exploded View mid-assembly restores workbench hands");
+  const resumedWristZ = H.qrot(foreR.quaternion._q, [-0.133, -0.126, 0.188])[2] + foreR.position.toArray()[2];
+  assert.ok(resumedWristZ < -2.20, `resumed assembly hand returns cleanly to bench (${resumedWristZ.toFixed(3)})`);
+
+  // Reach Step 20/20 completion: hand retracts and hides cleanly even with Exploded View off.
+  installedCount = 20;
+  for (let i = 0; i < 20; i++) ctrl.update(0.03);
+  assert.equal(hands.visible, false, "completed assembly (20/20) retracts and hides workbench hands cleanly");
+  ctrl.dispose();
 });

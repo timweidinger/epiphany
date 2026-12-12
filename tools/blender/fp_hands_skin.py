@@ -295,8 +295,8 @@ def big_relief(P, N, fr, m, veins):
     Jt = next(s["h"] for s in m["segs"] if s["f"] == 1 and s["k"] == 2) - m["W"]
     d, t = _polyline_dist(x, y, np.array([(m["c"] + 0.42 * hw, -0.05 * hl), (float(Jt @ m["lat"]), float(Jt @ m["along"]))]))
     tendon = np.maximum(tendon, 0.9 * gauss(d, 2.0 * MM) * smooth(0.0, 0.4, t) * smooth(1.0, 0.85, t))
-    h += 0.32 * MM * tendon * on_hand  # soft tissue covers them; they only show when gripping
-    h += 1.2 * MM * fill * on_hand
+    h += 0.68 * MM * tendon * on_hand  # natural extensor tendon relief when gripping
+    h += 0.95 * MM * fill * on_hand
     knuck = np.zeros(len(P), np.float32)
     for j in m["joints"]:
         if j["kind"] not in ("mcp", "pip"):
@@ -511,24 +511,28 @@ def fine_detail(P, N, fr, m, seed):
     palmar = smooth(0.05, 0.45, -fr["hd"])
     dors = smooth(-0.05, 0.45, fr["hd"])
 
-    # Subtle dorsal extensor tendon ridges and inter-metacarpal valleys in the normal map and albedo so macro
-    # back-of-hand shots catch natural tendon structure under raking bench and cockpit light.
+    # Dorsal extensor tendon ridges and inter-metacarpal valleys in the normal map and albedo so macro
+    # back-of-hand shots catch natural tendon structure under raking bench and overcast cockpit light.
     tendon_mask = np.zeros(n, np.float32)
     dors_hand = dors * ((fr["kind"] == 1) | (fr["kind"] == 2)).astype(np.float32)
     if (dors_hand > 0.01).any():
         dh = dors_hand > 0.01
         xh, yh = fr["x"][dh], fr["y"][dh]
-        hl = m["hl"]
+        hl, hw = m["hl"], m["hw"]
         tend_h = np.zeros(dh.sum(), np.float32)
-        for f, sc in ((2, 0.85), (3, 1.0), (4, 0.90), (5, 0.65)):
+        for f, sc in ((2, 0.90), (3, 1.05), (4, 0.95), (5, 0.72)):
             Jt = next(s["h"] for s in m["segs"] if s["f"] == f and s["k"] == 1 and s["kind"] == "finger") - m["W"]
             mx, my = float(Jt @ m["lat"]), float(Jt @ m["along"])
-            wx = m["c"] + 0.36 * (mx - m["c"])
-            d_t, t_t = _polyline_dist(xh, yh, np.array([(wx, 0.06 * hl), (mx, my - 0.008)]))
-            ridge = gauss(d_t, 2.7 * MM) - 0.38 * gauss(d_t, 6.2 * MM)
-            tend_h += sc * ridge * smooth(0.0, 0.42, t_t) * smooth(1.0, 0.88, t_t)
-        h[dh] += 0.28 * MM * tend_h * dors_hand[dh]
-        tendon_mask[dh] = np.clip(tend_h, -0.85, 1.15) * dors_hand[dh]
+            wx = m["c"] + 0.34 * (mx - m["c"])
+            d_t, t_t = _polyline_dist(xh, yh, np.array([(wx, 0.05 * hl), (mx, my - 0.006)]))
+            ridge = gauss(d_t, 2.6 * MM) - 0.44 * gauss(d_t, 6.0 * MM)
+            tend_h += sc * ridge * smooth(0.0, 0.38, t_t) * smooth(1.0, 0.88, t_t)
+        # Thumb extensor pollicis longus tendon running along the radial dorsum toward the thumb MCP.
+        Jt1 = next(s["h"] for s in m["segs"] if s["f"] == 1 and s["k"] == 2) - m["W"]
+        d_t1, t_t1 = _polyline_dist(xh, yh, np.array([(m["c"] + 0.40 * hw, -0.04 * hl), (float(Jt1 @ m["lat"]), float(Jt1 @ m["along"]))]))
+        tend_h += 0.95 * (gauss(d_t1, 2.2 * MM) - 0.36 * gauss(d_t1, 5.2 * MM)) * smooth(0.0, 0.35, t_t1) * smooth(1.0, 0.86, t_t1)
+        h[dh] += 0.66 * MM * tend_h * dors_hand[dh]
+        tendon_mask[dh] = np.clip(tend_h, -1.0, 1.35) * dors_hand[dh]
 
     # Joint creases: dorsal wrinkle fields and palmar flexion creases.
     for ji, j in enumerate(m["joints"]):
@@ -541,9 +545,9 @@ def fine_detail(P, N, fr, m, seed):
         rel, sj, cd, sl, u, wlat, ell, lam = kf["rel"], kf["sj"], kf["cd"], kf["sl"], kf["u"], kf["wlat"], kf["ell"], kf["lam"]
         kind = j["kind"]
         # Dorsal knuckle wrinkles: nested, irregular oval rings around a smoother knuckle pad, crossed by
-        # broken diagonals. Crisp enough to catch grazing light at macro distance without noisy cracking.
-        depth = {"mcp": 0.28, "pip": 0.41, "dip": 0.24, "tmcp": 0.23, "tip_ip": 0.24}[kind] * MM
-        fold_h = {"mcp": 0.17, "pip": 0.25, "dip": 0.13, "tmcp": 0.13, "tip_ip": 0.14}[kind] * MM
+        # broken diagonals. Defined enough to catch overcast and bench grazing light cleanly on working hands.
+        depth = {"mcp": 0.42, "pip": 0.58, "dip": 0.34, "tmcp": 0.34, "tip_ip": 0.34}[kind] * MM
+        fold_h = {"mcp": 0.28, "pip": 0.38, "dip": 0.21, "tmcp": 0.21, "tip_ip": 0.22}[kind] * MM
         rings = lines(ell / lam + kf["warp"], 0.16)
         amp, brk, env = kf["amp"], kf["brk"], kf["env"]
         diag = np.zeros(len(idx), np.float32)
@@ -569,20 +573,25 @@ def fine_detail(P, N, fr, m, seed):
             # Shallow skin folds either side of the main crease.
             h[idx] -= 0.055 * MM * lines(d / (0.9 * MM), 0.14) * gauss(d, 2.3 * MM) * pal
 
-    # Palm lines: distal palmar (heart), proximal palmar (head), thenar (life), wrist flexion and central creases.
+    # Palm lines: distal palmar (heart), proximal palmar (head), thenar (life) and central creases.
+    # Wrist flexion creases stay on a separate gentle mask so they read as subtle warm-taupe skin folds, never orange stripes.
     rng = np.random.default_rng(seed)
+    wrist_crease = np.zeros(n, np.float32)
     palm_zone = palmar * ((fr["kind"] < 3) | ((fr["f"] == 1) & (fr["k"] == 1))) * (fr["y"] > -0.28 * m["hl"])
     pz = palm_zone > 0.01
     if pz.any():
         x, y = fr["x"][pz], fr["y"][pz]
         pl = np.zeros(pz.sum(), np.float32)
+        wl_wrist = np.zeros(pz.sum(), np.float32)
         majors = [
             ([(-1.15, 0.80), (-0.6, 0.77), (-0.1, 0.80), (0.38, 0.91)], 0.24),
             ([(1.02, 0.70), (0.55, 0.62), (0.05, 0.56), (-0.55, 0.50)], 0.24),
             ([(1.02, 0.70), (0.72, 0.58), (0.52, 0.40), (0.44, 0.22), (0.42, 0.04)], 0.28),
-            ([(-0.85, 0.0), (0.0, -0.01), (0.85, 0.02)], 0.20),
-            ([(-0.75, -0.09), (0.0, -0.10), (0.75, -0.08)], 0.14),
             ([(-0.05, 0.12), (-0.1, 0.40), (-0.12, 0.62)], 0.10),
+        ]
+        wrist_lines = [
+            ([(-0.82, 0.0), (0.0, -0.01), (0.82, 0.02)], 0.095),
+            ([(-0.72, -0.09), (0.0, -0.10), (0.72, -0.08)], 0.065),
         ]
         for pts, dep in majors:
             d, t = _polyline_dist(x, y, _spline(_to_m(m, pts), rng, 0.04 * m["hl"]))
@@ -593,6 +602,15 @@ def fine_detail(P, N, fr, m, seed):
             pl = np.maximum(pl, (0.60 * core + 0.55 * soft) * dep / 0.24)
             # A natural anatomical fold with soft valley walls, never an ink-cut groove.
             h[pz] -= 2.45 * dep * MM * (0.82 * soft + 0.42 * gauss(d, 5.2 * wid) * fade) * palm_zone[pz]
+        for pts, dep in wrist_lines:
+            d, t = _polyline_dist(x, y, _spline(_to_m(m, pts), rng, 0.03 * m["hl"]))
+            wid = (0.78 + 0.26 * vnoise(P[pz], 6 * MM, seed + 19)) * MM
+            fade = smooth(0.0, 0.14, t) * smooth(1.0, 0.86, t) * (0.52 + 0.48 * vnoise(P[pz], 4.5 * MM, seed + 20))
+            core = gauss(d, 1.45 * wid) * fade
+            soft = gauss(d, 3.20 * wid) * fade
+            wl_wrist = np.maximum(wl_wrist, (0.45 * core + 0.45 * soft) * dep / 0.12)
+            h[pz] -= 1.65 * dep * MM * (0.75 * soft + 0.35 * gauss(d, 5.4 * wid) * fade) * palm_zone[pz]
+        wrist_crease[pz] = np.clip(wl_wrist, 0.0, 1.0) * palm_zone[pz]
         # Secondary creases: short, shallow, curved lines, mostly following the main lines' directions,
         # plus a fan of short creases around the ball of the thumb.
         minors = []
@@ -649,10 +667,10 @@ def fine_detail(P, N, fr, m, seed):
         segA = np.array([s["a"] for s in segs], np.float32)[fr["sid"][dz]]
         ph = np.einsum("ij,ij->i", p, segA) / (0.65 * MM) + 0.5 * vnoise(p, 1.5 * MM, seed + 230)
         cross = np.where(fz, 0.6 * cross + lines(ph, 0.12) * smooth(0.3, 0.6, vnoise(p, 1.2 * MM, seed + 231)), cross)
-        h[dz] -= 0.095 * MM * cross * dors[dz]
-        pores = smooth(0.70, 0.90, vnoise(p, 0.30 * MM, seed + 300))
-        h[dz] -= 0.072 * MM * pores * dors[dz] * np.where(fz, 0.82, 1.0)
-        dors_micro[dz] = np.clip(0.38 * cross + 0.55 * pores, 0.0, 1.0) * dors[dz]
+        h[dz] -= 0.145 * MM * cross * dors[dz]
+        pores = smooth(0.68, 0.89, vnoise(p, 0.30 * MM, seed + 300))
+        h[dz] -= 0.108 * MM * pores * dors[dz] * np.where(fz, 0.84, 1.0)
+        dors_micro[dz] = np.clip(0.46 * cross + 0.60 * pores, 0.0, 1.0) * dors[dz]
         # Dry skin: the crosshatch lifts into pale flecks in patches.
         dry[dz] = np.clip(cross, 0, 1) * smooth(0.5, 0.8, vnoise(p, 5.0 * MM, seed + 320)) * dors[dz]
         h[dz] += 0.015 * MM * dry[dz]
@@ -733,9 +751,9 @@ def fine_detail(P, N, fr, m, seed):
     dry *= 1.0 - nail
     seg_L = np.array([sg["L"] for sg in segs], np.float32)[fr["sid"]]
     tip_zone = ((fr["kind"] == 3) & (fr["k"] == 3)).astype(np.float32) * smooth(0.22, 0.78, fr["s"] / np.maximum(seg_L, 1e-4))
-    return {"h": h, "prox_fold": prox_fold, "crease": crease, "wrinkle": wrinkle, "knuckle_red": knuckle_red,
-            "knuckle_pad": knuckle_pad, "nail": nail, "lunula": lunula, "free_edge": free_edge, "fold": fold,
-            "sulcus": sulcus, "nail_ridge": nail_ridge, "under": under, "callus": callus,
+    return {"h": h, "prox_fold": prox_fold, "crease": crease, "wrist_crease": wrist_crease, "wrinkle": wrinkle,
+            "knuckle_red": knuckle_red, "knuckle_pad": knuckle_pad, "nail": nail, "lunula": lunula, "free_edge": free_edge,
+            "fold": fold, "sulcus": sulcus, "nail_ridge": nail_ridge, "under": under, "callus": callus,
             "palmar": palmar, "dors": dors, "dry": dry, "scar": scar, "tendon": tendon_mask,
             "dors_micro": dors_micro, "tip_zone": tip_zone}
 
@@ -753,60 +771,66 @@ def paint_albedo(base, P, N, fr, fd, vein, cav, seed):
     A *= 1.0 + red[:, None] * np.array([0.020, -0.024, -0.028], np.float32)
     cap = smooth(0.60, 0.85, vnoise(P, 4.0 * MM, seed + 612)) * smooth(0.4, 0.7, vnoise(P, 15 * MM, seed + 613)) * redzone
     A *= 1.0 + cap[:, None] * np.array([0.010, -0.016, -0.016], np.float32)
-    # Sun on the back of the hand and forearm; warm slightly rosier palms without over-brightening.
-    A *= 1.0 - dors[:, None] * np.array([0.075, 0.105, 0.130], np.float32)
+    # Weathered warm sun tan on the back of the hand and forearm with living working-man richness; calm natural palms.
+    A *= 1.0 - dors[:, None] * np.array([0.110, 0.128, 0.142], np.float32)
+    # Coarser weathered skin-tone patchiness on the dorsum so back-of-hand lighting never looks flat or chalky.
+    dors_mott = (fbm(P, 9.0 * MM, seed + 608, 3) - 0.5) * dors
+    A *= 1.0 + dors_mott[:, None] * np.array([0.12, 0.10, 0.08], np.float32)
     # Slightly lighter where the sun does not reach: finger sides and webs.
     shade = smooth(0.35, 0.0, np.abs(fr["hd"])) + smooth(0.6, 0.95, np.abs(fr["sinl"])) * (fr["kind"] == 3)
-    A *= 1.0 + np.clip(shade, 0, 1)[:, None] * np.array([0.032, 0.030, 0.026], np.float32)
-    mott = (vnoise(P, 6.0 * MM, seed + 605) - 0.5)[:, None] * np.array([0.030, -0.028, -0.024], np.float32)
-    A = A * (1 - 0.46 * palmar[:, None]) + palmar[:, None] * 0.46 * A * (np.array([1.03, 0.95, 0.90], np.float32) + mott)
-    # Working-hand vascular warmth on knuckle caps and all-around distal fingertips (visible inside steering rim and macro pinches).
+    A *= 1.0 + np.clip(shade, 0, 1)[:, None] * np.array([0.028, 0.026, 0.022], np.float32)
+    mott = (vnoise(P, 6.0 * MM, seed + 605) - 0.5)[:, None] * np.array([0.026, -0.020, -0.018], np.float32)
+    A = A * (1 - 0.44 * palmar[:, None]) + palmar[:, None] * 0.44 * A * (np.array([0.99, 0.95, 0.91], np.float32) + mott)
+    # Working-hand vascular warmth on knuckle caps, taut bone highlight on pads, and natural distal fingertips.
     kr = fd["knuckle_red"] * (0.68 + 0.32 * vnoise(P, 3.0 * MM, seed + 620))
-    A *= 1.0 + np.clip(kr, 0, 1)[:, None] * np.array([0.022, -0.072, -0.076], np.float32)
+    A *= 1.0 + np.clip(kr, 0, 1)[:, None] * np.array([0.025, -0.065, -0.062], np.float32)
+    A *= 1.0 + fd["knuckle_pad"][:, None] * np.array([0.055, 0.044, 0.032], np.float32)
     tip_all = fd["tip_zone"] * (1.0 - fd["nail"]) * (0.72 + 0.28 * vnoise(P, 3.5 * MM, seed + 622))
-    A *= 1.0 + np.clip(tip_all, 0, 1)[:, None] * np.array([0.028, -0.048, -0.054], np.float32)
+    A *= 1.0 + np.clip(tip_all, 0, 1)[:, None] * np.array([0.024, -0.040, -0.042], np.float32)
     tipm = ((fr["kind"] == 3) & (fr["k"] == 3)).astype(np.float32) * smooth(0.0, 0.4, -fr["cosd"])
-    A *= 1.0 + tipm[:, None] * np.array([0.022, -0.038, -0.036], np.float32)
-    # Subtle dorsal extensor tendon ridge warmth and inter-metacarpal trough shadow.
+    A *= 1.0 + tipm[:, None] * np.array([0.020, -0.032, -0.030], np.float32)
+    # Sculpted dorsal extensor tendon ridge catchlight and deep inter-metacarpal trough shading.
     t_crest = np.maximum(fd["tendon"], 0.0)
     t_valley = np.maximum(-fd["tendon"], 0.0)
-    A *= 1.0 + t_crest[:, None] * np.array([0.028, 0.024, 0.018], np.float32)
-    A *= 1.0 - t_valley[:, None] * np.array([0.045, 0.055, 0.062], np.float32)
-    # Faint pore and micro-grain tonal breakup across weathered dorsal skin.
-    A *= 1.0 - (0.055 * fd["dors_micro"])[:, None] * np.array([0.75, 0.95, 1.05], np.float32)
-    # Freckles and small sun spots on the back of the hand and forearm.
-    spots = smooth(0.87, 0.95, vnoise(P, 0.85 * MM, seed + 630)) * smooth(0.45, 0.72, vnoise(P, 14 * MM, seed + 631)) * dors
-    A *= 1.0 - spots[:, None] * np.array([0.065, 0.082, 0.098], np.float32)
-    # Subtle cool-olive subsurface veins on the back of the hand (restrained, never bright blue).
-    A *= 1.0 - vein[:, None] * np.array([0.088, 0.044, 0.024], np.float32)
+    A *= 1.0 + t_crest[:, None] * np.array([0.068, 0.058, 0.046], np.float32)
+    A *= 1.0 - t_valley[:, None] * np.array([0.155, 0.165, 0.175], np.float32)
+    # Pore and micro-grain tonal breakup across weathered dorsal working skin.
+    A *= 1.0 - (0.135 * fd["dors_micro"])[:, None] * np.array([0.86, 0.94, 1.02], np.float32)
+    # Weathered freckles and sun mottling on the back of a 45-year-old machinist's hand and forearm.
+    spots = smooth(0.80, 0.93, vnoise(P, 0.90 * MM, seed + 630)) * smooth(0.38, 0.68, vnoise(P, 14 * MM, seed + 631)) * dors
+    A *= 1.0 - spots[:, None] * np.array([0.140, 0.165, 0.185], np.float32)
+    # Subtle blue-green / cool-olive subsurface veins on the back of the hand (authentic anatomy, never garish blue).
+    A *= 1.0 - vein[:, None] * np.array([0.250, 0.120, 0.065], np.float32)
     # Calluses: subtle warm keratin thickening on palm pads and knuckle caps.
-    A *= 1.0 + fd["callus"][:, None] * np.array([0.055, 0.028, -0.095], np.float32)
-    A = A * (1 - 0.09 * fd["dry"][:, None]) + 0.09 * fd["dry"][:, None] * DRY
+    A *= 1.0 + fd["callus"][:, None] * np.array([0.048, 0.028, -0.072], np.float32)
+    A = A * (1 - 0.11 * fd["dry"][:, None]) + 0.11 * fd["dry"][:, None] * DRY
     # Small healed nicks: pale, slightly shiny lines.
-    A = A * (1 - 0.28 * fd["scar"][:, None]) + 0.28 * fd["scar"][:, None] * np.array([0.76, 0.62, 0.55], np.float32)
-    # Warm umber shading in palm creases, dorsal PIP/DIP knuckle folds and joint cavities (never harsh black ink).
-    A *= 1.0 - (0.20 * cav * (1.0 - 0.22 * palmar))[:, None] * np.array([0.70, 0.96, 1.08], np.float32)
-    A *= 1.0 - (fd["crease"] * (0.22 + 0.30 * palmar))[:, None] * np.array([0.66, 0.96, 1.10], np.float32)
-    A *= 1.0 - (0.26 * fd["wrinkle"])[:, None] * np.array([0.70, 0.95, 1.08], np.float32)
+    A = A * (1 - 0.28 * fd["scar"][:, None]) + 0.28 * fd["scar"][:, None] * np.array([0.74, 0.62, 0.56], np.float32)
+    # Natural warm-taupe shading in palm creases, subtle wrist flexion folds, dorsal PIP/DIP/MCP knuckle folds, and joint cavities.
+    A *= 1.0 - (0.20 * cav * (1.0 - 0.25 * palmar))[:, None] * np.array([0.84, 0.95, 1.04], np.float32)
+    A *= 1.0 - (fd["crease"] * (0.18 + 0.18 * palmar))[:, None] * np.array([0.86, 0.95, 1.04], np.float32)
+    A *= 1.0 - (0.14 * fd["wrist_crease"])[:, None] * np.array([0.92, 0.96, 1.00], np.float32)
+    A *= 1.0 - (0.48 * fd["wrinkle"])[:, None] * np.array([0.84, 0.94, 1.03], np.float32)
     # Crisp, photographic fingernails: warm-pink nail bed, milky lunula, translucent free edge, defined cuticle sulcus.
     nail = fd["nail"][:, None]
-    bed = A * np.array([1.12, 0.96, 0.95], np.float32) + np.array([0.042, 0.020, 0.018], np.float32)
+    bed = A * np.array([1.14, 0.96, 0.94], np.float32) + np.array([0.042, 0.020, 0.018], np.float32)
     bed *= (1.0 + 0.022 * fd["nail_ridge"])[:, None]
-    plate = bed * (1 - fd["lunula"][:, None] * 0.44) + fd["lunula"][:, None] * 0.44 * np.array([0.92, 0.87, 0.83], np.float32)
-    plate = plate * (1 - 0.62 * fd["free_edge"][:, None]) + 0.62 * fd["free_edge"][:, None] * np.array([0.92, 0.88, 0.80], np.float32)
+    plate = bed * (1 - fd["lunula"][:, None] * 0.44) + fd["lunula"][:, None] * 0.44 * np.array([0.90, 0.86, 0.82], np.float32)
+    plate = plate * (1 - 0.62 * fd["free_edge"][:, None]) + 0.62 * fd["free_edge"][:, None] * np.array([0.90, 0.86, 0.79], np.float32)
     A = A * (1 - nail) + nail * plate
-    A *= 1.0 - (0.30 * fd["sulcus"])[:, None] * np.array([0.65, 0.94, 1.06], np.float32)
-    A *= 1.0 + fd["fold"][:, None] * np.array([0.020, -0.028, -0.028], np.float32)
+    A *= 1.0 - (0.32 * fd["sulcus"])[:, None] * np.array([0.82, 0.94, 1.04], np.float32)
+    A *= 1.0 + fd["fold"][:, None] * np.array([0.018, -0.022, -0.022], np.float32)
     flake = fd["fold"] * fd["prox_fold"] * smooth(0.60, 0.82, vnoise(P, 0.5 * MM, seed + 670)) * smooth(0.35, 0.65, vnoise(P, 2.5 * MM, seed + 671))
     A = A * (1 - 0.20 * flake[:, None]) + 0.20 * flake[:, None] * DRY
-    # Restrained shop wear tucked strictly inside deep creases and nail folds (never muddy/dirty open skin).
+    # Authentic shop wear tucked strictly inside dorsal knuckle folds, nail cuticles, and deep creases (never muddy open skin).
     gn = 0.55 + 0.45 * vnoise(P, 3.0 * MM, seed + 650)
     smudge = smooth(0.66, 0.88, fbm(P, 7 * MM, seed + 660, 2)) * (tipm * 0.045)
-    g = np.clip((0.055 * fd["crease"] * (1.0 - 0.65 * palmar) + 0.038 * fd["wrinkle"] + 0.048 * fd["fold"]) * gn + 0.18 * fd["under"] + smudge, 0.0, 0.38)
+    g = np.clip((0.050 * fd["crease"] * (1.0 - 0.68 * palmar) + 0.095 * fd["wrinkle"] + 0.075 * fd["fold"]) * gn + 0.18 * fd["under"] + smudge, 0.0, 0.42)
     A = A * (1 - g[:, None]) + g[:, None] * GRIME
-    A = A * np.array([0.90, 0.91, 0.89], np.float32)
+    # Grounded living working-hand diffuse calibration (~11% lower luminance than baseline, natural warm-tan without neon orange).
+    A = A * np.array([0.81, 0.80, 0.77], np.float32)
     lum = (A @ np.array([0.2126, 0.7152, 0.0722], np.float32))[:, None]
-    A = lum + (A - lum) * 0.84
+    A = lum + (A - lum) * 0.85
     return np.clip(A, 0.0, 1.0)
 
 
@@ -923,21 +947,23 @@ def paint(pos, tri, uv, nrm, keep, nails, base, bones, seed=7):
         fr = frame(p, nn, m)
         vein = big_relief(p, nn, fr, m, veins[side])[1]
         fd = fine_detail(p, nn, fr, m, seed + (0 if side == "L" else 1000))
-        height[sel] = fd["h"]
+        height[sel] = fd["h"] + 0.32 * MM * vein
         # Cavity: crease and wrinkle depth relative to the local mean, from the fine height only.
         cav = np.clip(-fd["h"] / ((0.10 + 0.20 * fd["palmar"]) * MM), 0.0, 1.0) * (1 - fd["nail"])  # palm folds shade softly
         cavity[sel] = 1.0 - cav
         albedo[sel] = paint_albedo(albedo[sel], p, nn, fr, fd, vein, cav, seed + (0 if side == "L" else 1000))
-        # Multi-scale pore and knuckle roughness breakup so light grazes organically across skin without clay uniformity.
-        pore_r = (vnoise(p, 0.68 * MM, seed + 701) - 0.5) * 0.115 + (vnoise(p, 2.2 * MM, seed + 702) - 0.5) * 0.095
-        r = 0.65 + 0.055 * fd["palmar"] + 0.04 * (fr["kind"] == 0) + 0.12 * fd["crease"] + 0.10 * fd["wrinkle"]
-        r += 0.10 * fd["callus"] + 0.08 * fd["fold"] + 0.065 * (vnoise(p, 5 * MM, seed + 700) - 0.5) + pore_r
-        r += 0.09 * fd["dry"] - 0.055 * fd["scar"] - 0.065 * fd["knuckle_pad"] - 0.035 * np.maximum(fd["tendon"], 0.0)
-        r = np.clip(r, 0.48, 0.96)
+        # Multi-scale pore, shop-grit, tendon and knuckle roughness breakup so light grazes organically across weathered skin.
+        pore_r = (vnoise(p, 0.65 * MM, seed + 701) - 0.5) * 0.16 + (vnoise(p, 2.2 * MM, seed + 702) - 0.5) * 0.13
+        grit_r = 0.13 * fd["dors_micro"]
+        r = 0.65 + 0.05 * fd["palmar"] + 0.04 * (fr["kind"] == 0) + 0.12 * fd["crease"] + 0.05 * fd["wrist_crease"] + 0.16 * fd["wrinkle"] + grit_r
+        r += 0.12 * fd["callus"] + 0.10 * fd["fold"] + 0.08 * (vnoise(p, 5 * MM, seed + 700) - 0.5) + pore_r
+        r += 0.11 * fd["dry"] - 0.06 * fd["scar"] - 0.09 * fd["knuckle_pad"] - 0.06 * np.maximum(fd["tendon"], 0.0)
+        r = np.clip(r, 0.42, 0.97)
         # Fingernails carry distinct satin-gloss roughness (0.22 bed .. 0.38 free edge), cleanly separated from skin.
         r = r * (1 - fd["nail"]) + fd["nail"] * (0.22 + 0.16 * fd["free_edge"])
         rough[sel] = r
-        ao_map[sel] = 1.0 - np.clip(0.34 * fd["crease"] + 0.26 * fd["wrinkle"] + 0.30 * fd["sulcus"] + 0.15 * cav, 0.0, 0.48)
+        t_val_ao = 0.32 * np.maximum(-fd["tendon"], 0.0) + 0.15 * fd["dors_micro"]
+        ao_map[sel] = 1.0 - np.clip(0.24 * fd["crease"] + 0.09 * fd["wrist_crease"] + 0.44 * fd["wrinkle"] + 0.32 * fd["sulcus"] + 0.14 * cav + t_val_ao, 0.0, 0.62)
 
     def to_img(vals, ch):
         img = np.zeros((R, R, ch), np.float32) if ch > 1 else np.zeros((R, R), np.float32)

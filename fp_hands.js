@@ -105,6 +105,53 @@
     return COVERALLS_PHASES[p] ? "coveralls" : "street";
   }
 
+  // Returns true when workbench assembly hands should retract cleanly out of frame:
+  // whenever Exploded View is active or animating, or once all assembly steps (default 20) are seated.
+  function shouldRetractWorkbenchHands(cfg, globalRef) {
+    const c = cfg || {};
+    if (typeof c.workbenchRetract === "function") {
+      if (c.workbenchRetract()) return true;
+    } else if (c.workbenchRetract === true) {
+      return true;
+    }
+    if (typeof c.exploded === "function") {
+      if (c.exploded()) return true;
+    } else if (c.exploded === true) {
+      return true;
+    }
+    if (typeof c.assemblyComplete === "function") {
+      if (c.assemblyComplete()) return true;
+    } else if (c.assemblyComplete === true) {
+      return true;
+    }
+    let st = null;
+    if (typeof c.workbenchState === "function") {
+      st = c.workbenchState();
+    } else if (c.workbenchState && typeof c.workbenchState === "object") {
+      st = c.workbenchState;
+    }
+    if (!st) {
+      const g = globalRef || (typeof globalThis !== "undefined" ? globalThis : null);
+      const epi = g && g.__EPIPHANY__ ? g.__EPIPHANY__ : null;
+      if (epi) {
+        if (typeof epi.getExplodedState === "function") {
+          const ex = epi.getExplodedState();
+          if (ex && (ex.active || (typeof ex.animFactor === "number" && ex.animFactor > 0.01))) return true;
+        }
+        if (typeof epi.getState === "function") {
+          st = epi.getState();
+        }
+      }
+    }
+    if (st && typeof st === "object") {
+      if (st.explodedView) return true;
+      const total = typeof st.totalSteps === "number" && st.totalSteps > 0 ? st.totalSteps : 20;
+      if (Array.isArray(st.installedParts) && st.installedParts.length >= total) return true;
+      if (typeof st.step === "number" && st.step >= total) return true;
+    }
+    return false;
+  }
+
   function buildSleeveTexture(THREE, style) {
     if (typeof document === "undefined" || !THREE || !THREE.CanvasTexture) return null;
     const size = 256;
@@ -733,16 +780,16 @@
         g.drawImage(srcTex.image, 0, 0, w, h);
         const img = g.getImageData(0, 0, w, h);
         const d = img.data;
-        // Preserve authentic warm midtones, palm creases and subtle fingernails while calming only extreme red-brown blotches.
-        const warmR = 166, warmG = 124, warmB = 96;
+        // Preserve authentic warm working-hand midtones, subtle taupe creases and crisp fingernails while calming only hot orange spikes.
+        const warmR = 160, warmG = 123, warmB = 98;
         for (let y = 0; y < h; y++) {
           for (let x = 0; x < w; x++) {
             const idx = (y * w + x) * 4;
             const r = d[idx], gg = d[idx + 1], b = d[idx + 2];
             if (r + gg + b < 24) continue;
             const rg = r - gg;
-            if (rg > 42) {
-              const t = clamp((rg - 42) / 34, 0, 0.45);
+            if (rg > 38) {
+              const t = clamp((rg - 38) / 34, 0, 0.42);
               d[idx] = Math.round(r + (warmR - r) * t);
               d[idx + 1] = Math.round(gg + (warmG - gg) * t);
               d[idx + 2] = Math.round(b + (warmB - b) * t);
@@ -766,14 +813,14 @@
     }
     function calibrateSkinMaterial(mat) {
       if (!mat) return;
-      // Preserve tactile palm creases, knuckle folds, tendons and skin grain while keeping close-ups clean.
+      // Preserve tactile dorsal tendons, knuckle folds, pores and subtle palm creases cleanly in close-up lighting.
       if (mat.normalScale && typeof mat.normalScale.set === "function") {
-        const sy = mat.normalScale.y < 0 ? -0.65 : 0.65;
-        mat.normalScale.set(0.65, sy);
+        const sy = mat.normalScale.y < 0 ? -0.88 : 0.88;
+        mat.normalScale.set(0.88, sy);
       }
-      // Keep skin satin rather than wet plastic under overhead garage lamps.
-      if (typeof mat.specularIntensity === "number" && mat.specularIntensity > 0.28) {
-        mat.specularIntensity = 0.24;
+      // Keep skin matte-satin rather than glossy plastic under overhead garage lamps.
+      if (typeof mat.specularIntensity === "number" && mat.specularIntensity > 0.26) {
+        mat.specularIntensity = 0.22;
       }
       if (mat.map && !skinAlbedoTex) {
         const cleaned = sanitizeSkinAlbedo(mat.map);
@@ -804,7 +851,7 @@
         const prevKey = typeof mat.customProgramCacheKey === "function" ? mat.customProgramCacheKey : null;
         mat.customProgramCacheKey = function () {
           const base = prevKey ? String(prevKey.call(this) || "") : "";
-          return base ? base + "|fp_skin_guard_r4" : "fp_skin_guard_r4";
+          return base ? base + "|fp_skin_guard_r5" : "fp_skin_guard_r5";
         };
         mat.onBeforeCompile = function (shader, renderer) {
           if (prevCompile) prevCompile.call(this, shader, renderer);
@@ -816,9 +863,9 @@
               "{\n" +
               "  vec3 fpOrm = texture2D(roughnessMap, vRoughnessMapUv).rgb;\n" +
               "  float fpNailGloss = 1.0 - smoothstep(0.24, 0.44, fpOrm.g);\n" +
-              "  material.roughness = mix(material.roughness, 0.24, fpNailGloss * 0.90);\n" +
-              "  float fpCreaseAo = mix(0.68, 1.0, fpOrm.r);\n" +
-              "  float fpSkinGrain = mix(1.03, 0.93, smoothstep(0.54, 0.86, fpOrm.g) * (1.0 - fpNailGloss));\n" +
+              "  material.roughness = mix(material.roughness, 0.22, fpNailGloss * 0.92);\n" +
+              "  float fpCreaseAo = mix(0.60, 1.0, fpOrm.r);\n" +
+              "  float fpSkinGrain = mix(1.04, 0.90, smoothstep(0.48, 0.88, fpOrm.g) * (1.0 - fpNailGloss));\n" +
               "  float fpMicroShade = fpCreaseAo * fpSkinGrain;\n" +
               "  material.diffuseColor *= fpMicroShade;\n" +
               "  material.diffuseContribution *= fpMicroShade;\n" +
@@ -830,22 +877,30 @@
             shader.fragmentShader = shader.fragmentShader.replace(
               "#include <opaque_fragment>",
               "{\n" +
+              "#ifdef USE_ROUGHNESSMAP\n" +
+              "  vec3 fpOrmPost = texture2D(roughnessMap, vRoughnessMapUv).rgb;\n" +
+              "  float fpNailPost = 1.0 - smoothstep(0.24, 0.44, fpOrmPost.g);\n" +
+              "  float fpPostAo = mix(0.64, 1.0, fpOrmPost.r);\n" +
+              "  float fpPostGrain = mix(1.05, 0.87, smoothstep(0.46, 0.88, fpOrmPost.g) * (1.0 - fpNailPost));\n" +
+              "  outgoingLight *= fpPostAo * fpPostGrain;\n" +
+              "#endif\n" +
               "  float fpLum = dot(outgoingLight, vec3(0.2126, 0.7152, 0.0722));\n" +
               "  float fpMaxC = max(outgoingLight.r, max(outgoingLight.g, outgoingLight.b));\n" +
               "  float fpMinC = min(outgoingLight.r, min(outgoingLight.g, outgoingLight.b));\n" +
               "  float fpSat = (fpMaxC - fpMinC) / max(fpMaxC, 0.001);\n" +
-              "  float fpHotOrange = smoothstep(0.46, 0.82, fpSat) * smoothstep(0.16, 0.56, outgoingLight.r - outgoingLight.b);\n" +
-              "  vec3 fpWarmNeutral = vec3(fpLum * 1.13, fpLum * 0.95, fpLum * 0.80);\n" +
-              "  outgoingLight = mix(outgoingLight, fpWarmNeutral, fpHotOrange * 0.66);\n" +
-              "  float fpKnee = 0.18;\n" +
-              "  float fpCap = 0.39;\n" +
+              "  float fpRbRel = (outgoingLight.r - outgoingLight.b) / max(fpMaxC, 0.001);\n" +
+              "  float fpHotOrange = smoothstep(0.46, 0.82, fpSat) * smoothstep(0.36, 0.70, fpRbRel);\n" +
+              "  vec3 fpWarmNeutral = vec3(fpLum * 1.11, fpLum * 0.96, fpLum * 0.83);\n" +
+              "  outgoingLight = mix(outgoingLight, fpWarmNeutral, fpHotOrange * 0.42);\n" +
+              "  float fpKnee = 0.15;\n" +
+              "  float fpCap = 0.33;\n" +
               "  float fpExcess = max(fpLum - fpKnee, 0.0);\n" +
               "  float fpTargetLum = fpKnee + (fpCap - fpKnee) * (fpExcess / (fpExcess + (fpCap - fpKnee)));\n" +
               "  float fpScale = fpLum > 1e-4 ? (fpTargetLum / fpLum) : 1.0;\n" +
               "  outgoingLight *= fpScale;\n" +
               "  float fpComp = smoothstep(fpKnee, fpCap * 1.6, fpLum);\n" +
               "  float fpNewLum = dot(outgoingLight, vec3(0.2126, 0.7152, 0.0722));\n" +
-              "  outgoingLight = max(mix(vec3(fpNewLum), outgoingLight, 1.0 + 0.18 * fpComp), vec3(0.0));\n" +
+              "  outgoingLight = max(mix(vec3(fpNewLum), outgoingLight, 1.0 + 0.08 * fpComp), vec3(0.0));\n" +
               "}\n#include <opaque_fragment>"
             );
           }
@@ -1167,6 +1222,10 @@
       return { pos: hand.pos, quat: hand.quat, grip: gripName, side: side, socketPos: sock.pos };
     }
 
+    function shouldRetractBench() {
+      return shouldRetractWorkbenchHands(cfg, typeof globalThis !== "undefined" ? globalThis : null);
+    }
+
     function update(dt) {
       const on = cfg.active();
       cfg.hands.visible = on;
@@ -1183,6 +1242,25 @@
       if (mode === "workbench") {
         const benchSurfaceY = getBenchSurfaceY();
         const restR = benchRestHand("r", eye);
+        const retract = shouldRetractBench();
+        if (retract) {
+          benchReach = Math.max(0, benchReach - benchReach * (1 - Math.exp(-stepDt * 18)));
+          if (benchReach <= 0.02) {
+            benchReach = 0;
+            lastBenchHand = null;
+            poseSide("r", restR, "relaxed", eye, BENCH_ARM, null);
+            poseSide("l", benchRestHand("l", eye), "relaxed", eye, BENCH_ARM, null);
+            cfg.hands.visible = false;
+            return;
+          }
+          const retractHand = lastBenchHand ? {
+            pos: vlerp(restR.pos, lastBenchHand.pos, benchReach),
+            quat: qslerp(restR.quat, lastBenchHand.quat, benchReach)
+          } : restR;
+          poseSide("r", retractHand, benchReach > 0.35 ? lastBenchGrip : "relaxed", eye, BENCH_ARM, benchSurfaceY, BENCH_MAX_WRIST_BEND_DEG);
+          poseSide("l", benchRestHand("l", eye), "relaxed", eye, BENCH_ARM, null);
+          return;
+        }
         if (h && (poseLib[h.hand] || h.kind === "wrench" || h.kind === "torque")) {
           const target = heldTargetPose(h, eye, benchSurfaceY, BENCH_ARM);
           benchReach = benchReach < 0.7 ? 0.78 : Math.min(1, benchReach + (1 - benchReach) * (1 - Math.exp(-stepDt * 22)));
@@ -1292,6 +1370,7 @@
     CAR_WHEEL_R: CAR_WHEEL_R,
     SLEEVE_STYLES: SLEEVE_STYLES,
     sleeveStyleForState: sleeveStyleForState,
+    shouldRetractWorkbenchHands: shouldRetractWorkbenchHands,
     buildDerivedPoses: buildDerivedPoses,
     qmul: qmul, qrot: qrot, qslerp: qslerp, mirrorQuat: mirrorQuat,
     wristFromPart: wristFromPart,

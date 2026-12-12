@@ -58,7 +58,7 @@ def skin_material(maps):
     normal = H.pack_image("tex_skin_fp_hands_norm", maps["normal"], "Non-Color", quality=100)
     orm = H.pack_image("tex_skin_fp_hands_orm", half(maps["orm"]), "Non-Color", quality=85)
     return H._fresh_material(cw, "mat_skin_" + SPEC["skin_key"], albedo_img=albedo, normal_img=normal,
-                             orm_img=orm, normal_strength=0.65, specular=0.28)
+                             orm_img=orm, normal_strength=0.88, specular=0.26)
 
 
 def attach_skin_ct(path, ct):

@@ -63,13 +63,15 @@ test("fp_hands.glb stays under 25 MiB budget and embeds rich ORM micro-anatomy d
   assert.ok(ormBytes.length > 50000, `ORM map must carry detailed crease AO and pore/nail roughness data (got ${ormBytes.length} bytes)`);
 });
 
-test("fp_hands_skin.py and fp_hands_cuff.py encode working-hand patina micro-contrast and snug symmetric cuff lip", () => {
+test("fp_hands_skin.py and fp_hands_cuff.py encode working-hand patina micro-contrast, subtle taupe wrist creases, and snug symmetric cuff lip", () => {
   const skinPy = fs.readFileSync(path.join(ROOT, "tools/blender/fp_hands_skin.py"), "utf8");
   const cuffPy = fs.readFileSync(path.join(ROOT, "tools/blender/fp_hands_cuff.py"), "utf8");
   assert.ok(skinPy.includes('"tendon": tendon_mask') && skinPy.includes("t_crest = np.maximum(fd[\"tendon\"]"), "dorsal extensor tendon shading wired into albedo");
   assert.ok(skinPy.includes('"tip_zone": tip_zone') && skinPy.includes("tip_all = fd[\"tip_zone\"]"), "all-around fingertip vascular tone variation painted");
-  assert.ok(skinPy.includes("vein[:, None] * np.array([0.088, 0.044, 0.024]"), "subtle cool-olive dorsal subsurface veins painted");
-  assert.ok(skinPy.includes("0.30 * fd[\"sulcus\"]") && skinPy.includes("0.62 * fd[\"free_edge\"]"), "crisp cuticle sulcus rim and translucent nail free edge painted");
+  assert.ok(skinPy.includes("vein[:, None] * np.array([0.250, 0.120, 0.065]"), "subtle blue-green dorsal subsurface veins painted");
+  assert.ok(skinPy.includes('"wrist_crease": wrist_crease') && skinPy.includes("0.14 * fd[\"wrist_crease\"]"), "wrist flexion creases painted as subtle warm-taupe folds instead of orange streaks");
+  assert.ok(skinPy.includes("np.array([0.81, 0.80, 0.77], np.float32)"), "diffuse albedo calibrated ~10-12% lower and balanced for working-hand realism");
+  assert.ok(skinPy.includes("0.32 * fd[\"sulcus\"]") && skinPy.includes("0.62 * fd[\"free_edge\"]"), "crisp cuticle sulcus rim and translucent nail free edge painted");
   assert.ok(cuffPy.includes("droop = np.pi"), "cuff droop is deterministic palmar-side so left flannel cuff has no top gap");
   assert.ok(cuffPy.includes("r_lip_skin + 0.25 * MM"), "cuff inner lip seats snugly against wrist skin without shadow seam");
 });
