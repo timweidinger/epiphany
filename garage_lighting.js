@@ -136,6 +136,10 @@
     // brick above the pegboard so wood rafters and brick courses retain detail instead of crushing to pure black.
     let ceilingBounceCar = null;
     let upperWallBounceBench = null;
+    // Subtle warm bounce fills into the darkest recessed corners of the east-wall metal shelving units so bottles,
+    // cans, and cartons retain cozy depth without washing out shelf contact shadows. Raster-only (ptIgnore).
+    let shelfCornerBounce = null;
+    let shelfBayBounce = null;
     if (THREE && typeof THREE.PointLight === "function" && scene) {
       underHoodBounce = new THREE.PointLight(0xfff1dc, 0.55, 1.85, 2.0);
       underHoodBounce.name = "under_hood_shop_bounce";
@@ -183,6 +187,30 @@
         upperWallBounceBench.castShadow = false;
         upperWallBounceBench.userData = { ptIgnore: true };
         scene.add(upperWallBounceBench);
+
+        shelfCornerBounce = new THREE.SpotLight(0xffddb0, 0.56, 4.4, 72 * Math.PI / 180, 1.0, 1.5);
+        shelfCornerBounce.name = "garage_shelf_corner_bounce";
+        shelfCornerBounce.position.set(1.58, 1.28, -1.62);
+        if (shelfCornerBounce.target && shelfCornerBounce.target.position) {
+          shelfCornerBounce.target.position.set(2.96, 1.06, -2.56);
+          scene.add(shelfCornerBounce.target);
+          shelfCornerBounce.target.updateMatrixWorld();
+        }
+        shelfCornerBounce.castShadow = false;
+        shelfCornerBounce.userData = { ptIgnore: true };
+        scene.add(shelfCornerBounce);
+
+        shelfBayBounce = new THREE.SpotLight(0xffdab0, 0.48, 3.8, 70 * Math.PI / 180, 1.0, 1.5);
+        shelfBayBounce.name = "garage_shelf_bay_bounce";
+        shelfBayBounce.position.set(1.88, 1.18, -1.22);
+        if (shelfBayBounce.target && shelfBayBounce.target.position) {
+          shelfBayBounce.target.position.set(3.22, 0.98, -1.62);
+          scene.add(shelfBayBounce.target);
+          shelfBayBounce.target.updateMatrixWorld();
+        }
+        shelfBayBounce.castShadow = false;
+        shelfBayBounce.userData = { ptIgnore: true };
+        scene.add(shelfBayBounce);
       }
     }
 
@@ -296,6 +324,7 @@
     let fenderToolsGrounded = false;
     let valveWeepCrustAdded = false;
     let tireCardboardShadowAdded = false;
+    const dynoCondDummy = THREE && typeof THREE.Object3D === "function" ? new THREE.Object3D() : null;
 
     const sunFixture = FIXTURE_LIST.filter(function (f) { return f.kind === "sun"; })[0];
     const dustMotes = createWindowDustMotes(THREE, sunFixture ? sunFixture.aim : [0.942, -0.334, 0.020]);
@@ -492,7 +521,7 @@
             tGeo.rotateX(-Math.PI / 2);
             const tMesh = new THREE.Mesh(tGeo, tMat);
             tMesh.name = "car_tire_fl_cardboard_shadow";
-            tMesh.position.set(tc.x, 0.0074, tc.z);
+            tMesh.position.set(tc.x, 0.0082, tc.z);
             tMesh.renderOrder = 2;
             tMesh.castShadow = false;
             tMesh.receiveShadow = false;
@@ -622,7 +651,8 @@
     function update(dt) {
       const step = typeof dt === "number" && isFinite(dt) && dt >= 0 ? Math.min(dt, 0.25) : 0;
       animElapsed += step;
-      if (!lockerBoxRestenciled || !assemblyVisePolished || !redundantTowelCleared) polishGarageProps(scene);
+      if (!lockerBoxRestenciled || !assemblyVisePolished || !redundantTowelCleared || !coolantPuddleUpgraded) polishGarageProps(scene);
+      updateDynoCondensation(THREE, scene, animElapsed, dynoCondDummy);
       if (dustMotes) dustMotes.update(animElapsed, lastMorning);
       if (sunDapple) sunDapple.update(animElapsed, lastMorning);
       if (exterior && typeof exterior.update === "function") exterior.update(animElapsed, lastMorning);
@@ -668,6 +698,8 @@
       }
       if (ceilingBounceCar) ceilingBounceCar.intensity = lastMorning ? 0.64 : 0.44;
       if (upperWallBounceBench) upperWallBounceBench.intensity = lastMorning ? 0.68 : 0.46;
+      if (shelfCornerBounce) shelfCornerBounce.intensity = lastMorning ? 0.78 : 0.56;
+      if (shelfBayBounce) shelfBayBounce.intensity = lastMorning ? 0.66 : 0.48;
       if (scene) scene.environmentIntensity = ENVIRONMENT[lastMorning ? "dawn" : "night"];
       doorPanelMats.forEach(function (m) {
         if (scene && scene.environment) m.envMap = scene.environment;
@@ -1066,6 +1098,14 @@
       if (upperWallBounceBench) {
         if (upperWallBounceBench.target && upperWallBounceBench.target.parent) upperWallBounceBench.target.parent.remove(upperWallBounceBench.target);
         if (upperWallBounceBench.parent) upperWallBounceBench.parent.remove(upperWallBounceBench);
+      }
+      if (shelfCornerBounce) {
+        if (shelfCornerBounce.target && shelfCornerBounce.target.parent) shelfCornerBounce.target.parent.remove(shelfCornerBounce.target);
+        if (shelfCornerBounce.parent) shelfCornerBounce.parent.remove(shelfCornerBounce);
+      }
+      if (shelfBayBounce) {
+        if (shelfBayBounce.target && shelfBayBounce.target.parent) shelfBayBounce.target.parent.remove(shelfBayBounce.target);
+        if (shelfBayBounce.parent) shelfBayBounce.parent.remove(shelfBayBounce);
       }
       shellBake.dispose();
       propsBake.dispose();
@@ -2056,9 +2096,241 @@
     };
   }
 
-  // Upgrades the under-car discovery cardboard's flat matte-grey stain into a realistic glistening wet
-  // emerald-green ethylene-glycol antifreeze puddle surrounded by a darker saturated damp cardboard soak halo
-  // and subtle surface-tension meniscus normal map catching overhead garage lamp reflections.
+  // Precomputed organic clustered condensation + 5 vertical gravity trickle trails inside the dyno borosilicate
+  // sight glass headspace (breaks up the correlated golden-ratio helix diagonal and strictly clamps below the
+  // borosilicate top rim y=0.141 m so zero droplets ever float onto the aluminum manifold cap). Zero allocations.
+  const DYNO_ORGANIC_BEADS = (function () {
+    const out = [];
+    let seed = 7391;
+    const rnd = function () { seed = (seed * 16807) % 2147483647; return (seed - 1) / 2147483646; };
+    // 5 vertical gravity trickle trails (4 on camera-facing +Z hemisphere, 1 on rear side), 5 beads per trail = 25
+    const trailAngles = [0.62, 1.16, 1.68, 2.34, 4.18];
+    for (let ti = 0; ti < trailAngles.length; ti++) {
+      const baseAng = trailAngles[ti];
+      const basePhase = (ti * 0.23 + 0.11) % 1.0;
+      const speed = 0.014 + (ti % 3) * 0.005;
+      for (let step = 0; step < 5; step++) {
+        const isLead = step === 0;
+        out.push({
+          trail: true,
+          lead: isLead,
+          ang: baseAng + (isLead ? 0 : (rnd() - 0.5) * 0.024),
+          phase: basePhase,
+          lag: step * 0.145 + (isLead ? 0 : rnd() * 0.03),
+          speed: speed,
+          r: 0.0279 + rnd() * 0.0003,
+          size: isLead ? (0.00112 + rnd() * 0.00032) : (0.00042 + (4 - step) * 0.00009 + rnd() * 0.00012),
+          stretchY: isLead ? (1.85 + rnd() * 0.35) : (1.18 + rnd() * 0.24),
+          threshold: isLead ? (0.14 + ti * 0.07) : (0.20 + step * 0.08 + ti * 0.04)
+        });
+      }
+    }
+    // 71 varied-size organic droplets grouped in 7 natural nucleation clusters across the upper headspace
+    const clusters = [
+      { ang: 0.42, h: 0.66, sa: 0.30, sh: 0.24 },
+      { ang: 1.02, h: 0.40, sa: 0.28, sh: 0.26 },
+      { ang: 1.54, h: 0.72, sa: 0.34, sh: 0.22 },
+      { ang: 2.08, h: 0.34, sa: 0.32, sh: 0.24 },
+      { ang: 2.66, h: 0.62, sa: 0.30, sh: 0.25 },
+      { ang: 3.74, h: 0.54, sa: 0.45, sh: 0.28 },
+      { ang: 5.12, h: 0.48, sa: 0.48, sh: 0.28 }
+    ];
+    while (out.length < 96) {
+      const c = clusters[out.length % clusters.length];
+      // Box-Muller-like 2-tap triangular offset for natural organic cluster density with clear glass gaps
+      const da = (rnd() + rnd() - 1.0) * c.sa;
+      const dh = (rnd() + rnd() - 1.0) * c.sh;
+      const szPow = Math.pow(rnd(), 2.05);
+      out.push({
+        trail: false,
+        lead: false,
+        ang: (c.ang + da + Math.PI * 2) % (Math.PI * 2),
+        hFrac: Math.max(0.05, Math.min(0.95, c.h + dh)),
+        r: 0.0278 + rnd() * 0.00045,
+        size: 0.00036 + szPow * 0.00078,
+        stretchY: 1.06 + szPow * 0.36,
+        threshold: 0.06 + rnd() * 0.66
+      });
+    }
+    return out;
+  })();
+
+  function updateDynoCondensation(THREE, targetScene, elapsed, dummy) {
+    if (!THREE || !targetScene || !dummy || typeof targetScene.getObjectByName !== "function") return;
+    const beads = targetScene.getObjectByName("dyno_condensation_beads");
+    if (!beads || !beads.isInstancedMesh || !beads.visible) return;
+    const mat = beads.material;
+    if (mat && !beads.userData.organicCondCalibrated) {
+      if (mat.color && typeof mat.color.setHex === "function") mat.color.setHex(0xeaf5ee);
+      if (typeof mat.emissiveIntensity === "number") mat.emissiveIntensity = 0.055;
+      if (typeof mat.roughness === "number") mat.roughness = 0.03;
+      if (typeof mat.metalness === "number") mat.metalness = 0.04;
+      if (typeof mat.envMapIntensity === "number") mat.envMapIntensity = 1.85;
+      mat.needsUpdate = true;
+      beads.userData.organicCondCalibrated = true;
+    }
+    const dynoFluid = targetScene.getObjectByName("dyno_fluid");
+    const fluidScaleY = dynoFluid && dynoFluid.scale && typeof dynoFluid.scale.y === "number" ? dynoFluid.scale.y : 1.0;
+    // Exact borosilicate sight-glass air gap above the curved capillary meniscus and strictly below top rim y=0.141 m.
+    const headMaxY = 0.1380;
+    const headMinY = Math.min(headMaxY - 0.018, Math.max(0.104, 0.114 * fluidScaleY - 0.003));
+    const headSpan = Math.max(0.018, headMaxY - headMinY);
+    const rawOp = mat && typeof mat.opacity === "number" ? mat.opacity : 0.85;
+    const factor = Math.max(0.05, Math.min(1.0, rawOp / 0.92));
+    if (mat && typeof mat.opacity === "number") {
+      mat.opacity = Math.min(0.76, factor * 0.78);
+    }
+    const count = Math.min(beads.count || 0, DYNO_ORGANIC_BEADS.length);
+    const t = elapsed || 0;
+    for (let i = 0; i < count; i++) {
+      const b = DYNO_ORGANIC_BEADS[i];
+      const grow = Math.max(0, Math.min(1, (factor - b.threshold * 0.62) / 0.38));
+      if (grow <= 0.01) {
+        dummy.scale.setScalar(0);
+      } else {
+        let hf;
+        if (b.trail) {
+          // Lead teardrop glides down the inner glass wall; smaller coalesced wake beads trail vertically above it.
+          const leadH = 0.94 - ((t * b.speed * (0.45 + 0.55 * factor) + b.phase) % 0.88);
+          hf = leadH + b.lag;
+          if (hf > 0.96 || hf < 0.04) {
+            dummy.scale.setScalar(0);
+            dummy.updateMatrix();
+            beads.setMatrixAt(i, dummy.matrix);
+            continue;
+          }
+        } else {
+          hf = b.hFrac;
+        }
+        const by = headMinY + hf * headSpan;
+        const s = b.size * (0.45 + 0.65 * grow);
+        dummy.position.set(Math.cos(b.ang) * b.r, by, Math.sin(b.ang) * b.r);
+        dummy.rotation.set(0, -b.ang, 0);
+        dummy.scale.set(s * 0.46, s * b.stretchY, s);
+      }
+      dummy.updateMatrix();
+      beads.setMatrixAt(i, dummy.matrix);
+    }
+    beads.instanceMatrix.needsUpdate = true;
+    beads.userData.organicCondApplied = true;
+
+    // Also clamp internal vapor sheen strictly inside the borosilicate sight-glass headspace (below y=0.139 m).
+    const vapor = targetScene.getObjectByName("dyno_internal_vapor_sheen");
+    if (vapor && vapor.visible && beads.position) {
+      vapor.position.y = beads.position.y + headMinY + headSpan * 0.5;
+      if (vapor.scale) vapor.scale.set(1, headSpan / 0.068, 1);
+    }
+  }
+
+  // Builds a ~4.2 mm beveled corrugated cardboard sheet BufferGeometry with 2 material groups:
+  // group 0 = top/bottom kraft liner faces + 0.7 mm softened chamfer bevels, group 1 = 4 vertical cut-flute walls.
+  function buildBeveledCorrugatedCardboardGeo(THREE, W, H, D, bevel) {
+    const hw = W * 0.5, hd = D * 0.5, hh = H * 0.5;
+    const bv = Math.min(bevel, hh * 0.42);
+    const pos = [], nrm = [], uv = [];
+    const idxTop = [], idxEdge = [];
+    const pushV = function (x, y, z, nx, ny, nz, u, v) {
+      const i = pos.length / 3;
+      pos.push(x, y, z);
+      nrm.push(nx, ny, nz);
+      uv.push(u, v);
+      return i;
+    };
+    const pushQuad = function (arr, a, b, c, d) {
+      arr.push(a, b, c, a, c, d);
+    };
+    // Subtle organic floor-settle warp only near the outer perimeter (center puddle zone stays dead flat).
+    const warpY = function (x, z) {
+      const rx = Math.abs(x) / hw, rz = Math.abs(z) / hd;
+      const r = Math.max(rx, rz);
+      if (r < 0.58) return 0;
+      const t = (r - 0.58) / 0.42;
+      return t * t * (0.00055 * Math.sin(x * 7.5 + z * 5.2) + 0.00035 * Math.cos(z * 6.4 - x * 4.1));
+    };
+
+    // 1. Subdivided top kraft liner face (10x10)
+    const nx = 10, nz = 10;
+    const topGrid = [];
+    const iw = hw - bv, id = hd - bv;
+    for (let iz = 0; iz <= nz; iz++) {
+      const v = iz / nz;
+      const z = -id + v * (2 * id);
+      const row = [];
+      for (let ix = 0; ix <= nx; ix++) {
+        const u = ix / nx;
+        const x = -iw + u * (2 * iw);
+        row.push(pushV(x, hh + warpY(x, z), z, 0, 1, 0, u, 1.0 - v));
+      }
+      topGrid.push(row);
+    }
+    for (let iz = 0; iz < nz; iz++) {
+      for (let ix = 0; ix < nx; ix++) {
+        pushQuad(idxTop, topGrid[iz][ix], topGrid[iz + 1][ix], topGrid[iz + 1][ix + 1], topGrid[iz][ix + 1]);
+      }
+    }
+
+    // 2. Bottom kraft face (single flat quad)
+    const b0 = pushV(-iw, -hh, -id, 0, -1, 0, 0, 1);
+    const b1 = pushV( iw, -hh, -id, 0, -1, 0, 1, 1);
+    const b2 = pushV( iw, -hh,  id, 0, -1, 0, 1, 0);
+    const b3 = pushV(-iw, -hh,  id, 0, -1, 0, 0, 0);
+    pushQuad(idxTop, b0, b1, b2, b3);
+
+    // 3. Perimeter bevel strips (top 45-deg kraft chamfer + vertical 2.8 mm corrugated flute wall + bottom chamfer)
+    const sides = [
+      { ax: [1, 0], n: [0, 1], x0: -hw, z0: hd, x1: hw, z1: hd, len: W, segs: 12 },   // +Z front edge
+      { ax: [0, -1], n: [1, 0], x0: hw, z0: hd, x1: hw, z1: -hd, len: D, segs: 12 },  // +X right edge
+      { ax: [-1, 0], n: [0, -1], x0: hw, z0: -hd, x1: -hw, z1: -hd, len: W, segs: 12 }, // -Z rear edge
+      { ax: [0, 1], n: [-1, 0], x0: -hw, z0: -hd, x1: -hw, z1: hd, len: D, segs: 12 }  // -X left edge
+    ];
+    const FLUTE_TILE_M = 0.064; // 64 mm per texture repeat (8 C-flutes -> crisp 8 mm macro-readable flute pitch)
+    const invSqrt2 = 0.70710678;
+    for (let si = 0; si < sides.length; si++) {
+      const s = sides[si];
+      const nX = s.n[0], nZ = s.n[1];
+      const rTopIn = [], rTopOut = [], rBotOut = [], rBotIn = [];
+      const rEdgeTop = [], rEdgeBot = [];
+      for (let k = 0; k <= s.segs; k++) {
+        const f = k / s.segs;
+        const ox = s.x0 + (s.x1 - s.x0) * f;
+        const oz = s.z0 + (s.z1 - s.z0) * f;
+        // Pull endpoints in by bv along the tangent so corners meet cleanly
+        const ix = Math.max(-iw, Math.min(iw, ox - nX * bv));
+        const iz = Math.max(-id, Math.min(id, oz - nZ * bv));
+        const wy = warpY(ix, iz);
+        const uTop = (ix + hw) / W;
+        const vTop = 1.0 - (iz + hd) / D;
+        const uEdge = (f * s.len) / FLUTE_TILE_M;
+        rTopIn.push(pushV(ix, hh + wy, iz, nX * invSqrt2, invSqrt2, nZ * invSqrt2, uTop, vTop));
+        rTopOut.push(pushV(ox, hh - bv + wy, oz, nX * invSqrt2, invSqrt2, nZ * invSqrt2, uTop, vTop));
+        rEdgeTop.push(pushV(ox, hh - bv + wy, oz, nX, 0, nZ, uEdge, 1.0));
+        rEdgeBot.push(pushV(ox, -hh + bv, oz, nX, 0, nZ, uEdge, 0.0));
+        rBotOut.push(pushV(ox, -hh + bv, oz, nX * invSqrt2, -invSqrt2, nZ * invSqrt2, uTop, vTop));
+        rBotIn.push(pushV(ix, -hh, iz, nX * invSqrt2, -invSqrt2, nZ * invSqrt2, uTop, vTop));
+      }
+      for (let k = 0; k < s.segs; k++) {
+        pushQuad(idxTop, rTopIn[k], rTopOut[k], rTopOut[k + 1], rTopIn[k + 1]);
+        pushQuad(idxEdge, rEdgeTop[k], rEdgeBot[k], rEdgeBot[k + 1], rEdgeTop[k + 1]);
+        pushQuad(idxTop, rBotOut[k], rBotIn[k], rBotIn[k + 1], rBotOut[k + 1]);
+      }
+    }
+
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
+    geo.setAttribute("normal", new THREE.Float32BufferAttribute(nrm, 3));
+    geo.setAttribute("uv", new THREE.Float32BufferAttribute(uv, 2));
+    const allIdx = idxTop.concat(idxEdge);
+    geo.setIndex(allIdx);
+    geo.addGroup(0, idxTop.length, 0);
+    geo.addGroup(idxTop.length, idxEdge.length, 1);
+    geo.computeBoundingSphere();
+    geo.computeBoundingBox();
+    return geo;
+  }
+
+  // Upgrades the under-car discovery cardboard into a ~4.2 mm beveled corrugated kraft sheet with flute-edge
+  // side walls, a soft grounded perimeter contact AO shadow against the garage concrete floor, and a glistening
+  // wet emerald-green ethylene-glycol antifreeze puddle with darker damp cardboard capillary soak halo.
   function upgradeUnderCarCoolantPuddle(THREE, targetScene, cardboard, stainMesh, ownedGeos, ownedMats, ownedTexs, ownedObjs) {
     if (cardboard.userData.coolantPuddleUpgraded) return;
     cardboard.userData.coolantPuddleUpgraded = true;
@@ -2066,13 +2338,186 @@
     const trackMat = function (m) { ownedMats.push(m); return m; };
     const trackTex = function (t) { ownedTexs.push(t); return t; };
 
+    // 0. Upgrade the flat BoxGeometry cardboard sheet into a 4.2 mm beveled corrugated kraft sheet + perimeter AO.
+    let cardMesh = null;
+    if (cardboard.children) {
+      for (let ci = 0; ci < cardboard.children.length; ci++) {
+        const c = cardboard.children[ci];
+        if (c && c.isMesh && c.geometry && c.geometry.type === "BoxGeometry") {
+          cardMesh = c;
+          break;
+        }
+      }
+    }
+    const cardW = 1.16, cardH = 0.0056, cardD = 1.10;
+    let topSurfaceY = 0.0025;
+    if (cardMesh && typeof THREE.BufferGeometry === "function" && typeof THREE.Float32BufferAttribute === "function" &&
+        typeof THREE.DataTexture === "function") {
+      // Procedural C-flute corrugated cut-edge color + normal maps (256x64): crisp tan kraft liners + dark flute cavities.
+      const FW = 256, FH = 64;
+      const fCol = new Uint8Array(FW * FH * 4);
+      const fNrm = new Uint8Array(FW * FH * 4);
+      const fHgt = new Float32Array(FW * FH);
+      for (let y = 0; y < FH; y++) {
+        const v = (y + 0.5) / FH; // 0 = bottom liner, 1 = top liner
+        for (let x = 0; x < FW; x++) {
+          const u = (x + 0.5) / FW;
+          const grain = Math.sin(x * 1.9 + y * 3.7) * 0.5 + Math.cos(x * 4.3 - y * 2.1) * 0.5;
+          const waveY = 0.5 + 0.30 * Math.sin(u * Math.PI * 2 * 8.0);
+          const distWave = Math.abs(v - waveY);
+          const isLiner = v < 0.20 || v > 0.80;
+          const isWave = !isLiner && distWave < 0.095;
+          const idx = (y * FW + x) * 4;
+          let r, g, b, h;
+          if (isLiner) {
+            const shade = 0.92 + 0.08 * grain;
+            r = Math.round(176 * shade); g = Math.round(140 * shade); b = Math.round(92 * shade);
+            h = 0.95 + 0.05 * grain;
+          } else if (isWave) {
+            const wCore = Math.max(0, 1.0 - distWave / 0.095);
+            const shade = 0.82 + 0.18 * wCore + 0.05 * grain;
+            r = Math.round(156 * shade); g = Math.round(118 * shade); b = Math.round(72 * shade);
+            h = 0.74 + 0.22 * wCore;
+          } else {
+            // Deep shadowed hollow flute tunnel between top/bottom kraft liners and sinusoidal medium
+            const cav = Math.min(1.0, (distWave - 0.095) / 0.20);
+            r = Math.round(36 - 14 * cav); g = Math.round(24 - 10 * cav); b = Math.round(13 - 6 * cav);
+            h = 0.10 * (1.0 - cav);
+          }
+          fCol[idx] = Math.max(0, Math.min(255, r));
+          fCol[idx + 1] = Math.max(0, Math.min(255, g));
+          fCol[idx + 2] = Math.max(0, Math.min(255, b));
+          fCol[idx + 3] = 255;
+          fHgt[y * FW + x] = h;
+        }
+      }
+      for (let y = 0; y < FH; y++) {
+        const ym = Math.max(0, y - 1), yp = Math.min(FH - 1, y + 1);
+        for (let x = 0; x < FW; x++) {
+          const xm = (x - 1 + FW) % FW, xp = (x + 1) % FW;
+          const dhx = (fHgt[y * FW + xp] - fHgt[y * FW + xm]) * 3.8;
+          const dhy = (fHgt[yp * FW + x] - fHgt[ym * FW + x]) * 3.8;
+          const inv = 1.0 / Math.sqrt(dhx * dhx + dhy * dhy + 1.0);
+          const idx = (y * FW + x) * 4;
+          fNrm[idx] = Math.round((-dhx * inv * 0.5 + 0.5) * 255);
+          fNrm[idx + 1] = Math.round((dhy * inv * 0.5 + 0.5) * 255);
+          fNrm[idx + 2] = Math.round((inv * 0.5 + 0.5) * 255);
+          fNrm[idx + 3] = 255;
+        }
+      }
+      const fluteColTex = trackTex(new THREE.DataTexture(fCol, FW, FH, THREE.RGBAFormat));
+      if (THREE.SRGBColorSpace) fluteColTex.colorSpace = THREE.SRGBColorSpace;
+      if (THREE.RepeatWrapping) {
+        fluteColTex.wrapS = THREE.RepeatWrapping;
+        fluteColTex.wrapT = THREE.ClampToEdgeWrapping;
+      }
+      fluteColTex.magFilter = THREE.LinearFilter;
+      fluteColTex.minFilter = THREE.LinearFilter;
+      fluteColTex.needsUpdate = true;
+
+      const fluteNrmTex = trackTex(new THREE.DataTexture(fNrm, FW, FH, THREE.RGBAFormat));
+      if (THREE.RepeatWrapping) {
+        fluteNrmTex.wrapS = THREE.RepeatWrapping;
+        fluteNrmTex.wrapT = THREE.ClampToEdgeWrapping;
+      }
+      fluteNrmTex.magFilter = THREE.LinearFilter;
+      fluteNrmTex.minFilter = THREE.LinearFilter;
+      fluteNrmTex.needsUpdate = true;
+
+      const fluteEdgeMat = trackMat(new THREE.MeshStandardMaterial({
+        name: "corrugated_cardboard_flute_edge",
+        map: fluteColTex,
+        normalMap: fluteNrmTex,
+        normalScale: typeof THREE.Vector2 === "function" ? new THREE.Vector2(1.15, 1.15) : undefined,
+        roughness: 0.94,
+        metalness: 0.0
+      }));
+      const topMat = Array.isArray(cardMesh.material) ? cardMesh.material[0] : cardMesh.material;
+      if (topMat) {
+        topMat.roughness = 0.95;
+        if (topMat.color && typeof topMat.color.setRGB === "function") {
+          topMat.color.setRGB(0.86, 0.84, 0.80); // calm weathered kraft tone so edge never glows bright yellow
+        }
+        topMat.needsUpdate = true;
+      }
+      const oldGeo = cardMesh.geometry;
+      cardMesh.geometry = trackGeo(buildBeveledCorrugatedCardboardGeo(THREE, cardW, cardH, cardD, 0.0006));
+      if (oldGeo && typeof oldGeo.dispose === "function") oldGeo.dispose();
+      cardMesh.material = [topMat, fluteEdgeMat];
+      // Seat the corrugated sheet cleanly above garage_contact_ao (y=0.0014): cardboard.y=0.004 -> bottom at world y=0.0020.
+      cardMesh.position.y = 0.0008;
+      cardMesh.castShadow = true;
+      cardMesh.receiveShadow = true;
+      topSurfaceY = cardMesh.position.y + cardH * 0.5; // +0.0036 local -> world y=0.0076
+      cardboard.userData.corrugatedEdgeUpgraded = true;
+
+      // Soft grounded perimeter contact AO shadow tucked cleanly above garage_contact_ao (y=0.0014) right beneath the 4 edges.
+      const AO_N = 128;
+      const aoPad = 0.12; // 12 cm soft falloff collar outside the cardboard edges
+      const aoW = cardW + aoPad * 2, aoD = cardD + aoPad * 2;
+      const aoData = new Uint8Array(AO_N * AO_N * 4);
+      const halfU = (cardW * 0.5) / (aoW * 0.5);
+      const halfV = (cardD * 0.5) / (aoD * 0.5);
+      for (let yi = 0; yi < AO_N; yi++) {
+        const ny = (yi + 0.5) / AO_N * 2.0 - 1.0;
+        for (let xi = 0; xi < AO_N; xi++) {
+          const nx = (xi + 0.5) / AO_N * 2.0 - 1.0;
+          const dx = Math.max(0, Math.abs(nx) - halfU) * (aoW * 0.5);
+          const dz = Math.max(0, Math.abs(ny) - halfV) * (aoD * 0.5);
+          const outDist = Math.sqrt(dx * dx + dz * dz);
+          const jitter = 0.92 + 0.08 * Math.sin(nx * 13.0 + ny * 9.0) * Math.cos(ny * 11.0 - nx * 7.0);
+          let alpha;
+          if (outDist <= 0.010) {
+            // Deep grounded occlusion directly beneath the corrugated slab and its first 10 mm edge crease
+            alpha = 0.92;
+          } else if (outDist >= aoPad) {
+            alpha = 0.0;
+          } else {
+            const t = (outDist - 0.010) / (aoPad - 0.010);
+            alpha = 0.88 * Math.pow(1.0 - t, 1.95) * jitter;
+          }
+          const idx = (yi * AO_N + xi) * 4;
+          aoData[idx] = 10; aoData[idx + 1] = 8; aoData[idx + 2] = 6;
+          aoData[idx + 3] = Math.round(Math.max(0, Math.min(1, alpha)) * 255);
+        }
+      }
+      const aoTex = trackTex(new THREE.DataTexture(aoData, AO_N, AO_N, THREE.RGBAFormat));
+      aoTex.magFilter = THREE.LinearFilter;
+      aoTex.minFilter = THREE.LinearFilter;
+      aoTex.needsUpdate = true;
+
+      const aoMat = trackMat(new THREE.MeshBasicMaterial({
+        name: "cardboard_perimeter_contact_ao",
+        color: 0xffffff,
+        map: aoTex,
+        transparent: true,
+        opacity: 0.96,
+        depthWrite: false,
+        polygonOffset: true,
+        polygonOffsetFactor: -2,
+        polygonOffsetUnits: -2,
+        fog: false
+      }));
+      const aoGeo = trackGeo(new THREE.PlaneGeometry(aoW, aoD));
+      aoGeo.rotateX(-Math.PI / 2);
+      const aoMesh = new THREE.Mesh(aoGeo, aoMat);
+      aoMesh.name = "cardboard_perimeter_ao";
+      aoMesh.position.set(0, -0.0021, 0); // world y=0.0019, cleanly above garage_contact_ao (y=0.0014) under cardboard
+      aoMesh.renderOrder = 2;
+      aoMesh.castShadow = false;
+      aoMesh.receiveShadow = false;
+      aoMesh.userData.ptIgnore = true;
+      cardboard.add(aoMesh);
+      ownedObjs.push(aoMesh);
+    }
+
     // Center the wet puddle directly at the drip landing point (stainMesh sits at dripLocal0 + (0.05, 0, -0.03)).
     const px = stainMesh.position ? stainMesh.position.x - 0.05 : 0;
     const pz = stainMesh.position ? stainMesh.position.z + 0.03 : 0;
 
-    // Soften the original flat grey dry-stain mesh underneath so it never obscures the wet emerald pool while
+    // Soften the original flat gray dry-stain mesh underneath so it never obscures the wet emerald pool while
     // preserving full act1_discovery drop-growth and UV glow compatibility.
-    if (stainMesh.position) stainMesh.position.y = 0.0029;
+    if (stainMesh.position) stainMesh.position.y = topSurfaceY + 0.0003;
     if (stainMesh.material) {
       stainMesh.material.opacity = 0.32;
       stainMesh.material.needsUpdate = true;
@@ -2160,7 +2605,7 @@
     const soakMesh = new THREE.Mesh(soakGeo, soakMat);
     soakMesh.name = "coolant_soak_halo";
     soakMesh.rotation.x = -Math.PI / 2;
-    soakMesh.position.set(px, 0.0033, pz);
+    soakMesh.position.set(px, topSurfaceY + 0.0006, pz);
     soakMesh.receiveShadow = true;
     soakMesh.castShadow = false;
     soakMesh.renderOrder = 2;
@@ -2257,7 +2702,7 @@
     const puddleMesh = new THREE.Mesh(puddleGeo, puddleMat);
     puddleMesh.name = "coolant_wet_puddle";
     puddleMesh.rotation.x = -Math.PI / 2;
-    puddleMesh.position.set(px, 0.0040, pz);
+    puddleMesh.position.set(px, topSurfaceY + 0.0012, pz);
     puddleMesh.castShadow = false;
     puddleMesh.receiveShadow = true;
     puddleMesh.renderOrder = 3;

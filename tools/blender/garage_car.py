@@ -499,7 +499,28 @@ def build_materials():
                                    base=(0.085, 0.082, 0.078), roughness=0.72, metallic=0.50)
     m["steel"] = gw.pbr_material("gw_car_steel_dark", base=(0.16, 0.13, 0.11), roughness=0.7, metallic=0.6)
     m["rod"] = gw.pbr_material("gw_car_prop_rod", base=(0.055, 0.058, 0.064), roughness=0.36, metallic=0.78)
-    m["latch_steel"] = gw.pbr_material("gw_car_latch_steel", base=(0.56, 0.58, 0.60), roughness=0.30, metallic=0.88)
+    # Weathered dull zinc-plated steel + cooked axle-grease patina for the under-hood latch striker
+    s_lt = 256
+    lt_lo = gw.fbm((s_lt, s_lt), 6, 81, 3, periodic=True)
+    lt_hi = gw.fbm((s_lt, s_lt), 58, 87, 2, periodic=True)
+    lt_gr = np.clip((lt_lo - 0.40) * 2.2, 0.0, 1.0) * 0.62 + np.clip((lt_hi - 0.58) * 2.0, 0.0, 1.0) * 0.25
+    lt_gr = np.clip(lt_gr, 0.0, 0.84)
+    # Dull aged zinc (sRGB ~0.35, 0.34, 0.31 -> linear ~0.10) mottled with dark grease-patina smudges (~0.025)
+    lt_zinc = gw.srgb_to_lin(np.array([0.36, 0.35, 0.32], dtype=np.float32)) * (0.86 + 0.22 * lt_hi[:, :, None])
+    lt_grease = gw.srgb_to_lin(np.array([0.13, 0.115, 0.095], dtype=np.float32))
+    lt_col = lt_zinc * (1.0 - lt_gr[:, :, None]) + lt_grease * lt_gr[:, :, None]
+    lt_orm = np.ones((s_lt, s_lt, 3), dtype=np.float32)
+    lt_orm[:, :, 0] = np.clip(1.0 - 0.22 * lt_gr, 0.72, 1.0)
+    lt_orm[:, :, 1] = np.clip(0.58 + 0.20 * lt_gr + 0.08 * (lt_hi - 0.5), 0.48, 0.86)
+    lt_orm[:, :, 2] = np.clip(0.80 - 0.42 * lt_gr, 0.32, 0.84)
+    lt_nrm = gw.height_to_normal(lt_hi * 0.0008 + lt_lo * 0.0005, 1.0)
+    m["latch_steel"] = gw.pbr_material(
+        "gw_car_latch_steel",
+        color=gw.np_image("gw_car_latch_steel_color", np.clip(lt_col, 0.0, 1.0)),
+        normal=gw.np_image("gw_car_latch_steel_normal", lt_nrm, "Non-Color"),
+        orm=gw.np_image("gw_car_latch_steel_orm", lt_orm, "Non-Color"),
+        base=(1.0, 1.0, 1.0), roughness=0.66, metallic=0.72, vertex_color=True, normal_strength=0.85,
+    )
     m["under"] = gw.pbr_material("gw_car_underbody", base=(0.06, 0.055, 0.05), roughness=0.85, double_sided=True)
     m["liner"] = gw.pbr_material("gw_car_wheelhouse_liner", normal=_grain_normal(256, 30, 11, 0.0008),
                                  base=(0.035, 0.033, 0.031), roughness=0.8, double_sided=True)
@@ -720,7 +741,12 @@ def build_jamb(bm, mats, root):
         for v, src in res.items():
             r = root_of[src]
             root_of[v] = r
-            v.co = r.co - normals[r] * depth - inward[r] * (0.012 if depth > 0.05 else 0.0)
+            # Along the upper A-pillar / greenhouse door frame (Blender z = glTF y > 0.96), keep the inner jamb
+            # return compact so raw sheet metal stays tucked cleanly behind the beveled matte-vinyl interior A-pillar trim.
+            upper_t = max(0.0, min(1.0, (r.co.z - 0.94) / 0.10))
+            eff_depth = depth * (1.0 - 0.52 * upper_t) if depth > 0.05 else depth * (1.0 - 0.25 * upper_t)
+            eff_inward = (0.012 if depth > 0.05 else 0.0) * (1.0 - 0.70 * upper_t)
+            v.co = r.co - normals[r] * eff_depth - inward[r] * eff_inward
         for f in {f for v in res for f in v.link_faces}:
             f.material_index = mat
         cur = [e for e in bm.edges if all(v in res for v in e.verts)]
@@ -1988,7 +2014,18 @@ def build_hood(objs, src, mats, root):
         gw.bm_cyl(hw, (sx, y0, zf + 0.06), (sx, y0 - 0.016, zf + 0.06), 0.012, mat=1, segs=16)
     for v in hw.verts:
         v.co -= piv_b
-    gw.obj_from_bm("car_hood_latch", hw, [mats["latch_steel"], mats["rubber"]], parent=pivot, smooth_angle=40.0)
+    latch_obj = gw.obj_from_bm("car_hood_latch", hw, [mats["latch_steel"], mats["rubber"]], parent=pivot, smooth_angle=40.0)
+    # Bake darker axle-grease buildup right along the lower U-loop latch jaw contact bar and recessed backing bolts
+    lco = np.empty(len(latch_obj.data.vertices) * 3, dtype=np.float32)
+    latch_obj.data.vertices.foreach_get("co", lco)
+    lco = lco.reshape(-1, 3)
+    # In pivot-local Blender coords, lower striker bar sits near the lowest Z (-y in glTF), centered at X=0
+    bar_z = float(lco[:, 2].min())
+    near_bar = np.clip(1.0 - (lco[:, 2] - bar_z) / 0.032, 0.0, 1.0) * np.clip(1.0 - np.abs(lco[:, 0]) / 0.036, 0.0, 1.0)
+    near_plate = np.clip(1.0 - np.abs(lco[:, 0]) / 0.055, 0.0, 1.0) * 0.18
+    grease_dark = np.clip(1.0 - 0.56 * near_bar - near_plate, 0.34, 0.92)
+    lcols = np.stack([grease_dark * 0.98, grease_dark * 0.95, grease_dark * 0.90], axis=1)
+    gw.set_vertex_colors(latch_obj.data, lcols)
 
     keep = set()
     for f in pad.faces:

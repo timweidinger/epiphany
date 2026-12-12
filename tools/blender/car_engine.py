@@ -179,6 +179,39 @@ def build_materials():
                            grime_srgb=(0.30, 0.29, 0.24), headroom=3.0)
     m["alu"] = _grimy("gw_eng_cast_aluminum", (0.56, 0.56, 0.54), 0.58, metal=1.0, seed=11, grime=0.30, grain=0.0019,
                       grain_cells=340, grime_srgb=(0.16, 0.14, 0.11))
+    # Dedicated multi-scale sand-cast aluminum valve cover material: fine un-aliased sand-grain micro-pitting,
+    # medium mold-flow roughness breakup, and subtle warm oxidized heat-patina haze.
+    s_vc = 1024
+    vc_lo = gw.fbm((s_vc, s_vc), 5, 111, 4, periodic=True)
+    vc_mid = gw.fbm((s_vc, s_vc), 42, 117, 3, periodic=True)
+    vc_sand = gw.fbm((s_vc, s_vc), 155, 123, 2, periodic=True)
+    vc_pit = np.clip((gw.fbm((s_vc, s_vc), 92, 131, 2, periodic=True) - 0.62) * 3.2, 0.0, 1.0)
+    vc_oil = np.clip((vc_lo - 0.48) * 2.1, 0.0, 1.0) * 0.28 + np.clip((vc_mid - 0.58) * 1.9, 0.0, 1.0) * 0.16
+    vc_oil = np.clip(vc_oil, 0.0, 0.58)
+    vc_col = np.asarray((0.55, 0.545, 0.525), np.float32) * (0.90 + 0.14 * vc_mid[:, :, None] + 0.07 * (vc_sand[:, :, None] - 0.5))
+    vc_col = vc_col * (1.0 - vc_oil[:, :, None]) + np.asarray((0.20, 0.17, 0.13), np.float32) * vc_oil[:, :, None]
+    vc_col *= (1.0 - 0.10 * vc_pit[:, :, None])
+    vc_orm = np.ones((s_vc, s_vc, 3), np.float32)
+    vc_orm[:, :, 0] = np.clip(1.0 - 0.14 * vc_pit - 0.08 * (1.0 - vc_sand), 0.72, 1.0)
+    vc_orm[:, :, 1] = np.clip(0.56 + 0.16 * (vc_mid - 0.5) + 0.14 * (vc_sand - 0.5) + 0.14 * vc_oil + 0.12 * vc_pit, 0.34, 0.88)
+    vc_orm[:, :, 2] = np.clip(0.96 - 0.34 * vc_oil - 0.10 * vc_pit, 0.50, 0.98)
+    vc_h = vc_sand * 0.0024 + vc_mid * 0.0014 - vc_pit * 0.0018
+    vc_nrm = gw.height_to_normal(vc_h, 1.0)
+    HEADROOM["gw_eng_valve_cover_alu"] = 1.0
+    m["alu_vc"] = gw.pbr_material(
+        "gw_eng_valve_cover_alu",
+        color=gw.np_image("gw_eng_valve_cover_alu_color", np.clip(vc_col, 0.0, 1.0)),
+        normal=gw.np_image("gw_eng_valve_cover_alu_normal", vc_nrm, "Non-Color"),
+        orm=gw.np_image("gw_eng_valve_cover_alu_orm", vc_orm, "Non-Color"),
+        vertex_color=True,
+        normal_strength=1.35,
+    )
+    # Bright brushed machined top faces for raised cast MERIDIAN 16V rib lettering and framing ribs
+    m["alu_machined"] = _grimy(
+        "gw_eng_alu_machined", (0.76, 0.77, 0.75), 0.28, metal=1.0, seed=137, grime=0.14,
+        grain=0.00025, grain_cells=220, height_extra=_stripes_h(512, 96, 0.00028, axis=0),
+        grime_srgb=(0.30, 0.28, 0.24), normal_strength=0.65,
+    )
     m["iron"] = _grimy("gw_eng_cast_iron", (0.17, 0.165, 0.16), 0.70, metal=0.6, seed=13, grime=0.4, grain=0.0016, grain_cells=320,
                        grime_srgb=(0.20, 0.11, 0.06), headroom=2.5)
     m["steel"] = gw.variant(gw.galvanized_material("gw_eng_zinc_steel_src", size=512, seed=17, cells=24, base=0.62), "gw_eng_zinc_steel",
@@ -544,24 +577,38 @@ def build_engine(mats, parent):
     box(g, "alu", (-0.01, 0.19, -1.40), (0.50, 0.04, 0.24), bevel=0.01)
     box(g, "alu", (-0.47, 0.37, -1.34), (0.34, 0.33, 0.30), bevel=0.06, segs=3)
     lathe(g, "alu", (-0.62, 0.30, -1.31), (1, 0, 0), [(0.0, 0.0), (0.09, 0.0), (0.11, 0.05), (0.10, 0.12), (0.0, 0.12)], segs=32)
-    # Valve cover: ribbed casting with a center channel for the coils, perimeter bolts, filler cap, PCV valve
+    # Valve cover: sand-cast ribbed aluminum casting with center coil channel, perimeter bolt bosses,
+    # twin machined longitudinal framing ribs, raised/stamped MERIDIAN 16V rib lettering, filler cap, and PCV valve
     vc_y0, vc_y1 = 0.710, 0.785
-    box(g, "alu", (-0.01, vc_y0 + 0.006, -1.405), (0.54, 0.012, 0.25), bevel=0.004)
-    box(g, "alu", (-0.01, (vc_y0 + vc_y1) / 2 + 0.004, -1.405), (0.52, vc_y1 - vc_y0 - 0.008, 0.23), bevel=0.022, segs=4)
-    for zz in (-1.50, -1.31):
-        for x in np.linspace(-0.24, 0.20, 10):
-            box(g, "alu", (x + 0.022, vc_y1 - 0.004, zz), (0.008, 0.012, 0.045), bevel=0.003)
-    box(g, "alu", (-0.01, vc_y1 - 0.018, -1.405), (0.48, 0.006, 0.07), bevel=0.002)
+    box(g, "alu_vc", (-0.01, vc_y0 + 0.006, -1.405), (0.54, 0.012, 0.25), bevel=0.004, uv=5.5)
+    box(g, "alu_vc", (-0.01, (vc_y0 + vc_y1) / 2 + 0.004, -1.405), (0.52, vc_y1 - vc_y0 - 0.008, 0.23), bevel=0.022, segs=4, uv=5.5)
+    # Rear bank transverse stiffening ribs + trimmed front shoulder ribs framing the top MERIDIAN 16V badge deck
+    for x in np.linspace(-0.24, 0.20, 10):
+        box(g, "alu_vc", (x + 0.022, vc_y1 - 0.004, -1.31), (0.008, 0.012, 0.045), bevel=0.003, uv=5.5)
+        box(g, "alu_vc", (x + 0.022, vc_y1 - 0.004, -1.504), (0.008, 0.011, 0.024), bevel=0.0025, uv=5.5)
+    # Recessed cast plaque trough + twin crisp longitudinal machined framing ribs on the prominent front-top deck
+    box(g, "alu_vc", (-0.01, vc_y1 + 0.0004, -1.464), (0.435, 0.0020, 0.048), bevel=0.0008, segs=1, uv=5.5)
+    for z_rib in (-1.486, -1.442):
+        box(g, "alu_vc", (-0.01, vc_y1 + 0.0018, z_rib), (0.435, 0.0036, 0.0056), bevel=0.0010, segs=1, uv=5.5)
+        box(g, "alu_machined", (-0.01, vc_y1 + 0.0037, z_rib), (0.432, 0.0008, 0.0040), bevel=0.0003, segs=1, uv=5.0)
+    # Crisp raised/stamped MERIDIAN 16V cast rib lettering centered on the top front deck, readable from the open hood
+    _add_text(g, "alu_vc", "MERIDIAN  16V", (-0.01, vc_y1 + 0.0011, -1.464), 0.025, ex=(-1, 0, 0), ey=(0, 0, 1),
+              depth=0.0010, bevel=0.0003)
+    _add_text(g, "alu_machined", "MERIDIAN  16V", (-0.01, vc_y1 + 0.0029, -1.464), 0.025, ex=(-1, 0, 0), ey=(0, 0, 1),
+              depth=0.00045, bevel=0.00015)
+    box(g, "alu_vc", (-0.01, vc_y1 - 0.018, -1.405), (0.48, 0.006, 0.07), bevel=0.002, uv=5.5)
     cyl_x = [-0.20, -0.07, 0.06, 0.19]
     bolt_pts = [(x, -1.523) for x in (-0.24, -0.08, 0.08, 0.23)] + [(x, -1.287) for x in (-0.24, -0.08, 0.08, 0.23)] + [(-0.27, -1.405), (0.25, -1.405)]
     flange_top = vc_y0 + 0.012
-    for x, z in bolt_pts:  # each bolt sits in a counterbored boss that blends into the flange
-        lathe(g, "alu", (x, flange_top - 0.001, z), (0, 1, 0),
-              [(0.0075, 0.0035), (0.0075, 0.010), (0.0105, 0.010), (0.0135, 0.006), (0.0155, 0.002), (0.0165, 0.0)], segs=24)
-        hexbolt(g, "steel", (x, flange_top + 0.0025 + 0.007, z), (0, 1, 0), af=0.010, h=0.007)
-    # Cast lettering on the front wall and a parting line around the cover
-    _add_text(g, "alu", "MERIDIAN  1.8  DOHC  16V", (-0.01, (vc_y0 + vc_y1) / 2 + 0.006, -1.5202), 0.0105, ex=(-1, 0, 0), ey=(0, 1, 0),
-              depth=0.0005)
+    for x, z in bolt_pts:  # each bolt sits in a counterbored cast boss with dark rubber grommet washer
+        lathe(g, "alu_vc", (x, flange_top - 0.001, z), (0, 1, 0),
+              [(0.0075, 0.0035), (0.0075, 0.010), (0.0105, 0.010), (0.0135, 0.006), (0.0155, 0.002), (0.0165, 0.0)], segs=24, uv=5.5)
+        lathe(g, "rubber", (x, flange_top + 0.0088, z), (0, 1, 0),
+              [(0.0052, 0.0), (0.0086, 0.0), (0.0086, 0.0024), (0.0052, 0.0024)], segs=18)
+        hexbolt(g, "steel", (x, flange_top + 0.0035 + 0.0075, z), (0, 1, 0), af=0.010, h=0.007)
+    # Crisp cast lettering on the front vertical wall as well
+    _add_text(g, "alu_machined", "MERIDIAN  1.8  DOHC  16V", (-0.01, (vc_y0 + vc_y1) / 2 + 0.006, -1.5202), 0.0112, ex=(-1, 0, 0), ey=(0, 1, 0),
+              depth=0.00075)
     for x in cyl_x:  # coil-on-plug units with molded rubber boots and connectors, low enough to clear the closed hood's cross rib
         cyl(g, "black_pp", (x, vc_y1 - 0.025, -1.405), (x, vc_y1 + 0.002, -1.405), 0.016, segs=18)
         box(g, "black_pp", (x, vc_y1 + 0.012, -1.400), (0.046, 0.022, 0.034), bevel=0.004)
@@ -978,13 +1025,16 @@ def build_reservoir(mats, parent):
     return tank
 
 
-def _add_text(g, key, text, pos, size, ex=(0, 0, 1), ey=(0, 1, 0), depth=0.0003):
+def _add_text(g, key, text, pos, size, ex=(0, 0, 1), ey=(0, 1, 0), depth=0.0003, bevel=0.0):
     """Letters centered at pos, reading along ex with ey up, raised 2 x depth off the surface they sit on
     (its outward normal is ex x ey). The default puts molded letters on a part's -x face, reading toward +z."""
     cu = bpy.data.curves.new("_txt", "FONT")
     cu.body = text
     cu.size = size
     cu.extrude = depth
+    if bevel > 0.0:
+        cu.bevel_depth = bevel
+        cu.bevel_resolution = 1
     cu.align_x = "CENTER"
     cu.align_y = "CENTER"
     cu.resolution_u = 3
@@ -1001,9 +1051,13 @@ def _add_text(g, key, text, pos, size, ex=(0, 0, 1), ey=(0, 1, 0), depth=0.0003)
     n0 = len(g.bm.faces)
     g.bm.from_mesh(me)
     g.bm.faces.ensure_lookup_table()
+    uvl = g.bm.loops.layers.uv.verify()
     mi = g.i(key)
     for f in g.bm.faces[n0:]:
         f.material_index = mi
+        for lp in f.loops:
+            co = lp.vert.co
+            lp[uvl].uv = (co.x * 5.0, co.y * 5.0)
     bpy.data.meshes.remove(me)
 
 
@@ -1633,9 +1687,23 @@ def bake_vertex_colors(root, max_dist=0.14):
         lower = ((x > -0.64) & (x < 0.30) & (y > 0.15) & (y < 0.52) & (z > -1.58) & (z < -1.16)).astype(np.float32)
         oil = lower * (0.35 + 0.45 * n1) * np.clip((0.52 - y) / 0.2, 0.3, 1.0)
         d_cap = np.hypot(x - 0.13, z + 1.315)
-        oil = np.maximum(oil, np.clip(1.0 - (d_cap - 0.032) / 0.05, 0, 1) * (y > 0.70) * (0.55 + 0.35 * n2))
-        seep = (x > -0.29) & (x < 0.27) & (z > -1.545) & (z < -1.265) & (y > 0.69) & (y < 0.73)
-        oil = np.maximum(oil, seep * (0.25 + 0.5 * n2) * (n1 > 0.4))
+        oil = np.maximum(oil, np.clip(1.0 - (d_cap - 0.032) / 0.058, 0, 1) * (y > 0.70) * (0.62 + 0.35 * n2))
+        # Darkened oil-film patina rings around each valve cover perimeter fastener boss, PCV grommet, and coil base
+        vc_bosses = (
+            [(bx, -1.523) for bx in (-0.24, -0.08, 0.08, 0.23)]
+            + [(bx, -1.287) for bx in (-0.24, -0.08, 0.08, 0.23)]
+            + [(-0.27, -1.405), (0.25, -1.405), (-0.16, -1.300)]
+        )
+        vc_band = (y > 0.700) & (y < 0.795)
+        for bx, bz in vc_bosses:
+            db = np.hypot(x - bx, z - bz)
+            boss_halo = np.clip(1.0 - (db - 0.011) / 0.026, 0, 1) * vc_band * (0.48 + 0.42 * n2)
+            oil = np.maximum(oil, boss_halo)
+        # Subtle recessed grime/oil-haze contrast inside the valve cover cast badge pocket (leaving raised letters crisp)
+        in_plaque = (x > -0.228) & (x < 0.208) & (z > -1.486) & (z < -1.442) & (y > 0.783) & (y < 0.7875)
+        oil = np.maximum(oil, in_plaque.astype(np.float32) * (0.26 + 0.18 * n2))
+        seep = (x > -0.29) & (x < 0.27) & (z > -1.545) & (z < -1.265) & (y > 0.69) & (y < 0.735)
+        oil = np.maximum(oil, seep * (0.34 + 0.50 * n2) * (n1 > 0.32))
         # belt dust: black rubber dust around the pulleys and on the apron beside them
         bd = np.zeros(n, np.float32)
         for px, py, pz, pr in pul:

@@ -391,6 +391,11 @@ test("sunlit dust motes, window exterior backplate, and clean dispose teardown w
     assert.equal(towelEnd.visible, false, "towel roll end cap hidden");
     assert.equal(towelCore.visible, false, "towel roll core hidden");
     assert.equal(cardGrp.userData.coolantPuddleUpgraded, true, "under-car cardboard stain upgraded to wet emerald puddle");
+    assert.equal(cardGrp.userData.corrugatedEdgeUpgraded, true, "under-car cardboard upgraded to beveled corrugated flute-edge geometry");
+    assert.ok(Array.isArray(cardMesh.material) && cardMesh.material[1] && cardMesh.material[1].name === "corrugated_cardboard_flute_edge",
+      "under-car cardboard uses dedicated corrugated flute-edge side material");
+    const cardPerimAo = cardGrp.getObjectByName("cardboard_perimeter_ao");
+    assert.ok(cardPerimAo && cardPerimAo.userData.ptIgnore === true, "grounded perimeter contact AO shadow added to cardboard");
     const wetPuddle = cardGrp.getObjectByName("coolant_wet_puddle");
     const soakHalo = cardGrp.getObjectByName("coolant_soak_halo");
     assert.ok(wetPuddle && soakHalo, "wet emerald puddle and damp cardboard soak halo created");
@@ -400,19 +405,50 @@ test("sunlit dust motes, window exterior backplate, and clean dispose teardown w
     assert.equal(ratchetMock.userData.liftedToFender, true, "floor-dropped ratchet lifted onto left fender");
     assert.ok(workingValveMock.getObjectByName("working_valve_coolant_weep"), "working thermostat valve gets crusty coolant weep crust");
 
-    // Verify clean disposal removes owned objects and leaves zero dangling motes/exterior/caps/dapple.
+    // Verify organic clustered dyno condensation stays strictly inside borosilicate sight glass (below y=0.141 m top rim).
+    const dynoFluidMock = new T.Mesh(new T.CylinderGeometry(0.027, 0.027, 0.119, 8), new T.MeshStandardMaterial());
+    dynoFluidMock.name = "dyno_fluid";
+    dynoFluidMock.scale.set(1, 1.04, 1);
+    const condMatMock = new T.MeshPhysicalMaterial({ name: "dyno_condensation_beads", emissiveIntensity: 0.28, transparent: true, opacity: 0.90 });
+    const condBeadsMock = new T.InstancedMesh(new T.SphereGeometry(1, 6, 6), condMatMock, 96);
+    condBeadsMock.name = "dyno_condensation_beads";
+    condBeadsMock.visible = true;
+    scene.add(dynoFluidMock, condBeadsMock);
+    rig.update(0.15);
+    assert.equal(condBeadsMock.userData.organicCondApplied, true, "organic clustered condensation & trickle trails applied");
+    assert.ok(condMatMock.emissiveIntensity <= 0.10, "condensation beads emissive toned down from bright chalky glow");
+    const mTmp = new T.Matrix4();
+    const pTmp = new T.Vector3();
+    let maxBeadY = -Infinity;
+    for (let bi = 0; bi < 96; bi++) {
+      condBeadsMock.getMatrixAt(bi, mTmp);
+      pTmp.setFromMatrixPosition(mTmp);
+      if (mTmp.elements[0] !== 0 || mTmp.elements[5] !== 0) {
+        if (pTmp.y > maxBeadY) maxBeadY = pTmp.y;
+      }
+    }
+    assert.ok(maxBeadY > 0.11 && maxBeadY <= 0.140, `all condensation droplets (maxY=${maxBeadY.toFixed(4)}) stay strictly inside glass below top rim`);
+
+    // Verify clean disposal removes owned objects and leaves zero dangling motes/exterior/caps/dapple/shelf bounces.
     const prevBeforeRender = scene.onBeforeRender;
     assert.equal(typeof prevBeforeRender, "function");
     assert.ok(scene.getObjectByName("garage_ceiling_bounce_car"), "subtle ceiling bounce fill created");
     assert.ok(scene.getObjectByName("garage_upper_wall_bounce"), "subtle upper-wall bounce fill created");
+    assert.ok(scene.getObjectByName("garage_shelf_corner_bounce"), "warm recessed shelf corner bounce created");
+    assert.ok(scene.getObjectByName("garage_shelf_bay_bounce"), "warm recessed shelf bay bounce created");
     assert.equal(scene.getObjectByName("garage_ceiling_bounce_car").userData.ptIgnore, true);
     assert.equal(scene.getObjectByName("garage_upper_wall_bounce").userData.ptIgnore, true);
+    assert.equal(scene.getObjectByName("garage_shelf_corner_bounce").userData.ptIgnore, true);
+    assert.equal(scene.getObjectByName("garage_shelf_bay_bounce").userData.ptIgnore, true);
     rig.dispose();
     assert.equal(scene.getObjectByName("window_dust_motes"), undefined, "dust motes removed on dispose");
     assert.equal(scene.getObjectByName("window_sun_dapple"), undefined, "sun dapple removed on dispose");
     assert.equal(scene.getObjectByName("dawn_floor_bounce"), undefined, "dawn floor bounce removed on dispose");
     assert.equal(scene.getObjectByName("garage_ceiling_bounce_car"), undefined, "ceiling bounce removed on dispose");
     assert.equal(scene.getObjectByName("garage_upper_wall_bounce"), undefined, "upper-wall bounce removed on dispose");
+    assert.equal(scene.getObjectByName("garage_shelf_corner_bounce"), undefined, "shelf corner bounce removed on dispose");
+    assert.equal(scene.getObjectByName("garage_shelf_bay_bounce"), undefined, "shelf bay bounce removed on dispose");
+    assert.equal(cardGrp.getObjectByName("cardboard_perimeter_ao"), undefined, "cardboard perimeter AO removed on dispose");
     assert.equal(shell.getObjectByName("garage_window_exterior"), undefined, "window exterior removed on dispose");
     assert.equal(shell.getObjectByName("garage_sun_shadow_cap"), undefined, "shadow cap removed on dispose");
 

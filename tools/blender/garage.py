@@ -4405,11 +4405,17 @@ def build_workbench_zone(mats):
     for gr_y in (0.1135, 0.2490):
         gr_pts = [(cyl_x + 0.0304 * math.cos(2 * math.pi * k / 48), gr_y, cyl_z + 0.0304 * math.sin(2 * math.pi * k / 48)) for k in range(49)]
         bm_tube_gltf(bm, gr_pts, 0.0020, segs=12, mat_idx=2)
-    # Subtle tiny clear condensation beads clinging inside the upper clear borosilicate air gap above the meniscus
-    for cd_ang, cd_y, cd_r in ((0.25, 0.237, 0.0011), (0.68, 0.242, 0.0009), (-0.42, 0.239, 0.0012), (1.05, 0.244, 0.0008), (-0.88, 0.236, 0.0010), (0.05, 0.245, 0.0009)):
+    # Organic varied-size clustered clear condensation beads + short vertical gravity trickle inside the upper borosilicate headspace
+    for cd_ang, cd_y, cd_r, cd_sy in (
+        (0.22, 0.236, 0.0012, 1.45), (0.24, 0.241, 0.0007, 1.15), (0.21, 0.245, 0.0005, 1.10),
+        (0.74, 0.240, 0.0010, 1.25), (0.86, 0.243, 0.0006, 1.10),
+        (-0.46, 0.235, 0.0013, 1.65), (-0.44, 0.240, 0.0007, 1.20), (-0.47, 0.244, 0.0005, 1.10),
+        (-0.92, 0.238, 0.0009, 1.20), (1.12, 0.242, 0.0008, 1.15),
+    ):
+        cd_mat = Matrix.Translation(g2b(cyl_x + 0.0277 * math.sin(cd_ang), cd_y, cyl_z + 0.0277 * math.cos(cd_ang))) @ Matrix.Diagonal((1.0, 1.0, cd_sy, 1.0))
         ret_cd = bmesh.ops.create_uvsphere(
             bm, u_segments=8, v_segments=6, radius=cd_r,
-            matrix=Matrix.Translation(g2b(cyl_x + 0.0276 * math.sin(cd_ang), cd_y, cyl_z + 0.0276 * math.cos(cd_ang)))
+            matrix=cd_mat,
         )
         cd_vset = set(ret_cd["verts"])
         for f in bm.faces:

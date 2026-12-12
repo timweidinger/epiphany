@@ -351,6 +351,9 @@ def materials():
     m["plastic_pad"] = _mat_from("gw_int_dash_pad", c, n, o, vertex_color=True)
     c, n, o = _grain_maps(512, 37, gw.srgb_to_lin((0.62, 0.61, 0.58)), 0.62)
     m["plastic_light"] = _mat_from("gw_int_plastic_light", c, n, o)
+    # Matte-vinyl A-pillar interior trim: fine leather-pebble matte charcoal-slate matching upper cabin dash pad
+    c, n, o = _grain_maps(512, 39, gw.srgb_to_lin((0.155, 0.155, 0.160)), 0.80, cells=220, depth=0.00032)
+    m["pillar_vinyl"] = _mat_from("gw_int_pillar_vinyl", c, n, o, normal_strength=0.95)
     c, n, o = _grain_maps(512, 41, gw.srgb_to_lin((0.07, 0.07, 0.075)), 0.55, cells=300)
     m["plastic_black"] = _mat_from("gw_int_plastic_black", c, n, o)
     # Wheel rim where the hands rest at 10 and 2: the grain polished flat, a little lighter and glossier
@@ -1252,17 +1255,62 @@ def build_trims(parent):
     ms = materials()
     bm = gw.new_bm()
     for sx in (-1, 1):
-        # A-pillar trim along the inside of the pillar, from the dash end to the roof rail
+        # Continuous smooth beveled matte-vinyl A-pillar interior trim from dash corner (-0.89) into roof rail (-0.05).
+        # Note: side=(sx, 0.4, 0.0) points outboard/up, so b < 0 faces INBOARD toward the cabin and driver's eyes.
+        # Flip a by (-sx) so a > 0 consistently runs toward the side door opening and a < 0 toward the windshield.
         pts = []
-        for z in np.linspace(-0.86, -0.10, 32):
-            x, y = rail_inner(z, 0.030)
+        for z in np.linspace(-0.89, -0.05, 44):
+            x, y = rail_inner(z, 0.028)
             pts.append((sx * x, y, z))
-        gw.bm_sweep(bm, pts, [(-0.048, -0.010), (-0.038, 0.008), (-0.010, 0.014), (0.030, 0.009), (0.040, -0.010)], (sx, 0.4, 0.0),
-                    mat=1, closed_profile=True)
-        # rubber weatherstrips along both trim edges: the door opening's and the windshield's
-        for prof in ([(-0.064, -0.018), (-0.059, 0.002), (-0.048, 0.003), (-0.044, -0.012)],
-                     [(0.036, -0.012), (0.040, 0.003), (0.051, 0.002), (0.056, -0.018)]):
-            gw.bm_sweep(bm, pts, prof, (sx, 0.4, 0.0), mat=2, closed_profile=True)
+        # 18-point rounded D-crown cross-section (inboard convex matte-vinyl face with smooth ~7 mm shoulder bevels)
+        ap_base = [
+            (-0.042,  0.012),  # windshield backing edge (hidden inside body)
+            (-0.043,  0.004),
+            (-0.042, -0.003),
+            (-0.039, -0.0085),
+            (-0.033, -0.0125),
+            (-0.024, -0.0148),
+            (-0.012, -0.0160),
+            ( 0.000, -0.0164),  # smooth convex inboard center crown
+            ( 0.012, -0.0160),
+            ( 0.024, -0.0146),
+            ( 0.033, -0.0120),
+            ( 0.0385, -0.0080),
+            ( 0.0415, -0.0025),
+            ( 0.0425,  0.0045),
+            ( 0.041,  0.012),  # door-opening backing edge
+            ( 0.020,  0.014),
+            ( 0.000,  0.0145),
+            (-0.020,  0.014),
+        ]
+        ap_prof = [(-sx * a, b) for a, b in ap_base]
+        if sx > 0:
+            ap_prof = list(reversed(ap_prof))
+        gw.bm_sweep(bm, pts, ap_prof, (sx, 0.4, 0.0), mat=3, closed_profile=True, uv_scale=3.2)
+
+        # Subtle continuous black EPDM rubber door weatherstrip molding (12-point smooth rounded bulb tucked neatly
+        # along the door opening edge of the A-pillar, never protruding inboard as a faceted fin)
+        door_bulb = []
+        for k in range(12):
+            th = 2.0 * math.pi * k / 12.0
+            a = 0.0485 + 0.0075 * math.cos(th)
+            b = -0.0055 + 0.0075 * math.sin(th)
+            door_bulb.append((-sx * a, b))
+        if sx > 0:
+            door_bulb = list(reversed(door_bulb))
+        gw.bm_sweep(bm, pts, door_bulb, (sx, 0.4, 0.0), mat=2, closed_profile=True, uv_scale=4.0)
+
+        # Slim flush recessed black rubber windshield edge seal tucked cleanly behind the vinyl trim
+        ws_seal = []
+        for k in range(10):
+            th = 2.0 * math.pi * k / 10.0
+            a = -0.0460 + 0.0052 * math.cos(th)
+            b = -0.0020 + 0.0052 * math.sin(th)
+            ws_seal.append((-sx * a, b))
+        if sx > 0:
+            ws_seal = list(reversed(ws_seal))
+        gw.bm_sweep(bm, pts, ws_seal, (sx, 0.4, 0.0), mat=2, closed_profile=True, uv_scale=4.0)
+
         # B-pillar upper and lower trims, inside the pillar band between the door glasses
         xb, yb = rail_inner(B_Z, 0.030)
         xs = car_body.x_sh(B_Z) - 0.075
@@ -1280,7 +1328,7 @@ def build_trims(parent):
             y -= 0.02
             gw.bm_tube(bm, [(sx * x, y + 0.02, z - 0.09), (sx * (x - 0.02), y - 0.005, z - 0.07), (sx * (x - 0.025), y - 0.012, z),
                             (sx * (x - 0.02), y - 0.005, z + 0.07), (sx * x, y + 0.02, z + 0.09)], 0.009, mat=1, segs=10)
-    finish("car_pillar_trims", bm, [ms["plastic_light"], ms["plastic"], ms["rubber"]], parent, smooth_angle=45.0)
+    finish("car_pillar_trims", bm, [ms["plastic_light"], ms["plastic"], ms["rubber"], ms["pillar_vinyl"]], parent, smooth_angle=72.0)
 
     # Parcel shelf with two speaker grilles
     bm = gw.new_bm()

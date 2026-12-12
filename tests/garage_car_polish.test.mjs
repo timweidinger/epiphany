@@ -230,4 +230,24 @@ test("headlamp lenses avoid high-frequency moire, antenna clears open hood, glas
     const worldMinY = wy + tb.min[1];
     assert.ok(worldMinY <= 0.0005 && worldMinY >= -0.005, `car_tire_${tag} worldMinY=${worldMinY.toFixed(4)} must touch y=0 with zero hover gap`);
   }
+
+  // 8. Smooth beveled matte-vinyl A-pillar interior trim, sand-cast MERIDIAN 16V valve cover, and weathered dull zinc hood latch
+  const pillarVinyl = matByName.get("gw_int_pillar_vinyl");
+  assert.ok(pillarVinyl && pillarVinyl.normalTexture && pillarVinyl.pbrMetallicRoughness.metallicRoughnessTexture,
+    "gw_int_pillar_vinyl matte-vinyl A-pillar trim material must exist with grain normal and ORM maps");
+  const pillarTrims = nodeByName.get("car_pillar_trims");
+  assert.ok(pillarTrims && meshVertexCount(gltf, pillarTrims) >= 2400,
+    "car_pillar_trims must use smooth multi-segment beveled A-pillar trim and rounded rubber weatherstrip moldings");
+
+  const vcAlu = matByName.get("gw_eng_valve_cover_alu");
+  assert.ok(vcAlu && vcAlu.pbrMetallicRoughness.baseColorTexture && vcAlu.normalTexture && vcAlu.pbrMetallicRoughness.metallicRoughnessTexture,
+    "gw_eng_valve_cover_alu must carry sand-cast aluminum color, normal, and ORM maps");
+  assert.ok(matByName.has("gw_eng_alu_machined"), "gw_eng_alu_machined must exist for raised MERIDIAN 16V rib lettering");
+  assert.ok(engineSrc.includes("meridian  16v"), "car_engine.py must cast raised MERIDIAN 16V rib lettering on the valve cover");
+
+  const latchMat = matByName.get("gw_car_latch_steel");
+  assert.ok(latchMat && latchMat.pbrMetallicRoughness.baseColorTexture && latchMat.normalTexture && latchMat.pbrMetallicRoughness.metallicRoughnessTexture,
+    "gw_car_latch_steel must carry weathered dull zinc/grease PBR maps instead of bright untextured silver");
+  assert.ok((latchMat.pbrMetallicRoughness.roughnessFactor ?? 1.0) >= 0.55,
+    "gw_car_latch_steel roughness must stay weathered dull zinc >= 0.55");
 });
