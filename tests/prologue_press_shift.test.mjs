@@ -166,6 +166,9 @@ test("Break room all-hands packed 12-worker layout has zero adjacent clone twins
   assert.ok(northTableEdgeZ - extraF[2] >= 0.22, `extra_f backed off cleanly from North table edge (gap=${(northTableEdgeZ - extraF[2]).toFixed(2)} m)`);
   assert.ok(northTableEdgeZ - extraH[2] >= 0.22, `extra_h backed off cleanly from North table edge (gap=${(northTableEdgeZ - extraH[2]).toFixed(2)} m)`);
   assert.match(proSrc, /if \(elY >= 0\.790 && wrY >= 0\.775\) break;/);
+  // Seated Break Room workers rest hands naturally on the 0.750 m laminate (extra_e lowered, extra_f left hand clear of shakers/napkin box).
+  assert.match(proSrc, /const whoSeated = g\.userData\.who \|\| "";/);
+  assert.match(proSrc, /whoSeated === "extra_f"/);
   // Zero identical Dale (worker_machinist) or Stan (worker_mechanic) clone twins among Break Room extras.
   const daleClones = spots.filter((s) => s[0].startsWith("extra_") && s[3] === "worker_machinist");
   const stanClones = spots.filter((s) => s[0].startsWith("extra_") && s[3] === "worker_mechanic");

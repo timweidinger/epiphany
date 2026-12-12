@@ -713,24 +713,26 @@
       return { x: wantX, z: wantZ, yaw: pYaw, adjusted: true };
     }
 
-    // Computes binocular eye yaw/pitch in head-local space so left and right eyes converge accurately on a close target.
+    // Computes binocular eye yaw/pitch in eye-parent local space so left and right eyes converge symmetrically on a close target.
     function computeEyeVergence(targetLocal, eyeLeftPos, eyeRightPos, opts) {
       const o = opts || {};
       const yawBias = isFinite(o.yawBias) ? o.yawBias : 0;
+      const convergeBias = isFinite(o.convergeBias) ? o.convergeBias : 0;
       const pitchBias = isFinite(o.pitchBias) ? o.pitchBias : 0;
       const maxYaw = isFinite(o.maxYaw) ? o.maxYaw : 0.32;
       const maxPitch = isFinite(o.maxPitch) ? o.maxPitch : 0.22;
-      function aim(ep) {
+      function aim(ep, sideSign) {
         const dx = (targetLocal[0] || 0) - (ep[0] || 0);
         const dy = (targetLocal[1] || 0) - (ep[1] || 0);
         const dz = (targetLocal[2] || 0) - (ep[2] || 0);
         if (dz <= 0.06 || !isFinite(dx) || !isFinite(dy) || !isFinite(dz)) return [0, 0];
-        const yaw = clamp(Math.atan2(dx, dz) + yawBias, -maxYaw, maxYaw);
+        // Left eye (+X) converges inward with -Y yaw; right eye (-X) converges inward with +Y yaw.
+        const yaw = clamp(Math.atan2(dx, dz) + yawBias + sideSign * convergeBias, -maxYaw, maxYaw);
         const pitch = clamp(-Math.atan2(dy, Math.hypot(dx, dz)) + pitchBias, -maxPitch, maxPitch);
         return [pitch, yaw];
       }
-      const l = aim(eyeLeftPos || [0.03, 0.09, 0.10]);
-      const r = aim(eyeRightPos || [-0.03, 0.09, 0.10]);
+      const l = aim(eyeLeftPos || [0.03, 0.09, 0.10], -1);
+      const r = aim(eyeRightPos || [-0.03, 0.09, 0.10], 1);
       return { l: l, r: r };
     }
 
@@ -1700,8 +1702,8 @@
             const qcAt = toSpaceWorld(15.5, -44.85, 0);
             const qc = figure(props, "qc_inspector", qcAt, Math.PI, { qcInspect: true, baseYaw: Math.PI });
             local.people.qc_inspector = qc;
-            // Active material handler / rigger checking staged rack manifests cleanly clear of the yellow aisle line and open crate.
-            const mhAt = toSpaceWorld(22.95, -39.65, 0);
+            // Active material handler / rigger checking staged rack manifests cleanly on the concrete aisle side clear of the yellow stripe.
+            const mhAt = toSpaceWorld(22.82, -39.38, 0);
             const mhYaw = Math.PI / 2 - 0.58;
             const mh = figure(props, "mat_handler", mhAt, mhYaw, { rackCheck: true, baseYaw: mhYaw });
             local.people.mat_handler = mh;
@@ -2079,6 +2081,10 @@
       if (opts && opts.cradled) {
         cb.position.set(-0.108, -0.080, 0.078);
         cb.rotation.set(-1.897, 1.112, 2.586);
+      } else if (opts && opts.rigger) {
+        // Seated cleanly in the rigger's left supporting grip with roster angled toward his gaze and zero thumb pass-through.
+        cb.position.set(-0.086, -0.148, 0.066);
+        cb.rotation.set(-1.62, 0.92, 2.48);
       } else {
         cb.position.set(-0.104, -0.076, 0.074);
         cb.rotation.set(-1.897, 1.112, 2.586);
@@ -2103,10 +2109,10 @@
     function attachCaliper(wrist) {
       const cal = new THREE.Group();
       cal.name = "prologue_vernier_caliper";
-      // Mounted cleanly in front of the right thumb & index fingertip grip with the mechanical dial facing the camera
-      // and the measuring jaws on the +X side reaching inward toward the left-hand L-bracket (zero palm clipping).
-      cal.position.set(0.034, -0.118, 0.116);
-      cal.rotation.set(0.08, -0.22, 0.04);
+      // Seated cleanly inside the right thumb-and-index grip pad clear of the sleeve cuff, with the mechanical dial
+      // facing the inspector/camera and the measuring jaws reaching inward toward the left-hand L-bracket.
+      cal.position.set(0.026, -0.136, 0.044);
+      cal.rotation.set(0.42, -0.34, -0.24);
       const steelMat = mat({ color: 0xd4dbe2, metalness: 0.86, roughness: 0.22 });
       const sliderMat = mat({ color: 0x8e98a4, metalness: 0.78, roughness: 0.30 });
       const dialMat = mat({ color: 0xf4f1e6, roughness: 0.45, metalness: 0.1 });
@@ -2240,6 +2246,8 @@
       });
       g.add(body); g.userData.body = body; g.userData.bones = bones;
       if (bones.hips) g.userData.hipsRestPos = bones.hips.position.clone();
+      if (bones.eye_l) g.userData.eyeRestL = bones.eye_l.quaternion.clone();
+      if (bones.eye_r) g.userData.eyeRestR = bones.eye_r.quaternion.clone();
       if (g.userData.idleSeed === undefined) g.userData.idleSeed = BIOMECH.hashSeed(g.userData.who, people.indexOf(g));
       // Measure exact per-side bind-pose leg & arm geometry before any idle pose modifies bone rotations.
       g.userData.walkCalib = BIOMECH.calibrateSkeleton(g, THREE);
@@ -2316,11 +2324,12 @@
           g.userData.caliper = attachCaliper(bones.wrist_r);
         }
         curlSideFingers(bones, "l", 0.46, 0.58);
-        curlSideFingers(bones, "r", 0.48, 0.60);
+        curlSideFingers(bones, "r", 0.54, 0.66);
       }
       if ((g.userData.rackCheck || g.userData.holdsClipboard) && bones.wrist_l && !g.userData.clipboard) {
-        g.userData.clipboard = attachClipboard(bones.wrist_l, { cradled: g.userData.idlePose === "dale_office" });
+        g.userData.clipboard = attachClipboard(bones.wrist_l, { cradled: g.userData.idlePose === "dale_office", rigger: g.userData.who === "mat_handler" });
         curlSideFingers(bones, "l", 0.44, 0.36);
+        if (g.userData.who === "mat_handler") curlSideFingers(bones, "r", 0.34, 0.42);
       }
       if (g.userData.holdsCoffee && bones.wrist_r && !g.userData.coffeeCup) {
         g.userData.coffeeCup = attachCoffeeCup(bones.wrist_r);
@@ -2344,13 +2353,18 @@
       g.userData.body.position.y = 0;
       if (b.hips && g.userData.hipsRestPos) b.hips.position.copy(g.userData.hipsRestPos);
       const atTable = !!g.userData.seatedAtTable;
+      const whoSeated = g.userData.who || "";
       const seatBase = atTable
         ? {
             spine03: [0.08, 0, 0],
-            // Table-seated Break Room posture: upper arms lifted forward so elbows stay cleanly ABOVE the 0.75 m
-            // laminate tabletop while forearms and softly curled hands rest relaxed on top with zero clipping.
-            upperarm01_l: [-0.62, -0.10, -0.04], lowerarm01_l: [-0.74, -0.44, 0.02], wrist_l: [-0.02, -0.34, -0.02],
-            upperarm01_r: [-0.60, 0.10, 0.04], lowerarm01_r: [-0.72, 0.42, -0.02], wrist_r: [-0.02, 0.32, 0.02]
+            // Table-seated Break Room posture: forearms lowered gently so palms and fingerpads rest naturally in contact
+            // with the 0.750 m laminate tabletop with zero hover, and extra_f's left hand sits cleanly clear of North table props.
+            upperarm01_l: whoSeated === "extra_f" ? [-0.52, 0.12, 0.06] : (whoSeated === "extra_h" ? [-0.47, -0.10, -0.04] : [-0.49, -0.10, -0.04]),
+            lowerarm01_l: whoSeated === "extra_f" ? [-0.86, 0.06, 0.02] : (whoSeated === "extra_h" ? [-0.77, -0.40, 0.02] : [-0.80, -0.44, 0.02]),
+            wrist_l:      whoSeated === "extra_f" ? [-0.18, -0.16, -0.02] : (whoSeated === "extra_h" ? [-0.12, -0.34, -0.02] : [-0.10, -0.34, -0.02]),
+            upperarm01_r: whoSeated === "extra_h" ? [-0.64, 0.10, 0.04] : [-0.42, 0.10, 0.04],
+            lowerarm01_r: whoSeated === "extra_h" ? [-0.70, 0.42, -0.02] : [-0.82, 0.42, -0.02],
+            wrist_r:      whoSeated === "extra_h" ? [-0.22, 0.32, 0.02] : [-0.08, 0.32, 0.02]
           }
         : {
             spine03: [0.10, 0, 0],
@@ -2371,7 +2385,7 @@
         if (wr) wr.rotation.set.apply(wr.rotation, seatBase["wrist_" + sd]);
       });
       if (b.spine03) b.spine03.rotation.set(seatBase.spine03[0], 0, 0);
-      curlFingers(b, 0.15, 0.70);
+      curlFingers(b, atTable ? 0.10 : 0.15, atTable ? 0.56 : 0.70);
       g.updateMatrixWorld(true);
       const hip = b.upperleg01_l.getWorldPosition(new THREE.Vector3()), o = g.getWorldPosition(new THREE.Vector3());
       g.userData.body.position.y = o.y + g.userData.seatY + 0.095 - hip.y;
@@ -2548,6 +2562,8 @@
     const tmpSelfPos = new THREE.Vector3();
     const tmpHeadInv = new THREE.Matrix4();
     const tmpEyeTgt = new THREE.Vector3();
+    const tmpEyeEuler = new THREE.Euler(0, 0, 0, "YXZ");
+    const tmpEyeQ = new THREE.Quaternion();
     const smoothStep = BIOMECH.smoothStep;
 
     // Frame-driven, continuous, distance-locked walking controller (zero foot skating, smooth turns & head anticipation).
@@ -2874,14 +2890,20 @@
               const lookUpK = smoothStep(0.6, 1.5, cy) * (1 - smoothStep(3.4, 4.3, cy));
               const checkClipK = smoothStep(4.0, 4.8, cy) * (1 - smoothStep(7.2, 8.0, cy));
               const isRigger = who === "mat_handler";
-              // Keep clipboard raised clearly at chest height; rigger stays actively engaged inspecting & checking
-              // off rack manifests instead of letting an idle arm hang near the crate.
-              const activeClip = isRigger ? (0.45 + 0.55 * checkClipK) : checkClipK;
-              if (b.upperarm01_l) { b.upperarm01_l.rotation.order = "YXZ"; b.upperarm01_l.rotation.set(-0.20 - 0.12 * activeClip, -0.06, -0.06); }
-              if (b.lowerarm01_l) { b.lowerarm01_l.rotation.order = "YXZ"; b.lowerarm01_l.rotation.set(-1.06 - 0.12 * activeClip, -0.34, 0.04); }
-              if (b.wrist_l) b.wrist_l.rotation.set(0.04, 0.36, -0.04);
-              if (b.upperarm01_r) { b.upperarm01_r.rotation.order = "YXZ"; b.upperarm01_r.rotation.set(-0.14 - 0.24 * activeClip - (isRigger ? 0.16 * lookUpK : 0), 0.08 * activeClip, 0.02); }
-              if (b.lowerarm01_r) { b.lowerarm01_r.rotation.order = "YXZ"; b.lowerarm01_r.rotation.set(-0.34 - 0.62 * activeClip - (isRigger ? 0.24 * lookUpK : 0), 0.48 * activeClip + 0.06 * Math.sin(runT * 6.8) * activeClip, -0.02); }
+              // Keep clipboard raised clearly at chest height; rigger cradles the board in his left supporting grip
+              // while his right hand stays engaged at manifest level steadying/ticking items (zero dangling hand).
+              const activeClip = isRigger ? (0.55 + 0.45 * checkClipK) : checkClipK;
+              if (b.upperarm01_l) { b.upperarm01_l.rotation.order = "YXZ"; b.upperarm01_l.rotation.set(-0.22 - 0.12 * activeClip, -0.06, -0.06); }
+              if (b.lowerarm01_l) { b.lowerarm01_l.rotation.order = "YXZ"; b.lowerarm01_l.rotation.set(-1.04 - 0.10 * activeClip, -0.30, 0.04); }
+              if (b.wrist_l) b.wrist_l.rotation.set(0.02, 0.28, -0.02);
+              if (isRigger) {
+                if (b.upperarm01_r) { b.upperarm01_r.rotation.order = "YXZ"; b.upperarm01_r.rotation.set(-0.34 - 0.12 * checkClipK - 0.08 * lookUpK, 0.10 + 0.04 * checkClipK, 0.02); }
+                if (b.lowerarm01_r) { b.lowerarm01_r.rotation.order = "YXZ"; b.lowerarm01_r.rotation.set(-0.96 - 0.14 * checkClipK - 0.08 * lookUpK, 0.44 + 0.10 * checkClipK + 0.04 * Math.sin(runT * 6.2) * checkClipK, -0.02); }
+                if (b.wrist_r) b.wrist_r.rotation.set(0.04, -0.24, 0.04);
+              } else {
+                if (b.upperarm01_r) { b.upperarm01_r.rotation.order = "YXZ"; b.upperarm01_r.rotation.set(-0.14 - 0.24 * activeClip, 0.08 * activeClip, 0.02); }
+                if (b.lowerarm01_r) { b.lowerarm01_r.rotation.order = "YXZ"; b.lowerarm01_r.rotation.set(-0.34 - 0.62 * activeClip, 0.48 * activeClip + 0.06 * Math.sin(runT * 6.8) * activeClip, -0.02); }
+              }
               if (b.spine03) {
                 b.spine03.rotation.x = 0.02 - 0.05 * lookUpK + 0.05 * activeClip;
                 b.spine03.rotation.y = Math.sin(runT * 0.5 + sd) * 0.10;
@@ -3149,7 +3171,7 @@
         }
         head.rotation.y = chainGaze.headYaw;
         head.rotation.x = chainGaze.headPitch;
-        // 7b. Binocular eye convergence onto the active gaze target (eliminates Linda's subtle outward right-eye drift).
+        // 7b. Symmetric binocular eye convergence onto the active gaze target, applied relative to each eye's baked rest quaternion.
         if (b.eye_l && b.eye_r && !g.userData.walking && (who === "linda" || g.userData.lookAt === "player")) {
           const eyeWorldTarget = g.userData.lookAt === "player"
             ? camPos()
@@ -3157,17 +3179,24 @@
               ? g.userData.lookAt.getWorldPosition(tmpLook)
               : null;
           if (eyeWorldTarget) {
-            head.updateMatrixWorld(true);
-            tmpHeadInv.copy(head.matrixWorld).invert();
+            const eyeParent = b.eye_l.parent || head;
+            eyeParent.updateMatrixWorld(true);
+            tmpHeadInv.copy(eyeParent.matrixWorld).invert();
             tmpEyeTgt.copy(eyeWorldTarget).applyMatrix4(tmpHeadInv);
             const verg = BIOMECH.computeEyeVergence(
               [tmpEyeTgt.x, tmpEyeTgt.y, tmpEyeTgt.z],
               [b.eye_l.position.x, b.eye_l.position.y, b.eye_l.position.z],
               [b.eye_r.position.x, b.eye_r.position.y, b.eye_r.position.z],
-              who === "linda" ? { yawBias: 0.055, pitchBias: -0.145, maxYaw: 0.26, maxPitch: 0.08 } : { maxYaw: 0.22, maxPitch: 0.14 }
+              who === "linda" ? { yawBias: 0, convergeBias: 0, pitchBias: -0.145, maxYaw: 0.26, maxPitch: 0.08 } : { yawBias: 0, maxYaw: 0.22, maxPitch: 0.14 }
             );
-            b.eye_l.rotation.set(verg.l[0], verg.l[1], 0);
-            b.eye_r.rotation.set(verg.r[0], verg.r[1], 0);
+            tmpEyeEuler.set(verg.l[0], verg.l[1], 0, "YXZ");
+            tmpEyeQ.setFromEuler(tmpEyeEuler);
+            if (g.userData.eyeRestL) b.eye_l.quaternion.copy(g.userData.eyeRestL).multiply(tmpEyeQ);
+            else b.eye_l.quaternion.copy(tmpEyeQ);
+            tmpEyeEuler.set(verg.r[0], verg.r[1], 0, "YXZ");
+            tmpEyeQ.setFromEuler(tmpEyeEuler);
+            if (g.userData.eyeRestR) b.eye_r.quaternion.copy(g.userData.eyeRestR).multiply(tmpEyeQ);
+            else b.eye_r.quaternion.copy(tmpEyeQ);
           }
         }
       }

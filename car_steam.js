@@ -79,6 +79,7 @@
     const scaleJitter = new Float32Array(n);
     const streakDir = new Float32Array(n * 3);
     const streakLen = new Float32Array(n);
+    const ventSide = new Float32Array(n);
     let intensity = 1;
     const frame = { origin: [0, 0, 0], axisX: [1, 0, 0], axisY: [0, 1, 0], axisZ: [0, 0, 1], emitterVel: [0, 0, 0] };
 
@@ -117,23 +118,31 @@
       const ev = frame.emitterVel || [0, 0, 0];
       const eSpeed = Math.hypot(ev[0], ev[1], ev[2]);
       const moveK = eSpeed > 0.5 ? Math.min(1, eSpeed / 14.0) : 0;
+      let uSide = Math.max(-1, Math.min(1, (lp[0] - o.seamCenterX) / Math.max(0.1, o.hoodHalfWidth)));
       if (moveK > 0) {
         // On a moving car, hood-cowl steam vents from clustered rear-cowl openings and rides the windshield
         // slipstream as continuous wind-sheared ribbons streaming up and back across the wipers.
-        if (layer[i] === 0 && rand() < 0.78) {
+        if (layer[i] === 0 && rand() < 0.82) {
           const ventBase = COWL_VENTS[i % COWL_VENTS.length];
           const u = Math.max(-0.95, Math.min(0.95, ventBase + (rand() - 0.5) * 0.18));
+          uSide = u;
           const cowlS = 0.46 + 0.34 * rand();
           lp = [o.seamCenterX + u * (o.hoodHalfWidth * 0.84), o.hoodRise * cowlS + 0.02, o.hoodLength * cowlS];
-          // Aerodynamic windshield slipstream fans outward slightly toward the A-pillars with gentle right crosswind shear.
-          const latSweep = (u * 0.65 + 0.28 + (rand() - 0.5) * 0.22) * moveK;
-          lv = [latSweep, 0.72 + 0.44 * moveK, 1.05 + 0.68 * moveK];
+          // Aerodynamic windshield slipstream fans outward slightly toward the A-pillars, with stronger rearward
+          // pitch on the passenger-side cowl (u > 0) so right-cowl wisps stream back across the wipers instead of rising vertically.
+          const rightK = Math.max(0, u);
+          const latSweep = (u * 0.72 + 0.32 + rightK * 0.52 + (rand() - 0.5) * 0.18) * moveK;
+          const upV = (0.58 + 0.32 * moveK) * (1 - 0.28 * rightK);
+          const backV = 1.28 + (0.90 + 0.68 * rightK) * moveK;
+          lv = [latSweep, upV, backV];
         } else {
-          lv[0] += ((lp[0] - o.seamCenterX) * 0.55 + 0.24) * moveK;
-          lv[1] += 0.54 * moveK;
-          lv[2] += 0.68 * moveK;
+          const rightK = Math.max(0, uSide);
+          lv[0] += (uSide * 0.62 + 0.28 + rightK * 0.44) * moveK;
+          lv[1] = (lv[1] + 0.42 * moveK) * (1 - 0.22 * rightK);
+          lv[2] += (0.88 + 0.58 * rightK) * moveK;
         }
       }
+      ventSide[i] = uSide;
       const carry = moveK > 0 ? (0.91 - 0.05 * rand()) : 0;
       for (let k = 0; k < 3; k++) {
         pos[i * 3 + k] = frame.origin[k] + frame.axisX[k] * lp[0] + frame.axisY[k] * lp[1] + frame.axisZ[k] * lp[2];
@@ -166,6 +175,9 @@
       const moveK = eSpeed > 0.5 ? Math.min(1, eSpeed / 14.0) : 0;
       const slipTargetX = ev[0] * 0.86;
       const slipTargetZ = ev[2] * 0.86;
+      const ax = frame.axisX || [1, 0, 0];
+      const ay = frame.axisY || [0, 1, 0];
+      const az = frame.axisZ || [0, 0, 1];
       for (let i = 0; i < n; i++) {
         const prevAge = age[i];
         age[i] += dt;
@@ -174,21 +186,31 @@
         const t = age[i];
         const spec = LAYERS[layer[i]];
         const x = Math.min(1, t / Math.max(1e-4, life[i]));
-        // Dual-frequency seeded curl + gentle height-dependent wind shear so columns weave organically.
+        const uSide = ventSide[i] || 0;
+        const rightK = Math.max(0, uSide);
+        // Dual-frequency seeded curl + emitter-frame aerodynamic slipstream drag (stronger rearward pitch on right cowl).
         const sw1 = 0.28 * Math.sin(t * 1.85 + seed[i] * 42.0);
         const sw2 = 0.16 * Math.cos(t * 3.7 + seed[i] * 91.0);
         const shear = 0.45 + 1.15 * x;
-        vel[i * 3] = vel[i * 3] * damp + (slipTargetX + o.wind[0] * shear + sw1 + sw2) * (1 - damp);
-        // Buoyancy accelerates shortly after leaving the hood gap so steam rolls briefly then billows upward.
+        const rearDrag = moveK * (0.48 + 0.62 * rightK) * (0.55 + 0.65 * x);
+        const latDrag = moveK * (0.34 + 0.58 * rightK + 0.24 * uSide) * (0.45 + 0.70 * x);
+        const targX = slipTargetX + o.wind[0] * shear + sw1 + sw2 + (az[0] * rearDrag + ax[0] * latDrag);
+        const targZ = slipTargetZ + o.wind[2] * shear + 0.55 * sw1 - 0.35 * sw2 + (az[2] * rearDrag + ax[2] * latDrag);
+        vel[i * 3] = vel[i * 3] * damp + targX * (1 - damp);
+        // Buoyancy accelerates shortly after leaving the hood gap; right-cowl wisps stay pitched lower into the airstream.
         const lift = smoothstep(moveK > 0 ? 0.02 : 0.06, moveK > 0 ? 0.22 : 0.42, t);
-        vel[i * 3 + 1] = vel[i * 3 + 1] * damp + o.rise * spec.rise * heatLift * lift * (1 + 0.48 * moveK) * dt;
-        vel[i * 3 + 2] = vel[i * 3 + 2] * damp + (slipTargetZ + o.wind[2] * shear + 0.55 * sw1 - 0.35 * sw2) * (1 - damp);
+        const liftMod = 1 + (0.44 - 0.30 * rightK) * moveK;
+        vel[i * 3 + 1] = vel[i * 3 + 1] * damp + o.rise * spec.rise * heatLift * lift * liftMod * dt;
+        vel[i * 3 + 2] = vel[i * 3 + 2] * damp + targZ * (1 - damp);
         for (let k = 0; k < 3; k++) pos[i * 3 + k] += vel[i * 3 + k] * dt;
-        // Relative slipstream vector in world space: sweeps moving-car wisps diagonally outward & upward across the
-        // windshield cowl with natural crosswind shear while stationary plumes remain isotropic billowing clouds.
-        const rvx = (vel[i * 3] - ev[0]) + (0.65 + sw1 * 0.85) * moveK;
-        const rvy = (vel[i * 3 + 1] - ev[1]) + 0.48 * moveK;
-        const rvz = (vel[i * 3 + 2] - ev[2]);
+        // Relative slipstream vector in emitter frame: sweeps ALL moving-car cowl wisps rearward (+axisZ) and slightly
+        // outward across the windshield wipers regardless of world road heading, eliminating vertical right-cowl columns.
+        const latBias = (0.68 + 0.72 * rightK + sw1 * 0.65) * moveK;
+        const upBias = (0.34 - 0.14 * rightK) * moveK;
+        const backBias = (0.95 + 0.75 * rightK) * moveK;
+        const rvx = (vel[i * 3] - ev[0]) + ax[0] * latBias + ay[0] * upBias + az[0] * backBias;
+        const rvy = (vel[i * 3 + 1] - ev[1]) + ax[1] * latBias + ay[1] * upBias + az[1] * backBias;
+        const rvz = (vel[i * 3 + 2] - ev[2]) + ax[2] * latBias + ay[2] * upBias + az[2] * backBias;
         const rvLen = Math.hypot(rvx, rvy, rvz);
         if (rvLen > 1e-4) {
           streakDir[i * 3] = rvx / rvLen;
@@ -196,7 +218,7 @@
           streakDir[i * 3 + 2] = rvz / rvLen;
         }
         const ageStretch = 0.72 + 0.55 * smoothstep(0.04, 0.55, x);
-        streakLen[i] = 1.0 + moveK * (layer[i] === 0 ? 2.25 : 1.55) * ageStretch;
+        streakLen[i] = 1.0 + moveK * (layer[i] === 0 ? (2.25 + 0.35 * rightK) : 1.55) * ageStretch;
       }
     }
 

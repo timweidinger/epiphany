@@ -234,7 +234,7 @@ test("Press floor operators and new QC/rack background workers are collision-fre
     ["press_2_op", -3.35, -33.42, 0.30],
     ["press_3_op", 4.15, -33.42, 0.30],
     ["qc_inspector", 15.5, -44.85, 0.50],
-    ["mat_handler", 22.95, -39.65, 0.50]
+    ["mat_handler", 22.82, -39.38, 0.50]
   ];
   for (const [label, x, z, minClear] of spots) {
     const cl = clearanceAt(x, z);
@@ -350,9 +350,45 @@ test("Iter 10 Track 3 regressions: Hector neutral spine, lot walker swing ankle 
   assert.ok(Math.abs(verg.l[1] + verg.r[1]) < 1e-6, "symmetric centered target produces symmetric eye vergence");
   assertAllFinite(B.computeEyeVergence([NaN, Infinity, -1], [0.03, 0.09, 0.1], [-0.03, 0.09, 0.1]), "eyeVergenceNaN");
 
-  // 4. Matte brushed steel clipboard clip (no fluorescent white glare), QC caliper clear of palm, and asymmetric walk-out stances.
+  // 4. Matte brushed steel clipboard clip (no fluorescent white glare), QC caliper seated in grip pad, and asymmetric walk-out stances.
   assert.match(proSrc, /clipSteel = mat\(\{ color: 0x767f88, metalness: 0\.42, roughness: 0\.62 \}\)/);
-  assert.match(proSrc, /cal\.position\.set\(0\.034, -0\.118, 0\.116\)/);
+  assert.match(proSrc, /cal\.position\.set\(0\.026, -0\.136, 0\.044\)/);
   assert.match(proSrc, /walkout_shift_l:\s*\{/);
   assert.match(proSrc, /walkout_shift_r:\s*\{/);
+});
+
+test("Iter 11 Track 3 regressions: symmetric Linda binocular vergence, QC caliper grip, seated tabletop contact, and rigger clearance", () => {
+  // 1. Linda binocular eye vergence removes unilateral yawBias: 0.055 skew and applies delta rotation relative to baked eyeRestL/eyeRestR.
+  assert.ok(!/yawBias:\s*0\.055/.test(proSrc), "unilateral yawBias: 0.055 skew must be removed from Linda eye vergence");
+  assert.match(proSrc, /eyeRestL = bones\.eye_l\.quaternion\.clone\(\)/);
+  assert.match(proSrc, /eyeRestR = bones\.eye_r\.quaternion\.clone\(\)/);
+  assert.match(proSrc, /who === "linda" \? \{ yawBias: 0, convergeBias: 0, pitchBias: -0\.145/);
+  assert.match(proSrc, /const eyeParent = b\.eye_l\.parent \|\| head;/);
+  const sym0 = B.computeEyeVergence([0, 0.03, 1.75], [0.028, 0.03, 0.07], [-0.028, 0.03, 0.07], { yawBias: 0, convergeBias: 0 });
+  assert.ok(sym0.l[1] < 0 && sym0.r[1] > 0, "centered target converges left eye (-Y) and right eye (+Y) inward");
+  assert.ok(Math.abs(sym0.l[1] + sym0.r[1]) < 1e-6, "zero-bias binocular vergence is strictly symmetric");
+  const symBias = B.computeEyeVergence([0, 0.03, 1.75], [0.028, 0.03, 0.07], [-0.028, 0.03, 0.07], { yawBias: 0, convergeBias: 0.03 });
+  assert.ok(Math.abs(symBias.l[1] + symBias.r[1]) < 1e-6, "symmetric convergeBias preserves exact left/right symmetry");
+
+  // 2. QC Inspector Vernier caliper sits inside right thumb-and-index grip pad clear of wrist cuff (z <= 0.055, y <= -0.128).
+  const calMatch = proSrc.match(/cal\.position\.set\(\s*([-0-9.]+),\s*([-0-9.]+),\s*([-0-9.]+)\s*\)/);
+  assert.ok(calMatch, "attachCaliper sets explicit caliper offset");
+  const [, calX, calY, calZ] = calMatch.map(Number);
+  assert.ok(calY <= -0.128 && calY >= -0.160, `caliper sits distally in finger pinch clear of cuff (y=${calY})`);
+  assert.ok(calZ >= 0.020 && calZ <= 0.055, `caliper sits down inside thumb-index pocket instead of floating above wrist (z=${calZ})`);
+  assert.ok(calX >= 0.010 && calX <= 0.050, `caliper carriage aligns cleanly with right thumb pinch (x=${calX})`);
+
+  // 3. Break Room seated hands: extra_e forearms lowered onto 0.750 m South table; extra_f left hand shifted clear of North table props.
+  assert.match(proSrc, /whoSeated === "extra_f" \? \[-0\.52, 0\.12, 0\.06\]/);
+  assert.match(proSrc, /whoSeated === "extra_f" \? \[-0\.86, 0\.06, 0\.02\]/);
+  assert.match(proSrc, /:\s*\[-0\.49, -0\.10, -0\.04\]/);
+
+  // 4. Crane rigger (mat_handler) stands cleanly on concrete aisle side clear of z = -40.20 yellow line with >= 0.50 m floor clearance & rigger grip.
+  const mhMatch = proSrc.match(/const mhAt = toSpaceWorld\(\s*([-0-9.]+),\s*([-0-9.]+),\s*0\s*\)/);
+  assert.ok(mhMatch, "mat_handler plant-floor spawn coordinates exist");
+  const mhX = Number(mhMatch[1]), mhZ = Number(mhMatch[2]);
+  assert.ok(mhZ >= -39.45, `mat_handler stands >= 0.75 m south of yellow stripe at z=-40.20 (z=${mhZ})`);
+  assert.ok(clearanceAt(mhX, mhZ) >= 0.50, `mat_handler (${mhX}, ${mhZ}) floor clearance >= 0.50 m`);
+  assert.match(proSrc, /else if \(opts && opts\.rigger\)/);
+  assert.match(proSrc, /rigger: g\.userData\.who === "mat_handler"/);
 });
