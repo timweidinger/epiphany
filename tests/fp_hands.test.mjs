@@ -678,3 +678,64 @@ test("inspectWristFromPart pins pinch hand cleanly onto inspected valve componen
   const arm = H.placeArm(hand, elbow, restR);
   assert.ok(arm.bend <= 25, `inspection pinch wrist stays anatomical (< 25 deg, got ${arm.bend.toFixed(1)})`);
 });
+
+test("buildDerivedPoses builds anatomical inspect_pinch and bolt_pinch poses and boltPinchWristFromPart keeps hand clear of housing ribs", () => {
+  const derived = H.buildDerivedPoses(POSES.poses);
+  assert.ok(derived.inspect_pinch && derived.inspect_pinch.r && derived.inspect_pinch.r.socket, "inspect_pinch pose exists");
+  assert.ok(derived.bolt_pinch && derived.bolt_pinch.r && derived.bolt_pinch.r.socket, "bolt_pinch pose exists");
+  // Derived right thumb root fixes the raw pinch backward-splayed thumb (+Y) to natural inward opposition (-Y).
+  assert.ok(derived.inspect_pinch.r.bones.finger1_1_r[1] < 0, "inspect_pinch thumb opposes inward");
+  assert.ok(derived.bolt_pinch.r.bones.finger1_1_r[1] < 0, "bolt_pinch thumb opposes inward");
+
+  const tl = JSON.parse(fs.readFileSync(path.join(ROOT, "assets/thermolock82.json"), "utf8"));
+  const ac = [tl.assemblyCenterWorld[0], tl.assemblyCenterWorld[1] + 0.010, tl.assemblyCenterWorld[2]];
+  const p17 = tl.parts.part_17;
+  const eye = { pos: [0, 1.34, -1.82], yaw: 0 };
+  const restR = [-0.507144, -0.480291, 0.715629];
+  const part = {
+    pos: [ac[0] + p17.installedPos[0], ac[1] + p17.installedPos[1], ac[2] + p17.installedPos[2]],
+    quat: [0, 0, 0, 1]
+  };
+  const grip = { pos: [0.013, 0, 0], quat: [0, 0, 0, 1] };
+  const sock = derived.bolt_pinch.r.socket;
+  const hand = H.boltPinchWristFromPart(part, grip, sock, eye, H.BENCH_SURFACE_Y, H.BENCH_ARM, restR);
+  const solved = H.solveBenchArm("r", hand, eye, H.BENCH_SURFACE_Y, H.BENCH_ARM);
+  const arm = H.placeArm(solved.hand, solved.elbow, restR, H.BENCH_MAX_WRIST_BEND_DEG);
+  assert.ok(solved.hand.pos[1] >= H.BENCH_SURFACE_Y + H.BENCH_WRIST_CLEARANCE - 1e-6, "bolt pinch wrist clears workbench");
+  assert.ok(arm.bend <= 38.01, `bolt pinch wrist bend <= 38 deg (got ${arm.bend.toFixed(1)})`);
+  const palmDir = H.qrot(H.qmul(solved.hand.quat, sock.quat), [0, 0, 1]);
+  assert.ok(palmDir[1] < -0.1, `bolt pinch palm angles downward-left clear of housing ribs (palm.y=${palmDir[1].toFixed(3)})`);
+});
+
+test("createHands calibrates FP hand skin material to remove wrist saturation bands and bumpy fingertip speculars", () => {
+  const mkBone = (name, pos, parent = null) => ({
+    isBone: true, name, parent,
+    position: { _a: pos.slice(), toArray() { return this._a.slice(); }, fromArray(a) { this._a = a.slice(); } },
+    quaternion: { _q: [0, 0, 0, 1], fromArray(a) { this._q = a.slice(); } }
+  });
+  const foreL = mkBone("forearm_l", [-0.2, 1.1, 0.1]);
+  const lowL = mkBone("lowerarm01_l", [-0.05, 0, 0], foreL);
+  const wrL = mkBone("wrist_l", [-0.25, 0, 0], lowL);
+  const foreR = mkBone("forearm_r", [0.2, 1.1, 0.1]);
+  const lowR = mkBone("lowerarm01_r", [0.05, 0, 0], foreR);
+  const wrR = mkBone("wrist_r", [0.25, 0, 0], lowR);
+  const skinMat = {
+    name: "mat_skin_fp_mechanic",
+    specularIntensity: 0.90,
+    normalScale: { x: 1, y: -1, set(a, b) { this.x = a; this.y = b; } },
+    userData: {},
+    needsUpdate: false
+  };
+  const nodes = [foreL, lowL, wrL, foreR, lowR, wrR, { isMesh: true, name: "fp_hands_mesh_mesh", material: skinMat, receiveShadow: false, frustumCulled: true }];
+  const hands = { visible: true, traverse: (fn) => nodes.forEach(fn) };
+  const scene = { add: () => {}, remove: () => {} };
+  const THREE = { Vector3: function () {}, Quaternion: function () {} };
+
+  const ctrl = H.createHands({ THREE, scene, hands, poses: POSES, active: () => false, eye: () => ({ pos: [0, 0, 0], yaw: 0 }), held: () => null });
+  assert.ok(Math.abs(skinMat.normalScale.x) <= 0.15, "skin normalScale softened to avoid bumpy fingertip artifacts");
+  assert.ok(skinMat.normalScale.y < 0, "skin normalScale preserves glTF Y sign");
+  assert.ok(skinMat.specularIntensity <= 0.30, "skin specularIntensity calmed from glossy 0.90");
+  assert.equal(skinMat.userData.__fpSkinChromaGuard, true, "skin shader installs close-up orange-band chroma guard");
+  assert.equal(typeof skinMat.onBeforeCompile, "function", "skin shader attaches onBeforeCompile guard");
+  ctrl.dispose();
+});

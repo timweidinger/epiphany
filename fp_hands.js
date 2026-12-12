@@ -244,6 +244,9 @@
   // Build derived ergonomic finger poses from the loaded pose table:
   // - "wheel": symmetrical 10-and-2 steering grip with both thumbs resting naturally UP along the rim.
   // - "torque_handle": snug 15 mm rubber torque-wrench wrap so the index and middle fingers hug the handle cleanly.
+  // - "phone_cradle": snug left-hand handset waist cradle.
+  // - "inspect_pinch": natural thumb-pad + index/middle precision hold for small valve parts (zero splayed claw or flat thumb).
+  // - "bolt_pinch": tight thumb-index pinch with middle/ring/pinky tucked cleanly clear of the valve housing ribs.
   function buildDerivedPoses(poses) {
     const out = {};
     if (!poses || !poses.handle) return out;
@@ -271,6 +274,63 @@
       out.torque_handle = {
         l: baseSmall.l,
         r: { bones: tBonesR, socket: baseSmall.r.socket }
+      };
+
+      // Anatomical small-component inspection pinch built on handle_small's true inward thumb opposition:
+      // smoothly arched thumb pad + curved index/middle fingertips cradling ~19 mm brass core, ring & pinky neatly tucked.
+      const iBonesR = Object.assign({}, baseSmall.r.bones);
+      if (iBonesR.finger1_1_r) iBonesR.finger1_1_r = qPow(iBonesR.finger1_1_r, 0.68);
+      if (iBonesR.finger1_2_r) iBonesR.finger1_2_r = qPow(iBonesR.finger1_2_r, 1.25);
+      if (iBonesR.finger1_3_r) iBonesR.finger1_3_r = qPow(iBonesR.finger1_3_r, 0.62);
+      if (iBonesR.finger2_1_r) iBonesR.finger2_1_r = qPow(iBonesR.finger2_1_r, 0.92);
+      if (iBonesR.finger2_2_r) iBonesR.finger2_2_r = qPow(iBonesR.finger2_2_r, 0.92);
+      if (iBonesR.finger2_3_r) iBonesR.finger2_3_r = qPow(iBonesR.finger2_3_r, 0.76);
+      if (iBonesR.finger3_1_r) iBonesR.finger3_1_r = qPow(iBonesR.finger3_1_r, 1.02);
+      if (iBonesR.finger3_2_r) iBonesR.finger3_2_r = qPow(iBonesR.finger3_2_r, 1.02);
+      if (iBonesR.finger3_3_r) iBonesR.finger3_3_r = qPow(iBonesR.finger3_3_r, 0.90);
+      if (iBonesR.finger4_1_r) iBonesR.finger4_1_r = qPow(iBonesR.finger4_1_r, 1.24);
+      if (iBonesR.finger4_2_r) iBonesR.finger4_2_r = qPow(iBonesR.finger4_2_r, 1.18);
+      if (iBonesR.finger4_3_r) iBonesR.finger4_3_r = qPow(iBonesR.finger4_3_r, 1.12);
+      if (iBonesR.finger5_1_r) iBonesR.finger5_1_r = qPow(iBonesR.finger5_1_r, 1.24);
+      if (iBonesR.finger5_2_r) iBonesR.finger5_2_r = qPow(iBonesR.finger5_2_r, 1.18);
+      if (iBonesR.finger5_3_r) iBonesR.finger5_3_r = qPow(iBonesR.finger5_3_r, 1.12);
+      const pinchRefSocket = (poses.pinch && poses.pinch.r && poses.pinch.r.socket) || baseSmall.r.socket;
+      const inspectSockR = {
+        pos: [0.005, -0.091, 0.094],
+        quat: pinchRefSocket.quat.slice(),
+        radius: 0.0095
+      };
+      out.inspect_pinch = {
+        l: (poses.pinch && poses.pinch.l) || baseSmall.l,
+        r: { bones: iBonesR, socket: inspectSockR }
+      };
+
+      // Tight M6 bolt-head precision pinch: thumb & index meet cleanly (~14 mm) while middle/ring/pinky tuck into the palm
+      // so fingers never splay across the ThermoLock-82 valve housing ribs during bolt seating.
+      const bBonesR = Object.assign({}, baseSmall.r.bones);
+      if (bBonesR.finger1_1_r) bBonesR.finger1_1_r = qPow(bBonesR.finger1_1_r, 0.86);
+      if (bBonesR.finger1_2_r) bBonesR.finger1_2_r = qPow(bBonesR.finger1_2_r, 2.30);
+      if (bBonesR.finger1_3_r) bBonesR.finger1_3_r = qPow(bBonesR.finger1_3_r, 0.84);
+      if (bBonesR.finger2_1_r) bBonesR.finger2_1_r = qPow(bBonesR.finger2_1_r, 1.12);
+      if (bBonesR.finger2_2_r) bBonesR.finger2_2_r = qPow(bBonesR.finger2_2_r, 1.08);
+      if (bBonesR.finger2_3_r) bBonesR.finger2_3_r = qPow(bBonesR.finger2_3_r, 0.88);
+      if (bBonesR.finger3_1_r) bBonesR.finger3_1_r = qPow(bBonesR.finger3_1_r, 1.32);
+      if (bBonesR.finger3_2_r) bBonesR.finger3_2_r = qPow(bBonesR.finger3_2_r, 1.24);
+      if (bBonesR.finger3_3_r) bBonesR.finger3_3_r = qPow(bBonesR.finger3_3_r, 1.14);
+      if (bBonesR.finger4_1_r) bBonesR.finger4_1_r = qPow(bBonesR.finger4_1_r, 1.16);
+      if (bBonesR.finger4_2_r) bBonesR.finger4_2_r = qPow(bBonesR.finger4_2_r, 1.10);
+      if (bBonesR.finger4_3_r) bBonesR.finger4_3_r = qPow(bBonesR.finger4_3_r, 1.06);
+      if (bBonesR.finger5_1_r) bBonesR.finger5_1_r = qPow(bBonesR.finger5_1_r, 1.12);
+      if (bBonesR.finger5_2_r) bBonesR.finger5_2_r = qPow(bBonesR.finger5_2_r, 1.08);
+      if (bBonesR.finger5_3_r) bBonesR.finger5_3_r = qPow(bBonesR.finger5_3_r, 1.05);
+      const boltSockR = {
+        pos: [-0.001, -0.088, 0.085],
+        quat: pinchRefSocket.quat.slice(),
+        radius: 0.006
+      };
+      out.bolt_pinch = {
+        l: (poses.pinch && poses.pinch.l) || baseSmall.l,
+        r: { bones: bBonesR, socket: boltSockR }
       };
     }
     if (baseSmall && baseSmall.l) {
@@ -409,8 +469,9 @@
     return { pos: tiltedPos, quat: tiltedQuat };
   }
 
-  // Right-hand small-component inspection solver: pins the pinch socket cleanly onto the bottom edge of the
-  // inspected valve component (spring, top_half, core) with forearm aiming from lower-right and minimal wrist bend.
+  // Right-hand small-component inspection solver: pins the pinch socket cleanly onto the lower barrel of the
+  // inspected valve component (spring, top_half, core) with forearm aiming from lower-right, natural three-quarter
+  // pinch orientation (thumb pad in front, index/middle cradling behind, ring/pinky softly tucked), and minimal wrist bend.
   function inspectWristFromPart(part, grip, socket, eye, armSpec, restAxis) {
     const A = armSpec || INSPECT_ARM;
     const axisR = restAxis || DEFAULT_REST_AXIS_R;
@@ -422,7 +483,8 @@
     const aim = vnorm(vsub(gripWorld, approxElbow));
     const baseQ = qFromTo(axisR, aim);
     const curPalm = qrot(qmul(baseQ, socket.quat), [0, 0, 1]);
-    const wantPalm = qrot(yq, vnorm([-0.72, 0.34, 0.60]));
+    // Natural three-quarter edge-on pinch angle so the arched thumb pad holds the front-right barrel while index/middle cradle behind.
+    const wantPalm = qrot(yq, vnorm([-0.90, 0.16, 0.40]));
     const curP = vsub(curPalm, vscale(aim, vdot(curPalm, aim)));
     const wantP = vsub(wantPalm, vscale(aim, vdot(wantPalm, aim)));
     let quat = baseQ;
@@ -434,6 +496,40 @@
       quat = qnorm(qmul(twist, baseQ));
     }
     const pos = vsub(gripWorld, qrot(quat, socket.pos));
+    return { pos: pos, quat: quat };
+  }
+
+  // Right-hand workbench bolt-pinch solver: aligns the thumb-index pinch onto the M6 flange bolt head from
+  // slightly above-right so the palm and tucked fingers stay cleanly above and clear of the valve housing ribs.
+  function boltPinchWristFromPart(part, grip, socket, eye, benchSurfaceY, armSpec, restAxis) {
+    const A = armSpec || BENCH_ARM;
+    const axisR = restAxis || DEFAULT_REST_AXIS_R;
+    const gripWorld = vadd(part.pos, qrot(part.quat, grip.pos));
+    const yq = eye ? eyeYawQuat(eye) : [0, 0, 0, 1];
+    const shLocal = benchShoulderLocal("r", gripWorld, eye, A);
+    const shWorld = eye ? eyeToWorld(eye, shLocal) : vadd(gripWorld, [0.24, 0.25, 0.45]);
+    const poleWorld = qrot(yq, A.pole_r);
+    const approxElbow = solveElbow(shWorld, gripWorld, A.upper, A.forearm, poleWorld);
+    const aim = vnorm(vsub(gripWorld, approxElbow));
+    const baseQ = qFromTo(axisR, aim);
+    const curPalm = qrot(qmul(baseQ, socket.quat), [0, 0, 1]);
+    // Pronated downward-left palm so knuckles rise slightly above the bolt head and tucked fingers clear the housing ribs.
+    const wantPalm = qrot(yq, vnorm([-0.74, -0.60, -0.30]));
+    const curP = vsub(curPalm, vscale(aim, vdot(curPalm, aim)));
+    const wantP = vsub(wantPalm, vscale(aim, vdot(wantPalm, aim)));
+    let quat = baseQ;
+    if (vlen(curP) > 1e-4 && vlen(wantP) > 1e-4) {
+      const cU = vnorm(curP), wU = vnorm(wantP);
+      const ang = Math.atan2(vdot(aim, vcross(cU, wU)), clamp(vdot(cU, wU), -1, 1));
+      const sn = Math.sin(ang / 2);
+      const twist = qnorm([aim[0] * sn, aim[1] * sn, aim[2] * sn, Math.cos(ang / 2)]);
+      quat = qnorm(qmul(twist, baseQ));
+    }
+    const pos = vsub(gripWorld, qrot(quat, socket.pos));
+    if (typeof benchSurfaceY === "number" && isFinite(benchSurfaceY)) {
+      const minWristY = benchSurfaceY + BENCH_WRIST_CLEARANCE;
+      if (pos[1] < minWristY) pos[1] = minWristY;
+    }
     return { pos: pos, quat: quat };
   }
 
@@ -596,6 +692,129 @@
     const ARM = P.arm;
     const bones = {};
     const cuffEntries = [];
+    let skinCtTex = null;
+    let skinAlbedoTex = null;
+    function sanitizeSkinAlbedo(srcTex) {
+      if (typeof document === "undefined" || !srcTex || !srcTex.image || !THREE || !THREE.CanvasTexture) return null;
+      try {
+        const w = 1024, h = 1024;
+        const c = document.createElement("canvas");
+        c.width = w; c.height = h;
+        const g = c.getContext("2d", { willReadFrequently: true });
+        if (!g) return null;
+        g.drawImage(srcTex.image, 0, 0, w, h);
+        const img = g.getImageData(0, 0, w, h);
+        const d = img.data;
+        // Neutralize reddish-brown knuckle/fingertip blotches on the dorsal hand UV region while keeping natural warm skin tone.
+        const warmR = 192, warmG = 152, warmB = 124;
+        for (let y = 0; y < h; y++) {
+          const isHand = y >= h * 0.50;
+          const isDorsalHand = y >= h * 0.58;
+          for (let x = 0; x < w; x++) {
+            const idx = (y * w + x) * 4;
+            const r = d[idx], gg = d[idx + 1], b = d[idx + 2];
+            if (r + gg + b < 24) continue;
+            const rg = r - gg;
+            const lum = (r + gg + b) / 765;
+            if (isDorsalHand && (rg > 20 || (lum < 0.48 && r > b + 20))) {
+              // Calm dark reddish-brown dorsal knuckle & fingertip spots smoothly into warm natural skin.
+              const tRed = clamp((rg - 20) / 30, 0, 0.78);
+              const tDark = clamp((0.48 - lum) / 0.22, 0, 0.65);
+              const t = Math.max(tRed, tDark);
+              d[idx] = Math.round(r + (warmR - r) * t);
+              d[idx + 1] = Math.round(gg + (warmG - gg) * t);
+              d[idx + 2] = Math.round(b + (warmB - b) * t);
+            } else if (isHand && rg > 26) {
+              const t = clamp((rg - 26) / 34, 0, 0.62);
+              d[idx] = Math.round(r + (warmR - r) * t);
+              d[idx + 1] = Math.round(gg + (warmG - gg) * t);
+              d[idx + 2] = Math.round(b + (warmB - b) * t);
+            } else if (!isHand && rg > 28) {
+              const t = clamp((rg - 28) / 36, 0, 0.50);
+              d[idx] = Math.round(r + (warmR - r) * t);
+              d[idx + 1] = Math.round(gg + (warmG - gg) * t);
+              d[idx + 2] = Math.round(b + (warmB - b) * t);
+            }
+          }
+        }
+        g.putImageData(img, 0, 0);
+        const tx = new THREE.CanvasTexture(c);
+        tx.name = "fp_hands_calibrated_skin_albedo";
+        tx.flipY = srcTex.flipY;
+        tx.wrapS = srcTex.wrapS;
+        tx.wrapT = srcTex.wrapT;
+        tx.minFilter = srcTex.minFilter;
+        tx.magFilter = srcTex.magFilter;
+        if (srcTex.colorSpace) tx.colorSpace = srcTex.colorSpace;
+        tx.needsUpdate = true;
+        return tx;
+      } catch (_e) {
+        return null;
+      }
+    }
+    function calibrateSkinMaterial(mat) {
+      if (!mat) return;
+      // Soften close-up dorsal knuckle/fingertip normal bumps while keeping natural palm creases and skin grain.
+      if (mat.normalScale && typeof mat.normalScale.set === "function") {
+        const sy = mat.normalScale.y < 0 ? -0.10 : 0.10;
+        mat.normalScale.set(0.10, sy);
+      }
+      // Keep skin satin rather than wet plastic (glTF specularFactor 0.90 exaggerates fingertip micro-bumps).
+      if (typeof mat.specularIntensity === "number" && mat.specularIntensity > 0.30) {
+        mat.specularIntensity = 0.24;
+      }
+      if (mat.map && !skinAlbedoTex) {
+        const cleaned = sanitizeSkinAlbedo(mat.map);
+        if (cleaned) {
+          skinAlbedoTex = cleaned;
+          mat.map = cleaned;
+        }
+      }
+      // Replace noisy high-curvature/high-thickness baked CT map with a smooth, calibrated FP-hand CT texture
+      // (R=0.016 minimal LUT red terminator band, G=0.0 zero orange-salmon wrist/finger edge blowout, B=0.86 cavity).
+      const hu = typeof globalThis !== "undefined" ? globalThis.EPIPHANY_HUMAN_SHADERS : null;
+      if (hu && typeof hu.setSkinCtMap === "function" && THREE && typeof THREE.DataTexture === "function") {
+        if (!skinCtTex) {
+          const px = new Uint8Array([4, 0, 220, 255]);
+          skinCtTex = new THREE.DataTexture(px, 1, 1, THREE.RGBAFormat);
+          skinCtTex.name = "fp_hands_calibrated_skin_ct";
+          skinCtTex.flipY = false;
+          if (typeof THREE.NoColorSpace !== "undefined") skinCtTex.colorSpace = THREE.NoColorSpace;
+          skinCtTex.needsUpdate = true;
+        }
+        hu.setSkinCtMap(mat, skinCtTex);
+      }
+      // Guard close-up FP skin against saturated orange bounce spotlights burning a salmon band across the wrist.
+      if (!mat.userData) mat.userData = {};
+      if (!mat.userData.__fpSkinChromaGuard) {
+        mat.userData.__fpSkinChromaGuard = true;
+        const prevCompile = typeof mat.onBeforeCompile === "function" ? mat.onBeforeCompile : null;
+        const prevKey = typeof mat.customProgramCacheKey === "function" ? mat.customProgramCacheKey : null;
+        mat.customProgramCacheKey = function () {
+          const base = prevKey ? String(prevKey.call(this) || "") : "";
+          return base ? base + "|fp_skin_guard_r1" : "fp_skin_guard_r1";
+        };
+        mat.onBeforeCompile = function (shader, renderer) {
+          if (prevCompile) prevCompile.call(this, shader, renderer);
+          if (shader && typeof shader.fragmentShader === "string" && shader.fragmentShader.indexOf("fpHotOrange") === -1) {
+            shader.fragmentShader = shader.fragmentShader.replace(
+              "#include <opaque_fragment>",
+              "{\n" +
+              "  float fpLum = dot(outgoingLight, vec3(0.2126, 0.7152, 0.0722));\n" +
+              "  float fpMaxC = max(outgoingLight.r, max(outgoingLight.g, outgoingLight.b));\n" +
+              "  float fpMinC = min(outgoingLight.r, min(outgoingLight.g, outgoingLight.b));\n" +
+              "  float fpSat = (fpMaxC - fpMinC) / max(fpMaxC, 0.001);\n" +
+              "  float fpHotOrange = smoothstep(0.42, 0.80, fpSat) * smoothstep(0.14, 0.58, outgoingLight.r - outgoingLight.b);\n" +
+              "  vec3 fpWarmNeutral = vec3(fpLum * 1.13, fpLum * 0.96, fpLum * 0.83);\n" +
+              "  outgoingLight = mix(outgoingLight, fpWarmNeutral, fpHotOrange * 0.76);\n" +
+              "  outgoingLight = outgoingLight / (1.0 + max(fpLum - 0.52, 0.0) * 0.34);\n" +
+              "}\n#include <opaque_fragment>"
+            );
+          }
+        };
+      }
+      mat.needsUpdate = true;
+    }
     cfg.hands.traverse(function (o) {
       if (o.isBone) bones[o.name] = o;
       if (o.isMesh) {
@@ -611,6 +830,8 @@
             baseMap: mat ? mat.map || null : null,
             baseRoughness: mat && typeof mat.roughness === "number" ? mat.roughness : 0.86
           });
+        } else if (/skin|flesh/i.test(mName)) {
+          calibrateSkinMaterial(o.material);
         }
       }
     });
@@ -858,9 +1079,16 @@
       const isWrench = h.kind === "wrench" || h.kind === "torque";
       const isPhone = h.kind === "phone";
       const isInspect = h.kind === "inspect";
+      const isBenchPinch = useBench && h.hand === "pinch" && h.kind !== "vise";
       const gripName = isWrench && poseLib.torque_handle
         ? "torque_handle"
-        : (isPhone && poseLib.phone_cradle ? "phone_cradle" : (poseLib[h.hand] ? h.hand : "pinch"));
+        : (isPhone && poseLib.phone_cradle
+          ? "phone_cradle"
+          : (isInspect && poseLib.inspect_pinch
+            ? "inspect_pinch"
+            : (isBenchPinch && poseLib.bolt_pinch
+              ? "bolt_pinch"
+              : (poseLib[h.hand] ? h.hand : "pinch"))));
       const sock = poseLib[gripName][side].socket;
       const partTf = { pos: _p.toArray(), quat: _q.toArray() };
       const gripTf = { pos: h.grip.pos.toArray(), quat: h.grip.quat.toArray() };
@@ -872,6 +1100,8 @@
         hand = phoneWristFromPart(partTf, gripTf, sockTf, eye, armSpec || PHONE_ARM, sides[side].restAxis);
       } else if (isInspect) {
         hand = inspectWristFromPart(partTf, gripTf, sockTf, eye, armSpec || INSPECT_ARM, sides[side].restAxis);
+      } else if (isBenchPinch && side === "r") {
+        hand = boltPinchWristFromPart(partTf, gripTf, sockTf, eye, benchSurfaceY, armSpec || BENCH_ARM, sides[side].restAxis);
       } else if (h.kind === "saw") {
         // Exact anatomical pistol-grip placement with tactile Beat 10 sawing recoil & wrist follow-through.
         let sawGripUse = gripTf;
@@ -982,6 +1212,14 @@
 
     function dispose() {
       cfg.scene.remove(cfg.hands);
+      if (skinCtTex && typeof skinCtTex.dispose === "function") {
+        skinCtTex.dispose();
+        skinCtTex = null;
+      }
+      if (skinAlbedoTex && typeof skinAlbedoTex.dispose === "function") {
+        skinAlbedoTex.dispose();
+        skinAlbedoTex = null;
+      }
       for (const k in sleeveTextures) {
         if (sleeveTextures[k] && typeof sleeveTextures[k].dispose === "function") sleeveTextures[k].dispose();
       }
@@ -1022,6 +1260,7 @@
     wrenchWristFromPart: wrenchWristFromPart,
     phoneWristFromPart: phoneWristFromPart,
     inspectWristFromPart: inspectWristFromPart,
+    boltPinchWristFromPart: boltPinchWristFromPart,
     carWheelHandPose: carWheelHandPose,
     solveElbow: solveElbow,
     solveBenchArm: solveBenchArm,

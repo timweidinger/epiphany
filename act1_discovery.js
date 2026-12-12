@@ -88,8 +88,8 @@
     const dd = sub(drip, OLD.drip);
     shift([P.drip, P.cardboard], dd);
     if (a.car) a.car = { min: [car.min.x, car.min.y, car.min.z], max: [car.max.x, car.max.y, car.max.z] };
-    // Crouched in front of the nose, looking under the bumper: from the side the front wheel hides the drip.
-    P.crouch.pos = [drip[0] + 0.15, 0.24, (a.car ? a.car.min[2] : drip[2] - 0.75) - 0.42]; P.crouch.look = [drip[0], 0.03, drip[2]];
+    // Crouched low in front of the nose, peering cleanly under the bumper lip so both the underside drip point and cardboard puddle are unobstructed.
+    P.crouch.pos = [drip[0] + 0.14, 0.155, (a.car ? a.car.min[2] : drip[2] - 0.75) - 0.42]; P.crouch.look = [drip[0], 0.068, drip[2]];
     if (a.car) set(P.tailpipe, [a.car.min[0] + 0.45, 0.24, a.car.max[2] + 0.05]);
     anchors = a;
     return a;
@@ -942,26 +942,113 @@
     // Overnight's worth of drips, already soaked in.
     (function () { const uv = stainUvAtWorld(P.drip[0], P.drip[2]); stainBlob(uv.u, uv.v, 78, 1); stainBlob(uv.u + 0.05, uv.v - 0.04, 40, 0.8); stainBlob(uv.u - 0.09, uv.v + 0.07, 16, 0.9); })();
 
-    // ----- The drip: a drop swells on the splash shield, falls, lands and spreads until the system is drained -----
-    const coolantMat = own(new THREE.MeshPhysicalMaterial({ color: 0x8cc83a, roughness: 0.05, transmission: 0, clearcoat: 1, emissive: 0x325210, emissiveIntensity: 0.42 }));
-    const drop = mesh(new THREE.SphereGeometry(0.0072, 12, 10), coolantMat);
+    // ----- The drip: a glistening emerald coolant droplet forms at the underside housing drip point, falls every ~2.2 s, and ripples the cardboard puddle -----
+    const coolantMat = own(new THREE.MeshPhysicalMaterial({
+      name: "act1_coolant_droplet",
+      color: 0x26d458,
+      roughness: 0.03,
+      metalness: 0.02,
+      transmission: 0,
+      clearcoat: 1.0,
+      clearcoatRoughness: 0.015,
+      emissive: 0x107a2c,
+      emissiveIntensity: 0.62,
+      envMapIntensity: 2.2
+    }));
+    const dropProfile = [
+      [0.0001, -0.0098],
+      [0.0052, -0.0088],
+      [0.0086, -0.0052],
+      [0.0088, -0.0008],
+      [0.0064, 0.0044],
+      [0.0032, 0.0092],
+      [0.0010, 0.0136],
+      [0.0001, 0.0150]
+    ].map(function (pt) { return new THREE.Vector2(pt[0], pt[1]); });
+    const drop = mesh(new THREE.LatheGeometry(dropProfile, 16), coolantMat);
+    drop.name = "act1_coolant_drop";
     drop.castShadow = false;
-    const dripRingMat = own(new THREE.MeshPhysicalMaterial({ color: 0xa4dc48, emissive: 0x2c480e, emissiveIntensity: 0.35, roughness: 0.08, clearcoat: 1, transparent: true, opacity: 0, depthWrite: false, side: THREE.DoubleSide }));
-    const dripRing = mesh(new THREE.RingGeometry(0.006, 0.012, 24), dripRingMat);
+    drop.receiveShadow = false;
+    const dripSourceBead = mesh(new THREE.SphereGeometry(0.0052, 12, 10), coolantMat);
+    dripSourceBead.name = "act1_coolant_drip_source";
+    dripSourceBead.scale.set(1.15, 0.62, 1.15);
+    dripSourceBead.position.set(P.drip[0], P.drip[1] + 0.001, P.drip[2]);
+    dripSourceBead.castShadow = false;
+    dripSourceBead.receiveShadow = false;
+    const puddleSheenMat = own(new THREE.MeshPhysicalMaterial({
+      name: "act1_coolant_puddle_sheen",
+      color: 0x188438,
+      emissive: 0x073414,
+      emissiveIntensity: 0.28,
+      roughness: 0.03,
+      metalness: 0.04,
+      clearcoat: 1.0,
+      clearcoatRoughness: 0.015,
+      transparent: true,
+      opacity: 0.52,
+      depthWrite: false
+    }));
+    const puddleSheen = mesh(new THREE.CircleGeometry(0.056, 28), puddleSheenMat);
+    puddleSheen.name = "act1_coolant_puddle_sheen";
+    puddleSheen.rotation.x = -Math.PI / 2;
+    puddleSheen.position.set(P.drip[0], P.cardboard[1] + 0.0041, P.drip[2]);
+    puddleSheen.castShadow = false;
+    puddleSheen.receiveShadow = false;
+    const dripRingMat = own(new THREE.MeshPhysicalMaterial({
+      name: "act1_coolant_ripple_outer",
+      color: 0x52f27a,
+      emissive: 0x1c8c38,
+      emissiveIntensity: 0.58,
+      roughness: 0.05,
+      clearcoat: 1.0,
+      transparent: true,
+      opacity: 0,
+      depthWrite: false,
+      side: THREE.DoubleSide
+    }));
+    const dripRing = mesh(new THREE.RingGeometry(0.006, 0.0115, 28), dripRingMat);
+    dripRing.name = "act1_coolant_ripple_1";
     dripRing.rotation.x = -Math.PI / 2;
-    dripRing.position.set(P.drip[0], P.cardboard[1] + 0.0044, P.drip[2]);
+    dripRing.position.set(P.drip[0], P.cardboard[1] + 0.0046, P.drip[2]);
     dripRing.castShadow = false;
     dripRing.receiveShadow = false;
     dripRing.visible = false;
-    const dripState = { phase: "swell", t: 2.4, y: P.drip[1], vy: 0, period: 3.5, landed: 0, ringT: -1 };
+    const dripRing2Mat = own(new THREE.MeshPhysicalMaterial({
+      name: "act1_coolant_ripple_inner",
+      color: 0x7eff9c,
+      emissive: 0x229940,
+      emissiveIntensity: 0.52,
+      roughness: 0.06,
+      clearcoat: 1.0,
+      transparent: true,
+      opacity: 0,
+      depthWrite: false,
+      side: THREE.DoubleSide
+    }));
+    const dripRing2 = mesh(new THREE.RingGeometry(0.004, 0.0085, 28), dripRing2Mat);
+    dripRing2.name = "act1_coolant_ripple_2";
+    dripRing2.rotation.x = -Math.PI / 2;
+    dripRing2.position.set(P.drip[0], P.cardboard[1] + 0.0048, P.drip[2]);
+    dripRing2.castShadow = false;
+    dripRing2.receiveShadow = false;
+    dripRing2.visible = false;
+    const dripCatchLight = new THREE.PointLight(0xe4ffe8, 0.0, 0.30, 2.0);
+    dripCatchLight.position.set(P.drip[0] + 0.02, 0.115, P.drip[2] - 0.06);
+    group.add(dripCatchLight);
+    const splashGeo = own(new THREE.SphereGeometry(0.0021, 6, 5));
+    const dripState = { phase: "swell", t: 1.65, y: P.drip[1], vy: 0, period: 2.2, landed: 0, ringT: -1 };
     const splashes = [];
     function landDrop() {
       dripState.landed++;
       dripState.ringT = 0;
-      dripRing.position.set(P.drip[0], P.cardboard[1] + 0.0044, P.drip[2]);
-      dripRing.scale.setScalar(0.6);
-      dripRingMat.opacity = 0.62;
+      dripRing.position.set(P.drip[0], P.cardboard[1] + 0.0046, P.drip[2]);
+      dripRing.scale.setScalar(0.65);
+      dripRingMat.opacity = 0.78;
       dripRing.visible = true;
+      dripRing2.position.set(P.drip[0], P.cardboard[1] + 0.0048, P.drip[2]);
+      dripRing2.scale.setScalar(0.45);
+      dripRing2Mat.opacity = 0.0;
+      dripRing2.visible = true;
       const overCard = (function () { tmpV.set(P.drip[0], 0, P.drip[2]); cardboard.worldToLocal(tmpV); return Math.abs(tmpV.x) < P.cardboardSize[0] / 2 && Math.abs(tmpV.z) < P.cardboardSize[1] / 2; })();
       if (overCard) {
         const uv = stainUvAtWorld(P.drip[0], P.drip[2]);
@@ -969,11 +1056,15 @@
         const target = 9 + Math.min(26, dripState.landed * 2.2);
         tween(0.9, function (k) { const rr = 4 + (target - 4) * ease(k); if (rr - grow.r > 1.2 || k === 1) { grow.r = rr; stainBlob(uv.u, uv.v, rr, 0.55); } });
       }
-      for (let i = 0; i < 3; i++) {
-        const s = mesh(new THREE.SphereGeometry(0.0018, 6, 5), coolantMat);
+      for (let i = 0; i < 4; i++) {
+        const s = new THREE.Mesh(splashGeo, coolantMat);
         s.castShadow = false;
-        s.position.set(P.drip[0], 0.012, P.drip[2]);
-        splashes.push({ m: s, v: new THREE.Vector3((Math.random() - 0.5) * 0.35, 0.35 + Math.random() * 0.2, (Math.random() - 0.5) * 0.35), t: 0 });
+        s.receiveShadow = false;
+        s.position.set(P.drip[0], P.cardboard[1] + 0.009, P.drip[2]);
+        group.add(s);
+        const ang = (i / 4) * Math.PI * 2 + Math.random() * 0.7;
+        const spd = 0.14 + Math.random() * 0.14;
+        splashes.push({ m: s, v: new THREE.Vector3(Math.cos(ang) * spd, 0.28 + Math.random() * 0.18, Math.sin(ang) * spd), t: 0 });
       }
       const g = distGain(V(P.drip), 0.6, 5.5);
       if (g > 0.01) { blip(1250, 420, 0.07, 0.07 * g, "sine"); burst(0.05, 0.03 * g, "bandpass", 2600, 2); }
@@ -984,19 +1075,27 @@
     }
     function tickDrip(dt) {
       const d = dripState;
+      const inCrouch = !!(station && station.def === STATION_CROUCH && station.k > 0.25);
+      const targetCatch = (!S.done.drained && inCrouch) ? 0.11 : 0.0;
+      dripCatchLight.intensity += (targetCatch - dripCatchLight.intensity) * Math.min(1, dt * 6);
       if (d.ringT >= 0) {
         d.ringT += dt;
-        const rk = Math.min(1, d.ringT / 1.15);
-        dripRing.scale.setScalar(0.6 + ease(rk) * 3.6);
-        dripRingMat.opacity = 0.62 * (1 - rk) * (1 - rk);
-        if (rk >= 1) { d.ringT = -1; dripRing.visible = false; }
+        const rk = Math.min(1, d.ringT / 1.25);
+        dripRing.scale.setScalar(0.65 + ease(rk) * 4.4);
+        dripRingMat.opacity = 0.78 * (1 - rk) * (1 - rk);
+        const rk2 = Math.max(0, Math.min(1, (d.ringT - 0.14) / 1.05));
+        dripRing2.scale.setScalar(0.45 + ease(rk2) * 3.1);
+        dripRing2Mat.opacity = d.ringT >= 0.14 ? 0.56 * (1 - rk2) * (1 - rk2) : 0;
+        if (rk >= 1 && rk2 >= 1) { d.ringT = -1; dripRing.visible = false; dripRing2.visible = false; }
       }
+      puddleSheen.visible = !S.done.drained;
+      dripSourceBead.visible = !S.done.drained;
       if (S.done.drained) {
         drop.visible = false;
         for (let i = splashes.length - 1; i >= 0; i--) {
           const s = splashes[i];
           s.t += dt; s.v.y -= 9.81 * dt; s.m.position.addScaledVector(s.v, dt);
-          if (s.m.position.y < 0.008 || s.t > 0.6) { group.remove(s.m); s.m.geometry.dispose(); splashes.splice(i, 1); }
+          if (s.m.position.y < 0.008 || s.t > 0.6) { group.remove(s.m); splashes.splice(i, 1); }
         }
         return;
       }
@@ -1004,21 +1103,25 @@
       d.t += dt;
       if (d.phase === "swell") {
         const k = Math.min(1, d.t / d.period);
-        const sc = 0.28 + 0.78 * k;
-        drop.scale.set(sc, sc * (1 + 0.52 * k), sc);
-        drop.position.set(P.drip[0], P.drip[1] - 0.0068 * sc * (1 + 0.52 * k), P.drip[2]);
-        if (k >= 1) { d.phase = "fall"; d.y = drop.position.y; d.vy = 0; }
+        const swellE = k * k * (3 - 2 * k);
+        const sc = 0.36 + 0.74 * swellE;
+        const stretch = 1.0 + 0.58 * Math.pow(k, 2.2);
+        drop.scale.set(sc, sc * stretch, sc);
+        drop.position.set(P.drip[0], P.drip[1] - 0.009 * sc * stretch, P.drip[2]);
+        dripSourceBead.scale.set(1.15 - 0.18 * swellE, 0.62 + 0.25 * swellE, 1.15 - 0.18 * swellE);
+        if (k >= 1) { d.phase = "fall"; d.y = drop.position.y; d.vy = -0.06; }
       } else {
         d.vy -= 9.81 * dt; d.y += d.vy * dt;
-        drop.scale.set(0.88, 1.4, 0.88);
-        drop.position.y = d.y;
+        drop.scale.set(0.92, 1.48, 0.92);
+        drop.position.set(P.drip[0], d.y, P.drip[2]);
+        dripSourceBead.scale.set(0.92, 0.52, 0.92);
         const floorY = P.cardboard[1] + 0.0085;
         if (d.y <= floorY) { landDrop(); d.phase = "swell"; d.t = 0; }
       }
       for (let i = splashes.length - 1; i >= 0; i--) {
         const s = splashes[i];
         s.t += dt; s.v.y -= 9.81 * dt; s.m.position.addScaledVector(s.v, dt);
-        if (s.m.position.y < 0.008 || s.t > 0.6) { group.remove(s.m); s.m.geometry.dispose(); splashes.splice(i, 1); }
+        if (s.m.position.y < 0.008 || s.t > 0.6) { group.remove(s.m); splashes.splice(i, 1); }
       }
     }
 
@@ -2296,7 +2399,6 @@
       }
       for (let i = 0; i < splashes.length; i++) {
         group.remove(splashes[i].m);
-        if (splashes[i].m.geometry) splashes[i].m.geometry.dispose();
       }
       splashes.length = 0;
       hiddenNodes.forEach(function (o) { o.visible = true; });
@@ -2333,6 +2435,8 @@
       held: function () { return held ? held.id : null; },
       station: function () { return station ? { k: station.k, dir: station.dir } : null; },
       busy: function () { return tweens.length; },
+      drip: function () { return { phase: dripState.phase, t: +dripState.t.toFixed(3), y: +drop.position.y.toFixed(4), period: dripState.period, landed: dripState.landed, ringT: +dripState.ringT.toFixed(3) }; },
+      setDripMidFall: function () { dripState.phase = "fall"; dripState.y = P.cardboard[1] + 0.098; dripState.vy = -0.04; drop.position.set(P.drip[0], dripState.y, P.drip[2]); drop.scale.set(1.05, 1.62, 1.05); dripState.ringT = 0.22; dripRing.visible = true; dripRing2.visible = true; return true; },
       use: function (id) { const it = items.find(function (x) { return x.id === id; }); if (!it) return "no_item"; if (it.when && !it.when()) return "not_available"; it.action(); return "ok"; },
       hold: function (on) { holding = !!on; },
       nudge: function (dx, dy) { dragDx += dx || 0; dragDy += dy || 0; },

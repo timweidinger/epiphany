@@ -1211,13 +1211,13 @@
     const bore = mesh(new THREE.CylinderGeometry(0.0125, 0.0125, 0.03, 24, 1, true), K.storyMat(MATS.createScoredBoreMaterial(THREE)), topHalf); bore.position.y = 0.016;
     bore.material.side = THREE.BackSide; bore.receiveShadow = false; // the wall is seen from inside the tube; the body's shadow would black it out
     bore.rotation.y = Math.PI; // the scored band faces the cut opening
-    // Held up to look in, the part catches warm bench-lamp key light so lathe grooves, stainless pin, and bore scores read cleanly.
-    const lookInLamp = new THREE.PointLight(0xffdfa8, 0, 0.72, 2); K.group.add(lookInLamp);
+    // Held up to look in, the part catches soft front-left bench-lamp key light so lathe grooves, stainless pin, and bore scores read cleanly without scorching Roger's right wrist.
+    const lookInLamp = new THREE.PointLight(0xfff2dc, 0, 0.85, 1.6); K.group.add(lookInLamp);
     K.onTick(function () {
       const h = K.held();
-      const targetI = h && h.id === "top_half" ? 0.60 : (h && h.id === "core" ? 0.34 : (h && h.id === "spring" ? 0.22 : 0));
+      const targetI = h && h.id === "top_half" ? 0.44 : (h && h.id === "core" ? 0.16 : (h && h.id === "spring" ? 0.14 : 0));
       lookInLamp.intensity += (targetI - lookInLamp.intensity) * 0.15;
-      if (lookInLamp.intensity > 0.001) lookInLamp.position.copy(K.camera.position).add(new THREE.Vector3(0.12, 0.10, -0.04).applyQuaternion(K.camera.quaternion));
+      if (lookInLamp.intensity > 0.001) lookInLamp.position.copy(K.camera.position).add(new THREE.Vector3(-0.10, 0.14, -0.22).applyQuaternion(K.camera.quaternion));
     });
     const boreHole = mesh(new THREE.CircleGeometry(0.0125, 24), mat({ color: 0x050505, roughness: 1 }), K.valve); boreHole.rotation.x = -Math.PI / 2; boreHole.position.y = 0.0003;
     const seal = mesh(new THREE.TorusGeometry(0.022, 0.0019, 8, 36), mat({ color: 0x121212, roughness: 0.8 }), K.valve); seal.rotation.x = Math.PI / 2; seal.scale.z = 0.45; seal.position.y = 0.0008;
@@ -1495,11 +1495,11 @@
     inspectable("top_half", topHalf, "Valve half", { pos: [0.0, -0.01, -0.22], rot: [-0.8, 0.45, 0.2], read: true }, "bore_seen", "p_chewed", [-0.022, 0.0485, 0.016, Math.PI, 0.15, 1.25]);
     inspectable("core", core, "Brass core", { pos: [0.01, -0.028, -0.30], rot: [0.36, 0.22, 0.22], read: true }, "core_seen", "p_huh", [0.026, 0.0140, 0.032, 0, Math.PI / 2]);
 
-    // Bottom-edge pinch grip anchors so inspected valve components sit cleanly in Roger's fingers instead of floating.
+    // Lower-barrel pinch grip anchors so inspected valve components sit cleanly inside Roger's thumb-index pinch without floating or clipping.
     const inspectGrips = {
-      core: { pos: new THREE.Vector3(0.003, -0.018, 0.001), quat: new THREE.Quaternion() },
-      spring: { pos: new THREE.Vector3(0.007, 0.003, 0.001), quat: new THREE.Quaternion() },
-      top_half: { pos: new THREE.Vector3(0.014, 0.014, 0.014), quat: new THREE.Quaternion() }
+      core: { pos: new THREE.Vector3(0.0, -0.013, 0.0), quat: new THREE.Quaternion() },
+      spring: { pos: new THREE.Vector3(0.002, -0.002, 0.0), quat: new THREE.Quaternion() },
+      top_half: { pos: new THREE.Vector3(0.012, 0.012, 0.012), quat: new THREE.Quaternion() }
     };
     if (K.registerHandTarget) {
       K.registerHandTarget(function () {

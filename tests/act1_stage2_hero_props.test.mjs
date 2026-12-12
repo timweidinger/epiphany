@@ -64,3 +64,23 @@ test("Beat 10 rusted spring and lathe-turned C26000 brass wax core inspect at tr
   assert.match(stage2Src, /rippleMat\s*=\s*K\.own\(new THREE\.MeshPhysicalMaterial\(/, "coolant ripple uses MeshPhysicalMaterial so clearcoat emits zero Three.js warnings");
   assert.match(stage2Src, /const\s+inspectGrips\s*=\s*\{[\s\S]*core:[\s\S]*spring:[\s\S]*top_half:/, "inspected valve components register bottom-edge pinch hand grips");
 });
+
+test("Under-car coolant drip uses glistening emerald teardrop on ~2.2 s period with dual ripples and clean disposal", () => {
+  assert.match(discoverySrc, /period:\s*2\.2/, "under-car coolant drip falls every ~2.2 seconds");
+  assert.match(discoverySrc, /act1_coolant_droplet/, "uses glistening emerald droplet material");
+  assert.match(discoverySrc, /new THREE\.LatheGeometry\(dropProfile,\s*16\)/, "droplet uses pendant teardrop LatheGeometry");
+  assert.match(discoverySrc, /act1_coolant_drip_source/, "renders wet meniscus bead at underside drip point");
+  assert.match(discoverySrc, /act1_coolant_ripple_2/, "renders secondary concentric impact ripple ring");
+  assert.match(discoverySrc, /const\s+splashGeo\s*=\s*own\(new THREE\.SphereGeometry\(/, "shares splash geometry via own() for clean disposal");
+});
+
+test("Wall phone coiled cord clears sleeve/wrist via cubic Bezier, M6 bolts pinch at hex head, and dyno condensation disposes cleanly", () => {
+  const gameSrc = fs.readFileSync(path.join(ROOT, "game.html"), "utf8");
+  const fpHandsSrc = fs.readFileSync(path.join(ROOT, "fp_hands.js"), "utf8");
+  assert.match(gameSrc, /const _cordC1 = new THREE\.Vector3\(\);[\s\S]*const _cordC2 = new THREE\.Vector3\(\);/, "phone cord uses cubic Bezier clearance curve");
+  assert.match(gameSrc, /const isFlangeBolt = i === 17 \|\| i === 18 \|\| i === 19;/, "M6 flange bolts anchor pinch grip on outer hex head");
+  assert.match(gameSrc, /dyno_condensation_beads/, "dyno cylinder renders glistening inner-wall condensation beads");
+  assert.match(gameSrc, /dyno_internal_vapor_sheen/, "dyno cylinder renders subtle warm internal vapor sheen");
+  assert.match(gameSrc, /dynoCondBeadGeo\.dispose\(\);[\s\S]*dynoVaporSheenTex\.dispose\(\);/, "dyno condensation beads and vapor sheen dispose cleanly");
+  assert.doesNotMatch(fpHandsSrc, /\u2014/, "zero em dashes in fp_hands.js");
+});
