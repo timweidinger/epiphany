@@ -18,9 +18,9 @@ test("1. Living thermal dyno rig and live bottom-center telemetry HUD work even 
   assert.doesNotMatch(gameHtml, /body\.actsLocked[^{]*#dynoTelemetryBar[^{]*display:\s*none/, "telemetry bar stays visible under actsLocked");
   assert.ok(gameHtml.includes('hudBadgeEl.textContent = isLocked82 ? "82.0 \\u00B0C LOCK" : "TARGET 82.0 \\u00B0C"'), "badge flips cleanly to 82.0 C LOCK");
 
-  // Physical dyno rig life: heater glow + point light, borosilicate condensation, vent micro-steam, vibration + hose pulse + 82 C kick, gauge tap
-  assert.ok(gameHtml.includes("dynoHeaterLight = new THREE.PointLight(0xff4410, 0.0, 0.24, 2.0)"), "localized warm heater point light exists");
-  assert.ok(gameHtml.includes("Math.min(0.45, dynoHeaterHeat * 0.09"), "heater point light intensity stays restrained within 0..0.45");
+  // Physical dyno rig life: tightened heater glow + point light, borosilicate condensation, anchored vent vapor wisps, vibration + hose pulse + 82 C kick, gauge tap
+  assert.ok(gameHtml.includes("dynoHeaterLight = new THREE.PointLight(0xff4410, 0.0, 0.14, 2.4)"), "tight localized warm heater point light exists");
+  assert.ok(gameHtml.includes("Math.min(0.045, dynoHeaterHeat * 0.042"), "heater point light intensity stays restrained within 0..0.045");
   assert.ok(gameHtml.includes("EPIPHANY_ACT1_MATERIALS.setCondensation(dynoBorosilicateMats[ci], dynoCondensation)"), "wires setCondensation on borosilicate glass");
   assert.ok(gameHtml.includes("Math.min(0.72, (dynoTempEff - 72) / 22)"), "condensation ramps above 72 C up to 0.72");
   assert.ok(gameHtml.includes("(dynoTempEff - 78) / 14"), "micro-steam wisps emit above 78 C");
@@ -86,8 +86,9 @@ test("4. Morning wake pose (L05), Day 2 controls-card suppression, and phone cal
   const ansEnd = gameHtml.indexOf('window.addEventListener("epiphany:voice-ended"', ansStart);
   const ansBody = gameHtml.slice(ansStart, ansEnd);
   assert.ok(ansBody.includes("AudioMgr.clearVoiceQueue(true)") && ansBody.includes("hideSubtitle()"), "Answer immediately clears any stale narrator subtitle");
-  assert.ok(gameHtml.includes("updatePhoneCallCord(glbPhoneHandset || phoneHandset, smooth)"), "lifted wall phone handset keeps coiled cord anchored naturally");
-  assert.ok(gameHtml.includes("glbPhoneHandsetRestPos.x - 0.115 * smooth"), "lifted handset remains visible beside the wall phone instead of vanishing off-screen");
+  assert.ok(gameHtml.includes("updatePhoneCallCord(glbPhoneHandset || phoneHandset, smooth)"), "lifted wall phone handset keeps single coiled cord anchored naturally");
+  assert.ok(gameHtml.includes("if (glbPhoneRestCord) glbPhoneRestCord.visible = !lifted;"), "static resting phone cord hides whenever handset lifts");
+  assert.ok(gameHtml.includes("glbPhoneHandsetRestPos.x + 0.205 * smooth"), "lifted handset stays clear of the M5/M6 torque chart rows and PO card");
   assert.equal(gameHtml.includes("body.actsLocked #poOfferCard .kpiGrid { display: none !important; }"), false, "poOfferCard KPI terms are no longer hidden under actsLocked");
   assert.ok(gameHtml.includes("Meridian Auto - Detroit | Pilot PO") && gameHtml.includes("ThermoLock-82 | 12 pilot units @ $145 each = $1,740"), "poOfferCard shows real Meridian Auto PO terms");
   assert.ok(gameHtml.includes("#phoneCallView #btnNextCallLine:disabled") && gameHtml.includes("Waiting for Arthur to finish..."), "disabled phone call buttons are visibly distinct and readable");

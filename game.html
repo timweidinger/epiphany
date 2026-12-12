@@ -4033,31 +4033,42 @@ window.EPI_BOOT = (function () {
   const dynoHeaterHaloGeo = new THREE.CylinderGeometry(0.043, 0.045, 0.030, 28, 1, true);
   const dynoHeaterHalo = new THREE.Mesh(dynoHeaterHaloGeo, dynoHeaterHaloMat);
   dynoHeaterGroup.add(dynoHeaterCoilA, dynoHeaterCoilB, dynoHeaterHalo);
-  const dynoHeaterLight = new THREE.PointLight(0xff4410, 0.0, 0.24, 2.0);
-  dynoHeaterLight.position.set(0.0, -0.006, 0.032);
+  const dynoHeaterLight = new THREE.PointLight(0xff4410, 0.0, 0.14, 2.4);
+  dynoHeaterLight.position.set(0.0, -0.002, 0.004);
   dynoHeaterGroup.add(dynoHeaterLight);
   scene.add(dynoHeaterGroup);
 
-  // Pre-allocated pool of 14 soft micro-steam wisps rising from the top vent cap above 78 C (zero runtime allocations).
-  const DYNO_STEAM_COUNT = 14;
+  // Pre-allocated pool of 22 soft tapered vapor wisps rising directly from the top brass bleed vent above 78 C.
+  const DYNO_STEAM_COUNT = 22;
   const dynoSteamTex = (function () {
     const c = document.createElement("canvas");
-    c.width = 64;
-    c.height = 64;
+    c.width = 128;
+    c.height = 128;
     const g = c.getContext("2d");
-    const rad = g.createRadialGradient(32, 32, 3, 32, 32, 30);
-    rad.addColorStop(0.0, "rgba(232, 240, 238, 0.72)");
-    rad.addColorStop(0.45, "rgba(218, 228, 226, 0.30)");
-    rad.addColorStop(1.0, "rgba(200, 214, 212, 0.0)");
-    g.fillStyle = rad;
-    g.fillRect(0, 0, 64, 64);
+    // Multi-lobe asymmetric soft vapor wisp texture (no round opaque cotton-ball core).
+    const lobes = [
+      [64, 72, 26, 0.24],
+      [54, 58, 22, 0.18],
+      [74, 52, 20, 0.16],
+      [62, 40, 18, 0.12],
+      [66, 86, 22, 0.15]
+    ];
+    for (let li = 0; li < lobes.length; li++) {
+      const lb = lobes[li];
+      const rad = g.createRadialGradient(lb[0], lb[1], 2, lb[0], lb[1], lb[2] * 1.45);
+      rad.addColorStop(0.0, "rgba(232, 240, 238, " + lb[3] + ")");
+      rad.addColorStop(0.55, "rgba(218, 228, 226, " + (lb[3] * 0.42).toFixed(3) + ")");
+      rad.addColorStop(1.0, "rgba(200, 214, 212, 0.0)");
+      g.fillStyle = rad;
+      g.fillRect(0, 0, 128, 128);
+    }
     const tx = new THREE.CanvasTexture(c);
     tx.colorSpace = THREE.SRGBColorSpace;
     return tx;
   })();
   const dynoSteamGroup = new THREE.Group();
   dynoSteamGroup.name = "dyno_vent_steam";
-  dynoSteamGroup.position.set(-0.804, 1.186, -2.356);
+  dynoSteamGroup.position.set(-0.804, 1.223, -2.356);
   dynoSteamGroup.visible = false;
   const dynoSteamWisps = [];
   for (let si = 0; si < DYNO_STEAM_COUNT; si++) {
@@ -4075,10 +4086,11 @@ window.EPI_BOOT = (function () {
       sprite: sp,
       mat: mat,
       phase: si / DYNO_STEAM_COUNT,
-      driftX: Math.cos(si * 2.39996) * 0.011,
-      driftZ: Math.sin(si * 2.39996) * 0.011,
-      swirl: (si % 2 === 0 ? 1 : -1) * (1.4 + (si % 4) * 0.35),
-      speed: 0.34 + (si % 5) * 0.055
+      driftX: Math.cos(si * 2.39996) * 0.0085,
+      driftZ: Math.sin(si * 2.39996) * 0.0075,
+      swirl: (si % 2 === 0 ? 1 : -1) * (1.2 + (si % 4) * 0.32),
+      rot0: (si * 1.17) % (Math.PI * 2),
+      speed: 0.36 + (si % 5) * 0.055
     });
   }
   scene.add(dynoSteamGroup);
@@ -4133,17 +4145,19 @@ window.EPI_BOOT = (function () {
   const _cordSegMid = new THREE.Vector3();
 
   function updatePhoneCallCord(handsetObj, liftAmt) {
-    if (!phoneCallCord || !handsetObj || liftAmt <= 0.01) {
+    const lifted = !!(handsetObj && liftAmt > 0.01);
+    if (glbPhoneRestCord) glbPhoneRestCord.visible = !lifted;
+    if (!phoneCallCord || !lifted) {
       if (phoneCallCord) phoneCallCord.visible = false;
       return;
     }
     handsetObj.updateWorldMatrix(true, false);
     _cordStart.copy(phoneCordAnchorWorld);
-    _cordEnd.set(0, -0.095, 0.002).applyMatrix4(handsetObj.matrixWorld);
+    _cordEnd.set(0, -0.098, -0.002).applyMatrix4(handsetObj.matrixWorld);
     _cordMid.lerpVectors(_cordStart, _cordEnd, 0.5);
-    _cordMid.y -= 0.095 + 0.055 * (1 - liftAmt);
-    _cordMid.z += 0.032;
-    const coils = 18;
+    _cordMid.y -= 0.088 + 0.042 * (1 - liftAmt);
+    _cordMid.z += 0.028;
+    const coils = 20;
     for (let i = 0; i < PHONE_CORD_PTS; i++) {
       const u = i / (PHONE_CORD_PTS - 1);
       const omt = 1 - u;
@@ -5028,6 +5042,7 @@ window.EPI_BOOT = (function () {
   let glbShipBox = null;
   let glbShelfShipBox = null; // the flattened shipping box on the shelf, before beat 37 takes it down
   let glbPhoneHandset = null;
+  let glbPhoneRestCord = null;
   let glbPhoneHandsetRestPos = null;
   let glbPhoneHandsetRestRot = null;
   let phoneHandsetLift = 0;
@@ -6720,6 +6735,7 @@ window.EPI_BOOT = (function () {
           if (c.isMesh && sealedLidSlab.material === shipTape.material) sealedLidSlab.material = c.material;
         });
         glbPhoneHandset = root.getObjectByName("prop_phone_handset") || null;
+        glbPhoneRestCord = root.getObjectByName("prop_phone_rest_cord") || null;
         glbShelfShipBox = root.getObjectByName("prop_flat_ship_box") || null;
         if (glbDynoFluid) {
           glbDynoFluid.traverse(function (c) { if (c.isMesh) c.renderOrder = 0; });
@@ -6768,7 +6784,7 @@ window.EPI_BOOT = (function () {
 
         const phonePos = moved("prop_phone", (ip.prop_phone && ip.prop_phone.pos) || [1.48, 1.56, -3.1]);
         phoneLedGroup.position.set(phonePos[0] + 0.014, phonePos[1] + 0.094, phonePos[2] + 0.0865);
-        phoneCordAnchorWorld.set(phonePos[0] - 0.042, phonePos[1] - 0.118, phonePos[2] + 0.068);
+        phoneCordAnchorWorld.set(phonePos[0] - 0.028, phonePos[1] - 0.120, phonePos[2] + 0.035);
 
         const dynoPos0 = (ip.prop_dyno_rig && ip.prop_dyno_rig.pos) || [-0.76, 0.9, -2.36];
         const dynoPos = moved("prop_dyno_rig", dynoPos0);
@@ -6776,7 +6792,7 @@ window.EPI_BOOT = (function () {
         eurekaLight.position.set(dynoPos[0], dynoPos[1] + 0.34, dynoPos[2] + 0.14);
         dynoGlowLight.position.set(fluidPos[0], fluidPos[1] + 0.07, fluidPos[2] + 0.03);
         dynoHeaterGroup.position.set(dynoPos[0] - 0.044, dynoPos[1] + 0.074, dynoPos[2] + 0.004);
-        dynoSteamGroup.position.set(dynoPos[0] - 0.044, dynoPos[1] + 0.282, dynoPos[2] + 0.004);
+        dynoSteamGroup.position.set(dynoPos[0] - 0.044, dynoPos[1] + 0.323, dynoPos[2] + 0.004);
         dynoGaugeCenterWorld.set(dynoPos[0] + 0.062, dynoPos[1] + 0.168, dynoPos[2] + 0.036);
         // The valve under test sits in line with the tee's right port (garage.py: x 0.135..0.287, tee y 0.068, z 0.010)
         dynoReplicaHolder.position.set(dynoPos0[0] + 0.205, dynoPos0[1] + 0.063, dynoPos0[2] - 0.002);
@@ -6879,6 +6895,8 @@ window.EPI_BOOT = (function () {
           glbDynoRig.userData.dynamic = true;
           glbDynoRig.traverse(function (c) { c.userData.dynamic = true; });
         }
+        // Keep the static resting phone cord out of the static merge so it hides cleanly when the handset lifts.
+        if (glbPhoneRestCord) glbPhoneRestCord.userData.dynamic = true;
         optimizeGarageShell(root, [glbDynoNeedle, glbDynoFluid, glbShipBox, glbShipLid, glbPhoneHandset]);
         if (glbDynoRig) glbDynoRigRestPos = glbDynoRig.position.clone();
         if (glbPhoneHandset) {
@@ -11314,9 +11332,9 @@ window.EPI_BOOT = (function () {
     dynoHeaterHeat += (heaterGoal - dynoHeaterHeat) * Math.min(1, dt * 4.5);
     if (Math.abs(heaterGoal - dynoHeaterHeat) < 0.002) dynoHeaterHeat = heaterGoal;
     const heaterPulse = 0.94 + 0.06 * Math.sin(elapsed * 5.2);
-    dynoHeaterCoilMat.emissiveIntensity = dynoHeaterHeat * 1.15 * heaterPulse;
-    dynoHeaterHaloMat.opacity = dynoHeaterHeat * 0.08 * heaterPulse;
-    dynoHeaterLight.intensity = Math.min(0.45, dynoHeaterHeat * 0.09 * heaterPulse);
+    dynoHeaterCoilMat.emissiveIntensity = dynoHeaterHeat * 0.95 * heaterPulse;
+    dynoHeaterHaloMat.opacity = dynoHeaterHeat * 0.045 * heaterPulse;
+    dynoHeaterLight.intensity = Math.min(0.045, dynoHeaterHeat * 0.042 * heaterPulse);
     dynoHeaterGroup.visible = dynoHeaterHeat > 0.005;
 
     // Borosilicate glass upper-band condensation above 72 C (cond = clamp((temp - 72) / 22, 0, 0.72)).
@@ -11338,18 +11356,20 @@ window.EPI_BOOT = (function () {
       for (let si = 0; si < dynoSteamWisps.length; si++) {
         const w = dynoSteamWisps[si];
         const age = (elapsed * w.speed + w.phase) % 1.0;
-        const fadeIn = Math.min(1, age / 0.18);
-        const fadeOut = Math.max(0, 1 - (age - 0.35) / 0.65);
+        const fadeIn = Math.min(1, age / 0.06);
+        const fadeOut = Math.max(0, 1 - Math.max(0, age - 0.22) / 0.78);
         const ang = elapsed * w.swirl + si * 1.7;
-        const spread = 0.003 + age * 0.024;
+        const spread = 0.0012 + Math.pow(age, 1.35) * 0.019;
         w.sprite.position.set(
-          w.driftX * age + Math.cos(ang) * spread * 0.35,
-          age * 0.145,
-          w.driftZ * age + Math.sin(ang) * spread * 0.35
+          w.driftX * age + Math.cos(ang) * spread * 0.45,
+          0.002 + Math.pow(age, 0.92) * 0.132,
+          w.driftZ * age + Math.sin(ang) * spread * 0.38
         );
-        const sz = 0.018 + age * 0.048;
-        w.sprite.scale.set(sz, sz, 1);
-        w.mat.opacity = dynoSteamFactor * fadeIn * fadeOut * 0.24;
+        const szX = 0.009 + Math.pow(age, 0.85) * 0.032;
+        const szY = 0.016 + Math.pow(age, 0.85) * 0.056;
+        w.sprite.scale.set(szX, szY, 1);
+        w.mat.rotation = w.rot0 + Math.sin(elapsed * 0.8 + si) * 0.35;
+        w.mat.opacity = dynoSteamFactor * fadeIn * Math.pow(fadeOut, 1.35) * 0.17;
       }
     }
 
@@ -11448,23 +11468,23 @@ window.EPI_BOOT = (function () {
       garageShadowsMoving = true;
       const l = phoneHandsetLift;
       const smooth = l * l * (3 - 2 * l);
-      // Lift the handset off the cradle cleanly toward the left/front within the phone view, keeping the coiled cord anchored!
+      // Lift the handset cleanly off to the lower-right of the phone base (clear of the M5/M6 torque chart rows and PO card).
       phoneHandset.position.set(
-        phoneHandsetRestPos.x - 0.115 * smooth,
-        phoneHandsetRestPos.y + 0.025 * smooth,
-        phoneHandsetRestPos.z + 0.115 * smooth
+        phoneHandsetRestPos.x + 0.205 * smooth,
+        phoneHandsetRestPos.y - 0.058 * smooth,
+        phoneHandsetRestPos.z + 0.135 * smooth
       );
-      phoneHandset.rotation.set(0.22 * smooth, 0.42 * smooth, 0.32 * smooth);
+      phoneHandset.rotation.set(0.18 * smooth, -0.48 * smooth, -0.24 * smooth);
       if (glbPhoneHandset && glbPhoneHandsetRestPos && glbPhoneHandsetRestRot) {
         glbPhoneHandset.position.set(
-          glbPhoneHandsetRestPos.x - 0.115 * smooth,
-          glbPhoneHandsetRestPos.y + 0.025 * smooth,
-          glbPhoneHandsetRestPos.z + 0.115 * smooth
+          glbPhoneHandsetRestPos.x + 0.205 * smooth,
+          glbPhoneHandsetRestPos.y - 0.058 * smooth,
+          glbPhoneHandsetRestPos.z + 0.135 * smooth
         );
         glbPhoneHandset.rotation.set(
-          glbPhoneHandsetRestRot.x + 0.22 * smooth,
-          glbPhoneHandsetRestRot.y + 0.42 * smooth,
-          glbPhoneHandsetRestRot.z + 0.32 * smooth
+          glbPhoneHandsetRestRot.x + 0.18 * smooth,
+          glbPhoneHandsetRestRot.y - 0.48 * smooth,
+          glbPhoneHandsetRestRot.z - 0.24 * smooth
         );
       }
       updatePhoneCallCord(glbPhoneHandset || phoneHandset, smooth);
@@ -11789,12 +11809,19 @@ window.EPI_BOOT = (function () {
     }
     const eye = { pos: [0, 0, 0], yaw: 0 };
     const look = new THREE.Vector3();
+    const phoneHandsetGrip = {
+      pos: new THREE.Vector3(0.0, -0.008, 0.012),
+      quat: new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(1, 0, 0), new THREE.Vector3(0, 1, 0))
+    };
     fetch("assets/fp_hand_poses.json").then(function (r) { return r.json(); }).then(function (poses) {
       loader.load("assets/fp_hands.glb", function (gltf) {
         if (window.EPIPHANY_HUMAN_SHADERS) window.EPIPHANY_HUMAN_SHADERS.loadSkinCtMaps(THREE, gltf);
         fpHands = window.EPIPHANY_FP_HANDS.createHands({
           THREE: THREE, scene: scene, hands: gltf.scene, poses: poses, camera: camera,
-          active: function () { return (cameraMode === "fp" || cameraMode === "workbench") && state.phase !== "title"; },
+          active: function () {
+            const onPhoneCall = cameraMode === "phone" && state.phase === "phone_call" && phoneHandsetLift > 0.25;
+            return (cameraMode === "fp" || cameraMode === "workbench" || onPhoneCall) && state.phase !== "title";
+          },
           mode: function () { return cameraMode; },
           seated: function () {
             if (!FP || !FP.getSeat()) return false;
@@ -11809,6 +11836,14 @@ window.EPI_BOOT = (function () {
             return eye;
           },
           held: function () {
+            if (cameraMode === "phone" && state.phase === "phone_call" && phoneHandsetLift > 0.25) {
+              const hs = glbPhoneHandset || phoneHandset;
+              if (hs) return { object: hs, grip: phoneHandsetGrip, hand: "handle", side: "l", kind: "phone" };
+            }
+            if (cameraMode === "fp" && act1rt && act1rt.getHandTarget) {
+              const dtgt = act1rt.getHandTarget();
+              if (dtgt) return dtgt;
+            }
             const bench = typeof handsOn !== "undefined" ? handsOn : null;
             return bench && bench.getHandTarget ? bench.getHandTarget() : null;
           }

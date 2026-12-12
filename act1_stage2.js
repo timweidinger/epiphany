@@ -22,7 +22,7 @@
     vise: [-1.05, 0.9, -2.235], jawFace: -2.17, jawOpen: 0.08, jawShut: 0.019, jawTop: 1.05,
     viseView: { pos: [-0.62, 1.42, -1.74], look: [-1.0, 1.02, -2.16] },
     saw: [-0.62, 1.82, -3.085],
-    rag: [-0.892, 0.9004, -2.215] // folded on the clear oak patch between the vise, dyno rig, and calipers
+    rag: [-0.904, 0.9004, -2.230] // draped on the clear oak patch between the vise, dyno rig, and calipers
   };
 
   // Q was measured on the old room and car; re-anchor it once to the bench group, the shelving and epi-garage's car.
@@ -1092,14 +1092,36 @@
       shDirty = true;
     }
     let sawK = 0, sawOff = 0, sawing = false, lastDir = 0, sawDustAcc = 0;
+    // Pitch the hacksaw frame cleanly upward (~33 deg above horizontal) with the pistol handle on the near-right
+    // side so the red tubular spine stays well clear of the clamped valve's side port and Roger's right hand grips
+    // the handle ergonomically without reaching across the vise.
+    const SAW_FRAME_TILT_X = Math.PI / 2 - 0.58;
+    function placeSawInKerf(off, depth) {
+      K.valve.getWorldPosition(tmpV);
+      tmpV2.set(off, 0.001, depth).applyQuaternion(gripQuat);
+      saw.position.copy(tmpV).add(tmpV2);
+      saw.quaternion.copy(gripQuat);
+      saw.rotateY(Math.PI);
+      saw.rotateX(-SAW_FRAME_TILT_X);
+    }
+    const sawGrip = {
+      pos: new THREE.Vector3(-0.194, 0.022, 0.0),
+      quat: new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(1, 0, 0), new THREE.Vector3(0.42, 0.91, 0).normalize())
+    };
+    if (K.registerHandTarget) {
+      K.registerHandTarget(function () {
+        const h = K.held();
+        if (sawing || (h && h.id === "saw")) {
+          return { object: saw, grip: sawGrip, hand: "handle", side: "r", kind: "saw" };
+        }
+        return null;
+      });
+    }
     K.addItem({ id: "valve_saw", label: "Valve", mesh: viseHit, station: VISE, when: function () { const h = K.held(); return S().done.valve_in_vise && !S().done.sawn && h && h.id === "saw"; }, action: function () {
       sawing = true;
       busyTool = { obj: saw, place: function () {
-        K.valve.getWorldPosition(tmpV);
         const depth = 0.034 - sawK * 0.068;
-        tmpV2.set(sawOff, -0.001, depth).applyQuaternion(gripQuat);
-        saw.position.copy(tmpV).add(tmpV2);
-        saw.quaternion.copy(gripQuat); saw.rotateX(Math.PI / 2 - 0.12); // teeth into the seam, frame toward the player
+        placeSawInKerf(sawOff, depth);
       } };
       K.setDrag({
         axis: "x", stroke: true, pixels: 2600, holdSec: 1e9, holdDir: function () { return 0; },
@@ -1224,28 +1246,41 @@
     [cutTop, bore].forEach(function (m) { m.visible = false; });
 
     let apartK = 0;
-    // Thick folded cotton shop rag with subtle draped folds and rolled edge hem, positioned clear of the dyno rig and calipers.
-    const RAG_W = 0.114, RAG_D = 0.132, RAG_THICK = 0.0052, RAG_YAW = 0.06;
+    // Soft draped cotton shop rag with organic non-rectangular cloth contour, diagonal folds, and softly curled corners.
+    const RAG_W = 0.126, RAG_D = 0.142, RAG_THICK = 0.0058, RAG_YAW = 0.16;
     function ragFoldAt(lx, lz) {
-      const ex = Math.max(0, 1 - Math.pow(Math.abs(lx) / (RAG_W * 0.5), 4));
-      const ez = Math.max(0, 1 - Math.pow(Math.abs(lz) / (RAG_D * 0.5), 4));
-      const edgeTaper = ex * ez;
-      const wave = Math.max(0, Math.sin(lx * 58 + lz * 24 + 0.9) * 0.0052 + Math.cos(lz * 48 - lx * 26) * 0.0038);
-      const lift = wave * (0.25 + 0.75 * edgeTaper);
-      const hemThick = RAG_THICK * (0.50 + 0.50 * Math.sqrt(edgeTaper));
-      return { base: 0.0003 + lift * 0.35, top: 0.0003 + lift + hemThick };
+      const u = lx / (RAG_W * 0.5);
+      const v = lz / (RAG_D * 0.5);
+      const r2 = u * u + v * v;
+      const edgeTaper = Math.max(0, 1 - Math.pow(Math.max(Math.abs(u), Math.abs(v)), 3.2));
+      // Broad diagonal drape fold + secondary soft cloth pinch ridges so the rag reads as soft bunched cotton, never a flat tile.
+      const diagCrease = Math.exp(-Math.pow((u * 0.72 + v * 0.68 - 0.12) * 3.1, 2)) * 0.0092;
+      const sideFold = Math.exp(-Math.pow((u * 0.55 - v * 0.84 + 0.44) * 3.4, 2)) * 0.0068;
+      const ripple = (0.5 + 0.5 * Math.sin(lx * 54 + lz * 32 + 0.7)) * 0.0044 + (0.5 + 0.5 * Math.cos(lz * 44 - lx * 28 - 0.4)) * 0.0032;
+      const cornerCurl = Math.max(0, (r2 - 0.72)) * (0.0038 + 0.0028 * Math.sin(u * 2.7 - v * 2.1));
+      const lift = (diagCrease + sideFold) * (0.38 + 0.62 * edgeTaper) + ripple * (0.28 + 0.72 * edgeTaper) + cornerCurl;
+      const hemThick = RAG_THICK * (0.42 + 0.58 * Math.sqrt(Math.max(0.08, edgeTaper)));
+      return { base: 0.0002 + lift * 0.30, top: 0.0002 + lift + hemThick };
     }
     const ragGeo = new THREE.BoxGeometry(RAG_W, RAG_THICK, RAG_D, 24, 2, 24);
     (function () {
       const a = ragGeo.attributes.position; const r = K.rnd(43);
       for (let i = 0; i < a.count; i++) {
-        const lx = a.getX(i), ly = a.getY(i), lz = a.getZ(i);
+        const lx0 = a.getX(i), ly = a.getY(i), lz0 = a.getZ(i);
+        const u = lx0 / (RAG_W * 0.5), v = lz0 / (RAG_D * 0.5);
+        // Warp perimeter organically: soft rounded corners + natural cloth edge ruffle (zero rigid 90-degree square corners).
+        const cornerPull = Math.pow(Math.abs(u) * Math.abs(v), 2.1) * 0.145;
+        const edgeMaskX = Math.pow(Math.abs(u), 1.4), edgeMaskZ = Math.pow(Math.abs(v), 1.4);
+        const ruffleX = (Math.sin(v * 3.9 + 0.55) * 0.0065 + Math.cos(v * 7.4 - 0.8) * 0.0028) * edgeMaskX;
+        const ruffleZ = (Math.sin(u * 3.5 - 0.85) * 0.0072 + Math.cos(u * 6.8 + 1.1) * 0.0030) * edgeMaskZ;
+        const skewX = v * 0.0062;
+        const lx = lx0 * (1 - cornerPull) + ruffleX + skewX;
+        const lz = lz0 * (1 - cornerPull) + ruffleZ;
         const f = ragFoldAt(lx, lz);
         const t = (ly / RAG_THICK) + 0.5; // 0 bottom, 0.5 mid, 1 top
         const jitter = (r() - 0.5) * 0.0005 * t;
-        // Softly tuck outer perimeter edges inward slightly for a natural stitched hem contour.
-        const edgeX = Math.abs(lx) / (RAG_W * 0.5), edgeZ = Math.abs(lz) / (RAG_D * 0.5);
-        const pinch = (edgeX > 0.92 || edgeZ > 0.92) ? (1 - 0.015 * Math.abs(t - 0.5) * 2) : 1;
+        const edgeX = Math.abs(u), edgeZ = Math.abs(v);
+        const pinch = (edgeX > 0.86 || edgeZ > 0.86) ? (1 - 0.028 * Math.abs(t - 0.5) * 2) : 1;
         a.setXYZ(i, lx * pinch, f.base + (f.top - f.base) * t + jitter, lz * pinch);
       }
       a.needsUpdate = true; ragGeo.computeVertexNormals();
@@ -1451,7 +1486,8 @@
       },
       inspectPose: function (id, rot) { inspectables[id].pose.rot = rot; return "ok"; },
       readManual: function (page) { K.take("manual", book, READ_OPEN); setBookOpen(1); if (page) bendLeaf(1); leaf.visible = !!page; return "ok"; },
-      sawAtVise: function () { K.valve.getWorldPosition(tmpV); saw.position.copy(tmpV).add(new THREE.Vector3(0, -0.001, 0).applyQuaternion(gripQuat)); saw.quaternion.copy(gripQuat); saw.rotateX(Math.PI / 2 - 0.12); return "ok"; },
+      sawAtVise: function (withHand) { placeSawInKerf(0, 0); if (withHand) sawing = true; return "ok"; },
+      setSawing: function (on) { sawing = !!on; return sawing; },
       boreTurn: function (y) { bore.rotation.y = y; return "ok"; },
       lookInLamp: function (i) { lookInLamp.intensity = i; return "ok"; },
       caliperReading: function (measured) { return arguments.length ? calControl.set(measured) : calControl.reading(); },

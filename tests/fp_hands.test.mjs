@@ -377,3 +377,88 @@ test("assembly_verbs getHandTarget exposes one-click part, vise, wrench, and tor
   bench.setAutoAction(null);
   assert.equal(bench.getHandTarget(), null);
 });
+
+test("createHands supports left-hand phone cradle, right-hand hacksaw grip, and 10-and-2 steering wheel grip", () => {
+  const mkBone = (name, pos, parent = null) => ({
+    isBone: true, name, parent,
+    position: { _a: pos.slice(), toArray() { return this._a.slice(); }, fromArray(a) { this._a = a.slice(); } },
+    quaternion: { _q: [0, 0, 0, 1], fromArray(a) { this._q = a.slice(); } }
+  });
+  const foreL = mkBone("forearm_l", [0.363, 1.243, 0.021]);
+  const lowL = mkBone("lowerarm01_l", [0, 0, 0], foreL);
+  const wrL = mkBone("wrist_l", [0.133, -0.126, 0.188], lowL);
+  const foreR = mkBone("forearm_r", [-0.363, 1.243, 0.021]);
+  const lowR = mkBone("lowerarm01_r", [0, 0, 0], foreR);
+  const wrR = mkBone("wrist_r", [-0.133, -0.126, 0.188], lowR);
+  const nodes = [foreL, lowL, wrL, foreR, lowR, wrR];
+  const hands = { visible: true, traverse: (fn) => nodes.forEach(fn) };
+  const mkV3 = (a = [0, 0, 0]) => ({ _a: a.slice(), get x() { return this._a[0]; }, get y() { return this._a[1]; }, get z() { return this._a[2]; }, toArray() { return this._a.slice(); } });
+  const mkQ = (q = [0, 0, 0, 1]) => ({ _q: q.slice(), toArray() { return this._q.slice(); } });
+  const THREE = { Vector3: function () { return mkV3(); }, Quaternion: function () { return mkQ(); } };
+
+  const wheelNode = {
+    name: "steering_wheel",
+    visible: true,
+    parent: null,
+    updateWorldMatrix() {},
+    getWorldPosition(out) { out._a = [0.0, 0.875, -0.43]; return out; },
+    getWorldQuaternion(out) { out._q = [0, 0, 0, 1]; return out; }
+  };
+  const scene = { add: () => {}, remove: () => {}, getObjectByName: () => null, traverse: (fn) => { fn(wheelNode); } };
+
+  let curMode = "phone";
+  let curSeated = false;
+  let curHeld = {
+    object: {
+      getWorldPosition(out) { out._a = [0.16, 1.50, -2.86]; return out; },
+      getWorldQuaternion(out) { out._q = [0, 0, 0, 1]; return out; }
+    },
+    grip: { pos: mkV3([0, -0.008, 0.012]), quat: mkQ([0, 0, 0, 1]) },
+    hand: "handle",
+    side: "l",
+    kind: "phone"
+  };
+  let curEye = { pos: [-0.06, 1.56, -2.42], yaw: 0 };
+
+  const ctrl = H.createHands({
+    THREE, scene, hands, poses: POSES,
+    benchTopY: 0.904,
+    active: () => true,
+    mode: () => curMode,
+    seated: () => curSeated,
+    eye: () => curEye,
+    held: () => curHeld
+  });
+
+  // Left hand cradles lifted phone handset while right hand stays idle down at the side.
+  ctrl.update(0.016);
+  const leftPhoneY = foreL.position.toArray()[1];
+  const rightPhoneY = foreR.position.toArray()[1];
+  assert.ok(leftPhoneY > rightPhoneY + 0.25, `left hand lifts to cradle phone (${leftPhoneY.toFixed(3)} vs right ${rightPhoneY.toFixed(3)})`);
+
+  // Right hand grips Beat 10 hacksaw above the workbench.
+  curMode = "fp";
+  curEye = { pos: [0.29, 1.38, -1.89], yaw: 0.6 };
+  curHeld = {
+    object: {
+      getWorldPosition(out) { out._a = [-0.05, 1.12, -2.23]; return out; },
+      getWorldQuaternion(out) { out._q = [0, 0, 0, 1]; return out; }
+    },
+    grip: { pos: mkV3([-0.194, 0.022, 0]), quat: mkQ([0, 0, 0, 1]) },
+    hand: "handle",
+    side: "r",
+    kind: "saw"
+  };
+  ctrl.update(0.016);
+  assert.ok(foreR.position.toArray()[1] > 0.94, "right forearm gripping hacksaw stays above oak bench");
+
+  // Both hands lock symmetrically onto the 10-and-2 steering wheel rim during seated car drive.
+  curHeld = null;
+  curSeated = "car";
+  curEye = { pos: [0.0, 1.21, 0.22], yaw: 0 };
+  ctrl.update(0.016);
+  const wL = H.qrot(foreL.quaternion._q, [0.133, -0.126, 0.188]).map((v, i) => v + foreL.position.toArray()[i]);
+  const wR = H.qrot(foreR.quaternion._q, [-0.133, -0.126, 0.188]).map((v, i) => v + foreR.position.toArray()[i]);
+  assert.ok(wL[0] < -0.05 && wR[0] > 0.05, `steering wheel hands split cleanly left/right (${wL[0].toFixed(3)}, ${wR[0].toFixed(3)})`);
+  assert.ok(wL[2] < -0.25 && wR[2] < -0.25, "steering wheel hands reach forward onto the wheel rim");
+});

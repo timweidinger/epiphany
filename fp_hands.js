@@ -42,10 +42,26 @@
     pitchRad: -0.40
   };
 
-  // Seated car steering-wheel hand pose (kept framed on the rim when driving or sitting in the lot).
+  // Seated car steering-wheel 10-and-2 hand pose (fallback eye-relative coordinates matching STEERING_CENTER).
   const CAR_WHEEL_R = {
-    pos: [0.19, -0.26, -0.42],
+    pos: [0.163, -0.249, -0.60],
     grip: "handle"
+  };
+
+  // Seated driver arm anchor: shoulders slightly forward toward the wheel so 10-and-2 elbows bend naturally.
+  const CAR_ARM = {
+    shoulder_r: [0.21, -0.24, -0.12],
+    upper: 0.34,
+    forearm: 0.31,
+    pole_r: [0.55, -0.82, -0.08]
+  };
+
+  // Phone-call left-hand cradle anchor: left shoulder slightly forward-left so the forearm reaches the lifted handset cleanly.
+  const PHONE_ARM = {
+    shoulder_r: [0.22, -0.24, 0.04],
+    upper: 0.34,
+    forearm: 0.30,
+    pole_r: [0.52, -0.82, 0.14]
   };
 
   const SLEEVE_STYLES = {
@@ -210,14 +226,16 @@
   // Bench-mode wrist target: rolls about the part's grip +X axis so the forearm axis aligns naturally
   // back toward the camera-side shoulder with gentle upward bias (no wrist kink or upside-down mat clip),
   // then enforces the world-space bench-plane wrist floor.
-  function benchWristFromPart(part, grip, socket, eye, benchSurfaceY, armSpec, restAxis) {
+  function benchWristFromPart(part, grip, socket, eye, benchSurfaceY, armSpec, restAxis, side) {
+    const s = side === "l" ? "l" : "r";
     const A = armSpec || BENCH_ARM;
-    const axisR = restAxis || DEFAULT_REST_AXIS_R;
+    const axisR = restAxis || (s === "l" ? mirrorPos(DEFAULT_REST_AXIS_R) : DEFAULT_REST_AXIS_R);
     const gq = qmul(part.quat, grip.quat);
     const gp = vadd(part.pos, qrot(part.quat, grip.pos));
     const sInv = qconj(socket.quat);
     const u = vscale(qrot(sInv, axisR), -1);
-    const shWorld = eye ? eyeToWorld(eye, A.shoulder_r) : [gp[0] + 0.24, gp[1] + 0.25, gp[2] + 0.45];
+    const shLocal = s === "l" ? mirrorPos(A.shoulder_r) : A.shoulder_r;
+    const shWorld = eye ? eyeToWorld(eye, shLocal) : [gp[0] + (s === "l" ? -0.24 : 0.24), gp[1] + 0.25, gp[2] + 0.45];
     const toSh = vnorm(vsub(shWorld, gp));
     const desiredDir = vnorm(vadd([0, 0.35, 0], toSh));
     const dLocal = qrot(qconj(gq), desiredDir);
@@ -230,9 +248,10 @@
       useGrip = { pos: grip.pos, quat: qmul(grip.quat, rollX) };
     }
     const hand = wristFromPart(part, useGrip, socket);
-    const surfaceY = typeof benchSurfaceY === "number" && isFinite(benchSurfaceY) ? benchSurfaceY : BENCH_SURFACE_Y;
-    const minWristY = surfaceY + BENCH_WRIST_CLEARANCE;
-    if (hand.pos[1] < minWristY) hand.pos = [hand.pos[0], minWristY, hand.pos[2]];
+    if (typeof benchSurfaceY === "number" && isFinite(benchSurfaceY)) {
+      const minWristY = benchSurfaceY + BENCH_WRIST_CLEARANCE;
+      if (hand.pos[1] < minWristY) hand.pos = [hand.pos[0], minWristY, hand.pos[2]];
+    }
     return hand;
   }
 
@@ -466,7 +485,48 @@
       return poseFromEye(s, eye, BENCH_REST_R.pos, benchRestQuatR);
     }
 
-    function carWheelHand(s, eye) {
+    const _wp = new THREE.Vector3(), _wq = new THREE.Quaternion();
+    let wheelClock = 0;
+    function findNearestSteeringWheel(eye) {
+      if (!cfg.scene || typeof cfg.scene.traverse !== "function") return null;
+      let best = null, bestD2 = 2.25;
+      cfg.scene.traverse(function (o) {
+        if (o.name !== "steering_wheel" || !o.visible) return;
+        let vis = true;
+        for (let p = o.parent; p; p = p.parent) if (!p.visible) { vis = false; break; }
+        if (!vis) return;
+        o.getWorldPosition(_wp);
+        const dx = _wp.x - eye.pos[0], dy = _wp.y - eye.pos[1], dz = _wp.z - eye.pos[2];
+        const d2 = dx * dx + dy * dy + dz * dz;
+        if (d2 < bestD2) { bestD2 = d2; best = o; }
+      });
+      return best;
+    }
+
+    function carWheelHand(s, eye, dt) {
+      const wheel = findNearestSteeringWheel(eye);
+      if (wheel) {
+        wheel.updateWorldMatrix(true, false);
+        wheel.getWorldPosition(_wp);
+        wheel.getWorldQuaternion(_wq);
+        const partTf = { pos: _wp.toArray(), quat: _wq.toArray() };
+        // Exact 10-and-2 grip points on the R = 0.188 m rim tilted 24 deg top-toward-windshield.
+        const R = 0.188;
+        const tilt = 24 * Math.PI / 180;
+        const sway = Math.sin(wheelClock * 0.9) * 0.035;
+        const ang = (s === "r" ? 30 * Math.PI / 180 : 150 * Math.PI / 180) + sway;
+        const rx = R * Math.cos(ang);
+        const rUp = R * Math.sin(ang);
+        const localPos = [rx, rUp * Math.cos(tilt), -rUp * Math.sin(tilt)];
+        // Rim tangent axis pointing upward along the grip at 10 o'clock and 2 o'clock.
+        const tx = -Math.sin(ang);
+        const tUp = Math.cos(ang);
+        const rawTan = [tx, tUp * Math.cos(tilt), -tUp * Math.sin(tilt)];
+        const tan = s === "r" ? vnorm(rawTan) : vnorm(vscale(rawTan, -1));
+        const gripTf = { pos: localPos, quat: qFromTo([1, 0, 0], tan) };
+        const sock = P.poses[CAR_WHEEL_R.grip][s].socket;
+        return benchWristFromPart(partTf, gripTf, sock, eye, null, CAR_ARM, sides[s].restAxis, s);
+      }
       return poseFromEye(s, eye, CAR_WHEEL_R.pos, idle.quat);
     }
 
@@ -479,7 +539,8 @@
     let lastBenchGrip = "relaxed";
 
     const _p = new THREE.Vector3(), _q = new THREE.Quaternion();
-    function heldTargetPose(h, eye, benchSurfaceY) {
+    function heldTargetPose(h, eye, benchSurfaceY, armSpec) {
+      const side = h.side === "l" ? "l" : "r";
       const useBench = typeof benchSurfaceY === "number" && isFinite(benchSurfaceY);
       h.object.getWorldPosition(_p);
       if (h.kind === "vise") {
@@ -487,7 +548,7 @@
         const crank = Math.sin((h.spinValue || 0) * (h.spinTurns || 1) * Math.PI * 2) * 0.36;
         const yq = yawQuat(eye);
         const crankQ = qnorm(qmul(yq, qmul(qRollZ(crank), idle.quat)));
-        const sock = (P.poses[h.hand] || P.poses.pinch).r.socket;
+        const sock = (P.poses[h.hand] || P.poses.pinch)[side].socket;
         const gripWorld = vadd(_p.toArray(), qrot(yq, [0.024, 0.008, 0.012]));
         const pos = vsub(gripWorld, qrot(crankQ, sock.pos));
         if (useBench) {
@@ -497,19 +558,21 @@
         return {
           pos: pos,
           quat: crankQ,
-          grip: P.poses[h.hand] ? h.hand : "pinch"
+          grip: P.poses[h.hand] ? h.hand : "pinch",
+          side: side
         };
       }
       h.object.getWorldQuaternion(_q);
       const gripName = P.poses[h.hand] ? h.hand : "pinch";
-      const sock = P.poses[gripName].r.socket;
+      const sock = P.poses[gripName][side].socket;
       const partTf = { pos: _p.toArray(), quat: _q.toArray() };
       const gripTf = { pos: h.grip.pos.toArray(), quat: h.grip.quat.toArray() };
       const sockTf = { pos: sock.pos, quat: sock.quat };
-      const hand = useBench
-        ? benchWristFromPart(partTf, gripTf, sockTf, eye, benchSurfaceY, BENCH_ARM, sides.r.restAxis)
+      const useRollSolve = useBench || h.kind === "phone" || h.kind === "saw";
+      const hand = useRollSolve
+        ? benchWristFromPart(partTf, gripTf, sockTf, eye, useBench ? benchSurfaceY : null, armSpec || BENCH_ARM, sides[side].restAxis, side)
         : wristFromPart(partTf, gripTf, sockTf);
-      return { pos: hand.pos, quat: hand.quat, grip: gripName };
+      return { pos: hand.pos, quat: hand.quat, grip: gripName, side: side };
     }
 
     function update(dt) {
@@ -521,6 +584,7 @@
       const mode = cfg.mode ? cfg.mode() : "fp";
       const seated = cfg.seated ? cfg.seated() : false;
       const stepDt = Math.max(0, dt || 0);
+      wheelClock += stepDt;
       sides.l.blend.step(stepDt);
       sides.r.blend.step(stepDt);
       const h = cfg.held();
@@ -528,7 +592,7 @@
         const benchSurfaceY = getBenchSurfaceY();
         const restR = benchRestHand("r", eye);
         if (h && P.poses[h.hand]) {
-          const target = heldTargetPose(h, eye, benchSurfaceY);
+          const target = heldTargetPose(h, eye, benchSurfaceY, BENCH_ARM);
           benchReach = benchReach < 0.7 ? 0.78 : Math.min(1, benchReach + (1 - benchReach) * (1 - Math.exp(-stepDt * 22)));
           if (benchReach > 0.995) benchReach = 1;
           lastBenchHand = { pos: target.pos, quat: target.quat };
@@ -553,12 +617,18 @@
       benchReach = 0;
       lastBenchHand = null;
       if (h && P.poses[h.hand]) {
-        const target = heldTargetPose(h, eye);
-        poseSide("r", target, target.grip, eye, ARM);
-        poseSide("l", idleHand("l", eye), "relaxed", eye, ARM);
+        const isSaw = h.kind === "saw";
+        const isPhone = h.kind === "phone";
+        const armUse = isPhone ? PHONE_ARM : (isSaw ? BENCH_ARM : ARM);
+        const surfY = isSaw ? getBenchSurfaceY() : null;
+        const target = heldTargetPose(h, eye, surfY, armUse);
+        const side = target.side;
+        const other = side === "l" ? "r" : "l";
+        poseSide(side, target, target.grip, eye, armUse, surfY);
+        poseSide(other, idleHand(other, eye), "relaxed", eye, ARM);
       } else if (seated === "car" || seated === true) {
-        poseSide("r", carWheelHand("r", eye), CAR_WHEEL_R.grip, eye, ARM);
-        poseSide("l", carWheelHand("l", eye), CAR_WHEEL_R.grip, eye, ARM);
+        poseSide("r", carWheelHand("r", eye, stepDt), CAR_WHEEL_R.grip, eye, CAR_ARM);
+        poseSide("l", carWheelHand("l", eye, stepDt), CAR_WHEEL_R.grip, eye, CAR_ARM);
       } else {
         poseSide("r", idleHand("r", eye), "relaxed", eye, ARM);
         poseSide("l", idleHand("l", eye), "relaxed", eye, ARM);
@@ -593,6 +663,8 @@
     BENCH_ELBOW_CLEARANCE: BENCH_ELBOW_CLEARANCE,
     BENCH_SHOULDER_CLEARANCE: BENCH_SHOULDER_CLEARANCE,
     BENCH_ARM: BENCH_ARM,
+    CAR_ARM: CAR_ARM,
+    PHONE_ARM: PHONE_ARM,
     IDLE_SIDE_R: IDLE_SIDE_R,
     BENCH_REST_R: BENCH_REST_R,
     CAR_WHEEL_R: CAR_WHEEL_R,

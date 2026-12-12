@@ -4398,11 +4398,14 @@ def build_workbench_zone(mats):
         bm_cyl(bm, (tx, 0.048, tz), 0.0065, 0.0065, 0.0025, axis="Y", segs=12, mat_idx=1)
         bm_chamfered_hex_gltf(bm, (tx, 0.043, tz), 0.0056, 0.0065, axis="Y", mat_idx=0, chamfer=0.0009)
 
-    # 4. Top Stainless Chamfered Hex AN-Coupling + 90-deg Elbow + Bottom Brass Elbow + Side Brass Tee-Fitting!
+    # 4. Top Stainless Chamfered Hex AN-Coupling + 90-deg Elbow + Top Brass Bleed Vent + Bottom Brass Elbow + Side Brass Tee-Fitting!
     # Top chamfered hex AN-coupling & 90-deg elbow pointing RIGHT (+X)
     bm_chamfered_hex_gltf(bm, (cyl_x, 0.289, cyl_z), 0.0118, 0.018, axis="Y", mat_idx=0, chamfer=0.0016)
     bm_cyl(bm, (cyl_x, 0.305, cyl_z), 0.0095, 0.0095, 0.018, axis="Y", segs=18, mat_idx=0)
     bm_cyl(bm, (cyl_x + 0.016, 0.312, cyl_z), 0.0095, 0.0095, 0.026, axis="X", segs=18, mat_idx=0)
+    # Compact machined brass steam bleed vent nipple crowning the top elbow
+    bm_chamfered_hex_gltf(bm, (cyl_x, 0.318, cyl_z), 0.0052, 0.006, axis="Y", mat_idx=3, chamfer=0.0008)
+    bm_cyl(bm, (cyl_x, 0.3235, cyl_z), 0.0032, 0.0026, 0.006, axis="Y", segs=14, mat_idx=3)
     # Right manifold chamfered hex AN-nipples into Aged Solid Brass Tee-Fitting at (+0.062, 0.068, +0.010)
     tee_x, tee_y, tee_z = +0.062, 0.068, +0.010
     bm_chamfered_hex_gltf(bm, (+0.006, tee_y, tee_z), 0.0118, 0.032, axis="X", mat_idx=0, chamfer=0.0016)
@@ -5379,10 +5382,17 @@ def build_workbench_zone(mats):
         q = p + (n_cur * math.cos(theta) + b_cur * math.sin(theta)) * r_here
         helix.append((q.x, q.y, q.z))
         sk += step
-    bm_tube_gltf(bm, helix, wire_r, segs=6, mat_idx=0)
     bm_cyl(bm, (-0.028, -0.1195, 0.035), 0.0045, 0.0040, 0.006, axis="Y", segs=12, mat_idx=0)
     phone_obj = finish_obj("prop_phone", bm, [mats["phone_cream"], mats["dark_iron"], mats["rubber_black"], mats["chrome"]], loc_gltf=(1.48, 1.56, -3.10), uv_scale=4.0, smooth_angle=35.0)
     objs.append(phone_obj)
+
+    # Separate resting coiled handset cord child so runtime hides it cleanly whenever the handset lifts off the cradle
+    cord_bm = bmesh.new()
+    bm_tube_gltf(cord_bm, helix, wire_r, segs=6, mat_idx=0)
+    rest_cord_obj = finish_obj("prop_phone_rest_cord", cord_bm, [mats["phone_cream"]], loc_gltf=(1.48, 1.56, -3.10), uv_scale=4.0, smooth_angle=35.0)
+    rest_cord_obj.parent = phone_obj
+    rest_cord_obj.location = (0, 0, 0)
+    objs.append(rest_cord_obj)
 
     # Printed key caps on the twelve keys and the typed number card above the keypad, as thin decals
     kp_bm = bmesh.new()
@@ -8765,31 +8775,31 @@ def build_garage_dressing(mats):
     bm_cyl(pan_bm, (-1.52, 0.055, -0.78), 0.21, 0.24, 0.11, axis="Y", segs=24, mat_idx=6)
     bm_cyl(pan_bm, (-1.52, 0.092, -0.78), 0.205, 0.205, 0.012, axis="Y", segs=24, mat_idx=4)
 
-    # 3E. Heavy-Duty Yellow Rubber Extension Cord Coiled Naturally on Concrete Floor (+1.18, 0.008, -1.62)
-    # Continuous smooth spiral coil (round 14-segment cable profile, subtle floor-resting undulation, molded rubber plugs)
+    # 3E. Heavy-Duty Yellow Rubber Extension Cord Coiled Naturally on Concrete Floor (+0.72, 0.008, -1.42)
+    # Placed cleanly > 60 cm from the red shop stool at (+1.30, -1.62) and clear of the antifreeze jug at (+0.58, -1.96).
     cord_r = 0.0072
-    cx_c, cz_c = 1.18, -1.62
+    cx_c, cz_c = 0.72, -1.42
     n_turns = 4.35
     n_pts = 220
     coil_pts = []
     for i in range(n_pts + 1):
         t = i / n_pts
         ang = t * n_turns * 2.0 * math.pi
-        r_base = 0.145 + 0.105 * t + 0.010 * math.sin(ang * 2.0 + 0.6)
+        r_base = 0.138 + 0.098 * t + 0.009 * math.sin(ang * 2.0 + 0.6)
         rx = r_base * (1.03 + 0.04 * math.cos(ang + 1.1))
         rz = r_base * (0.88 + 0.04 * math.sin(ang - 0.5))
         # Subtle natural cable height: outer turns rest on floor, inner turns gently ride over neighboring loops
         lift = 0.006 * max(0.0, math.sin(ang * 1.5 + t * 5.0)) * (1.0 - 0.55 * t)
         coil_pts.append((cx_c + rx * math.cos(ang), cord_r + lift, cz_c + rz * math.sin(ang)))
-    # Smooth floor-resting S-curve tail continuing along the exact tangent of the outer coil loop
+    # Smooth floor-resting S-curve tail continuing along the exact tangent of the outer coil loop toward bench leg
     end_x, end_y, end_z = coil_pts[-1]
     prev_x, _, prev_z = coil_pts[-2]
     t_len = max(1e-6, math.hypot(end_x - prev_x, end_z - prev_z))
     tx_d, tz_d = (end_x - prev_x) / t_len, (end_z - prev_z) / t_len
     p0 = (end_x, end_y, end_z)
-    p1 = (end_x + tx_d * 0.16, cord_r, end_z + tz_d * 0.16)
-    p2 = (0.98, cord_r, -2.06)
-    p3 = (1.07, cord_r, -2.26)
+    p1 = (end_x + tx_d * 0.14, cord_r, end_z + tz_d * 0.14)
+    p2 = (0.86, cord_r, -1.92)
+    p3 = (0.94, cord_r, -2.22)
     for s_idx in range(1, 29):
         u = s_idx / 28.0
         om = 1.0 - u
@@ -9202,6 +9212,7 @@ def bake_cycles_ao_maps_and_vcols(all_objs, mats):
         ("metal_shelving_bay", 0.36, 16, 0.34, 1.12),
         ("garage_extras", 0.18, 20, 0.38, 1.02),
         ("prop_phone", 0.05, 24, 0.38, 1.02),
+        ("prop_phone_rest_cord", 0.05, 20, 0.42, 1.02),
         ("prop_phone_handset", 0.05, 24, 0.38, 1.02),
         ("jack_stands", 0.18, 20, 0.38, 1.02),
         ("drain_pan", 0.18, 20, 0.38, 1.02),

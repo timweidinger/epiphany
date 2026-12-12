@@ -282,9 +282,15 @@ test("sunlit dust motes, window exterior backplate, and clean dispose teardown w
     // Verify clean disposal removes owned objects and leaves zero dangling motes/exterior/caps.
     const prevBeforeRender = scene.onBeforeRender;
     assert.equal(typeof prevBeforeRender, "function");
+    assert.ok(scene.getObjectByName("garage_ceiling_bounce_car"), "subtle ceiling bounce fill created");
+    assert.ok(scene.getObjectByName("garage_upper_wall_bounce"), "subtle upper-wall bounce fill created");
+    assert.equal(scene.getObjectByName("garage_ceiling_bounce_car").userData.ptIgnore, true);
+    assert.equal(scene.getObjectByName("garage_upper_wall_bounce").userData.ptIgnore, true);
     rig.dispose();
     assert.equal(scene.getObjectByName("window_dust_motes"), undefined, "dust motes removed on dispose");
     assert.equal(scene.getObjectByName("dawn_floor_bounce"), undefined, "dawn floor bounce removed on dispose");
+    assert.equal(scene.getObjectByName("garage_ceiling_bounce_car"), undefined, "ceiling bounce removed on dispose");
+    assert.equal(scene.getObjectByName("garage_upper_wall_bounce"), undefined, "upper-wall bounce removed on dispose");
     assert.equal(shell.getObjectByName("garage_window_exterior"), undefined, "window exterior removed on dispose");
     assert.equal(shell.getObjectByName("garage_sun_shadow_cap"), undefined, "shadow cap removed on dispose");
   } finally {

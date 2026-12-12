@@ -133,6 +133,10 @@
     // Warm golden floor bounce active only at dawn (off at night) so sunlit concrete radiates sunrise warmth across
     // the bay and lower workbench without blowing out car roof/hood panels or dawn hands. Raster-only (ptIgnore).
     let dawnFloorBounce = null;
+    // Very subtle grounded warm indirect bounce toward the exposed rafters above the car bay and the upper north
+    // brick above the pegboard so wood rafters and brick courses retain detail instead of crushing to pure black.
+    let ceilingBounceCar = null;
+    let upperWallBounceBench = null;
     if (THREE && typeof THREE.PointLight === "function" && scene) {
       underHoodBounce = new THREE.PointLight(0xfff1dc, 0.55, 1.85, 2.0);
       underHoodBounce.name = "under_hood_shop_bounce";
@@ -156,6 +160,30 @@
         dawnFloorBounce.visible = false;
         dawnFloorBounce.userData = { ptIgnore: true };
         scene.add(dawnFloorBounce);
+
+        ceilingBounceCar = new THREE.SpotLight(0xffe4c4, 0.46, 5.8, 76 * Math.PI / 180, 1.0, 1.4);
+        ceilingBounceCar.name = "garage_ceiling_bounce_car";
+        ceilingBounceCar.position.set(-1.35, 1.58, -0.35);
+        if (ceilingBounceCar.target && ceilingBounceCar.target.position) {
+          ceilingBounceCar.target.position.set(-1.65, 3.10, -0.60);
+          scene.add(ceilingBounceCar.target);
+          ceilingBounceCar.target.updateMatrixWorld();
+        }
+        ceilingBounceCar.castShadow = false;
+        ceilingBounceCar.userData = { ptIgnore: true };
+        scene.add(ceilingBounceCar);
+
+        upperWallBounceBench = new THREE.SpotLight(0xffe0bc, 0.48, 5.6, 74 * Math.PI / 180, 1.0, 1.4);
+        upperWallBounceBench.name = "garage_upper_wall_bounce";
+        upperWallBounceBench.position.set(0.55, 1.48, -1.25);
+        if (upperWallBounceBench.target && upperWallBounceBench.target.position) {
+          upperWallBounceBench.target.position.set(0.50, 2.55, -3.14);
+          scene.add(upperWallBounceBench.target);
+          upperWallBounceBench.target.updateMatrixWorld();
+        }
+        upperWallBounceBench.castShadow = false;
+        upperWallBounceBench.userData = { ptIgnore: true };
+        scene.add(upperWallBounceBench);
       }
     }
 
@@ -346,6 +374,8 @@
         dawnFloorBounce.visible = lastMorning;
         dawnFloorBounce.intensity = lastMorning ? 3.4 : 0.0;
       }
+      if (ceilingBounceCar) ceilingBounceCar.intensity = lastMorning ? 0.64 : 0.44;
+      if (upperWallBounceBench) upperWallBounceBench.intensity = lastMorning ? 0.68 : 0.46;
       if (scene) scene.environmentIntensity = ENVIRONMENT[lastMorning ? "dawn" : "night"];
       doorPanelMats.forEach(function (m) {
         if (scene && scene.environment) m.envMap = scene.environment;
@@ -679,6 +709,14 @@
         if (dawnFloorBounce.target && dawnFloorBounce.target.parent) dawnFloorBounce.target.parent.remove(dawnFloorBounce.target);
         if (dawnFloorBounce.parent) dawnFloorBounce.parent.remove(dawnFloorBounce);
       }
+      if (ceilingBounceCar) {
+        if (ceilingBounceCar.target && ceilingBounceCar.target.parent) ceilingBounceCar.target.parent.remove(ceilingBounceCar.target);
+        if (ceilingBounceCar.parent) ceilingBounceCar.parent.remove(ceilingBounceCar);
+      }
+      if (upperWallBounceBench) {
+        if (upperWallBounceBench.target && upperWallBounceBench.target.parent) upperWallBounceBench.target.parent.remove(upperWallBounceBench.target);
+        if (upperWallBounceBench.parent) upperWallBounceBench.parent.remove(upperWallBounceBench);
+      }
       shellBake.dispose();
       propsBake.dispose();
     }
@@ -938,23 +976,133 @@
 
     function paintNight() {
       const cv = document.createElement("canvas");
-      cv.width = 512; cv.height = 256;
+      const W = 1024, H = 512;
+      cv.width = W; cv.height = H;
       const g = cv.getContext("2d");
-      const sky = g.createLinearGradient(0, 0, 0, 256);
-      sky.addColorStop(0, "#081224"); sky.addColorStop(0.62, "#13233b"); sky.addColorStop(1, "#1c2838");
-      g.fillStyle = sky; g.fillRect(0, 0, 512, 256);
-      // Soft high moon glow behind distant tree line so night reads unmistakably as cool moonlight, not flat black.
-      const moon = g.createRadialGradient(145, 58, 4, 145, 58, 120);
-      moon.addColorStop(0, "rgba(185,212,248,0.45)");
-      moon.addColorStop(0.35, "rgba(120,158,210,0.18)");
-      moon.addColorStop(1, "rgba(120,158,210,0)");
-      g.fillStyle = moon; g.fillRect(0, 0, 340, 180);
-      g.fillStyle = "#060910";
-      g.beginPath(); g.moveTo(0, 178); g.lineTo(118, 178); g.lineTo(196, 130); g.lineTo(276, 178); g.lineTo(330, 178); g.lineTo(330, 256); g.lineTo(0, 256); g.fill();
-      g.beginPath(); g.ellipse(395, 152, 74, 62, 0, 0, Math.PI * 2); g.ellipse(455, 174, 58, 48, 0, 0, Math.PI * 2); g.fill();
-      g.fillRect(390, 190, 10, 66);
-      for (let x = 0; x < 512; x += 14) g.fillRect(x, 206, 11, 50);
-      g.fillRect(0, 215, 512, 5);
+      let seed = 9187;
+      function rnd() { seed = (seed * 16807) % 2147483647; return (seed - 1) / 2147483646; }
+
+      // Deep Michigan autumn midnight-indigo sky gradient with soft low horizon haze (never a flat navy rectangle).
+      const sky = g.createLinearGradient(0, 0, 0, H);
+      sky.addColorStop(0.00, "#050a15");
+      sky.addColorStop(0.32, "#0a1527");
+      sky.addColorStop(0.64, "#132238");
+      sky.addColorStop(0.84, "#1b293b");
+      sky.addColorStop(1.00, "#0b1119");
+      g.fillStyle = sky; g.fillRect(0, 0, W, H);
+
+      // Subtle atmospheric moonlight diffusion + thin autumn stratus wisps across the upper sky.
+      const moon = g.createRadialGradient(265, 112, 10, 265, 112, 320);
+      moon.addColorStop(0.00, "rgba(150,182,220,0.22)");
+      moon.addColorStop(0.45, "rgba(88,122,168,0.10)");
+      moon.addColorStop(1.00, "rgba(88,122,168,0)");
+      g.fillStyle = moon; g.fillRect(0, 0, W, H * 0.78);
+
+      for (let ci = 0; ci < 9; ci++) {
+        const cx = 80 + ci * 110 + (rnd() - 0.5) * 60;
+        const cy = 75 + rnd() * 145;
+        const rx = 95 + rnd() * 110;
+        const ry = 10 + rnd() * 18;
+        const cloud = g.createRadialGradient(cx, cy, 4, cx, cy, rx);
+        cloud.addColorStop(0.0, "rgba(62,88,124,0.11)");
+        cloud.addColorStop(0.6, "rgba(42,64,96,0.05)");
+        cloud.addColorStop(1.0, "rgba(42,64,96,0)");
+        g.fillStyle = cloud;
+        g.beginPath(); g.ellipse(cx, cy, rx, ry, (rnd() - 0.5) * 0.08, 0, Math.PI * 2); g.fill();
+      }
+
+      // Faint autumn stars scattered in the upper deep-indigo sky.
+      for (let si = 0; si < 42; si++) {
+        const sx = 24 + rnd() * (W - 48);
+        const sy = 16 + rnd() * 195;
+        const sr = 0.7 + rnd() * 1.1;
+        g.fillStyle = "rgba(205,222,245," + (0.14 + rnd() * 0.30).toFixed(2) + ")";
+        g.beginPath(); g.ellipse(sx, sy, sr, sr, 0, 0, Math.PI * 2); g.fill();
+      }
+
+      // Helper: irregular multi-cluster tree canopy silhouette (natural foliage crown, never a geometric oval blob).
+      function drawTreeCrown(cx, cy, spanX, spanY, color, clusters) {
+        g.fillStyle = color;
+        for (let k = 0; k < clusters; k++) {
+          const ang = (k / clusters) * Math.PI * 2 + rnd() * 0.6;
+          const dist = Math.pow(rnd(), 0.72);
+          const bx = cx + Math.cos(ang) * spanX * dist;
+          const by = cy + Math.sin(ang) * spanY * dist * 0.85;
+          const rx = (10 + rnd() * 24) * (1.15 - 0.45 * dist);
+          const ry = (8 + rnd() * 18) * (1.15 - 0.45 * dist);
+          g.beginPath(); g.ellipse(bx, by, rx, ry, (rnd() - 0.5) * 0.6, 0, Math.PI * 2); g.fill();
+        }
+      }
+      function drawPine(cx, topY, baseY, halfW, color) {
+        g.fillStyle = color;
+        const tiers = 7;
+        for (let ti = 0; ti < tiers; ti++) {
+          const t0 = ti / tiers, t1 = (ti + 1.35) / tiers;
+          const y0 = topY + (baseY - topY) * t0;
+          const y1 = topY + (baseY - topY) * Math.min(1, t1);
+          const w1 = halfW * (0.28 + 0.72 * t1) * (0.90 + rnd() * 0.20);
+          g.beginPath(); g.moveTo(cx, y0); g.lineTo(cx - w1, y1); g.lineTo(cx + w1, y1); g.fill();
+        }
+        g.fillRect(cx - 4, baseY - 26, 8, 42);
+      }
+
+      // Far misty autumn treeline ridge positioned cleanly across the visible center panes of the garage window.
+      g.fillStyle = "#0b1320";
+      g.beginPath(); g.moveTo(0, H); g.lineTo(0, 272);
+      for (let x = 0; x <= W; x += 24) {
+        const ridge = 266 + Math.sin(x * 0.014) * 14 + Math.cos(x * 0.032) * 10 + (rnd() - 0.5) * 12;
+        g.lineTo(x, ridge);
+      }
+      g.lineTo(W, H); g.fill();
+      drawPine(330, 178, 305, 28, "#0a121f");
+      drawPine(380, 196, 308, 24, "#0b1320");
+      drawPine(648, 174, 306, 30, "#0a121f");
+      drawPine(702, 198, 310, 24, "#0b1320");
+      drawTreeCrown(458, 244, 62, 34, "#0b1320", 26);
+      drawTreeCrown(522, 248, 52, 30, "#0a121f", 22);
+
+      // Distant neighbor house silhouette tucked beyond the backyard trees + ONE tiny warm amber porch light
+      // framed naturally in the visible right-center pane of the garage window.
+      g.fillStyle = "#070c14";
+      g.beginPath();
+      g.moveTo(518, 266); g.lineTo(568, 238); g.lineTo(618, 266);
+      g.lineTo(618, 336); g.lineTo(518, 336); g.fill();
+      g.fillRect(596, 240, 9, 22); // distant chimney
+      // Subtle warm glow on the porch eave and one tiny distant warm amber porch light (the sole warm note outdoors).
+      const px = 574, py = 282;
+      const porchHalo = g.createRadialGradient(px, py, 2, px, py, 44);
+      porchHalo.addColorStop(0.00, "rgba(255,188,92,0.72)");
+      porchHalo.addColorStop(0.24, "rgba(246,152,56,0.34)");
+      porchHalo.addColorStop(0.60, "rgba(205,112,38,0.10)");
+      porchHalo.addColorStop(1.00, "rgba(205,112,38,0)");
+      g.fillStyle = porchHalo; g.fillRect(px - 48, py - 48, 96, 96);
+      g.fillStyle = "rgba(226,148,66,0.18)";
+      g.fillRect(px - 14, py + 2, 28, 24);
+      g.fillStyle = "#ffebb8";
+      g.beginPath(); g.ellipse(px, py, 3.2, 3.6, 0, 0, Math.PI * 2); g.fill();
+
+      // Nearer Michigan backyard autumn maple/oak silhouettes framing left and right panes with organic branching.
+      g.fillStyle = "#05080f";
+      g.fillRect(364, 212, 12, 165);
+      g.fillRect(674, 206, 13, 175);
+      g.beginPath(); g.moveTo(370, 250); g.lineTo(432, 204); g.lineTo(437, 210); g.lineTo(376, 258); g.fill();
+      g.beginPath(); g.moveTo(680, 244); g.lineTo(620, 198); g.lineTo(615, 204); g.lineTo(674, 254); g.fill();
+      drawTreeCrown(382, 194, 72, 48, "#05080f", 38);
+      drawTreeCrown(442, 216, 48, 32, "#060a12", 24);
+      drawTreeCrown(678, 188, 76, 52, "#05080f", 40);
+      drawTreeCrown(622, 212, 46, 30, "#060a12", 24);
+      drawTreeCrown(260, 214, 86, 58, "#05080f", 34);
+      drawTreeCrown(790, 214, 86, 58, "#05080f", 34);
+
+      // Low backyard wood privacy fence along the lower window sill with natural plank seams.
+      g.fillStyle = "#05070c";
+      for (let fx = 0; fx < W; fx += 16) {
+        const fh = 186 + Math.floor((rnd() - 0.5) * 6);
+        g.fillRect(fx, H - fh, 13, fh);
+      }
+      g.fillRect(0, H - 166, W, 5);
+      g.fillRect(0, H - 118, W, 6);
+
       const t = new THREE.CanvasTexture(cv);
       if (THREE.SRGBColorSpace) t.colorSpace = THREE.SRGBColorSpace;
       return t;
@@ -991,7 +1139,7 @@
         // Calibrated for GARAGE_EXPOSURE.morning (2.8) so morning sky, trees and fence glow with low-angle sunrise
         // warmth without blowing white, while night reads as a subtle moonlit dark sky rather than flat black.
         if (isMorning) mat.color.setRGB(1.34, 1.00, 0.62);
-        else mat.color.setRGB(0.22, 0.27, 0.36);
+        else mat.color.setRGB(0.46, 0.44, 0.48);
         mat.needsUpdate = true;
       },
       dispose: function () {

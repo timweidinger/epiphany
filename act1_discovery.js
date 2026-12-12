@@ -1250,12 +1250,16 @@
     // Thin clear glass lens with minimal haze so dial markings stay crisp.
     const tGlass = mesh(new THREE.CircleGeometry(0.0228, 36), own(new THREE.MeshPhysicalMaterial({ color: 0xffffff, transparent: true, opacity: 0.04, roughness: 0.05, metalness: 0.0, clearcoat: 0.5, clearcoatRoughness: 0.08, envMapIntensity: 0.28, depthWrite: false })), thermo);
     tGlass.rotation.x = -Math.PI / 2; tGlass.position.y = 0.0077; tGlass.castShadow = false;
-    const tStem = mesh(new THREE.CylinderGeometry(0.0019, 0.0019, 0.125, 8), tCase.material, thermo);
-    tStem.position.y = -0.066;
-    const tClip = mesh(new THREE.BoxGeometry(0.008, 0.03, 0.0012), tCase.material, thermo); tClip.position.set(0, -0.022, 0.006);
+    // Compact stainless probe stem and curved spring-clip band nested under the dial to hug the upper radiator hose.
+    const tStem = mesh(new THREE.CylinderGeometry(0.0018, 0.0018, 0.068, 10), tCase.material, thermo);
+    const tClip = mesh(new THREE.BoxGeometry(0.0075, 0.018, 0.0014), tCase.material, thermo);
+    const tBand = mesh(new THREE.TorusGeometry(0.0145, 0.0015, 8, 20, Math.PI * 1.15), tCase.material, thermo);
+    tBand.rotation.set(0, 0, Math.PI * 0.42);
+    tBand.position.set(0, -0.014, 0.026);
+    tBand.castShadow = false;
     thermo.rotation.x = Math.PI / 2 - 0.05; // lying on the bench, face up-ish
     thermo.position.copy(V(P.thermoRest)); thermo.rotation.set(0, 0.4, 0); thermo.position.y += 0.006;
-    tStem.rotation.x = Math.PI / 2; tStem.position.set(0, -0.003, 0.085); tClip.rotation.x = Math.PI / 2; tClip.position.set(0.004, -0.005, 0.04);
+    tStem.rotation.x = Math.PI / 2; tStem.position.set(0, -0.006, 0.044); tClip.rotation.x = Math.PI / 2; tClip.position.set(0.004, -0.005, 0.024);
     setRest("thermo", thermo.position, thermo.quaternion);
     const THERMO_HOLD = { pos: [0.13, -0.11, -0.3], rot: [1.25, 0, 0] };
     let thermoTemp = 12, thermoTarget = 12, thermoClipped = false;
@@ -1875,8 +1879,21 @@
       held = null;
       enterStation(STATION_LEAN);
       const p0 = thermo.position.clone(), q0 = thermo.quaternion.clone();
-      const p1 = V(P.hoseClip).add(new THREE.Vector3(0, 0.03, 0));
-      const q1 = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), V(P.lean.pos).sub(p1).normalize());
+      // Align the silver probe stem (+Z) directly along the upper radiator hose toward the hose clamp collar
+      // while facing the dial (+Y) cleanly toward the lean camera so nothing juts out into open air.
+      const hoseOrigin = V(P.hoseClip);
+      const hoseAxis = V(P.valve).sub(hoseOrigin);
+      if (hoseAxis.lengthSq() < 1e-5) hoseAxis.set(0.7, 0.08, 0.7);
+      hoseAxis.normalize();
+      const dialUp = V(P.lean.pos).sub(hoseOrigin).normalize();
+      dialUp.y += 0.45;
+      dialUp.addScaledVector(hoseAxis, -dialUp.dot(hoseAxis));
+      if (dialUp.lengthSq() < 1e-5) dialUp.set(0, 1, 0);
+      dialUp.normalize();
+      const dialRight = new THREE.Vector3().crossVectors(dialUp, hoseAxis).normalize();
+      const basis = new THREE.Matrix4().makeBasis(dialRight, dialUp, hoseAxis);
+      const q1 = new THREE.Quaternion().setFromRotationMatrix(basis);
+      const p1 = hoseOrigin.clone().addScaledVector(hoseAxis, -0.026).addScaledVector(dialUp, 0.015);
       tween(0.55, function (k) { const e = ease(k); thermo.position.lerpVectors(p0, p1, e); thermo.quaternion.slerpQuaternions(q0, q1, e); }, function () {
         burst(0.04, 0.09, "bandpass", 2200, 3);
         thermoClipped = true;
@@ -2390,6 +2407,7 @@
     // ---------- Later stages (act1_stage2.js, ...) build on this kit ----------
     const tickers = [];
     const disposers = [];
+    const handTargetProviders = [];
     const kit = {
       THREE: THREE, ctx: ctx, scene: scene, camera: camera, group: group, P: P, V: V,
       own: own, onDispose: function (fn) { disposers.push(fn); }, storyMat: storyMat, ease: ease, tween: tween, after: after, rnd: rnd, canvasTex: canvasTex, mat: mat, mesh: mesh,
@@ -2400,6 +2418,7 @@
       clearDrag: function () { activeDrag = null; },
       say: say, sayAlternate: sayAlternate, doStep: doStep, timeLapse: timeLapse, uvMaterial: uvMaterial,
       onTick: function (fn) { tickers.push(fn); },
+      registerHandTarget: function (fn) { handTargetProviders.push(fn); },
       progress: function () { lastProgressAt = now; },
       S: function () { return S; }, held: function () { return held; }, station: function () { return station; },
       holding: function () { return holding; }, now: function () { return now; },
@@ -2417,13 +2436,21 @@
     (window.EPIPHANY_ACT1.stages || []).forEach(function (fn) { fn(kit); });
 
     function isActive() { return active; }
+    function getHandTarget() {
+      if (!active) return null;
+      for (let i = 0; i < handTargetProviders.length; i++) {
+        const t = handTargetProviders[i]();
+        if (t) return t;
+      }
+      return null;
+    }
     // Wayfinding (act1_wayfind.js) for the garage start: the cardboard under the car, with David's hint as the text.
     function wayTarget() {
       if (!isActive() || S.done.cardboard_out) return null;
       const h = STORY.getHint(S);
       return { key: "garage:cardboard", obj: cardSheet, place: "Under the car", hint: h ? h.text : null };
     }
-    return { isActive: isActive, begin: begin, update: update, cameraOverride: cameraOverride, focusDistance: focusDistance, heldFocus: heldFocus, stationTarget: stationTarget, wayTarget: wayTarget, dispose: dispose, debug: debug };
+    return { isActive: isActive, begin: begin, update: update, cameraOverride: cameraOverride, focusDistance: focusDistance, heldFocus: heldFocus, stationTarget: stationTarget, wayTarget: wayTarget, getHandTarget: getHandTarget, dispose: dispose, debug: debug };
   }
 
   window.EPIPHANY_ACT1 = { enabled: enabled, create: create, rt: null, stages: [], addStage: function (fn) { this.stages.push(fn); } };
