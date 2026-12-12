@@ -116,6 +116,11 @@ test("Every scene HUD is built on the shared kit and the standing hard rules hol
   for (const f of ["game.html", "depot_lot_3d.js", "pitch_room_3d.js", "factory_3d.js", "act2_ui.js", "sim.js", "act2_hustle.js", "story_beats.js"]) {
     assert.equal(/Home Depot/.test(read(f)), false, f + " uses the invented name Home Supply Depot");
   }
+  assert.ok(kit.includes("body.epi-loading #fpSettings"), "epiphany_hud.js hides #fpSettings while loading");
+  assert.ok(kit.includes("body.epiHoldingTool #controlsCard"), "epiphany_hud.js hides #controlsCard while holding a discovery tool");
+  assert.ok(kit.includes("body.workbenchActive #subtitleBar, body.epiIdle.workbenchActive #subtitleBar { opacity: 1 !important; }"), "workbench subtitles stay full contrast");
+  assert.ok(game.includes("grid-template-columns: repeat(2, minmax(0, 1fr))") && game.includes("width: min(374px, calc(100vw - 16px))"), "mobile portrait dyno telemetry bar uses compact 2x2 layout inside viewport");
+  assert.ok(game.includes("body.epiProSeated #crosshair") && game.includes("body.epiCinematic #crosshair"), "crosshair suppresses during seated/cinematic prologue beats");
 });
 
 // The browser pass needs Playwright, Chromium with a GPU and a built dist/, so it is opt-in:

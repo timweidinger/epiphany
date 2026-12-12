@@ -389,8 +389,8 @@
       "Quarter tank of gas. Heater core barely blowing warm."
     ],
     entrance_safety: {
-      early: "312 days without a lost-time injury. Last reset was Marek's thumb on Press 2.",
-      leave: "312 days without a lost-time injury. Still reads 312."
+      early: "212 days without a lost-time injury. Last reset was Marek's thumb on Press 2.",
+      leave: "212 days without a lost-time injury. Still reads 212."
     },
     entrance_coffee: "Half a pot of dark roast left from third shift. Smells burnt.",
     entrance_break_window: {
@@ -400,12 +400,12 @@
     entrance_locker_photo: "Polaroid taped inside the door. Lake trip, three summers back.",
     entrance_locker_thermos: "Dented green steel thermos. Still warm from the kitchen counter.",
     floor_board: {
-      press: "LINE 4 / 1ST SHIFT: Quota 420 brackets. Meridian run across the top line.",
-      mid: "LINE 4 / 1ST SHIFT: Ahead of pace. Still nothing written about nine o'clock.",
-      stopped: "LINE 4 / 1ST SHIFT: Line stopped at 08:55. Chalk tray untouched."
+      press: "LINE 4 / 1ST SHIFT: Shift target 9,600 brackets (1,200/hr).",
+      mid: "LINE 4 / 1ST SHIFT: Shift target 9,600 brackets (1,200/hr). All-hands at 9:00.",
+      stopped: "LINE 4 / 1ST SHIFT: Line stopped at 08:55. All-hands at 9:00 on the board."
     },
     floor_cooler: "Lukewarm tap water in a paper cone. Stack of cups is half gone.",
-    floor_safety: "312 safe days on the floor. Hearing protection mandatory past the yellow line.",
+    floor_safety: "212 days without a lost-time injury. Hearing protection mandatory past the yellow line.",
     drive_gauge: [
       "Needle drops a hair, then climbs right back.",
       "Not a stuck gauge. She is running hot."

@@ -404,3 +404,41 @@ test("Strict static hygiene holds across all save/story/updated files (zero em d
   assert.ok(buildSh.includes("dist/story_beats.js"), "build.sh must copy story_beats.js into dist/");
   assert.ok(buildSh.includes("dist/save_state.js"), "build.sh must copy save_state.js into dist/");
 });
+
+test("restoreCampaignData resumes unpaused, boots act1rt for discovery, and avoids garage ambience during prologue", () => {
+  const gameHtml = fs.readFileSync(path.join(ROOT, "game.html"), "utf8");
+  const start = gameHtml.indexOf("function restoreCampaignData(data, opts)");
+  const end = gameHtml.indexOf("function resetCampaignRun()", start);
+  assert.ok(start > 0 && end > start, "restoreCampaignData must exist");
+  const body = gameHtml.slice(start, end);
+
+  assert.ok(body.includes("fpPausedByEsc = false") && body.includes("fpSettingsOpen = false"), "clears pause flags on resume");
+  assert.ok(body.includes('document.body.classList.remove("fpPaused", "fpSettingsOpen")'), "removes fpPaused/fpSettingsOpen body classes on resume");
+  assert.ok(body.includes("FP.requestLook()"), "requests look on live resume so PAUSED modal never slams over reloaded saves");
+  assert.ok(body.includes("if (act1Enabled && state.phase !== \"prologue\")") && body.includes("act1WantsBegin = true") && body.includes("if (act1rt) act1rt.begin()"), "restarts act1 discovery runtime on resumed saves");
+  assert.ok(body.includes('if (SPATIAL_AUDIO && state.phase !== "prologue")'), "guards garage spatial audio during prologue resume");
+  assert.ok(body.includes('if (state.phase === "prologue")') && body.indexOf("a_garage_morning") > body.indexOf('if (state.phase === "prologue")'), "does not play garage ambience when resuming prologue");
+  assert.ok(gameHtml.includes("body.epi-loading #fpSettings { display: none !important; }"), "loading screen always hides #fpSettings");
+});
+
+test("Act 1 Complete plays a verified audio clip in public/audio/index.json and PROLOGUE_NOTICES match 3D plant signs", () => {
+  const gameHtml = fs.readFileSync(path.join(ROOT, "game.html"), "utf8");
+  const audioIdx = JSON.parse(fs.readFileSync(path.join(ROOT, "public/audio/index.json"), "utf8"));
+  const clips = audioIdx.clips || audioIdx;
+
+  assert.equal(gameHtml.includes('"v_act1_end"'), false, "missing v_act1_end audio ID must be removed");
+  assert.ok(gameHtml.includes('AudioMgr.playVoice("n_close"'), "Act 1 ending uses verified n_close clip");
+  assert.ok(clips.n_close && clips.n_close.file, "n_close exists in public/audio/index.json");
+  assert.ok(fs.existsSync(path.join(ROOT, "public/audio", clips.n_close.file)), "n_close audio file exists on disk");
+
+  const act1Story = require("../act1_story.js");
+  const n = act1Story.PROLOGUE_NOTICES;
+  assert.ok(n.entrance_safety.early.includes("212 days without a lost-time injury"), "entrance safety notice matches 212 days sign");
+  assert.ok(n.entrance_safety.leave.includes("212 days without a lost-time injury"), "leave safety notice matches 212 days sign");
+  assert.ok(n.floor_safety.includes("212 days without a lost-time injury"), "floor safety notice matches 212 days sign");
+  assert.ok(n.floor_board.press.includes("LINE 4 / 1ST SHIFT: Shift target 9,600 brackets (1,200/hr)."), "floor board notice matches 9,600 target sign");
+  const allText = JSON.stringify(n);
+  assert.equal(allText.includes("420 brackets"), false, "stale 420 brackets copy removed");
+  assert.equal(allText.includes("Still nothing written about nine o'clock"), false, "stale nine o'clock copy removed");
+  assert.equal(allText.includes("312"), false, "stale 312 days copy removed");
+});

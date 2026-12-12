@@ -100,3 +100,24 @@ test("5. Zero em dashes in game.html and new test file", () => {
   const selfSrc = fs.readFileSync(fileURLToPath(import.meta.url), "utf8");
   assert.equal(selfSrc.includes("\u2014"), false, "act1_iter03_stations.test.mjs has zero em dashes");
 });
+
+test("6. Clear voice/notices across transitions, portrait station framing, night handoff alignment, and visible dyno steam", () => {
+  const cvqStart = gameHtml.indexOf("function clearVoiceQueue(fade)");
+  const cvqEnd = gameHtml.indexOf("function setStoryProbe", cvqStart);
+  assert.ok(cvqStart > 0 && cvqEnd > cvqStart);
+  const cvqBody = gameHtml.slice(cvqStart, cvqEnd);
+  assert.ok(cvqBody.includes("hideSubtitle()") && cvqBody.includes("hideNotice()"), "clearVoiceQueue(true) clears stale subtitle and notice");
+
+  assert.ok(gameHtml.includes("function hideNotice()"), "hideNotice helper exists");
+  assert.ok(gameHtml.includes("if (mode !== prevMode) hideNotice();"), "setCameraMode clears stale #noticeLine on station transition");
+  assert.ok(gameHtml.includes("if (lastHudPhase !== null && state.phase !== lastHudPhase) hideNotice();"), "updateHud clears stale #noticeLine on phase transition");
+
+  const hoStart = gameHtml.indexOf("onHandOff: function ()");
+  const hoEnd = gameHtml.indexOf("if (prologueRt)", hoStart);
+  assert.ok(hoStart > 0 && hoEnd > hoStart);
+  const hoBody = gameHtml.slice(hoStart, hoEnd);
+  assert.ok(hoBody.includes("s.clockMin = SIM.ACT1_START_MIN;") && hoBody.includes('s.timeOfDay = "night";') && hoBody.includes("applyTimeOfDayLighting(false)"), "prologue handoff without act1 aligns clock, night lighting, and Act 1 summary");
+
+  assert.ok(gameHtml.includes("portraitAspect < 1.1") && gameHtml.includes("portraitDistMul") && gameHtml.includes("isPortraitDyno"), "workbench and dyno adapt FOV/pullback cleanly on portrait viewports");
+  assert.ok(gameHtml.includes("Math.pow(fadeOut, 1.35) * 0.26"), "dyno_vent_steam wisp alpha boosted ~1.5x for soft readable mist");
+});

@@ -402,7 +402,7 @@ body.workbenchActive #controlsCard.ccSmall { bottom: 5vh; }
 #controlsCard.ccSmall .ccKeys { gap: 5px; }
 #controlsCard.ccSmall .ccMouse { width: 22px; height: 32px; }
 #controlsCard.ccSmall .ccItem > span { font-size: 12.5px; }
-body.fpPaused #controlsCard, body.fpSettingsOpen #controlsCard, body.epiCinematic #controlsCard, body.epiProShot #controlsCard { visibility: hidden; }
+body.fpPaused #controlsCard, body.fpSettingsOpen #controlsCard, body.epiCinematic #controlsCard, body.epiProShot #controlsCard, body.epiHoldingTool #controlsCard { visibility: hidden; }
 
 #noticeLine {
   max-width: min(640px, 100%);
@@ -915,6 +915,7 @@ body.fpPaused #controlsCard, body.fpSettingsOpen #controlsCard, body.epiCinemati
   user-select: none;
 }
 body.fpPaused #fpSettings, body.fpSettingsOpen #fpSettings { display: block; }
+body.epi-loading #fpSettings { display: none !important; }
 body.fpPaused #fpLookHint, body.stationActive #fpLookHint, body.workbenchActive #fpLookHint { display: none !important; }
 #fpSettings h2 {
   margin: 0 0 10px;
@@ -1412,7 +1413,8 @@ body:not(.benchGrab) #benchPanel .stationKeys .kHeld, body:not(.benchReversed) #
 body:not(.benchOut) #benchPanel .stationKeys .kOut, body.benchOut #benchPanel .stationKeys .kHeld,
 body.benchGrab #benchPanel .stationKeys .kFree,
 #benchPanel[data-assembled="1"] .stationKeys .kFit { display: none; }
-body.actsLocked.benchGrab.workbenchActive #subtitleBar, body.actsLocked.benchGrab.workbenchActive #noticeLine { opacity: 0.35; }
+body.actsLocked.benchGrab.workbenchActive #noticeLine { opacity: 0.35; }
+body.workbenchActive #subtitleBar, body.epiIdle.workbenchActive #subtitleBar { opacity: 1 !important; }
 @media (min-width: 700px) {
   body.actsLocked:has(#benchPanel:not(.hidden)) { --epi-dock-cw: 0px; --epi-dock-gap: 0px; }
   body.actsLocked:has(#benchPanel:not(.hidden)) .epiR-dock { top: var(--epi-pad); left: 50%; right: auto; width: min(760px, calc(100vw - 120px)); transform: translateX(-50%); }
@@ -1430,7 +1432,9 @@ body.actsLocked.epiStalled #taskWord { color: rgba(255, 251, 242, 1); }
 body.actsLocked #taskPlace { display: block; position: fixed; top: calc(var(--epi-pad) + 32px); left: 50%; transform: translateX(-50%); pointer-events: none; white-space: nowrap; font: 600 16px/1.1 var(--font-mono); letter-spacing: 0.06em; color: #38ecff; text-shadow: 0 1px 2px rgba(0, 0, 0, 0.96), 0 0 5px rgba(0, 0, 0, 0.92), 0 2px 12px rgba(0, 0, 0, 0.78); transition: opacity 0.3s; }
 body.actsLocked #taskPlace:empty { opacity: 0; }
 #wayArrow { position: fixed; left: 0; top: 0; width: 42px; height: 42px; pointer-events: none; z-index: 30; filter: drop-shadow(0 1px 3px rgba(0, 0, 0, 0.7)); }
-body.epiProShot #crosshair { opacity: 0 !important; } /* the prologue's flyer close-up */
+body.epiProShot #crosshair,
+body.epiProSeated #crosshair,
+body.epiCinematic #crosshair { opacity: 0 !important; pointer-events: none !important; } /* prologue close-ups, seated beats, and cinematics */
 #proShotBack { position: fixed; top: var(--epi-pad, 14px); right: var(--epi-pad, 14px); z-index: 40; display: inline-flex; align-items: center; gap: 6px; padding: 6px 10px; border-radius: 7px; background: rgba(14, 19, 27, 0.48); border: 1px solid rgba(214, 164, 86, 0.24); color: rgba(244, 239, 228, 0.92); font: 500 12px/1 var(--font-ui, 'Inter', system-ui, sans-serif); text-shadow: 0 1px 3px rgba(0, 0, 0, 0.95); cursor: pointer; backdrop-filter: blur(4px); transition: background 0.15s ease, border-color 0.15s ease; }
 #proShotBack:hover { background: rgba(14, 19, 27, 0.72); border-color: rgba(214, 164, 86, 0.56); }
 #proShotBack .proShotSep { opacity: 0.55; }
@@ -1608,8 +1612,63 @@ body.actsLocked #partSpecCard .partName { margin-bottom: 0; }
 body.actsLocked .epiR-dock { bottom: auto; max-height: calc(100vh - var(--epi-row2) - var(--epi-pad)); }
 @media (max-width: 699px) {
   body.actsLocked { --epi-dock-h: min(40vh, 300px); }
+  body.actsLocked:has(#phonePanel:not(.hidden)) { --epi-dock-h: min(46vh, 360px); }
   body.actsLocked .epiR-dock { top: auto; bottom: var(--epi-pad); height: auto; max-height: var(--epi-dock-h); }
-  /* Subtitles sit just above the panel's real height (--epi-dock-real, measured in script). */  body.actsLocked:has(.epiHud:not(.hidden) .epiR-dock > :not(.hidden)) { --epi-bottom-b: calc(var(--epi-pad) + var(--epi-dock-real, var(--epi-dock-h)) + var(--epi-gap)); }
+  /* Subtitles sit just above the panel's real height (--epi-dock-real, measured in script). */
+  body.actsLocked:has(.epiHud:not(.hidden) .epiR-dock > :not(.hidden)) { --epi-bottom-b: calc(var(--epi-pad) + var(--epi-dock-real, var(--epi-dock-h)) + var(--epi-gap)); }
+  /* Compact 2x2 dyno telemetry strip that fits strictly inside 390px and stacks cleanly above #dynoPanel. */
+  #dynoTelemetryBar {
+    left: 50%;
+    bottom: calc(var(--epi-pad, 8px) + var(--epi-dock-real, 0px) + 8px);
+    width: min(374px, calc(100vw - 16px));
+    max-width: calc(100vw - 16px);
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: center;
+    gap: 6px 10px;
+    padding: 7px 10px;
+    border-radius: 12px;
+    white-space: normal;
+    box-sizing: border-box;
+  }
+  #dynoTelemetryBar .dtDiv { display: none; }
+  #dynoTelemetryBar .dtCell { gap: 5px; min-width: 0; }
+  #dynoTelemetryBar .dtCell span { font-size: 9px; letter-spacing: 0.08em; }
+  #dynoTelemetryBar .dtCell b { font-size: 12.5px; }
+  #dynoTelemetryBar .dtBadge {
+    justify-self: end;
+    padding: 3px 8px;
+    font-size: 9.5px;
+    letter-spacing: 0.06em;
+    white-space: nowrap;
+  }
+  body.dynoActive .epiR-bottom { bottom: calc(var(--epi-pad, 8px) + var(--epi-dock-real, 0px) + 74px); }
+  /* Tight portrait phone PO card so #btnAcceptPO sits 100% inside 844px with zero clipping or scroll. */
+  #phonePanel { padding: 10px 12px; }
+  #phonePanel .panelHead { margin-bottom: 6px; }
+  #phonePanel .panelHead h2 { font-size: 14px; }
+  #phonePanel #btnClosePhone { min-height: 28px; padding: 0 8px; font-size: 11px; }
+  #poOfferCard { margin: 6px 0 8px; padding: 8px 10px; }
+  #poOfferCard h3 { margin: 0 0 3px; font-size: 12.5px; line-height: 1.2; }
+  #poOfferCard .poSubline { margin: 0 0 6px; font-size: 10.5px; line-height: 1.25; }
+  #poOfferCard .kpiGrid { gap: 5px; margin: 4px 0 0; }
+  #poOfferCard .kpiTile { padding: 5px 8px; border-radius: 7px; }
+  #poOfferCard .kpiTile span { font-size: 8.5px; margin-bottom: 2px; }
+  #poOfferCard .kpiTile b { font-size: 13px; line-height: 1.15; }
+  #phonePanel #btnNextCallLine,
+  #phonePanel #btnAcceptPO,
+  #phonePanel #btnAnswerPhone { min-height: 38px; padding: 8px 12px; font-size: 12.5px; }
+  /* Portrait workbench/walk controls card sits in the clear upper band and wraps cleanly inside 390px. */
+  #controlsCard,
+  body.workbenchActive #controlsCard.ccSmall {
+    top: calc(var(--epi-pad, 8px) + var(--epi-top-h, 40px) + 8px);
+    bottom: auto;
+    max-width: calc(100vw - 16px);
+    gap: 14px;
+    padding: 10px 14px;
+    box-sizing: border-box;
+  }
+  #controlsCard .ccItem > span { white-space: normal; text-align: center; font-size: 11px; }
 }
 #act1Ending { position: fixed; inset: 0; z-index: 260; display: flex; align-items: center; justify-content: center; background: rgba(6, 8, 11, 0.78); backdrop-filter: blur(6px); }
 #act1Ending.hidden { display: none; }
@@ -2843,6 +2902,8 @@ window.EPI_BOOT = (function () {
       voiceBuf = null;
       if (voiceKind) endVoice(voiceKind);
       else syncOpeningDuck();
+      hideSubtitle();
+      hideNotice();
     }
 
     function setStoryProbe(fn) { storyProbe = fn; }
@@ -3307,6 +3368,15 @@ window.EPI_BOOT = (function () {
     if (noticeTimer) GameTime.cancel(noticeTimer);
     noticeTimer = GameTime.after(Math.max(3, text.length * 0.065), function () { el.classList.add("hidden"); });
   }
+  function hideNotice() {
+    if (noticeTimer) { GameTime.cancel(noticeTimer); noticeTimer = null; }
+    const el = document.getElementById("noticeLine");
+    if (el) {
+      el.classList.add("hidden");
+      el.textContent = "";
+    }
+    if (subtitleIsNotice) hideSubtitle();
+  }
   // Controls flash on screen, never in David's voice: keycaps and the mouse, low and centered, with a soft key-click,
   // held about 6 s, then faded. Each card shows once per save (recorded with the voiced hints). walk: the first
   // minute on foot; bench: the first bench visit (click the glowing part to fit it, or E or Tab).
@@ -3325,7 +3395,8 @@ window.EPI_BOOT = (function () {
   const controlsCardShown = {};
   function controlsCardBlocked(kind) {
     if (hudCinematic || customCamOverride || act1CloseUp) return true;
-    if (document.body.classList.contains("epi-loading") || document.body.classList.contains("epiProShot")) return true;
+    if (document.body.classList.contains("epi-loading") || document.body.classList.contains("epiProShot") || document.body.classList.contains("epiHoldingTool")) return true;
+    if (act1rt && ((act1rt.debug && act1rt.debug.held && act1rt.debug.held()) || (act1rt.getHandTarget && act1rt.getHandTarget()))) return true;
     if (kind === "walk" && (state.day >= 2 || state.phase === "morning_ringing" || state.phase === "phone_call" || state.phase === "act1_complete")) return true;
     if (kind === "walk" && (cameraMode !== "fp" || FP.isFocused())) return true;
     if (kind === "bench" && cameraMode !== "workbench") return true;
@@ -4047,11 +4118,11 @@ window.EPI_BOOT = (function () {
     const g = c.getContext("2d");
     // Multi-lobe asymmetric soft vapor wisp texture (no round opaque cotton-ball core).
     const lobes = [
-      [64, 72, 26, 0.24],
-      [54, 58, 22, 0.18],
-      [74, 52, 20, 0.16],
-      [62, 40, 18, 0.12],
-      [66, 86, 22, 0.15]
+      [64, 72, 26, 0.27],
+      [54, 58, 22, 0.20],
+      [74, 52, 20, 0.18],
+      [62, 40, 18, 0.14],
+      [66, 86, 22, 0.17]
     ];
     for (let li = 0; li < lobes.length; li++) {
       const lb = lobes[li];
@@ -7931,6 +8002,7 @@ window.EPI_BOOT = (function () {
 
   function setCameraMode(mode) {
     const prevMode = cameraMode;
+    if (mode !== prevMode) hideNotice();
     if (prevMode === "ship" && mode !== "ship" && shipPackAnim) {
       finishShipPackAnim(true);
     }
@@ -7982,6 +8054,7 @@ window.EPI_BOOT = (function () {
     }
     syncPartVisuals();
     updateHud();
+    if (typeof requestAnimationFrame === "function") requestAnimationFrame(syncDockRealHeight);
     if (window.EPIPHANY_ACT2_UI) window.EPIPHANY_ACT2_UI.syncGarageCrew3D(state);
   }
 
@@ -9548,9 +9621,10 @@ window.EPI_BOOT = (function () {
     if (!res.ok) return;
     state = res.state;
     AudioMgr.setPhoneRinging(false);
-    // Immediately clear any stale morning narrator subtitle before Arthur Vance begins speaking.
+    // Immediately clear any stale morning narrator subtitle or bench notice before Arthur Vance begins speaking.
     AudioMgr.clearVoiceQueue(true);
     hideSubtitle();
+    hideNotice();
     AudioMgr.playSfx("sfx_phone_pickup");
     AudioMgr.playVoice(res.line.id, res.line.speaker, res.line.text);
     saveState();
@@ -9582,7 +9656,7 @@ window.EPI_BOOT = (function () {
     if (res.act1Complete) {
       const ending = WORLD.getAct1Summary(state);
       AudioMgr.clearVoiceQueue(false);
-      AudioMgr.playVoice("v_act1_end", "Narrator", ending.closingLine);
+      AudioMgr.playVoice("n_close", "Narrator", ending.closingLine);
       showAct1Ending();
       setCameraMode("fp");
       updateHud();
@@ -9959,7 +10033,10 @@ window.EPI_BOOT = (function () {
   }
 
   // ===================== HUD & Top Navigation =====================
+  let lastHudPhase = null;
   function updateHud() {
+    if (lastHudPhase !== null && state.phase !== lastHudPhase) hideNotice();
+    lastHudPhase = state.phase;
     const hudModel = WORLD.getHudModel(state);
     const clock = hudModel.clock;
     const stageName = state.stage === 1 ? "Garage" : state.stage === 2 ? "Machine Shop" : "Tier-1 Plant";
@@ -10173,9 +10250,14 @@ window.EPI_BOOT = (function () {
     if (now - lastProgressAt > STALL_MS) hudNudgeObjective();
   }, 1000);
 
-  if (ACTS_LOCKED && window.ResizeObserver) {
+  function syncDockRealHeight() {
     const dockEl = document.querySelector("#hud .epiR-dock");
-    new ResizeObserver(function () { document.body.style.setProperty("--epi-dock-real", dockEl.offsetHeight + "px"); }).observe(dockEl);
+    if (!dockEl) return;
+    document.body.style.setProperty("--epi-dock-real", Math.ceil(dockEl.getBoundingClientRect().height) + "px");
+  }
+  if (window.ResizeObserver) {
+    const dockEl = document.querySelector("#hud .epiR-dock");
+    if (dockEl) new ResizeObserver(syncDockRealHeight).observe(dockEl);
   }
 
   // Workbench: the part's spec rows stay in the DOM and show in the card's tooltip.
@@ -10478,7 +10560,7 @@ window.EPI_BOOT = (function () {
     depotLot.unmount();
     resumeGaragePerf();
     depotLotActive = false;
-    if (SPATIAL_AUDIO) SPATIAL_AUDIO.setScene("garage");
+    if (SPATIAL_AUDIO && state.phase !== "prologue") SPATIAL_AUDIO.setScene("garage");
     renderer.setRenderTarget(null);
     if (lookdevPipeline) {
       renderer.toneMapping = THREE.NoToneMapping;
@@ -10567,7 +10649,7 @@ window.EPI_BOOT = (function () {
     pitchRoom.unmount();
     resumeGaragePerf();
     pitchRoomActive = false;
-    if (SPATIAL_AUDIO) SPATIAL_AUDIO.setScene("garage");
+    if (SPATIAL_AUDIO && state.phase !== "prologue") SPATIAL_AUDIO.setScene("garage");
     renderer.setRenderTarget(null);
     if (lookdevPipeline) {
       renderer.toneMapping = THREE.NoToneMapping;
@@ -10644,7 +10726,7 @@ window.EPI_BOOT = (function () {
     factoryFloor.unmount();
     factoryFloorActive = false;
     resumeGaragePerf();
-    if (SPATIAL_AUDIO) SPATIAL_AUDIO.setScene("garage");
+    if (SPATIAL_AUDIO && state.phase !== "prologue") SPATIAL_AUDIO.setScene("garage");
     renderer.setRenderTarget(null);
     if (lookdevPipeline) {
       renderer.toneMapping = THREE.NoToneMapping;
@@ -10674,6 +10756,12 @@ window.EPI_BOOT = (function () {
     if (depotLotActive) exitDepotLot();
     if (pitchRoomActive) exitPitchRoom();
     if (factoryFloorActive && data.activeScene !== "factory") exitFactoryFloor();
+    if (prologueRt) { prologueRt.dispose(); prologueRt = null; }
+    if (plantActive && data.simState.phase !== "prologue") exitPlant(false);
+    fpPausedByEsc = false;
+    fpSettingsOpen = false;
+    document.body.classList.remove("fpPaused", "fpSettingsOpen");
+    syncGamePause();
 
     state = data.simState;
     if (data.oemState) state.oemSupply = data.oemState;
@@ -10690,6 +10778,7 @@ window.EPI_BOOT = (function () {
     applyTimeOfDayLighting(state.timeOfDay !== "night");
     syncPartVisuals();
     updateHud();
+    if (typeof requestAnimationFrame === "function") requestAnimationFrame(syncDockRealHeight);
     if (window.EPIPHANY_ACT2_UI) window.EPIPHANY_ACT2_UI.syncGarageCrew3D(state);
     lastRecap = WORLD.getRecap(state);
     if (!ACTS_LOCKED) HUD.toast({ id: "recap", icon: "clock", title: lastRecap.title, text: lastRecap.lines[0], detail: lastRecap.lines.slice(1), ttl: 12000 });
@@ -10699,12 +10788,16 @@ window.EPI_BOOT = (function () {
     setTimeout(function () { titleEl.classList.add("hidden"); }, 660);
     document.getElementById("hud").classList.remove("hidden");
 
-    if (state.phase === "prologue" && state.prologue && state.prologue.phase === "lot") {
-      AudioMgr.startOpeningMusic({ fadeInSec: 1.5 });
+    if (state.phase === "prologue") {
+      if (state.prologue && state.prologue.phase === "lot") {
+        AudioMgr.startOpeningMusic({ fadeInSec: 1.5 });
+      } else {
+        AudioMgr.stopOpeningMusic(4.0);
+      }
     } else {
       AudioMgr.stopOpeningMusic(4.0);
+      AudioMgr.playAmbience(state.timeOfDay === "night" ? "a_garage_night" : "a_garage_morning");
     }
-    AudioMgr.playAmbience(state.timeOfDay === "night" ? "a_garage_night" : "a_garage_morning");
     AudioMgr.setPhoneRinging(state.phase === "morning_ringing");
     if (state.phase === "morning_ringing") {
       AudioMgr.setPhoneRinging(true);
@@ -10723,8 +10816,21 @@ window.EPI_BOOT = (function () {
       enterDepotLot();
     } else if (data.activeScene === "pitch_room") {
       enterPitchRoom();
-    } else if (SPATIAL_AUDIO) {
-      SPATIAL_AUDIO.setScene("garage");
+    } else {
+      if (SPATIAL_AUDIO && state.phase !== "prologue") {
+        SPATIAL_AUDIO.setScene("garage");
+      }
+      const endingUp = document.getElementById("act1Ending");
+      if (cameraMode !== "fp") {
+        setCameraMode("fp");
+      } else if (state.phase !== "title" && !(endingUp && !endingUp.classList.contains("hidden"))) {
+        FP.requestLook();
+      }
+    }
+
+    if (act1Enabled && state.phase !== "prologue") {
+      act1WantsBegin = true;
+      if (act1rt) act1rt.begin();
     }
 
     if (!o.skipSave) saveState(true);
@@ -10752,6 +10858,7 @@ window.EPI_BOOT = (function () {
     applyTimeOfDayLighting(false);
     syncPartVisuals();
     updateHud();
+    if (typeof requestAnimationFrame === "function") requestAnimationFrame(syncDockRealHeight);
     if (window.EPIPHANY_ACT2_UI) window.EPIPHANY_ACT2_UI.syncGarageCrew3D(state);
     saveState(true);
     AudioMgr.playSfx("sfx_metal_pick");
@@ -10821,7 +10928,7 @@ window.EPI_BOOT = (function () {
       AudioMgr.stopOpeningMusic(4.0);
       AudioMgr.playAmbience(state.timeOfDay === "night" ? "a_garage_night" : "a_garage_morning");
     }
-    if (SPATIAL_AUDIO) SPATIAL_AUDIO.setScene("garage");
+    if (SPATIAL_AUDIO && state.phase !== "prologue") SPATIAL_AUDIO.setScene("garage");
     if (act1Enabled) {
       act1WantsBegin = true;
       if (act1rt) act1rt.begin();
@@ -11088,11 +11195,19 @@ window.EPI_BOOT = (function () {
         onHandOff: function () {
           AudioMgr.stopOpeningMusic(4.0);
           if (act1Enabled) { act1WantsBegin = true; if (act1rt) act1rt.begin(); return; }
-          // Without the discovery switch, Saturday morning is the usual garage start: the parts on the mat.
+          // Without the discovery switch, Act 1 opens at 11:30 PM at the bench so clock, lighting, narration, and summary agree.
           const s = JSON.parse(JSON.stringify(state));
           delete s.act1;
           s.phase = "explore_garage";
-          state = s; saveState(); updateHud();
+          s.clockMin = SIM.ACT1_START_MIN;
+          s.timeOfDay = "night";
+          state = s;
+          applyTimeOfDayLighting(false);
+          AudioMgr.playAmbience("a_garage_night");
+          if (SPATIAL_AUDIO) SPATIAL_AUDIO.setScene("garage");
+          saveState();
+          syncPartVisuals();
+          updateHud();
         }
       });
     }
@@ -11369,7 +11484,7 @@ window.EPI_BOOT = (function () {
         const szY = 0.016 + Math.pow(age, 0.85) * 0.056;
         w.sprite.scale.set(szX, szY, 1);
         w.mat.rotation = w.rot0 + Math.sin(elapsed * 0.8 + si) * 0.35;
-        w.mat.opacity = dynoSteamFactor * fadeIn * Math.pow(fadeOut, 1.35) * 0.17;
+        w.mat.opacity = dynoSteamFactor * fadeIn * Math.pow(fadeOut, 1.35) * 0.26;
       }
     }
 
@@ -11504,7 +11619,27 @@ window.EPI_BOOT = (function () {
     }
 
     if (act1rt) act1rt.update(dt, elapsed);
-    // Immediately dismiss any active controls card if a dialog, story beat, speech, close-up or loading screen starts.
+    const holdingDiscoveryTool = !!(act1rt && ((act1rt.debug && act1rt.debug.held && act1rt.debug.held()) || (act1rt.getHandTarget && act1rt.getHandTarget())));
+    document.body.classList.toggle("epiHoldingTool", holdingDiscoveryTool);
+    let proSeatedNoCrosshair = false;
+    if (state.phase === "prologue" && state.prologue) {
+      const pp = state.prologue.phase;
+      const pv = prologueRt && prologueRt.view ? prologueRt.view() : null;
+      const r = pv && pv.ready ? pv.ready : null;
+      if (pp === "drive") {
+        proSeatedNoCrosshair = true;
+      } else if (pp === "all_hands" && r && r.speech) {
+        proSeatedNoCrosshair = true;
+      } else if (pp === "take_envelope" && !(r && r.envelope)) {
+        proSeatedNoCrosshair = true;
+      } else if (pp === "return_badge" && !(r && r.badge)) {
+        proSeatedNoCrosshair = true;
+      } else if (pp === "walk_out" && FP.isFocused()) {
+        proSeatedNoCrosshair = true;
+      }
+    }
+    document.body.classList.toggle("epiProSeated", proSeatedNoCrosshair);
+    // Immediately dismiss any active controls card if a dialog, story beat, speech, close-up, held tool or loading screen starts.
     if (controlsCardActive && controlsCardBlocked(controlsCardActive)) hideControlsCard();
     // Wayfinding: the destination of the walking step (the prologue's, or the garage start's) in first person.
     if (wayfind) {
@@ -11576,6 +11711,11 @@ window.EPI_BOOT = (function () {
       if (act1Hit) document.getElementById("interactText").textContent = act1Hit.label;
       if (lookdevPipeline) lookdevPipeline.setFocus(act1rt.focusDistance(), 1.24);
     } else if (cameraMode === "fp") {
+      if (Math.abs(camera.fov - 56) > 0.05) {
+        camera.fov += (56 - camera.fov) * Math.min(1, dt * 8);
+        if (Math.abs(camera.fov - 56) <= 0.05) camera.fov = 56;
+        camera.updateProjectionMatrix();
+      }
       const endingCard = document.getElementById("act1Ending");
       const modalOpen = saveDrawerOpen ||
         (endingCard && !endingCard.classList.contains("hidden")) ||
@@ -11634,10 +11774,20 @@ window.EPI_BOOT = (function () {
       benchBoreYawOffset += (boreYawGoal - benchBoreYawOffset) * (1 - Math.exp(-dt * 3.8));
       if (Math.abs(boreYawGoal - benchBoreYawOffset) < 0.0005) benchBoreYawOffset = boreYawGoal;
       const effBenchYaw = benchOrbitYaw + benchBoreYawOffset;
-      const effBenchPitch = benchOrbitPitch - 0.045 * (benchBoreYawOffset / BORE_FRAME_YAW);
-      const dist = (0.72 + expEase * (glbSpread ? 0.34 : 0.18)) * (1 - (0.42 + 0.24 * handsOnBoreAmt) * handsOnFocusAmt);
+      const portraitAspect = window.innerWidth / Math.max(1, window.innerHeight);
+      const portraitT = portraitAspect < 1.1 ? Math.min(1, Math.max(0, (1.1 - portraitAspect) / 0.65)) : 0;
+      const benchTargetFov = 56 + 14 * portraitT;
+      if (Math.abs(camera.fov - benchTargetFov) > 0.05) {
+        camera.fov += (benchTargetFov - camera.fov) * Math.min(1, dt * 8);
+        if (Math.abs(camera.fov - benchTargetFov) <= 0.05) camera.fov = benchTargetFov;
+        camera.updateProjectionMatrix();
+      }
+      const portraitHTan = Math.tan(THREE.MathUtils.degToRad(benchTargetFov * 0.5)) * Math.max(0.36, portraitAspect);
+      const portraitDistMul = portraitT > 0 ? Math.max(1.0, Math.min(2.55, 0.50 / (0.72 * portraitHTan))) : 1.0;
+      const effBenchPitch = benchOrbitPitch - 0.045 * (benchBoreYawOffset / BORE_FRAME_YAW) + 0.24 * portraitT * (1 - handsOnFocusAmt);
+      const dist = (0.72 * (1 + (portraitDistMul - 1) * (1 - handsOnFocusAmt)) + expEase * (glbSpread ? 0.34 : 0.18)) * (1 - (0.42 + 0.24 * handsOnBoreAmt) * handsOnFocusAmt);
       const lookShiftX = expEase * (glbSpread ? 0.22 : 0.0) + (handsOnFocusPoint.x - ASSEMBLY_CENTER.x - partsLayer.position.x) * handsOnFocusAmt;
-      const lookShiftY = 0.02 + expEase * (glbSpread ? 0.05 : 0.12) + (handsOnFocusPoint.y - ASSEMBLY_CENTER.y - 0.02) * handsOnFocusAmt;
+      const lookShiftY = 0.02 - 0.05 * portraitT * (1 - handsOnFocusAmt) + expEase * (glbSpread ? 0.05 : 0.12) + (handsOnFocusPoint.y - ASSEMBLY_CENTER.y - 0.02) * handsOnFocusAmt;
       const lookShiftZ = (handsOnFocusPoint.z - ASSEMBLY_CENTER.z) * handsOnFocusAmt;
       desiredCamPos.set(
         ASSEMBLY_CENTER.x + partsLayer.position.x + lookShiftX + Math.sin(effBenchYaw) * Math.cos(effBenchPitch) * dist,
@@ -11663,15 +11813,34 @@ window.EPI_BOOT = (function () {
       }
     } else {
       const preset = CAM_PRESETS[cameraMode] || CAM_PRESETS.workbench;
-      stationBasePos.lerp(preset.pos, Math.min(1, dt * 6.5));
+      const portraitAspect = window.innerWidth / Math.max(1, window.innerHeight);
+      const isPortraitDyno = cameraMode === "dyno" && portraitAspect < 1.1;
+      const portraitT = isPortraitDyno ? Math.min(1, Math.max(0, (1.1 - portraitAspect) / 0.65)) : 0;
+      const stationTargetFov = isPortraitDyno ? (56 + 12 * portraitT) : 56;
+      if (Math.abs(camera.fov - stationTargetFov) > 0.05) {
+        camera.fov += (stationTargetFov - camera.fov) * Math.min(1, dt * 8);
+        if (Math.abs(camera.fov - stationTargetFov) <= 0.05) camera.fov = stationTargetFov;
+        camera.updateProjectionMatrix();
+      }
+      desiredLook.copy(preset.look);
+      desiredCamPos.copy(preset.pos);
+      if (isPortraitDyno) {
+        const portraitHTan = Math.tan(THREE.MathUtils.degToRad(stationTargetFov * 0.5)) * Math.max(0.36, portraitAspect);
+        const baseD = Math.max(0.2, preset.pos.distanceTo(preset.look));
+        const dynoMul = Math.max(1.0, Math.min(2.75, 0.38 / (baseD * portraitHTan)));
+        desiredLook.x += 0.04 * portraitT;
+        desiredLook.y -= 0.02 * portraitT;
+        desiredCamPos.subVectors(preset.pos, preset.look).multiplyScalar(dynoMul).add(desiredLook);
+      }
+      stationBasePos.lerp(desiredCamPos, Math.min(1, dt * 6.5));
       camera.position.copy(stationBasePos);
-      smoothLook.lerp(preset.look, Math.min(1, dt * 6.5));
+      smoothLook.lerp(desiredLook, Math.min(1, dt * 6.5));
       camera.lookAt(smoothLook);
       // A panel that needs the cursor (the factory console, saves) frees it from the dyno look-around.
       if (FP.isLocked() && (saveDrawerOpen || !document.getElementById("factoryModal").classList.contains("hidden"))) FP.releaseLook();
       FP.applyStationLook(camera);
       if (lookdevPipeline) {
-        const stationFocus = Math.max(0.45, camera.position.distanceTo(preset.look));
+        const stationFocus = Math.max(0.45, camera.position.distanceTo(desiredLook));
         lookdevPipeline.setFocus(stationFocus, cameraMode === "dyno" ? 1.08 : 1.18);
       }
     }
@@ -11876,6 +12045,7 @@ window.EPI_BOOT = (function () {
       }
     }
     renderJourneyRibbon();
+    syncDockRealHeight();
   });
 
   // Expose deterministic inspection/control API for automated verification
