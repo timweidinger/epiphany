@@ -512,22 +512,22 @@
         out.elbR = [-1.06 - 0.16 * wave, 0.62 - 0.10 * plead, -0.02];
         out.wristR = [0.08 + 0.04 * plead, -0.14, 0.03];
       } else if (who === "glen") {
-        // Measured asymmetric executive speaking gestures: investor_exec_m rests with folded forearms along -X/+X.
-        // Dominant right hand leads with open rhythmic emphasis while left hand stays steadier and lower near
-        // his jacket button; keep elbow X twist and wrist twist at zero so cuffs never clip or pinch.
+        // Measured asymmetric standing executive speaking gestures on plant_manager_m (natural standing rest):
+        // Left arm stays calm and grounded near his hip/side; dominant right forearm lifts cleanly to lower-chest
+        // height with dignified open emphasis and neutral wrists so fingers and tailored cuffs stay 100% natural.
         const sweep = Math.sin(t * 0.72 + 0.4);
-        const emphR = 0.5 + 0.5 * Math.sin(t * 2.3 + sd);
-        const emphL = 0.5 + 0.5 * Math.sin(t * 1.45 + sd + 1.8);
-        out.spineX = (0.020 + 0.014 * emphR) * tb;
-        out.spineY = sweep * 0.085 * tb;
-        out.headPitch = (0.036 * c1 + 0.012) * tb;
-        out.headYaw = sweep * 0.18 * tb;
-        out.armL = [0.02 - 0.02 * emphL, 0.44 + 0.03 * emphL, 0.03 + 0.01 * emphL];
-        out.elbL = [0.0, 0.48 + 0.03 * emphL, -0.01 - 0.02 * emphL];
+        const emphR = 0.5 + 0.5 * Math.sin(t * 2.1 + sd);
+        const emphL = 0.5 + 0.5 * Math.sin(t * 1.35 + sd + 1.8);
+        out.spineX = (0.018 + 0.012 * emphR) * tb;
+        out.spineY = sweep * 0.080 * tb;
+        out.headPitch = (0.032 * c1 + 0.010) * tb;
+        out.headYaw = sweep * 0.16 * tb;
+        out.armL = [-0.04 - 0.03 * emphL, -0.02, -0.02];
+        out.elbL = [-0.24 - 0.08 * emphL, -0.08, 0.01];
         out.wristL = [0.0, 0.0, 0.0];
-        out.armR = [-0.11 - 0.07 * wave, -0.54 - 0.09 * emphR, -0.05 - 0.03 * emphR];
-        out.elbR = [0.0, -0.50 - 0.08 * emphR, 0.05 + 0.06 * emphR];
-        out.wristR = [0.0, 0.0, 0.0];
+        out.armR = [-0.22 - 0.09 * wave, 0.08 + 0.04 * emphR, 0.03];
+        out.elbR = [-0.88 - 0.18 * emphR, 0.24 - 0.08 * emphR, -0.02];
+        out.wristR = [0.04, -0.10 - 0.06 * emphR, 0.02];
       } else if (who === "dale") {
         // Uncomfortable supervisor: slight apologetic shoulder lift, understated low right-hand beat well clear of clipboard.
         const g1 = 0.5 + 0.5 * Math.sin(t * 2.5 + sd);
@@ -1750,15 +1750,15 @@
       return g;
     }
     // ---------- People: crew_workers.glb figures; a capsule stands in until the file has loaded ----------
-    // ctx.crew() starts the load and returns the file's root once it is ready. The worker bodies stand facing +z; the
-    // executive bodies are seated (Linda keeps the pose; Glen is stood up). Extras are the same bodies in other colors.
+    // ctx.crew() starts the load and returns the file's root once it is ready. Standing characters (including
+    // plant_manager_m for Glen) face +z; Linda keeps her seated executive pose. Extras reuse bodies in other colors.
     const CREW = {
       stan: { node: "worker_mechanic", scale: 1.04, idle: "hip_rest" },
       devon: { node: "worker_machinist_young", scale: 0.98, idle: "hip_rest" },
       marek: { node: "worker_packer", scale: 0.97, idle: "relaxed" },
       hector: { node: "worker_carpenter", scale: 1.0, idle: "clasped" },
       dale: { node: "worker_machinist", scale: 1.03, idle: "relaxed" },
-      glen: { node: "investor_exec_m", scale: 1.0, stand: true },
+      glen: { node: "plant_manager_m", scale: 1.0, idle: "exec_standing" },
       linda: { node: "investor_exec_f", scale: 1.0 },
       extra_a: { node: "worker_machinist", scale: 1.02, tint: 0x4d6b7c, idle: "crossed" },
       extra_b: { node: "worker_mechanic", scale: 0.96, tint: 0x988f72, idle: "hip_rest" },
@@ -1806,16 +1806,27 @@
         upperleg01_r: [0.01, 0, -0.012], lowerleg01_r: [0.02, 0, 0],
         fingerCurl: 0.0
       },
-      // Arms folded across the chest with clear vertical and forward offset (right forearm stacked above left)
-      // so forearms never interpenetrate and hands tuck naturally inward against the opposite arm.
+      // Composed standing executive stance (Glen Whitlock on plant_manager_m): shoulders square, arms hanging
+      // naturally at his sides with slight elbow ease and neutral wrists (zero hovering belly-claw posture).
+      exec_standing: {
+        hips: [0, 0, 0.010], spine03: [0.012, 0.01, -0.010],
+        clavicle_l: [0, 0, -0.015], clavicle_r: [0, 0, 0.015],
+        upperarm01_l: [-0.02, 0, -0.02], lowerarm01_l: [-0.08, -0.04, 0.01], wrist_l: [0, 0, 0],
+        upperarm01_r: [-0.03, 0, 0.02], lowerarm01_r: [-0.10, 0.04, -0.01], wrist_r: [0, 0, 0],
+        upperleg01_l: [-0.01, 0, 0.008], lowerleg01_l: [0.02, 0, 0],
+        upperleg01_r: [0.01, 0, -0.008], lowerleg01_r: [0.02, 0, 0],
+        fingerCurl: 0.0
+      },
+      // Arms folded cleanly IN FRONT OF the chest/vest (upper arms lifted forward enough to clear hi-vis vests,
+      // forearms stacked cleanly with wrists tucked inward against opposite arms, zero torso penetration).
       crossed: {
         hips: [0, 0, -0.015], spine03: [-0.02, -0.02, 0.015],
         clavicle_l: [0, 0.04, -0.015], clavicle_r: [0, -0.04, 0.015],
-        upperarm01_l: [-0.22, -0.06, -0.02], lowerarm01_l: [-1.06, -1.24, 0.04], wrist_l: [0.04, -0.08, -0.04],
-        upperarm01_r: [-0.34, 0.08, 0.02], lowerarm01_r: [-1.26, 1.24, -0.04], wrist_r: [0.04, 0.08, 0.04],
+        upperarm01_l: [-0.36, 0.02, 0.05], lowerarm01_l: [-1.14, -1.08, 0.02], wrist_l: [0.04, -0.18, -0.06],
+        upperarm01_r: [-0.46, -0.02, -0.05], lowerarm01_r: [-1.24, 1.10, -0.02], wrist_r: [0.04, 0.18, 0.06],
         upperleg01_l: [0.01, 0, 0.012], lowerleg01_l: [0.02, 0, 0],
         upperleg01_r: [-0.03, 0, -0.012], lowerleg01_r: [0.05, 0, 0],
-        fingerCurl: 0.04
+        fingerCurl: 0.0
       },
       // Right hand resting casually at the waist/overall pocket, left arm hanging relaxed close to the side.
       hip_rest: {
@@ -1917,13 +1928,13 @@
     function attachClipboard(wrist, opts) {
       const cb = new THREE.Group();
       cb.name = "prologue_clipboard";
-      // Board lies parallel to the palm (YZ plane, thin along X) strictly on the palm side (-X = -0.038 m)
-      // so the masonite backing rests flush against the upturned left palm & forearm without ever slicing the hand.
+      // Board lies parallel to the palm (YZ plane, thin along X) strictly on the palm side (-X = -0.042 m)
+      // shifted distally along -Y onto his palm/fingers so his hand cradles the board instead of his wrist.
       if (opts && opts.cradled) {
-        cb.position.set(-0.038, 0.015, 0.032);
+        cb.position.set(-0.042, -0.046, 0.036);
         cb.rotation.set(0.06, -0.08, 0.04);
       } else {
-        cb.position.set(-0.036, 0.010, 0.025);
+        cb.position.set(-0.040, -0.035, 0.028);
         cb.rotation.set(0.04, -0.05, 0.02);
       }
       // Masonite clipboard backing (0.007 m thick along X, 0.22 m wide along Y, 0.30 m tall along Z).
@@ -1946,9 +1957,9 @@
     function attachCaliper(wrist) {
       const cal = new THREE.Group();
       cal.name = "prologue_vernier_caliper";
-      // Mounted cleanly in the right hand's palm/thumb-index cradle (+X palm side) with jaws reaching toward the bracket.
-      cal.position.set(0.022, -0.112, 0.056);
-      cal.rotation.set(0.12, -0.06, -0.14);
+      // Mounted cleanly in the right hand's palm/thumb-index cradle (+X palm side, clear of fingers so steel never impales skin).
+      cal.position.set(0.048, -0.092, 0.072);
+      cal.rotation.set(0.16, -0.10, -0.08);
       const steelMat = mat({ color: 0xd4dbe2, metalness: 0.86, roughness: 0.22 });
       const sliderMat = mat({ color: 0x8e98a4, metalness: 0.78, roughness: 0.30 });
       const dialMat = mat({ color: 0xf4f1e6, roughness: 0.45, metalness: 0.1 });
@@ -1979,8 +1990,10 @@
     function attachCoffeeCup(wrist) {
       const cup = new THREE.Group();
       cup.name = "prologue_coffee_cup";
-      cup.position.set(0.005, -0.078, 0.042);
-      cup.rotation.set(0.22, 0.08, -0.10);
+      // With forearm raised ~71 deg forward (-1.24 rad around X), wrist local +Z points UP and local -Y points
+      // distally into the palm. Rotate cup +1.24 rad around X so it stands upright cleanly inside the curled palm.
+      cup.position.set(0.042, -0.088, -0.034);
+      cup.rotation.set(1.24, 0.0, 0.06);
       const body = mesh(new THREE.CylinderGeometry(0.039, 0.031, 0.112, 14), mat({ color: 0xeae5d9, roughness: 0.85 }), cup);
       body.position.y = 0.056;
       const sleeve = mesh(new THREE.CylinderGeometry(0.0375, 0.0345, 0.044, 14), mat({ color: 0x9b7a56, roughness: 0.92 }), cup);
@@ -2097,25 +2110,10 @@
           upperarm01_r: [-0.01, 0.03, -0.01], lowerarm01_r: [0.0, 0.05, 0], wrist_r: [-0.07, 0.04, -0.02]
         };
         ["l", "r"].forEach(function (sd) {
-          const sgn = sd === "l" ? 1 : -1;
           const ua = bones["upperarm01_" + sd], la = bones["lowerarm01_" + sd], wr = bones["wrist_" + sd];
           if (ua) { ua.rotation.order = "YXZ"; ua.rotation.set.apply(ua.rotation, lindaDeskBase["upperarm01_" + sd]); }
           if (la) { la.rotation.order = "YXZ"; la.rotation.set.apply(la.rotation, lindaDeskBase["lowerarm01_" + sd]); }
           if (wr) wr.rotation.set.apply(wr.rotation, lindaDeskBase["wrist_" + sd]);
-          // Gentle horizontal-hand palmar curl (+X) and subtle inward adduction so fingers rest gracefully together.
-          for (let f = 2; f <= 5; f++) {
-            const w = 0.85 + (f - 2) * 0.08;
-            const ad = sgn * ((f - 3.0) * 0.035);
-            const b1 = bones["finger" + f + "_1_" + sd];
-            const b2 = bones["finger" + f + "_2_" + sd];
-            const b3 = bones["finger" + f + "_3_" + sd];
-            if (b1) b1.rotation.set(0.16 * w, ad, 0);
-            if (b2) b2.rotation.set(0.20 * w, 0, 0);
-            if (b3) b3.rotation.set(0.14 * w, 0, 0);
-          }
-          const th1 = bones["finger1_1_" + sd], th2 = bones["finger1_2_" + sd];
-          if (th1) th1.rotation.set(0.08, -sgn * 0.08, 0);
-          if (th2) th2.rotation.set(0.10, 0, 0);
         });
         g.userData.lindaDeskBase = lindaDeskBase;
       }
@@ -2150,26 +2148,27 @@
       if (g.userData.qcInspect) {
         if (bones.wrist_l) {
           // Mount stamped steel L-bracket cleanly between left thumb pad and curled index/middle fingertips
-          // (-X palm side, clear of palm and knuckles so steel never impales his hand).
+          // (-X palm side, seated snugly in the hand cradle with zero floating or impaling).
           const qcB = mesh(bracketGeo.clone(), bracketMat, bones.wrist_l);
           qcB.name = "prologue_qc_bracket";
           qcB.scale.setScalar(0.96);
-          qcB.position.set(-0.042, -0.118, 0.058);
-          qcB.rotation.set(-0.12, 0.28, 1.48);
+          qcB.position.set(-0.038, -0.106, 0.044);
+          qcB.rotation.set(-0.18, 0.22, 1.36);
           qcB.visible = true;
           g.userData.handBracket = qcB;
         }
         if (bones.wrist_r) {
           g.userData.caliper = attachCaliper(bones.wrist_r);
         }
-        curlSideFingers(bones, "l", 0.50);
-        curlSideFingers(bones, "r", 0.60);
+        curlSideFingers(bones, "l", 0.34);
+        curlSideFingers(bones, "r", 0.38);
       }
       if ((g.userData.rackCheck || g.userData.holdsClipboard) && bones.wrist_l && !g.userData.clipboard) {
         g.userData.clipboard = attachClipboard(bones.wrist_l, { cradled: g.userData.idlePose === "dale_office" });
       }
       if (g.userData.holdsCoffee && bones.wrist_r && !g.userData.coffeeCup) {
         g.userData.coffeeCup = attachCoffeeCup(bones.wrist_r);
+        curlSideFingers(bones, "r", 0.42);
       }
       return true;
     }

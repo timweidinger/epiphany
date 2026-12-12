@@ -121,7 +121,7 @@ test("Break room all-hands packed 12-worker layout has zero adjacent clone twins
   const stage = [-6.85, -7.60];
   const player = [-3.20, -7.50];
   const spots = [
-    ["glen", -6.85, -7.60, "investor_exec_m"],
+    ["glen", -6.85, -7.60, "plant_manager_m"],
     ["player", -3.20, -7.50, "player"],
     ["dale", -2.05, -6.30, "worker_machinist"],
     ["extra_d", -6.30, -6.68, "worker_machinist_young"],

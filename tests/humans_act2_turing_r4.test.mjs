@@ -30,7 +30,7 @@ test("crew_workers.py enforces continuous single-mesh SkinnedMesh armatures, zer
 
   const jsonLen = buf.readUInt32LE(12);
   const gltf = JSON.parse(buf.toString("utf8", 20, 20 + jsonLen));
-  assert.equal((gltf.skins || []).length, 8, `Expected 8 GLTF SkinnedMesh armatures across all 8 humans, found ${(gltf.skins || []).length}`);
+  assert.equal((gltf.skins || []).length, 9, `Expected 9 GLTF SkinnedMesh armatures across all 9 humans, found ${(gltf.skins || []).length}`);
   const attrs = new Set();
   for (const m of gltf.meshes || []) {
     for (const p of m.primitives || []) {

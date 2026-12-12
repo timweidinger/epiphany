@@ -193,11 +193,11 @@ test("Speaker gaze chain, expressive speaker gestures, press cycle, and smoker c
   }
   assert.ok(sawRaise && sawExhale && sawColdBreath, "smoker completes drag raise, head-back exhale, and cold-air breath puff");
 
-  // Glen uncrosses folded forearms smoothly across upperarm+lowerarm Y swing with zero X wrist twist; Linda keeps hands low & level on desk.
+  // Glen (on standing plant_manager_m) uses restrained asymmetric speaking gestures with neutral wrists; Linda keeps hands low & level on desk.
   const glenG = B.computeSpeakerGesture("glen", 2.4, 1.5, 1.0, {});
-  assert.ok(glenG.armL[1] + glenG.elbL[1] > 0.9 && glenG.armR[1] + glenG.elbR[1] < -0.9, "Glen swings folded forearms cleanly outward along +/-Y");
-  assert.equal(glenG.elbL[0], 0, "Glen left elbow avoids axial X twist");
-  assert.equal(glenG.elbR[0], 0, "Glen right elbow avoids axial X twist");
+  assert.ok(glenG.elbR[0] < -0.75 && glenG.elbL[0] > -0.45, "Glen lifts dominant right forearm cleanly while left arm stays calm at his side");
+  assert.ok(Math.abs(glenG.wristL[0]) < 0.08 && Math.abs(glenG.wristR[0]) < 0.08, "Glen keeps wrists neutral so cuffs and fingers stay natural");
+  assert.match(proSrc, /glen:\s*\{\s*node:\s*"plant_manager_m",\s*scale:\s*1\.0,\s*idle:\s*"exec_standing"\s*\}/);
   const lindaG = B.computeSpeakerGesture("linda", 2.4, 2.0, 1.0, { pushK: 0 });
   assert.ok(Math.abs(lindaG.armR[0]) < 0.12 && Math.abs(lindaG.elbR[0]) < 0.12, "Linda keeps speaking gestures poised low at desk level");
   assert.ok(lindaG.wristR[0] < -0.05 && lindaG.wristL[0] < -0.05, "Linda levels wrists cleanly above desk surface");
@@ -301,16 +301,16 @@ test("Pallet jack haul clearance solver keeps carried parts box clear of static 
 });
 
 test("Dale clipboard palm-side grip, QC pinch/caliper, seated bench 90 deg rotation, Linda clasp, and Glen asymmetry are wired", () => {
-  // Dale clipboard is palm-aligned (thin along X, strictly on -X palm side) with printed roster & spring clip.
+  // Dale clipboard is palm-aligned (thin along X, strictly on -X palm side, distally seated in palm) with printed roster & spring clip.
   assert.match(proSrc, /clipboardPaperTex/);
   assert.match(proSrc, /BoxGeometry\(0\.007, 0\.22, 0\.30\)/);
-  assert.match(proSrc, /cb\.position\.set\(-0\.038, 0\.015, 0\.032\)/);
+  assert.match(proSrc, /cb\.position\.set\(-0\.042, -0\.046, 0\.036\)/);
   // QC bracket mounted cleanly on -X thumb/fingertip pinch side with curled grip.
-  assert.match(proSrc, /qcB\.position\.set\(-0\.042, -0\.118, 0\.058\)/);
+  assert.match(proSrc, /qcB\.position\.set\(-0\.038, -0\.106, 0\.044\)/);
   // Seated locker bench worker rotated 90 degrees (yaw = 0) across X-aligned oak slats.
   assert.match(proSrc, /const initYaw = isSeated \? 0 : Math\.atan2/);
   // Glen speaking gesture is genuinely asymmetric (right hand leads higher/wider than left).
   const glenG = B.computeSpeakerGesture("glen", 2.4, 1.5, 1.0, {});
-  assert.ok(glenG.armR[0] < glenG.armL[0] - 0.08, "Glen right arm leads higher than steadier left arm");
-  assert.ok(Math.abs(glenG.armR[1]) > Math.abs(glenG.armL[1]) + 0.06, "Glen gestures asymmetrically in yaw");
+  assert.ok(glenG.armR[0] < glenG.armL[0] - 0.12, "Glen right arm leads higher than steadier left arm");
+  assert.ok(Math.abs(glenG.armR[1]) > Math.abs(glenG.armL[1]) + 0.05, "Glen gestures asymmetrically in yaw");
 });

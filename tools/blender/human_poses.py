@@ -110,24 +110,47 @@ def _finger_store(rig):
 
 
 def _finger_axes(rig, side):
-    """Bone-local flex and spread axes of every finger bone, measured on the flat rest hand."""
-    down = Vector((0.0, 0.0, -1.0))
+    """Bone-local flex and spread axes of every finger bone, measured on the rest hand's true palm plane."""
+    wrist = _db(rig, "wrist." + side).head_local
     idx_base = _db(rig, "finger2-1." + side).head_local
+    pinky_base = _db(rig, "finger5-1." + side).head_local
+    palm = (idx_base - wrist).cross(pinky_base - wrist).normalized()
+    if palm.z > 0.0:
+        palm = -palm
+    lat = (pinky_base - idx_base).normalized()
+    d_mid = (_db(rig, "finger3-2." + side).head_local - _db(rig, "finger3-1." + side).head_local).normalized()
+    fwd = palm.cross(lat).normalized()
+    if fwd.dot(d_mid) < 0.0:
+        fwd = -fwd
     axes = {}
     for fi in range(1, 6):
+        base_head = _db(rig, f"finger{fi}-1.{side}").head_local
+        d1 = (_db(rig, f"finger{fi}-2.{side}").head_local - base_head).normalized()
+        if fi == 1:
+            toward = (idx_base - base_head).normalized()
+            hinge_w = d1.cross(toward)
+            rest_fan = 0.0
+        else:
+            hinge_w = d1.cross(palm)
+            d_full = (_db(rig, f"finger{fi}-3.{side}").tail_local - base_head).normalized()
+            rest_fan = math.atan2(d_full.dot(lat), d_full.dot(fwd))
+        if hinge_w.length < 1e-5:
+            continue
+        hinge_w.normalize()
         for seg in (1, 2, 3):
             name = f"finger{fi}-{seg}.{side}"
             d = (_db(rig, name).tail_local - _db(rig, name).head_local).normalized()
-            toward = (idx_base - _db(rig, name).head_local).normalized() if fi == 1 else down
-            axis_w = d.cross(toward)
-            if axis_w.length < 1e-5:
+            # Keep one consistent anatomical hinge plane per finger (for thumb, re-cross each phalanx toward index base).
+            flex_w = d.cross((idx_base - _db(rig, name).head_local).normalized()) if fi == 1 else hinge_w
+            if flex_w.length < 1e-5:
                 continue
             axes[name] = {
-                "flex": list(rest_local(rig, name, axis_w.normalized())),
-                "spread": list(rest_local(rig, name, down)),
+                "flex": list(rest_local(rig, name, flex_w.normalized())),
+                "spread": list(rest_local(rig, name, palm)),
                 # On the thumb base this swings the thumb across the palm; its flex axis instead
                 # carries it under the palm to face the fingers.
-                "oppose": list(rest_local(rig, name, d.cross(down).normalized())),
+                "oppose": list(rest_local(rig, name, d.cross(palm).normalized())),
+                "rest_fan": rest_fan,
             }
     return axes
 
@@ -155,7 +178,7 @@ def _clip_axes(rig, side):
         flex = d.cross(idx_base - base) if fi == 1 else d.cross(palm)
         for seg in (1, 2, 3):
             n = f"finger{fi}-{seg}.{side}"
-            axes[n] = {"flex": local(n, flex), "spread": local(n, palm), "oppose": local(n, d.cross(palm))}
+            axes[n] = {"flex": local(n, flex), "spread": local(n, palm), "oppose": local(n, d.cross(palm)), "rest_fan": 0.0}
     return axes
 
 
@@ -173,7 +196,20 @@ def set_hand(rig, side, flex, spread=0.0, bind=False, oppose=0.0):
     sgn = 1.0 if side == LEFT else -1.0
     for name, ang in flex.items():
         fi, seg = int(name[6]), int(name[8])
-        sp = spread * (fi - 3.5) * sgn if (seg == 1 and fi >= 2) else 0.0
+        if seg == 1 and fi >= 2:
+            # MakeHuman hm08 rest fingers fan outward ~30 deg asymmetrically (index -20.5 deg, pinky +9.8 deg).
+            # Neutralize that built-in fan smoothly when closing fingers (spread < 0), and orient rotation around
+            # the true palm normal so negative spread closes fingers toward parallel while positive fans them out.
+            rest_fan = axes.get(name, {}).get("rest_fan", 0.0) if bind else 0.0
+            if bind and spread < 0.0:
+                close_k = min(1.0, abs(spread) / 0.10)
+                extra = max(0.0, abs(spread) - 0.10)
+                delta_lat = -rest_fan * (0.96 * close_k) - extra * (fi - 3.5)
+                sp = -sgn * delta_lat
+            else:
+                sp = -spread * (fi - 3.5) * sgn
+        else:
+            sp = 0.0
         if bind:
             if name not in axes:
                 continue
@@ -243,8 +279,8 @@ def pose_standing(rig, spec):
         aim_with_normal(rig, "wrist." + side, Vector((sx * (out - 0.07), back - bend - 0.06, -1.0)),
                         normal_l, Vector((-sx, 0.45, 0.0)))
         # A hanging hand closes its fingers together; the rest mesh has them fanned apart
-        curl_fingers(rig, side, a.get("curl", (0.34, 0.46, 0.55, 0.62)), spread=a.get("spread", -0.09),
-                     thumb=a.get("thumb", 0.22))
+        curl_fingers(rig, side, a.get("curl", (0.22, 0.28, 0.34, 0.40)), spread=a.get("spread", -0.10),
+                     thumb=a.get("thumb", 0.20))
     # Contrapposto: roll the pelvis, counter-roll the spine, open the unloaded foot.
     rotate_world(rig, "root", Quaternion(Vector((0, 1, 0)), lean))
     for side, sx in ((LEFT, 1.0), (RIGHT, -1.0)):

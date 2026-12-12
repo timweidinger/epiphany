@@ -1572,6 +1572,12 @@ GROOMS = {
         brows=dict(thick=1.15, length=1.05, arch=0.002, density=0.9, bushy=0.8), brow_srgb=(0.5, 0.5, 0.49),
         lashes=dict(length=0.75, density=0.6, lower=False), lash_srgb=(0.25, 0.24, 0.23),
         beard=dict(parts=("mustache",), kind="short", length=0.008, density=1.0)),
+    "plant_manager_m": dict(
+        groom=_groom_thinning, hl=dict(f0=0.64, rec=0.20, tp=0.34, sb=-0.10, nape=-0.58, soft=0.10),
+        hair=dict(base_srgb=(0.56, 0.56, 0.57), tip_srgb=(0.62, 0.62, 0.62), gray=0.12, gray_srgb=(0.46, 0.46, 0.47)),
+        brows=dict(thick=1.15, length=1.05, arch=0.002, density=0.9, bushy=0.8), brow_srgb=(0.5, 0.5, 0.49),
+        lashes=dict(length=0.75, density=0.6, lower=False), lash_srgb=(0.25, 0.24, 0.23),
+        beard=dict(parts=("mustache",), kind="short", length=0.008, density=1.0)),
     "investor_exec_m2": dict(
         groom=_groom_side_part, hl=dict(f0=0.575, rec=0.14, tp=0.32, sb=-0.22, nape=-0.60),
         hair=dict(base_srgb=(0.36, 0.18, 0.10), tip_srgb=(0.47, 0.26, 0.14), 

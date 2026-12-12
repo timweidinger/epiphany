@@ -803,6 +803,9 @@ def _stubble_noise(h, w, seed):
 
 def build_face_textures(cw, spec, body, shared, head_mask):
     """Crop the head UV island, paint the scalp underlay, and build the face material."""
+    mat_name = "mat_face_" + spec["key"]
+    if mat_name in shared:
+        return shared[mat_name]
     tex = read_mhmat(asset_path("skins", spec["skin"], ".mhmat"))["diffuseTexture"]
     src = load_rgba(tex)[:, :, :3]
     rect = shared["head_rect"]
@@ -855,8 +858,10 @@ def build_face_textures(cw, spec, body, shared, head_mask):
         rough = np.clip(0.84 - hp * 1.0, 0.72, 0.94)
         orm = np.stack([np.ones_like(rough), rough, np.zeros_like(rough)], axis=-1)
         shared["face_orm_" + age] = pack_image("tex_face_orm_" + age, orm, "Non-Color", quality=50)
-    return _fresh_material(cw, "mat_face_" + spec["key"], albedo_img=albedo, normal_img=shared[nkey],
-                           orm_img=shared["face_orm_" + age], normal_strength=0.46, specular=0.25)
+    mat = _fresh_material(cw, mat_name, albedo_img=albedo, normal_img=shared[nkey],
+                          orm_img=shared["face_orm_" + age], normal_strength=0.46, specular=0.25)
+    shared[mat_name] = mat
+    return mat
 
 
 def build_skin_atlas(cw, spec, body, skin_mask, shared, layout_only=False):
@@ -918,7 +923,7 @@ def build_skin_atlas(cw, spec, body, skin_mask, shared, layout_only=False):
         body["uv"][t["idx"]] = uv
     if layout_only:
         return atlas
-    albedo = pack_image("tex_skin_" + spec["key"], atlas, "sRGB", quality=shared["q_skin"])
+    albedo = pack_image("tex_skin_" + spec["skin_key"], atlas, "sRGB", quality=shared["q_skin"])
     return _fresh_material(cw, name, albedo_img=albedo, roughness=0.76, specular=0.25)
 
 
@@ -2454,8 +2459,8 @@ SPECS = [
              "recolor": [{"sel": "all", "to": (0.11, 0.115, 0.12), "gain": 1.0}]},
         ],
         "vest": {"over": "male_casualsuit01", "top": 1.46, "hem": 0.93, "vneck": 0.22, "offset": 0.009},
-        "pose": {"weight_shift": 0.035, "arm_l": {"bend": 0.30, "curl": (0.30, 0.42, 0.52, 0.60)},
-                 "arm_r": {"bend": 0.20, "out": 0.09, "curl": (0.40, 0.52, 0.60, 0.66)}, "leg_l": {"toe_out": 0.22}},
+        "pose": {"weight_shift": 0.035, "arm_l": {"bend": 0.26, "curl": (0.20, 0.26, 0.32, 0.38), "spread": -0.10},
+                 "arm_r": {"bend": 0.20, "out": 0.09, "curl": (0.24, 0.30, 0.36, 0.42), "spread": -0.10}, "leg_l": {"toe_out": 0.22}},
     },
     {   # Young white machinist, 26, tall and lean, blond, canvas jacket.
         "name": "worker_machinist_young", "key": "machinist_young", "skin_key": "fair_young", "height": 1.89,
@@ -2470,7 +2475,8 @@ SPECS = [
             {"asset": "shoes03", "mat": "boot_black", "kind": "shoes", "res": 256},
             {"asset": "kwnet_at_optical_glasses", "mat": "glasses_safety", "kind": "glasses", "color": (0.10, 0.10, 0.11)},
         ],
-        "pose": {"weight_shift": -0.03, "arm_l": {"bend": 0.16, "out": 0.06}, "arm_r": {"bend": 0.34, "curl": (0.5, 0.6, 0.66, 0.7)},
+        "pose": {"weight_shift": -0.03, "arm_l": {"bend": 0.16, "out": 0.06, "curl": (0.20, 0.26, 0.32, 0.38), "spread": -0.10},
+                 "arm_r": {"bend": 0.28, "curl": (0.26, 0.32, 0.38, 0.44), "spread": -0.10},
                  "leg_r": {"toe_out": 0.24}},
     },
     {   # Black mechanic, early 30s, muscular, buzz cut, dark bib overalls.
@@ -2485,8 +2491,8 @@ SPECS = [
                          {"sel": "light", "to": (0.36, 0.37, 0.39)}]},
             {"asset": "shoes03", "mat": "boot_black", "kind": "shoes", "res": 256},
         ],
-        "pose": {"weight_shift": 0.02, "arm_l": {"bend": 0.26, "out": 0.11}, "arm_r": {"bend": 0.26, "out": 0.11,
-                 "curl": (0.5, 0.62, 0.7, 0.74)}},
+        "pose": {"weight_shift": 0.02, "arm_l": {"bend": 0.24, "out": 0.11, "curl": (0.22, 0.28, 0.34, 0.40), "spread": -0.10},
+                 "arm_r": {"bend": 0.24, "out": 0.11, "curl": (0.26, 0.32, 0.38, 0.44), "spread": -0.10}},
     },
     {   # East Asian plant worker, early 30s, athletic male build, short tapered cut, steel-blue shop polo and tan duck pants.
         "name": "worker_carpenter", "key": "carpenter", "skin_key": "east_asian", "height": 1.75,
@@ -2538,8 +2544,29 @@ SPECS = [
         ],
         # Lead partner: leaning back with arms folded.
         "pose": {"lean": -0.10, "turn": 0.05, "head_tilt": -0.04,
-                 "arm_l": {"rest": "folded", "curl": (0.46, 0.56, 0.62, 0.68), "spread": -0.10, "thumb": 0.35},
-                 "arm_r": {"rest": "folded", "curl": (0.52, 0.62, 0.68, 0.72), "spread": -0.11, "thumb": 0.40}},
+                 "arm_l": {"rest": "folded", "curl": (0.34, 0.42, 0.48, 0.54), "spread": -0.10, "thumb": 0.24},
+                 "arm_r": {"rest": "folded", "curl": (0.38, 0.46, 0.52, 0.58), "spread": -0.10, "thumb": 0.26}},
+    },
+    {   # Standing plant manager (Glen Whitlock), 59, gray combed-back hair, charcoal suit, navy tie.
+        # Sculpted naturally standing with relaxed arms and anatomically accurate open human hands (zero seated fold distortion).
+        "name": "plant_manager_m", "key": "exec_m", "skin_key": "veteran_stand", "height": 1.82, "seated": False,
+        "macro": {"gender": 1.0, "age": 0.76, "muscle": 0.48, "weight": 0.70, "proportions": 0.5, "race": _race(c=1.0)},
+        "details": {"head-square": 0.5, "chin-prominent-incr": 0.3, "nose-scale-vert-incr": 0.25, "nose-hump-incr": 0.2,
+                    "neck-double-incr": 0.35, "lr-eye-bag-incr": 0.4, "mouth-scale-horiz-incr": 0.2},
+        "skin": "old_caucasian_male", "skin_tint": (0.93, 0.90, 0.89), "skin_gamma": 1.30, "skin_relief": "weathered", "eyes": "hazel",
+        "brows": "eyebrow001", "brow_gain": 0.95, "hair": {"asset": "short04", "color": "saltpepper", "scalp": 0.95, "recede": 0, "gain": 1.0},
+        "garments": [
+            {"asset": "toigo_male_suit_3", "mat": "suit_charcoal", "subdiv": 1, "cull": False, "res": 1024, "normal_res": 512,
+             "unify_cuff_weights": True,
+             "recolor": [{"sel": "blue", "to": CHARCOAL, "vmax": 0.5}, {"sel": "light", "to": (0.90, 0.91, 0.92), "v": 0.5, "s": 0.4},
+                         {"sel": "red", "to": (0.07, 0.11, 0.26)}]},
+            {"asset": "shoes04", "mat": "dress_shoe_black", "kind": "shoes", "res": 256},
+        ],
+        "pose": {"weight_shift": 0.018,
+                 "arm_l": {"out": 0.095, "back": 0.04, "bend": 0.18, "curl": (0.16, 0.20, 0.24, 0.28), "spread": -0.115, "thumb": 0.18},
+                 "arm_r": {"out": 0.095, "back": 0.04, "bend": 0.20, "curl": (0.16, 0.20, 0.24, 0.28), "spread": -0.115, "thumb": 0.18},
+                 "leg_l": {"out": 0.032, "toe_out": 0.14},
+                 "leg_r": {"out": 0.032, "toe_out": 0.14}},
     },
     {   # White associate, mid 40s, slim, auburn hair, glasses, slate suit, burgundy tie.
         "name": "investor_exec_m2", "key": "exec_m2", "skin_key": "auburn", "height": 1.77, "seated": True,
@@ -2577,9 +2604,9 @@ SPECS = [
         # Managing director: leaning in on her forearms, right hand resting softly near the left.
         "pose": {"lean": 0.10, "turn": -0.06, "head_tilt": -0.05,
                  "arm_l": {"wrist_game": (0.060, 0.80, 0.27), "hand_in": 1.25, "elbow_out": 0.75, "rest_y": 0.764,
-                           "curl": (0.18, 0.24, 0.28, 0.34), "spread": -0.07, "thumb": 0.18},
+                           "curl": (0.18, 0.24, 0.28, 0.34), "spread": -0.10, "thumb": 0.18},
                  "arm_r": {"wrist_game": (-0.075, 0.80, 0.30), "hand_in": 1.35, "elbow_out": 0.75, "rest_y": 0.778,
-                           "curl": (0.20, 0.26, 0.30, 0.36), "spread": -0.08, "thumb": 0.20}},
+                           "curl": (0.20, 0.26, 0.30, 0.36), "spread": -0.10, "thumb": 0.20}},
     },
 ]
 
