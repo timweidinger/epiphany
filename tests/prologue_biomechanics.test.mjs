@@ -230,9 +230,9 @@ test("Press floor operators and new QC/rack background workers are collision-fre
   assert.match(proSrc, /plant_floor_press_3_ram/);
 
   const spots = [
-    ["press_1_op", -10.85, -33.42, 0.30],
-    ["press_2_op", -3.35, -33.42, 0.30],
-    ["press_3_op", 4.15, -33.42, 0.30],
+    ["press_1_op", -11.55, -33.34, 0.30],
+    ["press_2_op", -4.05, -33.34, 0.30],
+    ["press_3_op", 3.45, -33.34, 0.30],
     ["qc_inspector", 15.5, -44.85, 0.50],
     ["mat_handler", 22.82, -39.38, 0.50]
   ];
@@ -408,9 +408,9 @@ test("Iter 12 Track 3 regressions: press-operator bracket pinch grip, Linda hand
   assert.match(proSrc, /devon:\s*\{\s*node:\s*"worker_machinist_young"/);
   assert.match(proSrc, /marek:\s*\{\s*node:\s*"worker_packer"/);
   assert.match(proSrc, /hector:\s*\{\s*node:\s*"worker_carpenter"/);
-  assert.match(proSrc, /\["devon", toSpaceWorld\(-10\.85, -33\.42, 0\), "plant_floor_press_1_ram"/);
-  assert.match(proSrc, /\["marek", toSpaceWorld\(-3\.35, -33\.42, 0\), "plant_floor_press_2_ram"/);
-  assert.match(proSrc, /\["hector", toSpaceWorld\(4\.15, -33\.42, 0\), "plant_floor_press_3_ram"/);
+  assert.match(proSrc, /\["devon", toSpaceWorld\(-11\.55, -33\.34, 0\), "plant_floor_press_1_ram"/);
+  assert.match(proSrc, /\["marek", toSpaceWorld\(-4\.05, -33\.34, 0\), "plant_floor_press_2_ram"/);
+  assert.match(proSrc, /\["hector", toSpaceWorld\(3\.45, -33\.34, 0\), "plant_floor_press_3_ram"/);
 
   // 3. Linda Marsh elevates left hand cleanly above right wrist/dorsum with zero finger-through-knuckle clipping.
   const lindaRest = B.computeSpeakerGesture("linda", 2.4, 2.0, 0.5, { pushK: 0 });
@@ -436,4 +436,57 @@ test("Iter 12 Track 3 regressions: press-operator bracket pinch grip, Linda hand
   assert.match(proSrc, /\["extra_d", -6\.22, -6\.58, false, "clasped"/);
   assert.match(proSrc, /\["extra_g", -4\.08, -6\.72, false, "hands_on_hips"/);
   assert.match(proSrc, /\["hector",\s*-5\.38, -8\.28, false, "hip_rest"/);
+});
+
+test("Iter 13 Track 3 regressions: Press 1-3 OSHA pedestal alignment & clearance, extra_f grounded cup, and Linda symmetric binocular lock", () => {
+  // 1. Press 1-3 operators stand centered in front of their OSHA two-hand control pedestals (cx = px - 0.55, z = -33.34)
+  // with >= 0.45 m floor clearance and tubSide = -1 so right-hand bracket drop swings outward clear of the pedestal.
+  for (const [label, px] of [["press_1_devon", -11.0], ["press_2_marek", -3.5], ["press_3_hector", 4.0]]) {
+    const cx = +(px - 0.55).toFixed(2);
+    const cl = clearanceAt(cx, -33.34);
+    assert.ok(cl >= 0.45, `${label} centered at (${cx}, -33.34) keeps floor clearance >= 0.45 m (got ${cl.toFixed(2)} m)`);
+  }
+  assert.match(proSrc, /\["devon", toSpaceWorld\(-11\.55, -33\.34, 0\), "plant_floor_press_1_ram", 0\.0, -1\]/);
+  assert.match(proSrc, /\["marek", toSpaceWorld\(-4\.05, -33\.34, 0\), "plant_floor_press_2_ram", 0\.34, -1\]/);
+  assert.match(proSrc, /\["hector", toSpaceWorld\(3\.45, -33\.34, 0\), "plant_floor_press_3_ram", 0\.67, -1\]/);
+
+  // Two-hand palm-button run pose (u = 0.15) extends both arms squarely into the twin yellow shrouds,
+  // while bracket-inspect (u = 0.66) keeps the right arm raised cleanly above the 1.188 m shroud rim.
+  const palmPose = B.computePressCycle(0.15, -1);
+  assert.equal(palmPose.hasBracket, false, "no bracket during two-hand palm run");
+  assert.ok(palmPose.armL[0] <= -1.00 && palmPose.armR[0] <= -1.00, "both arms reach cleanly forward into twin yellow shrouds");
+  assert.ok(palmPose.armL[1] < -0.10 && palmPose.armR[1] > 0.08, "both arms align symmetrically with the 0.44 m palm-button spacing");
+  assert.ok(palmPose.wristL[0] > 0.30 && palmPose.wristR[0] > 0.30, "both wrists angle palms cleanly down onto the buttons");
+
+  const inspectPose = B.computePressCycle(0.66, -1);
+  assert.equal(inspectPose.hasBracket, true, "holds stamped bracket during inspect stage");
+  assert.ok(inspectPose.elbR[0] <= -1.20, `right forearm lifts bracket high above 1.188 m yellow shroud rim (elbR[0]=${inspectPose.elbR[0].toFixed(3)})`);
+  const turnPose = B.computePressCycle(0.84, -1);
+  assert.ok(turnPose.bodyYawDelta <= -0.80, `operator turns cleanly rightward away from pedestal (bodyYawDelta=${turnPose.bodyYawDelta.toFixed(3)})`);
+
+  // 2. Seated extra_f coffee cup grounds flush on the 0.750 m North laminate tabletop well clear of his right knuckles and shakers.
+  assert.match(proSrc, /function buildCoffeeCupMesh\(/);
+  assert.match(proSrc, /toSpaceWorld\(-5\.29, -9\.32, 0\.750\)/);
+  assert.match(proSrc, /g\.userData\.coffeeGrounded = true;/);
+  assert.match(proSrc, /if \(g\.userData\.seatedAtTable && g\.userData\.coffeeGrounded\)/);
+
+  // 3. Linda Marsh binocular eye lock enforces identical left/right pitch and yaw across asymmetric baked eye positions
+  // and full head-nod / close-camera sweeps, plus levels her baked left eyelid aperture.
+  assert.match(proSrc, /who === "linda" \? \{ yawBias: 0, convergeBias: 0, pitchBias: -0\.145, maxYaw: 0\.14, maxPitch: 0\.075, symmetricLock: true \}/);
+  assert.match(proSrc, /if \(b\.lid_upper_l\) b\.lid_upper_l\.rotation\.set\(-0\.085, 0, 0\);/);
+  const lindaEyeL = [0.0225, 0.0281, 0.0731];
+  const lindaEyeR = [-0.0337, 0.0253, 0.0697];
+  const lindaOpts = { yawBias: 0, convergeBias: 0, pitchBias: -0.145, maxYaw: 0.14, maxPitch: 0.075, symmetricLock: true };
+  for (const tgt of [
+    [0.0, 0.04, 1.02],
+    [0.18, -0.06, 0.95],
+    [-0.14, 0.10, 1.10],
+    [0.08, -0.18, 0.88]
+  ]) {
+    const v = B.computeEyeVergence(tgt, lindaEyeL, lindaEyeR, lindaOpts);
+    assertAllFinite(v, "lindaSymLock");
+    assert.equal(v.l[0], v.r[0], `Linda binocular pitch must match identically for target ${tgt}`);
+    assert.equal(v.l[1], v.r[1], `Linda binocular yaw must match identically for target ${tgt}`);
+    assert.ok(Math.abs(v.l[0]) <= 0.075 + 1e-6 && Math.abs(v.l[1]) <= 0.14 + 1e-6, "Linda eye angles respect tight anatomical clamps");
+  }
 });

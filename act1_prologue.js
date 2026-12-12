@@ -560,43 +560,45 @@
       return out;
     }
     // 4-stage press-tending loop synced to press ram phase [0..1):
-    // 0.00-0.25 reach twin palm buttons -> 0.25-0.46 lean back & watch stamp -> 0.46-0.72 retrieve & inspect -> 0.72-1.00 turn & drop into side tub.
+    // 0.00-0.28 reach twin palm buttons -> 0.28-0.46 lean back & watch stamp -> 0.46-0.74 retrieve & inspect -> 0.74-1.00 turn & drop into side tub.
     function computePressCycle(u, tubSide) {
       const cy = ((u % 1) + 1) % 1;
       const side = tubSide < 0 ? -1 : 1;
-      const palmK = smoothStep(0.02, 0.11, cy) * (1 - smoothStep(0.21, 0.28, cy));
-      const watchK = smoothStep(0.24, 0.32, cy) * (1 - smoothStep(0.44, 0.50, cy));
-      const reachInK = smoothStep(0.47, 0.56, cy) * (1 - smoothStep(0.62, 0.69, cy));
-      const inspectK = smoothStep(0.58, 0.64, cy) * (1 - smoothStep(0.74, 0.80, cy));
-      const turnK = smoothStep(0.73, 0.83, cy) * (1 - smoothStep(0.92, 0.99, cy));
-      const dropK = smoothStep(0.81, 0.87, cy) * (1 - smoothStep(0.90, 0.95, cy));
+      const palmK = smoothStep(0.02, 0.09, cy) * (1 - smoothStep(0.24, 0.31, cy));
+      const watchK = smoothStep(0.27, 0.34, cy) * (1 - smoothStep(0.44, 0.50, cy));
+      const reachInK = smoothStep(0.47, 0.55, cy) * (1 - smoothStep(0.62, 0.69, cy));
+      const inspectK = smoothStep(0.58, 0.64, cy) * (1 - smoothStep(0.75, 0.81, cy));
+      const turnK = smoothStep(0.74, 0.84, cy) * (1 - smoothStep(0.93, 0.99, cy));
+      const dropK = smoothStep(0.83, 0.88, cy) * (1 - smoothStep(0.91, 0.96, cy));
       const hasBracket = cy >= 0.54 && cy <= 0.89;
       return {
-        bodyYawDelta: side * 0.62 * turnK,
-        spineX: 0.03 + 0.09 * palmK - 0.05 * watchK + 0.11 * reachInK + 0.06 * inspectK + 0.10 * dropK,
-        spineY: side * 0.22 * turnK,
-        kneeX: 0.04 + 0.06 * palmK + 0.07 * reachInK + 0.08 * dropK,
+        bodyYawDelta: side * 0.96 * turnK,
+        spineX: 0.03 + 0.16 * palmK - 0.05 * watchK + 0.05 * reachInK + 0.02 * inspectK + 0.08 * dropK,
+        spineY: side * 0.24 * turnK,
+        kneeX: 0.04 + 0.06 * palmK + 0.05 * reachInK + 0.07 * dropK,
         armL: [
-          -0.14 - 0.74 * palmK - 0.14 * watchK - 0.36 * inspectK - 0.14 * turnK,
-          -0.16 * palmK - 0.18 * inspectK,
-          0.06 + 0.04 * palmK
+          -0.14 - 0.96 * palmK - 0.14 * watchK - 0.14 * inspectK - 0.12 * turnK,
+          -0.16 * palmK - 0.12 * inspectK,
+          0.06 - 0.04 * palmK
         ],
         elbL: [
-          -0.22 - 0.46 * palmK - 0.34 * watchK - 0.78 * inspectK - 0.20 * turnK,
-          -0.12 * palmK - 0.34 * inspectK,
+          -0.22 - 0.10 * palmK - 0.34 * watchK - 0.44 * inspectK - 0.20 * turnK,
+          -0.06 * palmK - 0.24 * inspectK,
           0.04
         ],
         armR: [
-          -0.14 - 0.74 * palmK - 0.14 * watchK - 0.92 * reachInK - 0.52 * inspectK - 0.56 * turnK - 0.26 * dropK,
-          0.16 * palmK - 0.14 * reachInK + 0.16 * inspectK,
-          -0.06 - 0.04 * palmK
+          -0.14 - 0.94 * palmK - 0.14 * watchK - 0.66 * reachInK - 0.54 * inspectK - 0.42 * turnK - 0.18 * dropK,
+          0.12 * palmK + 0.18 * reachInK + 0.22 * inspectK - 0.12 * turnK,
+          -0.06 + 0.02 * palmK - 0.06 * reachInK
         ],
         elbR: [
-          -0.22 - 0.46 * palmK - 0.34 * watchK - 0.34 * reachInK - 0.94 * inspectK - 0.46 * turnK + 0.24 * dropK,
-          0.12 * palmK + 0.36 * inspectK + 0.14 * turnK,
+          -0.22 - 0.08 * palmK - 0.34 * watchK - 1.06 * reachInK - 1.18 * inspectK - 0.84 * turnK + 0.18 * dropK,
+          0.06 * palmK + 0.28 * reachInK + 0.34 * inspectK + 0.10 * turnK,
           -0.04
         ],
-        headPitch: 0.14 * palmK - 0.08 * watchK + 0.16 * reachInK + 0.24 * inspectK + 0.20 * dropK,
+        wristL: [0.38 * palmK, -0.34 * palmK, 0],
+        wristR: [0.38 * palmK, 0.34 * palmK, 0],
+        headPitch: 0.18 * palmK - 0.08 * watchK + 0.12 * reachInK + 0.20 * inspectK + 0.18 * dropK,
         headYaw: side * 0.24 * turnK,
         hasBracket: hasBracket
       };
@@ -715,6 +717,8 @@
     }
 
     // Computes binocular eye yaw/pitch in eye-parent local space so left and right eyes converge symmetrically on a close target.
+    // When symmetricLock is enabled, both eyes share identical cyclopean pitch and symmetric yaw from the inter-ocular midpoint
+    // so baked head tilt/yaw offsets or tight close-up camera angles can never introduce unilateral eye drift.
     function computeEyeVergence(targetLocal, eyeLeftPos, eyeRightPos, opts) {
       const o = opts || {};
       const yawBias = isFinite(o.yawBias) ? o.yawBias : 0;
@@ -722,6 +726,22 @@
       const pitchBias = isFinite(o.pitchBias) ? o.pitchBias : 0;
       const maxYaw = isFinite(o.maxYaw) ? o.maxYaw : 0.32;
       const maxPitch = isFinite(o.maxPitch) ? o.maxPitch : 0.22;
+      const epL = eyeLeftPos || [0.03, 0.09, 0.10];
+      const epR = eyeRightPos || [-0.03, 0.09, 0.10];
+      if (o.symmetricLock) {
+        const mx = ((epL[0] || 0) + (epR[0] || 0)) * 0.5;
+        const my = ((epL[1] || 0) + (epR[1] || 0)) * 0.5;
+        const mz = ((epL[2] || 0) + (epR[2] || 0)) * 0.5;
+        const dx = (targetLocal[0] || 0) - mx;
+        const dy = (targetLocal[1] || 0) - my;
+        const dz = (targetLocal[2] || 0) - mz;
+        if (dz <= 0.06 || !isFinite(dx) || !isFinite(dy) || !isFinite(dz)) return { l: [0, 0], r: [0, 0] };
+        const baseYaw = clamp(Math.atan2(dx, dz) + yawBias, -maxYaw, maxYaw);
+        const pitch = clamp(-Math.atan2(dy, Math.hypot(dx, dz)) + pitchBias, -maxPitch, maxPitch);
+        const yawL = clamp(baseYaw - convergeBias, -maxYaw, maxYaw);
+        const yawR = clamp(baseYaw + convergeBias, -maxYaw, maxYaw);
+        return { l: [pitch, yawL], r: [pitch, yawR] };
+      }
       function aim(ep, sideSign) {
         const dx = (targetLocal[0] || 0) - (ep[0] || 0);
         const dy = (targetLocal[1] || 0) - (ep[1] || 0);
@@ -732,8 +752,8 @@
         const pitch = clamp(-Math.atan2(dy, Math.hypot(dx, dz)) + pitchBias, -maxPitch, maxPitch);
         return [pitch, yaw];
       }
-      const l = aim(eyeLeftPos || [0.03, 0.09, 0.10], -1);
-      const r = aim(eyeRightPos || [-0.03, 0.09, 0.10], 1);
+      const l = aim(epL, -1);
+      const r = aim(epR, 1);
       return { l: l, r: r };
     }
 
@@ -1674,9 +1694,9 @@
         if (isPress(phase)) {
           const pressOps = real
             ? [
-                ["devon", toSpaceWorld(-10.85, -33.42, 0), "plant_floor_press_1_ram", 0.0, -1],
-                ["marek", toSpaceWorld(-3.35, -33.42, 0), "plant_floor_press_2_ram", 0.34, 1],
-                ["hector", toSpaceWorld(4.15, -33.42, 0), "plant_floor_press_3_ram", 0.67, 1]
+                ["devon", toSpaceWorld(-11.55, -33.34, 0), "plant_floor_press_1_ram", 0.0, -1],
+                ["marek", toSpaceWorld(-4.05, -33.34, 0), "plant_floor_press_2_ram", 0.34, -1],
+                ["hector", toSpaceWorld(3.45, -33.34, 0), "plant_floor_press_3_ram", 0.67, -1]
               ]
             : [
                 ["devon", node("plant_floor_coworker_2") ? wp("plant_floor_coworker_2").setY(0) : null, "plant_floor_press_1_ram", 0.0, -1],
@@ -2195,19 +2215,22 @@
       wrist.add(cal);
       return cal;
     }
-    function attachCoffeeCup(wrist) {
+    function buildCoffeeCupMesh() {
       const cup = new THREE.Group();
       cup.name = "prologue_coffee_cup";
-      // With forearm raised ~71 deg forward (-1.24 rad around X), wrist local +Z points UP and local -Y points
-      // distally into the palm. Rotate cup +1.24 rad around X so it stands upright cleanly inside the curled palm.
-      cup.position.set(0.042, -0.088, -0.034);
-      cup.rotation.set(1.24, 0.0, 0.06);
       const body = mesh(new THREE.CylinderGeometry(0.039, 0.031, 0.112, 14), mat({ color: 0xeae5d9, roughness: 0.85 }), cup);
       body.position.y = 0.056;
       const sleeve = mesh(new THREE.CylinderGeometry(0.0375, 0.0345, 0.044, 14), mat({ color: 0x9b7a56, roughness: 0.92 }), cup);
       sleeve.position.y = 0.054;
       const lid = mesh(new THREE.CylinderGeometry(0.0415, 0.0415, 0.012, 14), mat({ color: 0x222528, roughness: 0.55 }), cup);
       lid.position.y = 0.116;
+      return cup;
+    }
+    function attachCoffeeCup(wrist) {
+      const cup = buildCoffeeCupMesh();
+      // Seat cup cleanly in front of the palmar wrap (+X palmar, -Y distal) so curled fingers embrace the sleeve with zero knuckle clip.
+      cup.position.set(0.058, -0.118, -0.022);
+      cup.rotation.set(1.24, 0.0, 0.06);
       wrist.add(cup);
       return cup;
     }
@@ -2390,9 +2413,19 @@
         curlClipboardFingers(bones, "l");
         if (g.userData.who === "mat_handler") curlSideFingers(bones, "r", 0.34, 0.42);
       }
-      if (g.userData.holdsCoffee && bones.wrist_r && !g.userData.coffeeCup) {
-        g.userData.coffeeCup = attachCoffeeCup(bones.wrist_r);
-        curlSideFingers(bones, "r", 0.42);
+      if (g.userData.holdsCoffee && !g.userData.coffeeCup) {
+        if (g.userData.seatedAtTable && g.parent) {
+          // Ground seated Break Room coffee cup flush on the 0.750 m North laminate tabletop right beside extra_f's right hand (zero knuckle clip).
+          const cup = buildCoffeeCupMesh();
+          const tableSpot = space && space.real ? toSpaceWorld(-5.29, -9.32, 0.750) : g.position.clone().add(new THREE.Vector3(-0.26, 0.750, 0.70));
+          cup.position.copy(tableSpot);
+          g.parent.add(cup);
+          g.userData.coffeeCup = cup;
+          g.userData.coffeeGrounded = true;
+        } else if (bones.wrist_r) {
+          g.userData.coffeeCup = attachCoffeeCup(bones.wrist_r);
+          curlGripFingers(bones, "r", 0.78, 0.72);
+        }
       }
       return true;
     }
@@ -2421,9 +2454,9 @@
             upperarm01_l: whoSeated === "extra_f" ? [-0.52, 0.12, 0.06] : (whoSeated === "extra_h" ? [-0.47, -0.10, -0.04] : [-0.49, -0.10, -0.04]),
             lowerarm01_l: whoSeated === "extra_f" ? [-0.86, 0.06, 0.02] : (whoSeated === "extra_h" ? [-0.77, -0.40, 0.02] : [-0.80, -0.44, 0.02]),
             wrist_l:      whoSeated === "extra_f" ? [-0.18, -0.16, -0.02] : (whoSeated === "extra_h" ? [-0.12, -0.34, -0.02] : [-0.10, -0.34, -0.02]),
-            upperarm01_r: whoSeated === "extra_h" ? [-0.64, 0.10, 0.04] : [-0.42, 0.10, 0.04],
-            lowerarm01_r: whoSeated === "extra_h" ? [-0.70, 0.42, -0.02] : [-0.82, 0.42, -0.02],
-            wrist_r:      whoSeated === "extra_h" ? [-0.22, 0.32, 0.02] : [-0.08, 0.32, 0.02]
+            upperarm01_r: whoSeated === "extra_f" ? [-0.46, 0.04, 0.00] : (whoSeated === "extra_h" ? [-0.64, 0.10, 0.04] : [-0.42, 0.10, 0.04]),
+            lowerarm01_r: whoSeated === "extra_f" ? [-0.80, 0.18, -0.02] : (whoSeated === "extra_h" ? [-0.70, 0.42, -0.02] : [-0.82, 0.42, -0.02]),
+            wrist_r:      whoSeated === "extra_f" ? [-0.14, 0.24, 0.02] : (whoSeated === "extra_h" ? [-0.22, 0.32, 0.02] : [-0.08, 0.32, 0.02])
           }
         : {
             spine03: [0.10, 0, 0],
@@ -2891,11 +2924,13 @@
                 b.spine03.rotation.y = pc.spineY;
               }
               if (g.userData.handBracket) g.userData.handBracket.visible = pc.hasBracket;
+              if (b.wrist_l && pc.wristL) b.wrist_l.rotation.set(pc.wristL[0], pc.wristL[1], pc.wristL[2]);
               if (pc.hasBracket) {
                 if (b.wrist_r) b.wrist_r.rotation.set(0.04, 0.14, 0.04);
                 curlGripFingers(b, "r", 0.86, 0.78);
               } else {
-                if (b.wrist_r) b.wrist_r.rotation.set(0.02, 0.16, 0.02);
+                if (b.wrist_r && pc.wristR) b.wrist_r.rotation.set(pc.wristR[0], pc.wristR[1], pc.wristR[2]);
+                else if (b.wrist_r) b.wrist_r.rotation.set(0.02, 0.16, 0.02);
                 curlSideFingers(b, "r", 0.16, 0.45);
               }
               headPitch += pc.headPitch;
@@ -3107,7 +3142,15 @@
             const sipCy = (runT + sd * 1.9) % 10.5;
             const sipK = tens < 0.35 ? smoothStep(1.8, 2.7, sipCy) * (1 - smoothStep(3.3, 4.2, sipCy)) : 0;
             const freezeDrop = smoothStep(0.35, 0.85, tens);
-            if (g.userData.seatedAtTable) {
+            if (g.userData.seatedAtTable && g.userData.coffeeGrounded) {
+              // Seated at Break Room table with cup grounded flush at 0.750 m: keep right hand resting calmly on tabletop clear of the cup.
+              const sr = g.userData.seatedBase;
+              if (sr) {
+                blendBoneRot(b.upperarm01_r, sr.upperarm01_r, Math.min(1, stepDt * 5), true);
+                blendBoneRot(b.lowerarm01_r, sr.lowerarm01_r, Math.min(1, stepDt * 5), true);
+                blendBoneRot(b.wrist_r, sr.wrist_r, Math.min(1, stepDt * 5), false);
+              }
+            } else if (g.userData.seatedAtTable) {
               // Seated at Break Room table: hold paper coffee cup comfortably above the 0.75 m tabletop with elevated elbow.
               blendBoneRot(b.upperarm01_r, [-0.58 - 0.20 * sipK + 0.04 * freezeDrop, 0.10, 0.02], Math.min(1, stepDt * 5), true);
               blendBoneRot(b.lowerarm01_r, [-0.88 - 0.24 * sipK + 0.10 * freezeDrop, 0.28 + 0.14 * sipK, -0.03], Math.min(1, stepDt * 5), true);
@@ -3254,7 +3297,7 @@
               [tmpEyeTgt.x, tmpEyeTgt.y, tmpEyeTgt.z],
               [b.eye_l.position.x, b.eye_l.position.y, b.eye_l.position.z],
               [b.eye_r.position.x, b.eye_r.position.y, b.eye_r.position.z],
-              who === "linda" ? { yawBias: 0, convergeBias: 0, pitchBias: -0.145, maxYaw: 0.26, maxPitch: 0.08 } : { yawBias: 0, maxYaw: 0.22, maxPitch: 0.14 }
+              who === "linda" ? { yawBias: 0, convergeBias: 0, pitchBias: -0.145, maxYaw: 0.14, maxPitch: 0.075, symmetricLock: true } : { yawBias: 0, maxYaw: 0.22, maxPitch: 0.14 }
             );
             tmpEyeEuler.set(verg.l[0], verg.l[1], 0, "YXZ");
             tmpEyeQ.setFromEuler(tmpEyeEuler);
@@ -3264,6 +3307,13 @@
             tmpEyeQ.setFromEuler(tmpEyeEuler);
             if (g.userData.eyeRestR) b.eye_r.quaternion.copy(g.userData.eyeRestR).multiply(tmpEyeQ);
             else b.eye_r.quaternion.copy(tmpEyeQ);
+            if (who === "linda") {
+              // Level investor_exec_f's baked left-lid tilt so left and right eyelid apertures stay identical across every speech nod.
+              if (b.lid_upper_l) b.lid_upper_l.rotation.set(-0.085, 0, 0);
+              if (b.lid_upper_r) b.lid_upper_r.rotation.set(0, 0, 0);
+              if (b.lid_lower_l) b.lid_lower_l.rotation.set(0.03, 0, 0);
+              if (b.lid_lower_r) b.lid_lower_r.rotation.set(0, 0, 0);
+            }
           }
         }
       }
