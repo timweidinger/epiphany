@@ -19,7 +19,8 @@
   const BENCH_ELBOW_CLEARANCE = 0.064;
   const BENCH_SHOULDER_CLEARANCE = 0.072;
   const BENCH_MAX_WRIST_BEND_DEG = 38;
-  const CAR_MAX_WRIST_BEND_DEG = 24;
+  const CAR_MAX_WRIST_BEND_DEG = 20;
+  const PHONE_MAX_WRIST_BEND_DEG = 20;
   const STEERING_WHEEL_MAX_DIST = 0.95;
   const PHONE_WRIST_LIFT_Y = 0.016;
   // Right forearm rest direction in fp_hands.glb (from lowerarm01_r to wrist_r).
@@ -52,12 +53,12 @@
     grip: "wheel"
   };
 
-  // Seated driver arm anchor: natural shoulder height and relaxed outward elbow flare for neutral 10-and-2 wrists.
+  // Seated driver arm anchor: natural shoulder height and relaxed outward elbow flare for straight, smooth 10-and-2 wrists.
   const CAR_ARM = {
-    shoulder_r: [0.23, -0.18, -0.04],
+    shoulder_r: [0.24, -0.17, -0.04],
     upper: 0.34,
     forearm: 0.31,
-    pole_r: [0.85, -0.45, -0.05]
+    pole_r: [0.86, -0.38, -0.06]
   };
 
   // Phone-call left-hand cradle anchor: raised shoulder and high left elbow so forearm clears the coiled cord
@@ -145,10 +146,10 @@
       c.width = 512;
       c.height = 512;
       const sz = 512;
-      g.fillStyle = "#483d34";
+      g.fillStyle = "#52463c";
       g.fillRect(0, 0, sz, sz);
       // Primary dark charcoal plaid bands.
-      g.fillStyle = "rgba(28, 24, 22, 0.44)";
+      g.fillStyle = "rgba(32, 27, 24, 0.38)";
       for (let x = 0; x < sz; x += 128) g.fillRect(x, 0, 42, sz);
       for (let y = 0; y < sz; y += 128) g.fillRect(0, y, sz, 42);
       // Warm rust-tan secondary stripes.
@@ -721,7 +722,10 @@
     function sanitizeSkinAlbedo(srcTex) {
       if (typeof document === "undefined" || !srcTex || !srcTex.image || !THREE || !THREE.CanvasTexture) return null;
       try {
-        const w = 1024, h = 1024;
+        const srcW = srcTex.image.naturalWidth || srcTex.image.width || 1024;
+        const srcH = srcTex.image.naturalHeight || srcTex.image.height || 1024;
+        const w = Math.min(2048, Math.max(512, srcW));
+        const h = Math.min(2048, Math.max(512, srcH));
         const c = document.createElement("canvas");
         c.width = w; c.height = h;
         const g = c.getContext("2d", { willReadFrequently: true });
@@ -729,7 +733,7 @@
         g.drawImage(srcTex.image, 0, 0, w, h);
         const img = g.getImageData(0, 0, w, h);
         const d = img.data;
-        // Preserve authentic warm midtones while gently calming only extreme red-brown blotches.
+        // Preserve authentic warm midtones, palm creases and subtle fingernails while calming only extreme red-brown blotches.
         const warmR = 166, warmG = 124, warmB = 96;
         for (let y = 0; y < h; y++) {
           for (let x = 0; x < w; x++) {
@@ -764,8 +768,8 @@
       if (!mat) return;
       // Preserve tactile palm creases, knuckle folds, tendons and skin grain while keeping close-ups clean.
       if (mat.normalScale && typeof mat.normalScale.set === "function") {
-        const sy = mat.normalScale.y < 0 ? -0.60 : 0.60;
-        mat.normalScale.set(0.60, sy);
+        const sy = mat.normalScale.y < 0 ? -0.64 : 0.64;
+        mat.normalScale.set(0.64, sy);
       }
       // Keep skin satin rather than wet plastic under overhead garage lamps.
       if (typeof mat.specularIntensity === "number" && mat.specularIntensity > 0.28) {
@@ -791,8 +795,8 @@
         }
         hu.setSkinCtMap(mat, skinCtTex);
       }
-      // Photographic soft-knee highlight shoulder + warm chromaticity retention so close-up garage lamps
-      // never blow out Roger's hands into flat cream plastic or burn a saturated orange band across the wrist.
+      // Photographic soft-knee highlight shoulder, warm chromaticity retention, satin fingernail gloss recovery,
+      // and subtle baked crease AO so close-up hands read as real macro anatomy without blowing out to cream plastic.
       if (!mat.userData) mat.userData = {};
       if (!mat.userData.__fpSkinChromaGuard) {
         mat.userData.__fpSkinChromaGuard = true;
@@ -800,10 +804,26 @@
         const prevKey = typeof mat.customProgramCacheKey === "function" ? mat.customProgramCacheKey : null;
         mat.customProgramCacheKey = function () {
           const base = prevKey ? String(prevKey.call(this) || "") : "";
-          return base ? base + "|fp_skin_guard_r2" : "fp_skin_guard_r2";
+          return base ? base + "|fp_skin_guard_r3" : "fp_skin_guard_r3";
         };
         mat.onBeforeCompile = function (shader, renderer) {
           if (prevCompile) prevCompile.call(this, shader, renderer);
+          if (shader && typeof shader.fragmentShader === "string" && shader.fragmentShader.indexOf("fpNailGloss") === -1) {
+            shader.fragmentShader = shader.fragmentShader.replace(
+              "#include <lights_fragment_begin>",
+              "#include <lights_fragment_begin>\n" +
+              "#ifdef USE_ROUGHNESSMAP\n" +
+              "{\n" +
+              "  vec3 fpOrm = texture2D(roughnessMap, vRoughnessMapUv).rgb;\n" +
+              "  float fpNailGloss = 1.0 - smoothstep(0.28, 0.48, fpOrm.g);\n" +
+              "  material.roughness = mix(material.roughness, 0.30, fpNailGloss * 0.85);\n" +
+              "  float fpCreaseAo = mix(0.76, 1.0, fpOrm.r);\n" +
+              "  material.diffuseColor *= fpCreaseAo;\n" +
+              "  material.diffuseContribution *= fpCreaseAo;\n" +
+              "}\n" +
+              "#endif\n"
+            );
+          }
           if (shader && typeof shader.fragmentShader === "string" && shader.fragmentShader.indexOf("fpHotOrange") === -1) {
             shader.fragmentShader = shader.fragmentShader.replace(
               "#include <opaque_fragment>",
@@ -1196,7 +1216,7 @@
         const target = heldTargetPose(h, eye, surfY, armUse);
         const side = target.side;
         const other = side === "l" ? "r" : "l";
-        const maxBend = (isSaw || isPhone || isInspect) ? BENCH_MAX_WRIST_BEND_DEG : undefined;
+        const maxBend = isPhone ? PHONE_MAX_WRIST_BEND_DEG : ((isSaw || isInspect) ? BENCH_MAX_WRIST_BEND_DEG : undefined);
         poseSide(side, target, target.grip, eye, armUse, surfY, maxBend);
         poseSide(other, idleHand(other, eye), "relaxed", eye, ARM);
       } else if (seated === "car" || seated === true) {
@@ -1258,6 +1278,7 @@
     BENCH_SHOULDER_CLEARANCE: BENCH_SHOULDER_CLEARANCE,
     BENCH_MAX_WRIST_BEND_DEG: BENCH_MAX_WRIST_BEND_DEG,
     CAR_MAX_WRIST_BEND_DEG: CAR_MAX_WRIST_BEND_DEG,
+    PHONE_MAX_WRIST_BEND_DEG: PHONE_MAX_WRIST_BEND_DEG,
     STEERING_WHEEL_MAX_DIST: STEERING_WHEEL_MAX_DIST,
     PHONE_WRIST_LIFT_Y: PHONE_WRIST_LIFT_Y,
     BENCH_ARM: BENCH_ARM,

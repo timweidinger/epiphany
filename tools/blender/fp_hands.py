@@ -163,6 +163,50 @@ def build_cuffs(part, bones, models):
             "folds_v": folds_v, "cap_shade": np.concatenate(shade_l)}
 
 
+def smooth_wrist_weights(part, bones, iters=3):
+    """Smooth skinning weights strictly across the wrist-to-hypothenar transition band to prevent polygonal pinching."""
+    pos, tri, keep = part["pos"], part["tri"], part["keep"]
+    t = tri[keep]
+    _, wid = np.unique(np.round(pos / 1e-5).astype(np.int64), axis=0, return_inverse=True)
+    wid = wid.ravel()
+    nw = int(wid.max()) + 1
+    e = np.concatenate([wid[t[:, [0, 1]]], wid[t[:, [1, 2]]], wid[t[:, [2, 0]]]])
+    e = np.concatenate([e, e[:, ::-1]])
+    # Determine smooth blend mask per welded vertex within +-28 mm of wrist head along the forearm axis.
+    P = np.zeros((nw, 3), np.float32)
+    P[wid] = pos
+    mask = np.zeros(nw, np.float32)
+    for side in ("L", "R"):
+        W = bones["wrist." + side][0]
+        E = bones["lowerarm01." + side][0]
+        ax = (W - E)
+        ax = ax / max(float(np.linalg.norm(ax)), 1e-9)
+        sel = (P[:, 0] > 0) == (side == "L")
+        rel = P - W
+        s = rel @ ax
+        rad = np.linalg.norm(rel - s[:, None] * ax, axis=1)
+        band = np.exp(-((s - 0.004) / 0.018) ** 2) * (np.abs(s) < 0.032) * (rad < 0.055)
+        mask = np.where(sel, np.maximum(mask, band.astype(np.float32)), mask)
+    Wmat = np.zeros((nw, part["mw"].shape[1]), np.float32)
+    Wcnt = np.zeros(nw, np.float32)
+    np.add.at(Wmat, wid, part["mw"])
+    np.add.at(Wcnt, wid, 1.0)
+    Wmat /= np.maximum(Wcnt[:, None], 1.0)
+    deg = np.zeros(nw, np.float32)
+    np.add.at(deg, e[:, 0], 1.0)
+    deg = np.maximum(deg, 1.0)
+    for _ in range(iters):
+        acc = np.zeros_like(Wmat)
+        np.add.at(acc, e[:, 0], Wmat[e[:, 1]])
+        avg = acc / deg[:, None]
+        blend = (0.48 * mask)[:, None]
+        Wmat = (1.0 - blend) * Wmat + blend * avg
+    row_sum = Wmat.sum(axis=1, keepdims=True)
+    good = row_sum[:, 0] > 1e-5
+    Wmat[good] /= row_sum[good]
+    part["mw"] = Wmat[wid].astype(part["mw"].dtype)
+
+
 def cuff_material(folds_v):
     alb, nrm = cuff.chambray_texture(1024, folds_v)
     albedo = H.pack_image("tex_fp_cuff_chambray", alb, "sRGB", quality=88)
@@ -258,7 +302,7 @@ def build():
     skin_col = part["col"].copy()
     H.bake_ao([part, cuffp])
     cuffp["col"] = (cuffp["col"] * cf["cap_shade"][:, None]).astype(np.float32)
-    part["col"] = (0.58 * skin_col + 0.42 * part["col"]).astype(np.float32)
+    part["col"] = (0.54 * skin_col + 0.46 * part["col"]).astype(np.float32)
 
     root = cw.make_empty("fp_hands", loc_g=(0.0, 0.0, 0.0))
     bpy.data.objects.remove(body, do_unlink=True)
@@ -282,6 +326,7 @@ def build():
     for side, col in (("l", names.index("lowerarm01_l")), ("r", names.index("lowerarm01_r"))):
         sel = lost & ((part["pos"][:, 0] > 0) == (side == "l"))
         part["mw"][sel, col] = 1.0
+    smooth_wrist_weights(part, bones, iters=3)
     hair["mw"] = part["mw"][hc["src"]]
     cuffp["mw"] = part["mw"][cf["src"]]
     obj, n_verts = H.assemble(cw, "fp_hands_mesh", [part, hair], mats, arm_obj, names)

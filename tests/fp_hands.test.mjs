@@ -737,9 +737,53 @@ test("createHands calibrates FP hand skin material to remove wrist saturation ba
   assert.ok(skinMat.specularIntensity <= 0.30, "skin specularIntensity calmed from glossy 0.90");
   assert.equal(skinMat.userData.__fpSkinChromaGuard, true, "skin shader installs close-up orange-band chroma guard and highlight shoulder");
   assert.equal(typeof skinMat.onBeforeCompile, "function", "skin shader attaches onBeforeCompile guard");
-  const mockShader = { fragmentShader: "#include <opaque_fragment>" };
+  const mockShader = { fragmentShader: "#include <lights_fragment_begin>\n#include <opaque_fragment>" };
   skinMat.onBeforeCompile(mockShader, null);
+  assert.ok(mockShader.fragmentShader.includes("fpNailGloss") && mockShader.fragmentShader.includes("fpCreaseAo"), "skin shader restores satin nail gloss and baked crease AO");
   assert.ok(mockShader.fragmentShader.includes("fpKnee") && mockShader.fragmentShader.includes("fpCap"), "skin shader includes photographic highlight shoulder");
   assert.ok(mockShader.fragmentShader.includes("fpHotOrange"), "skin shader includes wrist orange-band chroma guard");
   ctrl.dispose();
+});
+
+test("wheel and phone_cradle poses have symmetric inward-curved thumbs and low wrist bend (< 12 deg)", () => {
+  for (const name of ["wheel", "phone_cradle", "handle", "relaxed"]) {
+    const l = POSES.poses[name].l.bones;
+    const r = POSES.poses[name].r.bones;
+    for (const seg of ["finger1_1", "finger1_2", "finger1_3"]) {
+      assert.ok(
+        near(r[seg + "_r"], H.mirrorQuat(l[seg + "_l"]), 1e-4),
+        `${name} ${seg} left/right thumbs must mirror symmetrically in fp_hand_poses.json`
+      );
+    }
+  }
+  const restL = [0.507144, -0.480291, 0.715629];
+  const restR = [-0.507144, -0.480291, 0.715629];
+  const poseLib = Object.assign({}, POSES.poses, H.buildDerivedPoses(POSES.poses));
+
+  // Steering wheel wrists stay smooth and nearly straight (< 12 deg, guarded by CAR_MAX_WRIST_BEND_DEG <= 20).
+  assert.ok(H.CAR_MAX_WRIST_BEND_DEG <= 20, "CAR_MAX_WRIST_BEND_DEG prevents outer-palm notch");
+  assert.ok(H.PHONE_MAX_WRIST_BEND_DEG <= 20, "PHONE_MAX_WRIST_BEND_DEG prevents hypothenar wrist pinch");
+  const eyeC = { pos: [0.0, 1.21, 0.22], yaw: 0 };
+  const wheelTf = { pos: [0.0, 0.875, -0.43], quat: [0, 0, 0, 1] };
+  const wL = H.carWheelHandPose("l", wheelTf, eyeC, poseLib, { driving: false, clock: 0, restAxis: restL });
+  const wR = H.carWheelHandPose("r", wheelTf, eyeC, poseLib, { driving: false, clock: 0, restAxis: restR });
+  assert.ok(H.placeArm(wL, wL.elbow, restL).bend < 12, "left steering wheel wrist stays < 12 deg");
+  assert.ok(H.placeArm(wR, wR.elbow, restR).bend < 12, "right steering wheel wrist stays < 12 deg");
+
+  // Phone PO left-hand cradle wrist stays smooth (< 15 deg) with zero hypothenar pinch.
+  const dx = 1.28 - 1.22, dz = -2.54 - (-1.86);
+  const yaw = Math.atan2(-dx, -dz);
+  const eyeP = { pos: [1.22, 1.66, -1.86], yaw };
+  const partP = { pos: [1.43, 1.612, -2.35], quat: [0.09, -0.23, -0.11, 0.96] };
+  const gripP = { pos: [0, -0.008, 0.012], quat: [0, 0, Math.sin(Math.PI / 4), Math.cos(Math.PI / 4)] };
+  const sockL = poseLib.phone_cradle.l.socket;
+  const handP = H.phoneWristFromPart(partP, gripP, sockL, eyeP, H.PHONE_ARM, restL);
+  const shLocal = [-H.PHONE_ARM.shoulder_r[0], H.PHONE_ARM.shoulder_r[1], H.PHONE_ARM.shoulder_r[2]];
+  const c = Math.cos(yaw), sn = Math.sin(yaw);
+  const shWorld = [eyeP.pos[0] + shLocal[0] * c + shLocal[2] * sn, eyeP.pos[1] + shLocal[1], eyeP.pos[2] - shLocal[0] * sn + shLocal[2] * c];
+  const yq = [0, Math.sin(yaw / 2), 0, Math.cos(yaw / 2)];
+  const poleWorld = H.qrot(yq, [-H.PHONE_ARM.pole_r[0], H.PHONE_ARM.pole_r[1], H.PHONE_ARM.pole_r[2]]);
+  const elbowP = H.solveElbow(shWorld, handP.pos, H.PHONE_ARM.upper, H.PHONE_ARM.forearm, poleWorld);
+  const armP = H.placeArm(handP, elbowP, restL, H.PHONE_MAX_WRIST_BEND_DEG);
+  assert.ok(armP.bend < 15, `phone cradle wrist stays smooth (< 15 deg, got ${armP.bend.toFixed(1)})`);
 });

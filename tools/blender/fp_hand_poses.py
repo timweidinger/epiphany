@@ -92,19 +92,21 @@ POSES = {
         "spread": {"index": 8, "ring": 5, "pinky": 12}, "cup": 0,
         "thumb": {"abd": -23, "opp": -5, "roll": 0, "mcp": -11, "ip": -5},
         "socket": {"at": (0.03302, -0.03, 0), "axis": (0, 0, 1)}},
-    # Symmetrical 10-and-2 steering wheel rim grip: clean finger wrap and natural DIP/IP thumb arch along rim.
-    "wheel": {"fingers": {"index": (44, 56, 44), "middle": (64, 56, 38), "ring": (56, 84, 48), "pinky": (70, 80, 54)},
-        "spread": {"index": 2, "ring": 3, "pinky": 6}, "cup": 10,
-        "thumb": {"abd": 18, "opp": 58, "roll": 10, "mcp": 28, "ip": 46},
-        "socket": {"at": (0.03449, -0.012, 0), "axis": (0, 0.34, 0.94)}, "radius": 0.013},
-    # Left-hand wall phone handset waist cradle: snug middle-shaft wrap with naturally arched thumb pad.
-    "phone_cradle": {"fingers": {"index": (44, 58, 42), "middle": (62, 64, 40), "ring": (62, 76, 46), "pinky": (72, 78, 50)},
-        "spread": {"index": 2, "ring": 3, "pinky": 6}, "cup": 10,
-        "thumb": {"abd": 19, "opp": 52, "roll": 10, "mcp": 28, "ip": 46},
-        "socket": {"at": (0.03252, -0.012, 0), "axis": (0, 0.34, 0.94)}, "radius": 0.011},
-    # Precision small-component inspection pinch (brass wax core, spring, valve half): relaxed curved index/middle
-    # opposing a gently arched thumb pad on the lower barrel, leaving the top flange unobstructed.
-    "inspect_pinch": {"fingers": {"index": (38, 40, 22), "middle": (48, 50, 24), "ring": (56, 58, 26), "pinky": (62, 62, 28)},
+    # Symmetrical 10-and-2 steering wheel rim grip: clean finger wrap, natural inward-curved thumb along upper rim/spokes,
+    # and gentle rim axis so wrists stay neutral without an outer-palm notch.
+    "wheel": {"fingers": {"index": (44, 56, 44), "middle": (62, 56, 38), "ring": (56, 82, 46), "pinky": (68, 78, 52)},
+        "spread": {"index": 2, "ring": 3, "pinky": 6}, "cup": 7,
+        "thumb": {"abd": 23, "opp": 32, "roll": 13, "mcp": 18, "ip": 26},
+        "socket": {"at": (0.03449, -0.012, 0), "axis": (0, 0.50, 0.866)}, "radius": 0.013},
+    # Left-hand wall phone handset waist cradle: snug middle-shaft wrap, naturally curved opposing thumb pad,
+    # and smooth hypothenar-to-wrist alignment.
+    "phone_cradle": {"fingers": {"index": (44, 58, 42), "middle": (62, 64, 40), "ring": (62, 76, 46), "pinky": (70, 76, 48)},
+        "spread": {"index": 2, "ring": 3, "pinky": 6}, "cup": 6,
+        "thumb": {"abd": 23, "opp": 32, "roll": 10, "mcp": 16, "ip": 18},
+        "socket": {"at": (0.03252, -0.012, 0), "axis": (0, 0.18, 0.984)}, "radius": 0.011},
+    # Precision small-component inspection pinch (brass wax core, spring, valve half): poised 5-finger cascade with
+    # index/middle cradling smoothly behind the lower barrel opposing the thumb pad, leaving the top flange unobstructed.
+    "inspect_pinch": {"fingers": {"index": (38, 40, 22), "middle": (52, 56, 28), "ring": (56, 58, 26), "pinky": (62, 62, 28)},
         "spread": {"index": 3, "ring": 4, "pinky": 8}, "cup": 7,
         "thumb": {"abd": 22, "opp": 46, "roll": 6, "mcp": 24, "ip": 30},
         "socket": {"auto_pinch_mid": True, "offset": (0.003, -0.009, 0.002), "axis": (1, 0, 0)}, "radius": 0.0095},
@@ -252,7 +254,8 @@ class Hand:
         mirror = 1 if self.side == "r" else -1
         cup = math.radians(p.get("cup", 0.0))
         for f, k in ((4, 0.55), (5, 1.0)):
-            self.rotate(META[f], Quaternion(self.ALONG, -cup * k * mirror))
+            # Positive cup rolls the ring and pinky metacarpals smoothly toward the palm (+N).
+            self.rotate(META[f], Quaternion(self.ALONG, cup * k * mirror))
         for name, f in FINGERS.items():
             q_par = self.delta(META[f])
             nn, hh = q_par @ self.N, q_par @ self.hinge[f][0]
@@ -271,7 +274,8 @@ class Hand:
         t1 = (self.head("finger1_2") - self.head("finger1_1")).normalized()
         self.rotate("finger1_1", Quaternion(t1.cross(self.N).normalized(), math.radians(th.get("abd", 0.0))))
         hand = 1 if self.ALONG.cross(self.LAT).dot(self.N) > 0 else -1
-        self.rotate("finger1_1", Quaternion(self.N, -math.radians(th.get("opp", 0.0)) * mirror * hand))
+        # Oppose inward across the palm symmetrically on both left (hand=+1) and right (hand=-1) hands.
+        self.rotate("finger1_1", Quaternion(self.N, -math.radians(th.get("opp", 0.0)) * hand))
         self.rotate("finger1_1", Quaternion(self.delta("finger1_1") @ t1, math.radians(th.get("roll", 0.0)) * mirror))
         t2 = (self.head("finger1_3") - self.head("finger1_2")).normalized()
         ht = self.delta("finger1_1") @ t2.cross(self.K2 - self.head("finger1_2")).normalized()

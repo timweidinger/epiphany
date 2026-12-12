@@ -52,3 +52,13 @@ test("fp_hands.glb keeps the hand rig and the separate optional cuff", () => {
   for (const n of ["wrist_l", "wrist_r", "fp_hands_mesh", "fp_hands_cuff_mesh"]) assert.ok(names.has(n), `node ${n}`);
   assert.ok(gltf.materials.some((m) => m.name.startsWith("mat_hair_card_")), "forearm hair cards");
 });
+
+test("fp_hands.glb stays under 25 MiB budget and embeds rich ORM micro-anatomy detail", () => {
+  const stat = fs.statSync(GLB);
+  assert.ok(stat.size < 25 * 1024 * 1024, `fp_hands.glb must stay under 25 MiB (got ${(stat.size / 1048576).toFixed(2)} MiB)`);
+  const { gltf, bin } = readGlb(GLB);
+  const skin = gltf.materials.find((m) => m.name.startsWith("mat_skin_"));
+  const ormBytes = imageBytes(gltf, bin, textureImage(gltf, skin.pbrMetallicRoughness.metallicRoughnessTexture));
+  assert.equal(ormBytes.toString("ascii", 0, 4), "RIFF");
+  assert.ok(ormBytes.length > 50000, `ORM map must carry detailed crease AO and pore/nail roughness data (got ${ormBytes.length} bytes)`);
+});
