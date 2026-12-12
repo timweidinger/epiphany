@@ -284,12 +284,75 @@
     let lastRenderMs = 0;
     const doorPanelMats = [];
     const ownedMaterials = [];
+    const ownedGeometries = [];
     let shadowCapGroup = null;
     let shadowCapMat = null;
+    let lockerBoxRestenciled = false;
+    let assemblyVisePolished = false;
 
     const sunFixture = FIXTURE_LIST.filter(function (f) { return f.kind === "sun"; })[0];
     const dustMotes = createWindowDustMotes(THREE, sunFixture ? sunFixture.aim : [0.942, -0.334, 0.020]);
     if (dustMotes && scene && typeof scene.add === "function") scene.add(dustMotes.object);
+    const sunDapple = createWindowSunDapple(THREE);
+    if (sunDapple && scene && typeof scene.add === "function") scene.add(sunDapple.object);
+
+    function polishGarageProps(targetScene) {
+      if (!targetScene || typeof targetScene.traverse !== "function") return;
+      if (!lockerBoxRestenciled) {
+        targetScene.traverse(function (o) {
+          if (lockerBoxRestenciled || !o || !o.children || o.children.length < 7) return;
+          let boxCount = 0;
+          let sphereCount = 0;
+          let cylCount = 0;
+          let boxTex = null;
+          for (let i = 0; i < o.children.length; i++) {
+            const c = o.children[i];
+            if (!c || !c.isMesh || !c.geometry) continue;
+            const gt = c.geometry.type || "";
+            if (gt === "BoxGeometry") {
+              boxCount++;
+              const m = c.material;
+              if (!boxTex && m && m.map && m.map.isCanvasTexture && m.map.image &&
+                  m.map.image.width === 256 && m.map.image.height === 256) {
+                boxTex = m.map;
+              }
+            } else if (gt === "SphereGeometry") {
+              sphereCount++;
+            } else if (gt === "CylinderGeometry") {
+              cylCount++;
+            }
+          }
+          if (boxCount >= 5 && sphereCount >= 1 && cylCount >= 2 && boxTex && boxTex.image && typeof boxTex.image.getContext === "function") {
+            const g = boxTex.image.getContext("2d");
+            if (g) {
+              const w = boxTex.image.width, h = boxTex.image.height;
+              g.fillStyle = "#a98556";
+              g.fillRect(0, 0, w, h);
+              let seed = 3;
+              const nextRnd = function () { seed = (seed * 16807) % 2147483647; return (seed - 1) / 2147483646; };
+              for (let y = 0; y < h; y += 3) {
+                g.fillStyle = "rgba(60,40,20," + (0.04 + nextRnd() * 0.05).toFixed(3) + ")";
+                g.fillRect(0, y, w, 1);
+              }
+              g.fillStyle = "rgba(30,20,10,0.78)";
+              g.font = "700 28px Arial";
+              g.fillText("LOCKER 1147", 24, 140);
+              boxTex.needsUpdate = true;
+              o.userData.lockerRestenciled = "LOCKER 1147";
+              lockerBoxRestenciled = true;
+            }
+          }
+        });
+      }
+      if (!assemblyVisePolished && THREE && typeof THREE.Mesh === "function" && typeof THREE.MeshStandardMaterial === "function" &&
+          typeof THREE.Shape === "function" && typeof THREE.ExtrudeGeometry === "function" && typeof THREE.LatheGeometry === "function") {
+        const av = typeof targetScene.getObjectByName === "function" ? targetScene.getObjectByName("assembly_vise") : null;
+        if (av && !av.userData.polishedVise && av.children && av.children.length >= 7) {
+          upgradeAssemblyVise(THREE, av, ownedGeometries, ownedMaterials);
+          assemblyVisePolished = true;
+        }
+      }
+    }
 
     function syncBenchLampVisuals() {
       if (lights.bench_lamp) {
@@ -333,7 +396,10 @@
     function update(dt) {
       const step = typeof dt === "number" && isFinite(dt) && dt >= 0 ? Math.min(dt, 0.25) : 0;
       animElapsed += step;
+      if (!lockerBoxRestenciled || !assemblyVisePolished) polishGarageProps(scene);
       if (dustMotes) dustMotes.update(animElapsed, lastMorning);
+      if (sunDapple) sunDapple.update(animElapsed, lastMorning);
+      if (exterior && typeof exterior.update === "function") exterior.update(animElapsed, lastMorning);
       const rb = lights.shop_right_bay;
       if (rb && rb.visible && rightBayNominal > 0) {
         // Respect external dimming (such as UV inspection mode) instead of fighting it.
@@ -383,8 +449,10 @@
         m.needsUpdate = true;
       });
       polishDynoScene(scene);
+      polishGarageProps(scene);
       aimBeam(lastMorning);
       if (dustMotes) dustMotes.setTime(lastMorning);
+      if (sunDapple) sunDapple.setTime(lastMorning);
       if (exterior) exterior.setTime(lastMorning);
       const state = lastMorning ? "dawn" : "night";
       shellBake.apply(state);
@@ -683,9 +751,17 @@
         if (dustMotes.object && dustMotes.object.parent) dustMotes.object.parent.remove(dustMotes.object);
         dustMotes.dispose();
       }
+      if (sunDapple) {
+        if (sunDapple.object && sunDapple.object.parent) sunDapple.object.parent.remove(sunDapple.object);
+        sunDapple.dispose();
+      }
       if (exterior && typeof exterior.dispose === "function") {
         exterior.dispose();
         exterior = null;
+      }
+      while (ownedGeometries.length) {
+        const g = ownedGeometries.pop();
+        if (g && typeof g.dispose === "function") g.dispose();
       }
       if (shadowCapGroup) {
         shadowCapGroup.traverse(function (o) {
@@ -730,6 +806,7 @@
       setBenchLamp: setBenchLamp, isBenchLampOn: isBenchLampOn,
       update: update, dispose: dispose,
       dustMotes: dustMotes ? dustMotes.object : null,
+      sunDapple: sunDapple ? sunDapple.object : null,
       lights: lights, isMorning: function () { return lastMorning; }, lightMapScale: LIGHTMAP_SCALE
     };
   }
@@ -1131,16 +1208,31 @@
     mesh.castShadow = false;
     mesh.receiveShadow = false;
     mesh.userData.skipLightmap = true;
+    const basePos = mesh.position.clone();
     glass.parent.attach(mesh);
+    const localBasePos = mesh.position.clone();
+    let isDawnState = false;
     return {
       mesh: mesh,
       setTime: function (isMorning) {
-        mat.map = isMorning ? dayTex : nightTex;
+        isDawnState = !!isMorning;
+        mat.map = isDawnState ? dayTex : nightTex;
         // Calibrated for GARAGE_EXPOSURE.morning (2.8) so morning sky, trees and fence glow with low-angle sunrise
         // warmth without blowing white, while night reads as a subtle moonlit dark sky rather than flat black.
-        if (isMorning) mat.color.setRGB(1.34, 1.00, 0.62);
+        if (isDawnState) mat.color.setRGB(1.34, 1.00, 0.62);
         else mat.color.setRGB(0.46, 0.44, 0.48);
+        if (!isDawnState) mesh.position.copy(localBasePos);
         mat.needsUpdate = true;
+      },
+      update: function (elapsed, isMorning) {
+        if (!isMorning) return;
+        // Gentle cold-morning leaf-breeze sway & soft foliage-filtered sunlight shimmer outside the west window.
+        const t = elapsed || 0;
+        const swayZ = Math.sin(t * 0.72) * 0.018 + Math.sin(t * 1.63 + 1.1) * 0.007;
+        const swayY = Math.sin(t * 0.54 + 0.6) * 0.006;
+        mesh.position.set(localBasePos.x, localBasePos.y + swayY, localBasePos.z + swayZ);
+        const shimmer = 1.0 + 0.028 * Math.sin(t * 1.18) + 0.014 * Math.sin(t * 2.41 + 0.9);
+        mat.color.setRGB(1.34 * shimmer, 1.00 * shimmer, 0.62 * shimmer);
       },
       dispose: function () {
         if (mesh.parent) mesh.parent.remove(mesh);
@@ -1150,6 +1242,310 @@
         nightTex.dispose();
       }
     };
+  }
+
+  // Soft moving dappled sunlight caustics cast across the concrete floor from morning trees outside the west window.
+  // Raster-only (ptIgnore), hidden at night, and cleanly disposed via dispose().
+  function createWindowSunDapple(THREE) {
+    if (!THREE || typeof THREE.PlaneGeometry !== "function" || typeof THREE.ShaderMaterial !== "function" ||
+        typeof THREE.Mesh !== "function" || typeof THREE.Color !== "function") {
+      return null;
+    }
+    const geo = new THREE.PlaneGeometry(3.4, 2.3);
+    geo.rotateX(-Math.PI / 2);
+    const mat = new THREE.ShaderMaterial({
+      name: "window_sun_dapple_mat",
+      transparent: true,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+      polygonOffset: true,
+      polygonOffsetFactor: -1,
+      polygonOffsetUnits: -1,
+      uniforms: {
+        uTime: { value: 0 },
+        uOpacity: { value: 0.0 },
+        uColor: { value: new THREE.Color(0xffc978) }
+      },
+      vertexShader: [
+        "varying vec2 vUv;",
+        "void main() {",
+        "  vUv = uv;",
+        "  gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);",
+        "}"
+      ].join("\n"),
+      fragmentShader: [
+        "uniform float uTime;",
+        "uniform float uOpacity;",
+        "uniform vec3 uColor;",
+        "varying vec2 vUv;",
+        "float dapHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }",
+        "float dapNoise(vec2 p) {",
+        "  vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);",
+        "  return mix(mix(dapHash(i), dapHash(i + vec2(1.0, 0.0)), f.x), mix(dapHash(i + vec2(0.0, 1.0)), dapHash(i + vec2(1.0, 1.0)), f.x), f.y);",
+        "}",
+        "void main() {",
+        "  vec2 edge = smoothstep(0.0, 0.22, vUv) * smoothstep(0.0, 0.22, 1.0 - vUv);",
+        "  float mask = edge.x * edge.y;",
+        "  vec2 drift = vec2(sin(uTime * 0.52) * 0.14 + uTime * 0.012, cos(uTime * 0.44) * 0.12);",
+        "  float n1 = dapNoise(vUv * vec2(7.5, 5.5) + drift);",
+        "  float n2 = dapNoise(vUv * vec2(15.0, 11.0) - drift * 0.7 + vec2(3.1, 7.4));",
+        "  float leaves = smoothstep(0.38, 0.78, n1 * 0.65 + n2 * 0.35);",
+        "  gl_FragColor = vec4(uColor, leaves * mask * uOpacity);",
+        "}"
+      ].join("\n")
+    });
+    const mesh = new THREE.Mesh(geo, mat);
+    mesh.name = "window_sun_dapple";
+    mesh.position.set(0.35, 0.004, 0.55);
+    mesh.visible = false;
+    mesh.castShadow = false;
+    mesh.receiveShadow = false;
+    mesh.renderOrder = 2;
+    mesh.userData = { ptIgnore: true, skipLightmap: true };
+    return {
+      object: mesh,
+      setTime: function (isMorning) {
+        mesh.visible = !!isMorning;
+        mat.uniforms.uOpacity.value = isMorning ? 0.075 : 0.0;
+      },
+      update: function (elapsed, isMorning) {
+        mat.uniforms.uTime.value = elapsed || 0;
+        mesh.visible = !!isMorning;
+        mat.uniforms.uOpacity.value = isMorning ? 0.075 : 0.0;
+      },
+      dispose: function () {
+        geo.dispose();
+        mat.dispose();
+      }
+    };
+  }
+
+  // Upgrades the assembly mat's soft-jaw bench vise in-place from 3 flat gray boxes into chamfered dark-anodized
+  // jaws with machined V-grooves, a threaded chrome steel lead-screw, and hex socket mounting bolts, while preserving
+  // the exact animated children (moving jaw group, screw mesh, handle group) driven by setViseClamp().
+  function upgradeAssemblyVise(THREE, av, ownedGeos, ownedMats) {
+    av.userData.polishedVise = true;
+    const trackGeo = function (g) { ownedGeos.push(g); return g; };
+    const trackMat = function (m) { ownedMats.push(m); return m; };
+
+    const anodizedMat = trackMat(new THREE.MeshStandardMaterial({
+      name: "machined_alum_anodized", color: 0x222830, metalness: 0.78, roughness: 0.34, envMapIntensity: 0.82
+    }));
+    const softJawMat = trackMat(new THREE.MeshStandardMaterial({
+      name: "machined_alum_softjaw", color: 0x7b848e, metalness: 0.86, roughness: 0.28, envMapIntensity: 0.90
+    }));
+    const chromeLeadMat = trackMat(new THREE.MeshStandardMaterial({
+      name: "machined_chrome_leadscrew", color: 0xc8d1d9, metalness: 0.95, roughness: 0.18, envMapIntensity: 1.0
+    }));
+    const boltMat = trackMat(new THREE.MeshStandardMaterial({
+      name: "machined_hex_bolt", color: 0x1a1e24, metalness: 0.84, roughness: 0.32, envMapIntensity: 0.75
+    }));
+    const brassBushingMat = trackMat(new THREE.MeshStandardMaterial({
+      name: "machined_brass_bushing", color: 0xbe9242, metalness: 0.88, roughness: 0.28, envMapIntensity: 0.88
+    }));
+
+    function chamferedBlockGeo(w, h, d, bevel) {
+      const b = Math.min(bevel, w * 0.22, h * 0.22, d * 0.22);
+      const hw = w * 0.5 - b, hd = d * 0.5 - b;
+      const sh = new THREE.Shape();
+      sh.moveTo(-hw, -hd);
+      sh.lineTo(hw, -hd);
+      sh.lineTo(hw, hd);
+      sh.lineTo(-hw, hd);
+      sh.closePath();
+      const geo = new THREE.ExtrudeGeometry(sh, {
+        depth: Math.max(0.001, h - 2 * b),
+        bevelEnabled: true,
+        bevelThickness: b,
+        bevelSize: b,
+        bevelSegments: 2
+      });
+      geo.rotateX(-Math.PI / 2);
+      geo.translate(0, -(h - 2 * b) * 0.5, 0);
+      if (geo.attributes && geo.attributes.uv) {
+        const uv = geo.attributes.uv;
+        for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * 14.0, uv.getY(i) * 14.0);
+        uv.needsUpdate = true;
+      }
+      return trackGeo(geo);
+    }
+
+    // Machined aluminum soft-jaw plate with horizontal V-groove along X and stepped top chamfer.
+    function vGrooveJawGeo(w, h, d, faceSignZ) {
+      const sh = new THREE.Shape();
+      const hy = h * 0.5, hz = d * 0.5;
+      const vg = Math.min(0.0022, d * 0.48);
+      if (faceSignZ > 0) {
+        sh.moveTo(-hz, -hy);
+        sh.lineTo(hz, -hy);
+        sh.lineTo(hz, -0.0024);
+        sh.lineTo(hz - vg, 0.0);
+        sh.lineTo(hz, 0.0024);
+        sh.lineTo(hz, hy - 0.0012);
+        sh.lineTo(hz - 0.0012, hy);
+        sh.lineTo(-hz, hy);
+      } else {
+        sh.moveTo(-hz, -hy);
+        sh.lineTo(hz, -hy);
+        sh.lineTo(hz, hy);
+        sh.lineTo(-hz + 0.0012, hy);
+        sh.lineTo(-hz, hy - 0.0012);
+        sh.lineTo(-hz, 0.0024);
+        sh.lineTo(-hz + vg, 0.0);
+        sh.lineTo(-hz, -0.0024);
+      }
+      sh.closePath();
+      const geo = new THREE.ExtrudeGeometry(sh, { depth: w, bevelEnabled: false });
+      geo.rotateY(-Math.PI / 2);
+      geo.translate(w * 0.5, 0, 0);
+      if (geo.attributes && geo.attributes.uv) {
+        const uv = geo.attributes.uv;
+        for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * 14.0, uv.getY(i) * 14.0);
+        uv.needsUpdate = true;
+      }
+      return trackGeo(geo);
+    }
+
+    // Threaded chrome ACME lead-screw profile (26 crisp thread ridges along shaft length 0.10 m).
+    function threadedScrewGeo(length, rMajor, rMinor, turns) {
+      const pts = [];
+      const half = length * 0.5;
+      const threadStart = -half + 0.006;
+      const threadEnd = half - 0.010;
+      pts.push(new THREE.Vector2(0.0001, -half));
+      pts.push(new THREE.Vector2(rMinor, -half));
+      pts.push(new THREE.Vector2(rMinor, threadStart));
+      const pitch = (threadEnd - threadStart) / turns;
+      for (let i = 0; i < turns; i++) {
+        const y0 = threadStart + i * pitch;
+        pts.push(new THREE.Vector2(rMajor, y0 + pitch * 0.22));
+        pts.push(new THREE.Vector2(rMajor, y0 + pitch * 0.58));
+        pts.push(new THREE.Vector2(rMinor, y0 + pitch * 0.80));
+        pts.push(new THREE.Vector2(rMinor, y0 + pitch));
+      }
+      pts.push(new THREE.Vector2(rMajor * 1.05, threadEnd + 0.002));
+      pts.push(new THREE.Vector2(rMajor * 1.05, half));
+      pts.push(new THREE.Vector2(0.0001, half));
+      return trackGeo(new THREE.LatheGeometry(pts, 18));
+    }
+
+    const washerGeo = trackGeo(new THREE.CylinderGeometry(0.0052, 0.0052, 0.0010, 14));
+    const hexHeadGeo = trackGeo(new THREE.CylinderGeometry(0.0038, 0.0038, 0.0032, 6));
+    const hexSocketGeo = trackGeo(new THREE.CylinderGeometry(0.0020, 0.0020, 0.0036, 6));
+    const jawBoltGeo = trackGeo(new THREE.CylinderGeometry(0.0024, 0.0024, 0.0022, 6));
+    const railGeo = trackGeo(new THREE.BoxGeometry(0.007, 0.0026, 0.126));
+
+    function addHexBolt(parent, x, y, z) {
+      const w = new THREE.Mesh(washerGeo, chromeLeadMat);
+      w.position.set(x, y + 0.0005, z);
+      w.castShadow = true; w.receiveShadow = true;
+      const h = new THREE.Mesh(hexHeadGeo, boltMat);
+      h.position.set(x, y + 0.0024, z);
+      h.castShadow = true; h.receiveShadow = true;
+      const s = new THREE.Mesh(hexSocketGeo, anodizedMat);
+      s.position.set(x, y + 0.0027, z);
+      parent.add(w, h, s);
+    }
+
+    const baseTop = -0.0522;
+    const baseMesh = av.children[0];
+    const fixedJaw = av.children[1];
+    const fixedPad = av.children[2];
+    const movingGrp = av.children[3];
+    const thrustBlock = av.children[4];
+    const screwMesh = av.children[5];
+    const handleGrp = av.children[6];
+
+    // 1. Base plate -> chamfered dark-anodized plate + machined slide rails + 4 corner hex socket mounting bolts
+    if (baseMesh && baseMesh.isMesh) {
+      baseMesh.geometry = chamferedBlockGeo(0.132, 0.010, 0.152, 0.0022);
+      baseMesh.material = anodizedMat;
+      [-0.052, 0.040].forEach(function (bx) {
+        [-0.048, 0.072].forEach(function (bz) {
+          addHexBolt(av, bx, baseTop, bz);
+        });
+      });
+      [-0.019, 0.037].forEach(function (rx) {
+        const rail = new THREE.Mesh(railGeo, softJawMat);
+        rail.position.set(rx, baseTop + 0.0012, 0.016);
+        rail.castShadow = true; rail.receiveShadow = true;
+        av.add(rail);
+      });
+    }
+
+    // 2. Fixed jaw -> chamfered dark-anodized jaw + machined V-grooved soft-jaw face + twin socket cap screws
+    if (fixedJaw && fixedJaw.isMesh) {
+      fixedJaw.geometry = chamferedBlockGeo(0.076, 0.015, 0.017, 0.0022);
+      fixedJaw.material = anodizedMat;
+      fixedJaw.position.y = baseTop + 0.0075;
+      [-0.022, 0.022].forEach(function (dx) {
+        const b = new THREE.Mesh(jawBoltGeo, chromeLeadMat);
+        b.rotation.x = Math.PI / 2;
+        b.position.set(fixedJaw.position.x + dx, baseTop + 0.008, fixedJaw.position.z - 0.0085);
+        b.castShadow = true;
+        av.add(b);
+      });
+    }
+    if (fixedPad && fixedPad.isMesh) {
+      fixedPad.geometry = vGrooveJawGeo(0.074, 0.0135, 0.0046, +1);
+      fixedPad.material = softJawMat;
+      fixedPad.position.y = baseTop + 0.0072;
+      fixedPad.position.z = -0.028 - 0.0022;
+    }
+
+    // 3. Moving jaw group (preserved for setViseClamp!) -> chamfered dark-anodized jaw + V-grooved insert + bolts
+    if (movingGrp && movingGrp.children && movingGrp.children.length >= 2) {
+      const mJaw = movingGrp.children[0];
+      const mPad = movingGrp.children[1];
+      if (mJaw && mJaw.isMesh) {
+        mJaw.geometry = chamferedBlockGeo(0.076, 0.015, 0.017, 0.0022);
+        mJaw.material = anodizedMat;
+        mJaw.position.y = 0.0010;
+      }
+      if (mPad && mPad.isMesh) {
+        mPad.geometry = vGrooveJawGeo(0.074, 0.0135, 0.0046, -1);
+        mPad.material = softJawMat;
+        mPad.position.y = 0.0007;
+        mPad.position.z = 0.0022;
+      }
+      [-0.022, 0.022].forEach(function (dx) {
+        const b = new THREE.Mesh(jawBoltGeo, chromeLeadMat);
+        b.rotation.x = Math.PI / 2;
+        b.position.set(dx, 0.0015, 0.0175);
+        b.castShadow = true;
+        movingGrp.add(b);
+      });
+    }
+
+    // 4. Rear thrust pillow block -> chamfered anodized block + machined brass thrust collar + 2 hex bolts
+    if (thrustBlock && thrustBlock.isMesh) {
+      thrustBlock.geometry = chamferedBlockGeo(0.038, 0.017, 0.014, 0.0020);
+      thrustBlock.material = anodizedMat;
+      thrustBlock.position.y = baseTop + 0.0085;
+      const bushing = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.0068, 0.0068, 0.017, 16)), brassBushingMat);
+      bushing.rotation.x = Math.PI / 2;
+      bushing.position.set(thrustBlock.position.x, -0.046, thrustBlock.position.z);
+      bushing.castShadow = true; bushing.receiveShadow = true;
+      av.add(bushing);
+      [-0.012, 0.012].forEach(function (dx) {
+        addHexBolt(av, thrustBlock.position.x + dx, baseTop + 0.016, thrustBlock.position.z);
+      });
+    }
+
+    // 5. Lead-screw (preserved for setViseClamp!) -> threaded bright chrome steel ACME screw
+    if (screwMesh && screwMesh.isMesh) {
+      screwMesh.geometry = threadedScrewGeo(0.104, 0.0048, 0.0033, 24);
+      screwMesh.material = chromeLeadMat;
+    }
+
+    // 6. T-handle (preserved for setViseClamp!) -> machined chrome collar + bright steel bar
+    if (handleGrp && handleGrp.children) {
+      handleGrp.children.forEach(function (c) {
+        if (c && c.isMesh && c.geometry && c.geometry.type === "CylinderGeometry") {
+          c.material = chromeLeadMat;
+        }
+      });
+    }
   }
 
   // A reflection of this garage for glossy surfaces such as car paint: the room rendered once into a cube map
@@ -1322,6 +1718,21 @@
     let windshieldProbe = null;
     let carRoot = null;
     let ready = Promise.resolve();
+    const clonedCarMats = new Map();
+    const ownedCarMats = [];
+
+    function cloneForGarageCar(m) {
+      if (m.userData && m.userData.garageCarProbeOwned) return m;
+      if (clonedCarMats.has(m)) return clonedCarMats.get(m);
+      const c = m.clone();
+      c.onBeforeCompile = m.onBeforeCompile;
+      c.customProgramCacheKey = m.customProgramCacheKey;
+      if (m.userData && m.userData.pathTracerMaterial) c.userData.pathTracerMaterial = m.userData.pathTracerMaterial;
+      c.userData.garageCarProbeOwned = true;
+      clonedCarMats.set(m, c);
+      ownedCarMats.push(c);
+      return c;
+    }
 
     function probeForCar() {
       if (!probe) {
@@ -1361,16 +1772,29 @@
         carRoot.traverse(function (o) { if (o.isMesh && CAR_GLAZING.test((o.material && o.material.name || "") + " " + o.name)) glazing.push(o); });
         const wsTex = probeForWindshield(glass).capture(glazing);
         glass.forEach(function (o) {
-          if (!o.userData.ownGlass) { o.material = o.material.clone(); o.userData.ownGlass = true; }
+          if (!o.userData.ownGlass) {
+            const c = o.material.clone();
+            c.userData.garageCarProbeOwned = true;
+            ownedCarMats.push(c);
+            o.material = c;
+            o.userData.ownGlass = true;
+          }
           o.material.envMap = wsTex;
           o.material.needsUpdate = true;
         });
       }
+      // Clone shared CAR_REFLECTIVE materials before assigning the garage probe envMap so the prologue's cloned
+      // copy of garage_car.glb keeps scene.environment (outdoor overcast sky) on its wing/rearview mirrors.
       carRoot.traverse(function (o) {
         if (!o.isMesh || !o.material || o.userData.ownGlass) return;
-        (Array.isArray(o.material) ? o.material : [o.material]).forEach(function (m) {
-          if (m && CAR_REFLECTIVE.test(m.name || "") && m.envMap !== tex) { m.envMap = tex; m.needsUpdate = true; }
-        });
+        const applyMat = function (m) {
+          if (!m || !CAR_REFLECTIVE.test(m.name || "")) return m;
+          const own = cloneForGarageCar(m);
+          if (own.envMap !== tex) { own.envMap = tex; own.needsUpdate = true; }
+          return own;
+        };
+        if (Array.isArray(o.material)) o.material = o.material.map(applyMat);
+        else o.material = applyMat(o.material);
       });
       return tex;
     }
@@ -1392,6 +1816,11 @@
       if (windshieldProbe) windshieldProbe.dispose();
       probe = null;
       windshieldProbe = null;
+      clonedCarMats.clear();
+      while (ownedCarMats.length) {
+        const m = ownedCarMats.pop();
+        if (m && typeof m.dispose === "function") m.dispose();
+      }
     }
 
     return { capture: capture, captureWhenReady: captureWhenReady, whenReady: function () { return ready; }, dispose: dispose };

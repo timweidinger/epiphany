@@ -93,9 +93,9 @@ CELL = {LINER: 1, BLACK: 0, GRAY: 0, CHROME: 2, TIRE: 1, W_COVER: 4, W_STEEL: 5,
         BED: 1, MIRROR: 2}
 PATTERNED = (W_COVER, W_STEEL, W_ALLOY, GRILLE, PLATE)
 # Linear vertex colors for everything but paint. Dark tinted automotive glass stays dark under night sodium poles
-# while catching realistic sky/lamp sheen (and stays strictly below the 0.15 runtime headlamp glow threshold).
-KIND_RGB = {GLASS: (0.019, 0.028, 0.036), HEAD: (0.36, 0.37, 0.38), TAIL: (0.34, 0.018, 0.012), AMBER: (0.58, 0.22, 0.018),
-            REVERSE: (0.34, 0.34, 0.33), LINER: (0.016, 0.016, 0.016), BLACK: (0.021, 0.021, 0.022), GRAY: (0.075, 0.075, 0.078),
+# while catching crisp sky/lamp sheen (and stays strictly below the 0.15 runtime headlamp glow threshold).
+KIND_RGB = {GLASS: (0.015, 0.025, 0.034), HEAD: (0.34, 0.32, 0.26), TAIL: (0.34, 0.018, 0.012), AMBER: (0.58, 0.22, 0.018),
+            REVERSE: (0.34, 0.34, 0.33), LINER: (0.014, 0.014, 0.015), BLACK: (0.018, 0.018, 0.020), GRAY: (0.075, 0.075, 0.078),
             CHROME: (0.80, 0.80, 0.80), TIRE: (0.028, 0.028, 0.028), W_COVER: (0.80, 0.80, 0.80), W_STEEL: (0.50, 0.50, 0.50),
             W_ALLOY: (0.75, 0.75, 0.76), GRILLE: (0.12, 0.12, 0.12), PLATE: (1.0, 1.0, 1.0), BED: (0.040, 0.040, 0.042),
             MIRROR: (0.60, 0.62, 0.65)}
@@ -236,7 +236,7 @@ def atlas_images(size=512):
     col = np.ones((size, size, 3), np.float32)
     orm = np.zeros((size, size, 3), np.float32)
     orm[..., 0] = 1.0
-    cell_rm = {0: (0.55, 0.0), 1: (0.92, 0.0), 2: (0.14, 1.0), 3: (0.35, 0.8), 4: (0.35, 0.65), 5: (0.5, 0.35),
+    cell_rm = {0: (0.84, 0.0), 1: (0.94, 0.0), 2: (0.14, 1.0), 3: (0.35, 0.8), 4: (0.35, 0.65), 5: (0.5, 0.35),
                6: (0.32, 0.8), 7: (0.45, 0.3), 8: (0.4, 0.0)}
     yy, xx = np.mgrid[0:n, 0:n].astype(np.float32)
     u, v = (xx + 0.5) / n, (yy + 0.5) / n
@@ -374,7 +374,7 @@ class Builder:
                         kind = LINER
                     elif j in (J_BELT, J_BELT + 1) and s0 < tm < s1:
                         kind = GLASS
-                        if any(abs(tm - p) < 0.012 for p in pillars):
+                        if any(abs(tm - p) < 0.015 for p in pillars):
                             kind = PAINT if v.get("pillar_paint") else BLACK
                     elif j >= J_BELT + 3 and (g0 < tm < g1 or (g2 < tm < g3 and g3 - g2 > 0.001)):
                         kind = GLASS
@@ -412,7 +412,7 @@ class Builder:
         bmesh.ops.recalc_face_normals(bm, faces=loft)
         glass = [f for f in loft if f[self.kind] == GLASS]
         res = bmesh.ops.inset_region(bm, faces=glass, thickness=0.022, depth=-0.009, use_even_offset=True)
-        self.tag_all(res["faces"], BLACK)
+        self.tag_all(res["faces"], LINER)
         bm.faces.ensure_lookup_table()
         self.bvh = BVHTree.FromBMesh(bm)
         self.bvh_kind = [f[self.kind] for f in bm.faces]
@@ -494,9 +494,28 @@ class Builder:
         b = c.b
         for t in v["doors"]:
             z = c.z(t)
-            ys = np.linspace(c.belt(t) - 0.012, b + 0.03, 16)
+            ys = np.linspace(c.belt(t) - 0.008, b + 0.025, 18)
             for axis in ("right", "left"):
-                self.ribbon([self.ray(axis, z, y) for y in ys])
+                self.ribbon([self.ray(axis, z, y) for y in ys], kind=LINER, width=0.011, off=0.0022)
+        # Crisp satin-black beltline window dew-wipe trim along the side-glass sill and subtle door rub strip.
+        s0, s1 = v["side"]
+        for axis in ("right", "left"):
+            self.ribbon([self.ray(axis, c.z(t), c.belt(t) - 0.014) for t in np.linspace(s0 - 0.01, s1 + 0.01, 18)],
+                        kind=BLACK, width=0.022, off=0.0032)
+            # Crisp B-pillar and C-pillar vertical window-divider trim strips extending cleanly up the greenhouse.
+            for p in (v["bpillar"], *v.get("pillars", ())):
+                zp = c.z(p)
+                yp0, yp1 = c.belt(p) - 0.012, c.top(p) - 0.055
+                if yp1 > yp0 + 0.06:
+                    self.ribbon([self.hit((c.L if axis == "right" else -c.L, y, zp), (-1 if axis == "right" else 1, 0, 0),
+                                          allow=(PAINT, BLACK, GRAY, LINER, GLASS), facing=0.25)
+                                 for y in np.linspace(yp0, yp1, 8)],
+                                kind=BLACK, width=0.044, off=0.0042)
+            if len(v["doors"]) >= 2:
+                d0, d1 = v["doors"][0], v["doors"][-1]
+                y_rub = b + (c.belt((d0 + d1) * 0.5) - b) * 0.36
+                self.ribbon([self.ray(axis, c.z(t), y_rub) for t in np.linspace(d0 + 0.01, d1 - 0.01, 14)],
+                            kind=BLACK, width=0.028, off=0.0038)
         if "track" in v:
             t0, t1 = v["track"]
             y = c.belt((t0 + t1) / 2) - 0.07
@@ -542,12 +561,22 @@ class Builder:
         yh = c.top(0.015) - 0.09
         hh = 0.13 if v["bumper"] != "chrome" else 0.15
         x0, x1 = hwf * 0.42, hwf * 0.93
+        # Split outer corner turn-signal housing cleanly from the twin-chamber main headlamp reflector lens.
+        x_turn = hwf * 0.80
+        x_div = 0.5 * (x0 + x_turn)
         for s in (1, -1):
-            self.patch("front", s * (x0 - 0.015), s * (x1 + 0.01), yh - hh / 2 - 0.015, yh + hh / 2 + 0.015, BLACK, nu=6, nv=2, off=0.003)
-            self.patch("front", s * x0, s * x1, yh - hh / 2, yh + hh / 2, HEAD, nu=6, nv=2)
-            self.patch("front", s * (x1 - 0.01), s * (hwf + 0.02), yh - hh / 2, yh - hh / 2 + 0.05, AMBER, nu=2, nv=1)
+            # Recessed matte-black headlamp bucket bezel surrounding both main reflector chambers and amber corner signal.
+            self.patch("front", s * (x0 - 0.018), s * (hwf + 0.018), yh - hh / 2 - 0.016, yh + hh / 2 + 0.016, LINER, nu=8, nv=3, off=0.0025)
+            # Twin-chamber recessed reflector headlamp (high-beam inboard, low-beam outboard), shaded per-chamber in color_object().
+            self.patch("front", s * x0, s * (x_turn - 0.008), yh - hh / 2 + 0.004, yh + hh / 2 - 0.004, HEAD, nu=8, nv=4, off=0.0050)
+            # Vertical reflector divider rib between high-beam and low-beam bowls + crisp chrome inner bezel accent.
+            self.patch("front", s * (x_div - 0.007), s * (x_div + 0.007), yh - hh / 2 + 0.002, yh + hh / 2 - 0.002, CHROME, nu=1, nv=2, off=0.0068)
+            # Crisp dark vertical partition separating main headlamp from outboard amber corner turn-signal housing.
+            self.patch("front", s * (x_turn - 0.012), s * (x_turn + 0.004), yh - hh / 2 - 0.004, yh + hh / 2 + 0.004, LINER, nu=1, nv=2, off=0.0070)
+            # Full-height wrap-around amber corner turn-signal housing + lower amber parking marker.
+            self.patch("front", s * (x_turn + 0.004), s * (hwf + 0.015), yh - hh / 2 + 0.005, yh + hh / 2 - 0.005, AMBER, nu=3, nv=3, off=0.0055)
             side = "right" if s > 0 else "left"
-            self.patch(side, c.z(0.025), c.z(0.045), yh - 0.035, yh, AMBER, nu=2, nv=1)
+            self.patch(side, c.z(0.018), c.z(0.050), yh - hh / 2 + 0.008, yh + hh / 2 - 0.010, AMBER, nu=2, nv=2, off=0.0055)
             self.patch(side, c.z(0.955), c.z(0.975), yh - 0.02, yh + 0.015, TAIL, nu=2, nv=1)
         # Grille between the headlamps.
         gk = GRILLE
@@ -707,11 +736,21 @@ class Builder:
                        (xm + mw * 0.42, ym + mh * 0.4, zr), (xm - mw * 0.42, ym + mh * 0.4, zr)], MIRROR, (0, 0, 1))
             fs = gw.bm_box(bm, (s * (c.plan(tm) * 0.955 + 0.03), ym - mh * 0.3, c.z(tm)), (0.07, 0.03, 0.05))
             self.tag_all(fs, BLACK)
-        # Wipers parked on the cowl.
-        yc = c.top(g0) + 0.025
+        # Matte-black wiper cowl valance sealing the hood-to-windshield trough cleanly (eliminates grazing cowl light leaks).
+        cw_w = c.plan(g0) * 0.88
+        cw_y_f = c.top(max(0.0, g0 - 0.022)) + 0.030
+        cw_y_r = c.top(g0) + 0.012
+        cw_z0, cw_z1 = c.z(max(0.0, g0 - 0.022)), c.z(min(1.0, g0 + 0.016))
+        cw_pts = [
+            (-cw_w, cw_y_f, cw_z0), (cw_w, cw_y_f, cw_z0),
+            (cw_w * 0.95, cw_y_r, cw_z1), (-cw_w * 0.95, cw_y_r, cw_z1),
+        ]
+        self.face(cw_pts, LINER, (0.0, 1.0, -0.25))
+        # Wipers parked flush against the matte wiper cowl trough.
+        yc = cw_y_r + 0.008
         for x in (-0.28, 0.22):
-            fs = gw.bm_box(bm, (x * c.hw, yc, c.z(g0) + 0.03), (0.5 * c.hw, 0.012, 0.018))
-            self.tag_all(fs, BLACK)
+            fs = gw.bm_box(bm, (x * c.hw, yc, (cw_z0 + cw_z1) * 0.5 + 0.012), (0.48 * c.hw, 0.010, 0.014))
+            self.tag_all(fs, LINER)
         if v.get("rails"):
             for s in (1, -1):
                 pts = [(s * c.plan(t) * c.roof(t) * 0.78, c.top(t) + 0.035, c.z(t)) for t in np.linspace(g1 + 0.03, g2 - 0.02, 8)]
@@ -798,10 +837,43 @@ def color_object(obj, car):
         gy = pg[lv[glass_m], 1]
         y_lo, y_hi = float(gy.min()), max(float(gy.max()), float(gy.min()) + 0.05)
         # Subtle solar-tint vertical gradient: darker factory shade band near roof, slightly lighter toward beltline,
-        # capped safely under 0.08 linear so windows never cross the 0.15 runtime headlamp glow threshold.
+        # capped safely under 0.07 linear so windows never cross the 0.15 runtime headlamp glow threshold.
         t_up = np.clip((gy - y_lo) / (y_hi - y_lo), 0.0, 1.0)
-        shade = (1.24 - 0.52 * t_up)[:, None]
-        rgba[glass_m, :3] = np.clip(rgba[glass_m, :3] * shade, 0.008, 0.075)
+        shade = (1.28 - 0.56 * t_up)[:, None]
+        rgba[glass_m, :3] = np.clip(rgba[glass_m, :3] * shade, 0.008, 0.068)
+    head_m = lk == HEAD
+    if head_m.any():
+        # Recessed multi-chamber optical reflector shading: dark smoked bezel rim (< 0.15 so it stays dark glass even
+        # when traffic headlamps are illuminated) framing twin warm-halogen parabolic reflector bowls per headlamp.
+        hp = pg[lv[head_m]]
+        hwf = car.hw
+        x0, x_turn = hwf * 0.42, hwf * 0.80 - 0.008
+        yh = car.top(0.015) - 0.09
+        hh = (0.13 if car.v["bumper"] != "chrome" else 0.15) - 0.008
+        ax = np.abs(hp[:, 0])
+        u = np.clip((ax - x0) / max(x_turn - x0, 0.05), 0.0, 1.0)
+        v_coord = np.clip((hp[:, 1] - (yh - hh * 0.5)) / max(hh, 0.05), 0.0, 1.0)
+        # Twin circular parabolic bowl centers: inboard high-beam (u=0.24) and outboard low-beam (u=0.76).
+        r_hi = np.hypot((u - 0.24) / 0.22, (v_coord - 0.50) / 0.42)
+        r_lo = np.hypot((u - 0.76) / 0.22, (v_coord - 0.50) / 0.42)
+        r_bowl = np.minimum(r_hi, r_lo)
+        # Outer dark smoked rim & inter-chamber valley stay below 0.14; reflector cores peak at warm halogen ~0.42.
+        core = np.exp(-(r_bowl / 0.52) ** 2)
+        flute = 0.90 + 0.10 * np.cos(u * math.pi * 16.0)
+        rim_col = np.array([0.072, 0.078, 0.088], np.float32)
+        halo_col = np.array([0.42, 0.365, 0.265], np.float32)
+        rgba[head_m, :3] = (rim_col * (1.0 - core[:, None]) + halo_col * core[:, None]) * flute[:, None]
+    amber_m = lk == AMBER
+    if amber_m.any():
+        ap = pg[lv[amber_m]]
+        front_a = ap[:, 2] < 0.0
+        if front_a.any():
+            yh = car.top(0.015) - 0.09
+            hh = 0.13 if car.v["bumper"] != "chrome" else 0.15
+            vy = np.abs(ap[:, 1] - yh) / max(hh * 0.5, 0.04)
+            glow = np.clip(1.0 - 0.65 * (vy ** 2), 0.22, 1.0)
+            amber_idx = np.flatnonzero(amber_m)[front_a]
+            rgba[amber_idx, :3] = np.array([0.56, 0.21, 0.016], np.float32) * glow[front_a, None]
     paint = lk == PAINT
     if paint.any():
         nrm = pn[loop_poly[paint]]
@@ -861,7 +933,7 @@ def main():
     col, orm = atlas_images()
     mats = {
         "paint": gw.pbr_material("pc_paint", base=(1.0, 1.0, 1.0), roughness=0.45, metallic=0.0, vertex_color=True, coat=0.25),
-        "glass": gw.pbr_material("pc_glass", base=(1.0, 1.0, 1.0), roughness=0.19, metallic=0.14, ior=1.45, coat=0.0, vertex_color=True),
+        "glass": gw.pbr_material("pc_glass", base=(1.0, 1.0, 1.0), roughness=0.055, metallic=0.22, ior=1.52, coat=0.45, vertex_color=True),
         "parts": gw.pbr_material("pc_parts", color=col, orm=orm, vertex_color=True),
     }
     total = 0

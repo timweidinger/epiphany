@@ -187,4 +187,12 @@ test("headlamp lenses avoid high-frequency moire, antenna clears open hood, glas
   const engineSrc = fs.readFileSync(path.join(ROOT, "tools", "blender", "car_engine.py"), "utf8").toLowerCase();
   assert.ok(engineSrc.includes("drain-port framing bracket"), "lower radiator core support must frame the drain petcock");
   assert.ok(engineSrc.includes("battery hold-down j-bolt"), "battery must include J-bolt hold-down strap");
+
+  // 6. Open hood underside has stamped X-braced inner frame, charcoal insulation pad, push clips, steel striker loop, and prop rod
+  for (const hoodPart of ["car_hood_inner", "car_hood_insulation", "car_hood_clips", "car_hood_latch", "car_hood_grommet", "hood_prop_rod"]) {
+    assert.ok(nodeByName.has(hoodPart), `missing open-hood underside node ${hoodPart}`);
+  }
+  assert.ok(matByName.has("gw_car_latch_steel"), "gw_car_latch_steel material must exist for steel hood striker loop");
+  const mc = mirrorMat.pbrMetallicRoughness.baseColorFactor;
+  assert.ok(mc[2] >= mc[1] && mc[1] >= mc[0], `mirror glass baseColor should carry cool silver-blue tint, got ${JSON.stringify(mc)}`);
 });

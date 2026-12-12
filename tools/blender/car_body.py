@@ -132,7 +132,13 @@ def top_columns(z):
     half = [(xs, ys), (xg, yg), (x_eo, y_eo), (x_ei, y_ei)]
     for f in CROWN_F:
         x = f * x_ei
-        half.append((x, y_ei + (yt - y_ei) * (1.0 - f**2.2)))
+        yc = y_ei + (yt - y_ei) * (1.0 - f**2.2)
+        if z < -0.96 and z > -2.01:
+            # Subtle 1990s stamped hood character ridge (twin shoulder creases framing a gentle center power dome).
+            hz = _smooth((z - (-2.01)) / 0.18) * _smooth(((-0.96) - z) / 0.14)
+            if f < 0.50:
+                yc += 0.0065 * hz * (1.0 - (f / 0.50) ** 2)
+        half.append((x, yc))
     left = [(-x, y) for x, y in half]
     right = [(x, y) for x, y in reversed(half)]
     return left + [(0.0, yt)] + right

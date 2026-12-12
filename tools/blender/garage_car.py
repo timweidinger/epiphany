@@ -364,8 +364,8 @@ def build_materials():
     m = {}
     m["paint"] = gw.pbr_material("_car_paint_placeholder", base=(0.020, 0.072, 0.050))  # replaced by car_paint's bake
     m["paint_inner"] = gw.pbr_material("gw_car_paint_inner", base=(0.022, 0.070, 0.050), roughness=0.5, metallic=0.4)
-    m["paint_inner_vc"] = gw.pbr_material("gw_car_paint_inner_dirty", base=(1, 1, 1), roughness=0.55, metallic=0.35,
-                                          vertex_color=True)
+    m["paint_inner_vc"] = gw.pbr_material("gw_car_paint_inner_dirty", base=(1, 1, 1), roughness=0.52, metallic=0.38,
+                                          vertex_color=True, double_sided=True)
     m["paint_inner_vc_2s"] = gw.pbr_material("gw_car_paint_inner_dirty_2s", base=(1, 1, 1), roughness=0.55, metallic=0.35,
                                               vertex_color=True, double_sided=True)
     m["gap"] = gw.pbr_material("gw_car_gap", base=(0.006, 0.007, 0.008), roughness=0.92, double_sided=True)
@@ -405,7 +405,7 @@ def build_materials():
     m["bulb"] = gw.pbr_material("gw_car_bulb_glass", base=(0.95, 0.95, 0.9), roughness=0.05, transmission=0.9)
     m["chrome"] = gw.pbr_material("gw_car_chrome", base=(0.90, 0.90, 0.92), roughness=0.10, metallic=1.0)
     m["exhaust_tip"] = gw.pbr_material("gw_car_exhaust_tip", base=(0.78, 0.75, 0.71), roughness=0.22, metallic=0.94)
-    m["mirror"] = gw.pbr_material("gw_car_mirror_glass", base=(0.76, 0.84, 0.91), roughness=0.06, metallic=0.94)
+    m["mirror"] = gw.pbr_material("gw_car_mirror_glass", base=(0.82, 0.88, 0.94), roughness=0.045, metallic=0.95)
     tc, tn, to = _tread_maps()
     m["tire"] = gw.pbr_material("gw_car_tire", color=tc, normal=tn, orm=to, base=(0.035, 0.035, 0.036), roughness=0.84)
     ac, an, ao = _alloy_maps()
@@ -423,7 +423,8 @@ def build_materials():
     m["caliper"] = gw.pbr_material("gw_car_brake_caliper", normal=_grain_normal(256, 68, 41, 0.0007),
                                    base=(0.085, 0.082, 0.078), roughness=0.72, metallic=0.50)
     m["steel"] = gw.pbr_material("gw_car_steel_dark", base=(0.16, 0.13, 0.11), roughness=0.7, metallic=0.6)
-    m["rod"] = gw.pbr_material("gw_car_prop_rod", base=(0.018, 0.018, 0.019), roughness=0.42)
+    m["rod"] = gw.pbr_material("gw_car_prop_rod", base=(0.055, 0.058, 0.064), roughness=0.36, metallic=0.78)
+    m["latch_steel"] = gw.pbr_material("gw_car_latch_steel", base=(0.56, 0.58, 0.60), roughness=0.30, metallic=0.88)
     m["under"] = gw.pbr_material("gw_car_underbody", base=(0.06, 0.055, 0.05), roughness=0.85, double_sided=True)
     m["liner"] = gw.pbr_material("gw_car_wheelhouse_liner", normal=_grain_normal(256, 30, 11, 0.0008),
                                  base=(0.035, 0.033, 0.031), roughness=0.8, double_sided=True)
@@ -1015,16 +1016,17 @@ def build_mirror(mats, parent, side):
     car_interior.rbox(bm, (xs + sx * 0.040, 1.022, -0.748), (0.032, 0.020, 0.018), 0.012, mat=0, flat=(2, 1, 1))
     sail = [(xs + sx * 0.004, 0.982, -0.835), (xs + sx * 0.004, 0.982, -0.690), (xs - sx * 0.010, 1.085, -0.805)]
     car_interior.flat_poly(bm, sail, 0, toward=(sx, 0.2, 0.0))
-    # Aim the silver-mirror glass UP (+12 deg) and INWARD (+5 deg toward cabin) with a subtle convex crown
-    # so seated eyes reflect the bright cool sky, treeline horizon, and road instead of the lower ground hemisphere.
+    # Aim the silver-mirror glass UP (+16 deg) and INWARD (+6 deg toward cabin) as a crisp, near-flat automotive
+    # optical pane (0.5 mm micro-crown, sharp 18 deg rim split so edge bevels never pull center normals down into
+    # the brown lower ground hemisphere; reflected rays from seated driver eye land squarely in +14..+22 deg sky).
     gl = gw.new_bm()
-    aim_rot = car_interior.rot_y(-sx * 5.0) @ car_interior.rot_x(-12.0)
+    aim_rot = car_interior.rot_y(-sx * 6.0) @ car_interior.rot_x(-16.0)
     car_interior.rbox(
-        gl, (cx, cy, -0.692), (0.064, 0.033, 0.0014), 0.007, mat=0, rot=aim_rot, flat=(4, 3, 1),
-        disp=lambda p, n: 0.0038 * max(0.0, n[2]) * (1.0 - 0.55 * (p[0] / 0.064) ** 2 - 0.55 * (p[1] / 0.033) ** 2),
+        gl, (cx, cy, -0.691), (0.065, 0.034, 0.0014), 0.0012, mat=0, rot=aim_rot, flat=(4, 3, 1), band=1,
+        disp=lambda p, n: 0.0005 * max(0.0, n[2]) * (1.0 - 0.5 * (p[0] / 0.065) ** 2 - 0.5 * (p[1] / 0.034) ** 2),
     )
     o1 = gw.obj_from_bm("car_mirror_" + side, bm, [mats["trim"], mats["gap"]], parent=parent)
-    o2 = gw.obj_from_bm("car_mirror_glass_" + side, gl, [mats["mirror"]], parent=parent, smooth_angle=55.0)
+    o2 = gw.obj_from_bm("car_mirror_glass_" + side, gl, [mats["mirror"]], parent=parent, smooth_angle=18.0)
     return [o1, o2]
 
 
@@ -1678,8 +1680,14 @@ def build_hood(objs, src, mats, root):
 
     def in_rib(co):
         g = b2g(co)
-        return (abs(abs(g[0]) - 0.32) < 0.034 or abs(g[2] + 1.46) < 0.030
-                or (abs(g[0] - hx) < 0.034 and g[2] < hz + 0.05))
+        ax, gz = abs(g[0]), g[2]
+        # Clean grid-aligned 1990s OEM stamped inner hood skeleton (zero diagonal stair-stepping):
+        # twin longitudinal main rails, three transverse structural cross-ribs, center spine web,
+        # and the passenger-side prop-rod reinforcement rail.
+        in_spine = (ax < 0.032) and (-1.72 < gz < -1.18)
+        return (abs(ax - 0.34) < 0.034 or abs(gz + 1.72) < 0.028 or abs(gz + 1.46) < 0.032
+                or abs(gz + 1.20) < 0.028 or in_spine
+                or (abs(g[0] - hx) < 0.034 and gz < hz + 0.05))
 
     inner, pad = bm.copy(), bm.copy()
     keep = set()
@@ -1766,23 +1774,29 @@ def build_hood(objs, src, mats, root):
     over = np.clip(1.0 - (edge - 0.03) / 0.12, 0, 1)[:, None]
     gw.set_vertex_colors(bo.data, PRIMER * (1 - over) + PAINT_BASE * 0.85 * over)
 
-    # Latch striker (a bent wire loop) and two rubber bump stops at the front of the frame
+    # Latch striker (bright zinc-plated steel bent U-loop + stamped reinforcement plate + bolts + secondary catch hook)
+    # and two rubber hood bump stops at the front corners of the inner frame.
     zf = -max(v.co.y for v in src.verts)
     hw = gw.new_bm()
     sp = min(src.verts, key=lambda v: v.co.x ** 2 + (v.co.y + zf + 0.05) ** 2)
     sy = sp.co.z - 0.034
-    loop = [(-0.022, sy, zf + 0.05), (-0.022, sy - 0.035, zf + 0.05), (-0.012, sy - 0.048, zf + 0.05),
-            (0.012, sy - 0.048, zf + 0.05), (0.022, sy - 0.035, zf + 0.05), (0.022, sy, zf + 0.05)]
+    loop = [(-0.024, sy, zf + 0.05), (-0.024, sy - 0.036, zf + 0.05), (-0.013, sy - 0.049, zf + 0.05),
+            (0.013, sy - 0.049, zf + 0.05), (0.024, sy - 0.036, zf + 0.05), (0.024, sy, zf + 0.05)]
     for a_, b_ in zip(loop, loop[1:]):
-        gw.bm_cyl(hw, a_, b_, 0.0035, segs=10)
-    gw.bm_box(hw, (0.0, sy - 0.002, zf + 0.05), (0.07, 0.004, 0.03))
+        gw.bm_cyl(hw, a_, b_, 0.0042, mat=0, segs=10)
+    # Stamped steel striker backing plate + 2 hex mounting bolts + side safety catch hook
+    gw.bm_box(hw, (0.0, sy - 0.0025, zf + 0.05), (0.088, 0.005, 0.038), mat=0, bevel=0.0012, segs=1)
+    for bx in (-0.032, 0.032):
+        gw.bm_cyl(hw, (bx, sy - 0.004, zf + 0.05), (bx, sy - 0.010, zf + 0.05), 0.0055, mat=0, segs=6)
+    gw.bm_box(hw, (0.048, sy - 0.016, zf + 0.048), (0.008, 0.028, 0.018), mat=0, bevel=0.0015, segs=1)
+    gw.bm_box(hw, (0.058, sy - 0.028, zf + 0.048), (0.018, 0.007, 0.016), mat=0, bevel=0.0012, segs=1)
     for sx in (-0.55, 0.55):
         q = min(src.verts, key=lambda v: (v.co.x - sx) ** 2 + (v.co.y + zf + 0.06) ** 2)
         y0 = q.co.z - 0.034
-        gw.bm_cyl(hw, (sx, y0, zf + 0.06), (sx, y0 - 0.016, zf + 0.06), 0.011, mat=1, segs=16)
+        gw.bm_cyl(hw, (sx, y0, zf + 0.06), (sx, y0 - 0.016, zf + 0.06), 0.012, mat=1, segs=16)
     for v in hw.verts:
         v.co -= piv_b
-    gw.obj_from_bm("car_hood_latch", hw, [mats["rod"], mats["rubber"]], parent=pivot, smooth_angle=40.0)
+    gw.obj_from_bm("car_hood_latch", hw, [mats["latch_steel"], mats["rubber"]], parent=pivot, smooth_angle=40.0)
 
     keep = set()
     for f in pad.faces:
@@ -1817,33 +1831,33 @@ def build_hood(objs, src, mats, root):
             pad.faces.new((v1, v0, vmap[v0], vmap[v1]))
         else:
             pad.faces.new((v0, v1, vmap[v1], vmap[v0]))
-    # Push clips: the round black fasteners that hold the pad up
+    # Push clips: wide flanged black nylon push-retainer clips holding the charcoal fiberglass pad up.
     cb = gw.new_bm()
     pv = [(v.co.x, -v.co.y, v.co.z) for v in pad.verts]
     for cx in (-0.46, -0.16, 0.16, 0.46):
         for cz in (-1.78, -1.50, -1.18):
-            near = [p for p in pv if abs(p[0] - cx) < 0.02 and abs(p[1] - cz) < 0.02]
+            near = [p for p in pv if abs(p[0] - cx) < 0.03 and abs(p[1] - cz) < 0.03]
             if not near:
                 continue
             low = min(q[2] for q in near)
-            gw.bm_cyl(cb, (cx, low, cz), (cx, low - 0.004, cz), 0.012, segs=14)
-            gw.bm_cyl(cb, (cx, low - 0.004, cz), (cx, low - 0.006, cz), 0.005, segs=10)
+            gw.bm_cyl(cb, (cx, low + 0.001, cz), (cx, low - 0.0045, cz), 0.0145, segs=16)
+            gw.bm_cyl(cb, (cx, low - 0.0045, cz), (cx, low - 0.0070, cz), 0.0062, segs=12)
     for v in cb.verts:
         v.co -= piv_b
     gw.obj_from_bm("car_hood_clips", cb, [mats["trim"]], parent=pivot)
     for v in pad.verts:
         v.co -= piv_b
     po = gw.obj_from_bm("car_hood_insulation", pad, [mats["felt"]], parent=pivot, smooth_angle=60.0)
-    # Stains: heat and oil darken it over the exhaust side, dust grays its front edge, the torn edge is lighter fiber
+    # Stains: dark charcoal woven fiberglass pad with heat/oil mottling over exhaust, dusty front edge, lighter torn fiber.
     pco = np.array([b2g(v.co + piv_b) for v in po.data.vertices])
     heat = np.exp(-((pco[:, 0] - 0.10) / 0.30) ** 2 - ((pco[:, 2] + 1.50) / 0.22) ** 2)
     dusty = np.clip((-1.80 - pco[:, 2]) / 0.12, 0, 1)
     fiber = np.exp(-((np.hypot(pco[:, 0] - 0.44, pco[:, 2] + 1.08) - 0.06) / 0.015) ** 2)
     mott = car_paint.fbm3(pco, 0.06, 41)
-    felt = np.array([0.040, 0.038, 0.036]) * (0.8 + 0.4 * mott[:, None])
-    col = felt * (1 - 0.55 * heat[:, None]) + np.array([0.012, 0.010, 0.008]) * 0.55 * heat[:, None]
-    col = col * (1 - 0.6 * dusty[:, None]) + np.array([0.085, 0.080, 0.072]) * 0.6 * dusty[:, None]
-    col = col * (1 - fiber[:, None]) + np.array([0.11, 0.105, 0.095]) * fiber[:, None]
+    felt = np.array([0.036, 0.035, 0.034]) * (0.82 + 0.36 * mott[:, None])
+    col = felt * (1 - 0.50 * heat[:, None]) + np.array([0.016, 0.014, 0.012]) * 0.50 * heat[:, None]
+    col = col * (1 - 0.55 * dusty[:, None]) + np.array([0.095, 0.090, 0.082]) * 0.55 * dusty[:, None]
+    col = col * (1 - fiber[:, None]) + np.array([0.125, 0.118, 0.105]) * fiber[:, None]
     gw.set_vertex_colors(po.data, col)
 
     # The prop rod's seat: a rubber grommet in a hole of the prop-rod rib
@@ -1851,17 +1865,18 @@ def build_hood(objs, src, mats, root):
     hole_closed = (hx, near.co.z - 0.036, hz)
     gb = gw.new_bm()
     gw.bm_lathe(gb, (hole_closed[0], hole_closed[1] + 0.003, hole_closed[2]), (0, -1, 0),
-                [(0.004, 0.0), (0.009, 0.0), (0.010, 0.003), (0.008, 0.006), (0.004, 0.006)], segs=20)
+                [(0.0045, 0.0), (0.011, 0.0), (0.012, 0.0035), (0.0095, 0.007), (0.0045, 0.007)], segs=20)
     for v in gb.verts:
         v.co -= piv_b
     gw.obj_from_bm("car_hood_grommet", gb, [mats["rubber"]], parent=pivot)
     pivot.rotation_euler.x = math.radians(cf.HOOD_OPEN_DEG)
 
-    # Prop rod: from the pivot clip on the radiator support, up into the grommet
+    # Prop rod: sturdy angled dark-steel rod from the radiator-support pivot clip up into the hood grommet slot,
+    # with a molded black EPDM thermal grip sleeve mid-rod so hands stay off hot metal.
     hole = _hood_rotate(hole_closed)
     a = math.radians(cf.HOOD_OPEN_DEG)
     hood_n = (0.0, -math.cos(a), -math.sin(a))  # the inner side faces down and forward once open
-    hook = tuple(hole[k] + hood_n[k] * 0.030 for k in range(3))
+    hook = tuple(hole[k] + hood_n[k] * 0.032 for k in range(3))
     base = cf.PROP_ROD_BASE
     elbow = (base[0] - 0.035, base[1], base[2])
     rb = gw.new_bm()
@@ -1870,14 +1885,16 @@ def build_hood(objs, src, mats, root):
         t = k / 24
         pts.append(tuple(base[i] + (hook[i] - base[i]) * t for i in range(3)))
     pts += [tuple(hook[i] + (hole[i] - hook[i]) * 0.5 for i in range(3)), tuple(hole[i] - hood_n[i] * 0.006 for i in range(3))]
-    gw.bm_tube(rb, pts, 0.0042, segs=10)
-    gw.obj_from_bm("hood_prop_rod", rb, [mats["rod"]], parent=root, smooth_angle=60.0)
+    gw.bm_tube(rb, pts, 0.0048, mat=0, segs=12)
+    # Molded rubber thermal finger-grip sleeve mid-rod
+    gw.bm_tube(rb, pts[10:15], 0.0080, mat=1, segs=12)
+    gw.obj_from_bm("hood_prop_rod", rb, [mats["rod"], mats["rubber"]], parent=root, smooth_angle=60.0)
     # The same rod stowed for a closed hood: swung down across the radiator support into a spring clip.
     # garage_world.js hides it in the garage; a scene that closes the hood swaps the two.
     length = sum(math.dist(pts[k], pts[k + 1]) for k in range(1, len(pts) - 1))
     y = base[1] + 0.0045
     sb = gw.new_bm()
-    gw.bm_tube(sb, [elbow, base, (base[0] - 0.02, y, base[2]), (base[0] - length, y, base[2])], 0.0042, segs=10)
+    gw.bm_tube(sb, [elbow, base, (base[0] - 0.02, y, base[2]), (base[0] - length, y, base[2])], 0.0048, segs=10)
     gw.obj_from_bm("hood_prop_rod_stowed", sb, [mats["rod"]], parent=root, smooth_angle=60.0)
     cx = base[0] - length + 0.06
     cb = gw.new_bm()

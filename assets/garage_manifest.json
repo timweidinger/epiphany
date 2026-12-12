@@ -229,7 +229,7 @@
     "displaced3dBackWall": true,
     "displaced3dReliefMm": 10.0
   },
-  "totalTriangles": 319465,
+  "totalTriangles": 319731,
   "objectCount": 66,
   "objects": {
     "garage_floor": {
@@ -562,8 +562,8 @@
         0.0,
         0.0
       ],
-      "triangles": 12622,
-      "materials": 7
+      "triangles": 12888,
+      "materials": 8
     },
     "prop_phone": {
       "positionGltf": [

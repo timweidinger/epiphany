@@ -3508,6 +3508,30 @@ def _load_polyhaven_raw(name, max_tex_res=512, exclude_substrings=("icosphere",)
             muted = lum_c[:, :, None] + (arr[:, :, :3] - lum_c[:, :, None]) * sat_k
             tint = np.array([0.78, 0.76, 0.72], dtype=np.float32) if name == "all_purpose_cleaner" else np.array([0.72, 0.75, 0.76], dtype=np.float32)
             arr[:, :, :3] = np.clip(muted * tint, 0.03, 0.74)
+        elif name == "Drill_01":
+            # Tone down bright neon-lime cordless drill into a scuffed 1990s ochre/mustard DeWalt-style shop drill
+            # with dark oil grime rubbed into the grip and lower housing.
+            if is_color:
+                r_c, g_c, b_c = arr[:, :, 0], arr[:, :, 1], arr[:, :, 2]
+                lum_c = 0.299 * r_c + 0.587 * g_c + 0.114 * b_c
+                is_neon = np.clip((((r_c + g_c) * 0.5 - b_c) - 0.12) * 5.0, 0.0, 1.0) * np.clip((g_c - 0.22) * 4.5, 0.0, 1.0)
+                scuff = _fbm(max(w, h), [8, 24, 64], 613)[:h, :w]
+                grime = _fbm(max(w, h), [5, 16, 40], 619)[:h, :w]
+                oil_blot = np.clip((grime - 0.42) * 2.2, 0.0, 1.0)
+                # Classic weathered 1990s mustard/ochre shell (deep golden-ochre, zero lime-green cast)
+                ochre = np.stack([
+                    np.clip(lum_c * 0.58 + 0.04, 0.06, 0.48),
+                    np.clip(lum_c * 0.36 + 0.02, 0.04, 0.30),
+                    np.clip(lum_c * 0.09, 0.01, 0.09),
+                ], axis=-1) * (0.72 + 0.32 * scuff[:, :, None])
+                oil_rgb = np.array([0.055, 0.048, 0.038], dtype=np.float32)
+                ochre = ochre * (1.0 - 0.52 * oil_blot[:, :, None]) + oil_rgb * (0.52 * oil_blot[:, :, None])
+                # Darken grip & rubberized trim with shop grease patina
+                dark_m = (1.0 - is_neon)
+                dark_rgb = arr[:, :, :3] * (0.78 - 0.22 * oil_blot[:, :, None]) + oil_rgb * (0.14 * oil_blot[:, :, None])
+                arr[:, :, :3] = np.clip(ochre * is_neon[:, :, None] + dark_rgb * dark_m[:, :, None], 0.015, 0.54)
+            elif "arm" in lname_im or "rough" in lname_im:
+                arr[:, :, 1] = np.clip(arr[:, :, 1] * 0.65 + 0.32, 0.46, 0.84)
 
         fresh = bpy.data.images.new(f"PH_{im.name}", width=w, height=h, alpha=False, float_buffer=False)
         fresh.colorspace_settings.name = im.colorspace_settings.name
@@ -5216,8 +5240,9 @@ def build_workbench_zone(mats):
             )
         )
 
-    # Lower Row Left: 2 Real Scanned Insulated-Grip Pliers (pliers) on Bright Twin 3D Steel J-Hooks!
-    for idx_p, (px_p, sc_p, tilt_p) in enumerate(((-0.56, 1.08, -2.5), (-0.36, 0.90, 2.5))):
+    # Lower Row Left: Left = Real Scanned Insulated-Grip Combination Pliers (Mat_PH_pliers),
+    # Right = Distinct Long Needle-Nose Pliers / Cobalt-Blue-Handled Wire Strippers on Twin 3D Steel J-Hooks!
+    for px_p in (-0.56, -0.36):
         for hx_off in (-0.018, +0.018):
             bm_beveled_box(bm, (px_p + hx_off, 1.495, peg_front_z + 0.003), (0.010, 0.022, 0.005), bevel_w=0.001, segs=1, mat_idx=1)
             bm_tube_gltf(bm, [
@@ -5226,18 +5251,64 @@ def build_workbench_zone(mats):
                 (px_p + hx_off, 1.496, peg_front_z + 0.036),
                 (px_p + hx_off, 1.508, peg_front_z + 0.039),
             ], 0.0028, segs=8, mat_idx=1)
-        p_h = 0.180 * sc_p
-        peg_parts.append(
-            import_polyhaven_asset(
-                "pliers",
-                target_parent_or_name=f"_ph_peg_pliers_{idx_p}",
-                target_bbox_size_or_scale=sc_p,
-                location=(px_p, 1.515 - p_h * 0.72, peg_front_z + 0.025),
-                rotation_euler=(0.0, math.radians(tilt_p), 0.0),
-                decimate_ratio=0.22,
-                max_tex_res=384,
-            )
+    p_h = 0.180 * 1.08
+    peg_parts.append(
+        import_polyhaven_asset(
+            "pliers",
+            target_parent_or_name="_ph_peg_pliers_0",
+            target_bbox_size_or_scale=1.08,
+            location=(-0.56, 1.515 - p_h * 0.72, peg_front_z + 0.025),
+            rotation_euler=(0.0, math.radians(-2.5), 0.0),
+            decimate_ratio=0.22,
+            max_tex_res=384,
         )
+    )
+    # Sculpted Long Needle-Nose Pliers / Blue-Handled Wire Strippers hanging at x=-0.36 (clear silhouette contrast!)
+    nn_x, nn_y, nn_z = -0.36, 1.505, peg_front_z + 0.028
+    # Forged circular box-joint pivot boss + raised brass/steel pivot rivet pin
+    bm_cyl(bm, (nn_x, nn_y, nn_z), 0.0115, 0.0115, 0.0105, axis="Z", segs=16, mat_idx=0)
+    bm_cyl(bm, (nn_x, nn_y, nn_z + 0.0012), 0.0046, 0.0046, 0.0125, axis="Z", segs=12, mat_idx=1)
+    # Twin long slender tapered needle-nose jaws (extending ~8.5 cm above pivot) with wire-stripper cutouts & crimp jaws
+    for sgn in (-1.0, +1.0):
+        jaw_segs = [
+            (0.000, 0.0075, 0.0052, 0.0095),
+            (0.018, 0.0062, 0.0046, 0.0085),
+            (0.036, 0.0048, 0.0038, 0.0074),
+            (0.056, 0.0034, 0.0030, 0.0060),
+            (0.074, 0.0022, 0.0022, 0.0046),
+            (0.088, 0.0014, 0.0015, 0.0034),
+        ]
+        for (dy0, ox0, w0, d0), (dy1, ox1, w1, d1) in zip(jaw_segs[:-1], jaw_segs[1:]):
+            ym = nn_y + 0.008 + 0.5 * (dy0 + dy1)
+            xm = nn_x + sgn * 0.5 * (ox0 + ox1)
+            bm_beveled_box(bm, (xm, ym, nn_z), (0.5 * (w0 + w1), (dy1 - dy0) + 0.0015, 0.5 * (d0 + d1)),
+                           bevel_w=0.0006, segs=1, mat_idx=1)
+        # Wire-stripper gauge notch ridges along the lower-mid jaw inner throat
+        for ny_off in (0.016, 0.025, 0.034):
+            bm_beveled_box(bm, (nn_x + sgn * 0.0024, nn_y + 0.008 + ny_off, nn_z), (0.0020, 0.0026, 0.0072),
+                           bevel_w=0.0004, segs=1, mat_idx=0)
+        # Forged steel handle shank + molded cobalt-blue plastisol cushion grip sweeping smoothly downward (~13 cm)
+        bm_tube_gltf(bm, [
+            (nn_x + sgn * 0.0055, nn_y - 0.006, nn_z),
+            (nn_x + sgn * 0.0135, nn_y - 0.026, nn_z),
+        ], 0.0042, segs=10, mat_idx=1)
+        # Molded blue thumb-stop flange collar at top of cushion grip
+        bm_beveled_box(bm, (nn_x + sgn * 0.0155, nn_y - 0.025, nn_z), (0.014, 0.008, 0.0125),
+                       bevel_w=0.0018, segs=1, mat_idx=3)
+        # Curved ergonomic cobalt-blue plastisol-dipped handle grip
+        bm_tube_gltf(bm, [
+            (nn_x + sgn * 0.0145, nn_y - 0.026, nn_z),
+            (nn_x + sgn * 0.0235, nn_y - 0.056, nn_z + 0.001),
+            (nn_x + sgn * 0.0265, nn_y - 0.092, nn_z + 0.002),
+            (nn_x + sgn * 0.0235, nn_y - 0.126, nn_z + 0.002),
+            (nn_x + sgn * 0.0175, nn_y - 0.148, nn_z + 0.001),
+        ], 0.0068, segs=12, mat_idx=3)
+        # Internal flat leaf return spring curving neatly between the handle shanks
+        bm_tube_gltf(bm, [
+            (nn_x + sgn * 0.016, nn_y - 0.048, nn_z),
+            (nn_x + sgn * 0.007, nn_y - 0.032, nn_z),
+            (nn_x + sgn * 0.001, nn_y - 0.024, nn_z),
+        ], 0.0014, segs=6, mat_idx=1)
 
     # Lower Row Center-Left: 12" x 8" Brushed/Blued Steel Framing Square hanging cleanly on a galvanized pegboard hook!
     # Placed in the clean open pegboard pocket x=-0.22..-0.02, y=1.25..1.57 (clear of wrenches above, pliers left, rack right!)
@@ -5311,7 +5382,21 @@ def build_workbench_zone(mats):
                     lp[peg_uv].uv = (v.x * 4.5, v.z * 4.5)
                 else:
                     lp[peg_uv].uv = (v.x * 4.5, v.y * 4.5)
-    peg_frame_obj = finish_obj("pegboard_frame_hooks", bm, [mats["dark_iron"], mats["brushed_stainless"], mats["framing_square"]], uv_scale=4.5, smooth_angle=35.0, custom_uv=True)
+    # Cobalt-blue dipped plastisol rubber grip material for the needle-nose wire strippers on the pegboard
+    bp_gr = _fbm(128, [8, 28, 64], 823)
+    bp_base = np.stack([
+        np.clip(0.048 + 0.026 * bp_gr, 0.02, 0.12),
+        np.clip(0.145 + 0.055 * bp_gr, 0.08, 0.26),
+        np.clip(0.360 + 0.100 * bp_gr, 0.22, 0.54),
+    ], axis=-1).astype(np.float32)
+    bp_orm = np.stack([
+        np.clip(0.86 + 0.14 * bp_gr, 0.75, 1.0),
+        np.clip(0.56 + 0.14 * (1.0 - bp_gr), 0.44, 0.74),
+        np.zeros_like(bp_gr),
+    ], axis=-1).astype(np.float32)
+    bp_nrm = _sobel_normal(bp_gr, 1.6)
+    mat_blue_grip = make_pbr_mat("Mat_Blue_Plier_Grip", bp_base, bp_orm, bp_nrm, normal_strength=0.45)
+    peg_frame_obj = finish_obj("pegboard_frame_hooks", bm, [mats["dark_iron"], mats["brushed_stainless"], mats["framing_square"], mat_blue_grip], uv_scale=4.5, smooth_angle=35.0, custom_uv=True)
     objs.append(_join_objects_into("pegboard_tools", [peg_frame_obj] + peg_parts, loc_gltf=(0.0, 0.0, 0.0)))
 
     # Interactive wall telephone (prop_phone + prop_phone_handset). Local frame: x right, y up, z out of the wall.

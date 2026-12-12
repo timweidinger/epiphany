@@ -435,8 +435,8 @@ def build_materials():
                                      roughness=0.08, alpha=True)
     m["sodium"] = gw.pbr_material("pl_lens_sodium", base=(0.9, 0.7, 0.45), roughness=0.3,
                                   emission=(1.0, 0.58, 0.22), emission_strength=6.0)
-    m["wall_glow"] = glow_material("pl_wall_glow", gw.np_image("pl_wall_glow_color", fiberglass_image(512)),
-                                   (1.0, 0.78, 0.5), 0.32)
+    m["wall_glow"] = glow_material("pl_wall_glow", gw.np_image("pl_wall_glow_color", fiberglass_image(256)),
+                                   (1.0, 0.72, 0.44), 0.48)
     m["warm_lens"] = gw.pbr_material("pl_lens_warm", base=(0.95, 0.9, 0.8), roughness=0.2,
                                      emission=(1.0, 0.8, 0.55), emission_strength=4.0)
     # Brushed aluminum/stainless steel for door kick plate, hardware, ash urns, and trim.
@@ -597,14 +597,53 @@ def wireglass_image(size):
     return rgba
 
 
-def fiberglass_image(size):
-    """Translucent fiberglass siding seen from outside at night: lit from within, fibers, dirt streaks."""
-    fib = gw.fbm((size, size), 90, 7, 3, periodic=True)
-    streak = np.repeat(gw.fbm((8, size), 40, 9, 3, periodic=True)[:1], size, axis=0)
-    v = np.linspace(0, 1, size, dtype=np.float32)[:, None]
-    dirt = np.clip(streak * 1.4 - 0.3, 0, 1) * (1.0 - v) * 0.6
-    lum = (0.72 + 0.2 * fib) * (1.0 - dirt)
-    return np.stack([lum, lum * 0.80, lum * 0.55], -1).astype(np.float32)
+def fiberglass_image(size=256):
+    """4-bay horizontal atlas of industrial clerestory fiberglass bays: dark steel mullions, vertical grime/soot
+    gradient, interior truss shadows, and varied warm interior luminance (bright, medium, dim, and unlit bays)."""
+    h, w = size, size * 4
+    out = np.zeros((h, w, 3), dtype=np.float32)
+    yy, xx = np.mgrid[0:size, 0:size].astype(np.float32)
+    u = xx / size
+    v = yy / size  # v=0 bottom, v=1 top in Blender image coords
+
+    # 4 bay presets: (luminance_scale, tint_rgb, seed_offset)
+    bay_specs = (
+        (0.92, np.array([1.00, 0.76, 0.44], dtype=np.float32), 11),  # Slot 0: active press bay, bright warm amber
+        (0.56, np.array([0.96, 0.72, 0.42], dtype=np.float32), 29),  # Slot 1: working bay, medium warm sodium glow
+        (0.24, np.array([0.82, 0.64, 0.42], dtype=np.float32), 47),  # Slot 2: dim shadowed aisle bay
+        (0.055, np.array([0.36, 0.44, 0.52], dtype=np.float32), 71), # Slot 3: unlit bay, dark dusty glass
+    )
+    mullion_col = np.array([0.020, 0.018, 0.017], dtype=np.float32)
+
+    for slot, (lum_scale, tint, seed) in enumerate(bay_specs):
+        fib = gw.fbm((size, size), 72, seed, 3, periodic=True)
+        coarse = gw.fbm((size, size), 10, seed + 3, 3, periodic=True)
+        streak = np.repeat(gw.fbm((8, size), 36, seed + 7, 3, periodic=True)[:1], size, axis=0)
+        # Subtle vertical industrial grime & soot gradient: heavy dirt near top eave drip and bottom sill splash.
+        top_soot = np.clip((v - 0.62) / 0.38, 0.0, 1.0) ** 1.35
+        bot_grime = np.clip((0.36 - v) / 0.36, 0.0, 1.0) ** 1.25
+        rain_run = np.clip(streak * 1.45 - 0.32, 0.0, 1.0) * (0.35 + 0.65 * (1.0 - v))
+        grime = np.clip(0.42 * top_soot + 0.46 * bot_grime + 0.34 * rain_run + 0.14 * coarse, 0.0, 0.78)
+        # Soft localized high-bay lamp hotspot + subtle diagonal roof truss shadow silhouette behind the glazing.
+        lamp_glow = 0.76 + 0.30 * np.exp(-((u - 0.50) / 0.34) ** 2 - ((v - 0.56) / 0.38) ** 2)
+        truss = 1.0 - 0.18 * np.exp(-((np.abs((u * 2.0) % 1.0 - v) / 0.06) ** 2))
+        lum = (0.74 + 0.18 * fib) * lamp_glow * truss * (1.0 - grime) * lum_scale
+        bay = lum[:, :, None] * tint[None, None, :]
+
+        # Crisp dark industrial steel outer frame + 3 vertical mullions (4 panes wide) + 2 horizontal transoms (3 panes high).
+        frame = (u < 0.032) | (u > 0.968) | (v < 0.055) | (v > 0.945)
+        v_mul = (np.abs(u - 0.25) < 0.018) | (np.abs(u - 0.50) < 0.022) | (np.abs(u - 0.75) < 0.018)
+        h_mul = (np.abs(v - 0.34) < 0.024) | (np.abs(v - 0.67) < 0.024)
+        steel = frame | v_mul | h_mul
+        # Slight dark grime halo tucked right beside every steel mullion bar.
+        near_m = (
+            (np.abs(u - 0.25) < 0.036) | (np.abs(u - 0.50) < 0.042) | (np.abs(u - 0.75) < 0.036)
+            | (np.abs(v - 0.34) < 0.048) | (np.abs(v - 0.67) < 0.048)
+        )
+        bay[near_m] *= 0.74
+        bay[steel] = mullion_col
+        out[:, slot * size:(slot + 1) * size] = bay
+    return np.clip(out, 0.0, 1.0)
 
 
 # ---------------------------------------------------------------------------
@@ -1028,12 +1067,21 @@ def build_siding(m, root):
 
     mk("plant_lot_siding", steel_v, tris_s, steel_c, m["paint"])
     glow = mk("plant_lot_wall_lights", glow_v, tris_g, None, m["wall_glow"])
-    # One tile of the fiberglass image per panel, top to bottom of the band.
+    # Map each clerestory bay (8 ribs = 2.4384 m wide, separated by 4 steel ribs) into one of the 4 atlas slots
+    # (0=bright warm, 1=medium warm, 2=dim dusty, 3=unlit dark) so bays vary naturally along the facade.
+    bay_stride = 12 * pitch
+    bay_w = 8 * pitch
+    bay_slots = (3, 2, 1, 3, 2, 1, 0, 2, 1, 0, 1, 3, 0, 1, 2, 0, 1, 3, 2, 1, 0, 2, 3, 1, 2, 3, 2, 3)
     uvl = glow.data.uv_layers[0].data
     loops = np.empty(len(glow.data.loops), dtype=np.int32)
     glow.data.loops.foreach_get("vertex_index", loops)
     vv = np.array(glow_v, dtype=np.float32)[loops]
-    uv = np.stack([(vv[:, 0] - FX0) / 1.2192, (vv[:, 1] - band[0]) / (band[1] - band[0])], 1)
+    bay_idx = np.floor((vv[:, 0] - FX0 + 1e-4) / bay_stride).astype(np.int32)
+    local_u = np.clip(((vv[:, 0] - FX0) - bay_idx * bay_stride) / bay_w, 0.0, 1.0)
+    slots = np.array([bay_slots[int(b) % len(bay_slots)] for b in bay_idx], dtype=np.float32)
+    u_atlas = (slots + 0.015 + 0.970 * local_u) * 0.25
+    v_atlas = np.clip((vv[:, 1] - band[0]) / (band[1] - band[0]), 0.0, 1.0)
+    uv = np.stack([u_atlas, v_atlas], 1)
     uvl.foreach_set("uv", uv.ravel())
 
 
@@ -1054,6 +1102,30 @@ def build_trim(m, root):
         for x in (OHD_X0 - 0.06, OHD_X1 + 0.06):
             gw.bm_box(bm, (x, OHD_H / 2, 0.04), (0.12, OHD_H, 0.08), uv_scale=1.0)
         gw.bm_box(bm, ((OHD_X0 + OHD_X1) / 2, OHD_H + 0.06, 0.04), (OHD_X1 - OHD_X0 + 0.24, 0.12, 0.08), uv_scale=1.0)
+        # 3D dark steel clerestory window perimeter frames, horizontal transom, and vertical center mullions.
+        pitch_c = 0.3048
+        n_c = int((FX1 - FX0) / pitch_c)
+        n_bays = (n_c + 11) // 12
+        by0, by1 = 8.65, 9.75
+        bym = 0.5 * (by0 + by1)
+        bh = by1 - by0
+        for b_i in range(n_bays):
+            bx0 = FX0 + b_i * 12 * pitch_c
+            bx1 = min(FX1, bx0 + 8 * pitch_c)
+            bw = bx1 - bx0
+            if bw < 0.4:
+                continue
+            bxc = 0.5 * (bx0 + bx1)
+            # Top header drip lip and bottom sill ledge
+            gw.bm_box(bm, (bxc, by1 + 0.025, 0.052), (bw + 0.08, 0.055, 0.075), uv_scale=1.0)
+            gw.bm_box(bm, (bxc, by0 - 0.025, 0.052), (bw + 0.08, 0.055, 0.075), uv_scale=1.0)
+            # Side jambs + center vertical steel mullion + quarter mullions
+            for mx in (bx0, bx0 + bw * 0.25, bxc, bx0 + bw * 0.75, bx1):
+                mw = 0.065 if (mx == bx0 or mx == bx1) else (0.052 if mx == bxc else 0.036)
+                gw.bm_box(bm, (mx, bym, 0.046), (mw, bh + 0.02, 0.052), uv_scale=1.0)
+            # Two horizontal steel transom muntin bars across the bay
+            for ty in (by0 + bh * 0.34, by0 + bh * 0.67):
+                gw.bm_box(bm, (bxc, ty, 0.044), (bw, 0.042, 0.044), uv_scale=1.0)
 
     t = pc.bm_obj("plant_lot_trim", trim, [m["paint"]], parent=root, smooth_angle=30)
     pc.tint(t, C["trim"], grime=lambda q: pc.ground_dirt(q, 0.6, 0.3))
@@ -2839,7 +2911,7 @@ def build_building_mass(m, root):
     bb = pc.bm_obj("plant_lot_press_bay_lights", band, [m["wall_glow"]], parent=root, smooth_angle=None)
     uvl = bb.data.uv_layers[0].data
     co = np.array([bb.data.vertices[l.vertex_index].co for l in bb.data.loops])
-    uvl.foreach_set("uv", np.stack([co[:, 0] / 1.2192, (co[:, 2] - (HIGH_H - 2.6)) / 1.2], 1).astype(np.float32).ravel())
+    uvl.foreach_set("uv", np.stack([co[:, 0] / 9.7536, (co[:, 2] - (HIGH_H - 2.6)) / 1.2], 1).astype(np.float32).ravel())
 
 
 # ---------------------------------------------------------------------------

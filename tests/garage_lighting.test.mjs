@@ -271,7 +271,17 @@ test("sunlit dust motes, window exterior backplate, and clean dispose teardown w
     assert.equal(ext.userData.skipLightmap, true, "exterior backplate opts out of shell lightmap");
     assert.equal(ext.material.lightMap, null, "exterior backplate never samples shell lightmap");
     const dawnR = ext.material.color.r;
+    rig.apply(true);
+    assert.ok(rig.sunDapple, "window_sun_dapple mesh created");
+    assert.equal(rig.sunDapple.visible, true, "sun dapple visible at dawn");
+    assert.equal(rig.sunDapple.userData.ptIgnore, true, "sun dapple is raster-only");
+    const extZ0 = ext.position.z;
+    rig.update(0.8);
+    assert.ok(rig.sunDapple.material.uniforms.uTime.value > 0, "update advances sun dapple uTime");
+    assert.notEqual(ext.position.z, extZ0, "morning breeze sways exterior foliage backplate gently");
+
     rig.apply(false);
+    assert.equal(rig.sunDapple.visible, false, "sun dapple hidden at night");
     assert.ok(ext.material.color.r < dawnR * 0.5, "night window tint is markedly darker than dawn");
     assert.equal(floorBounce.visible, false, "dawn_floor_bounce turns off on return to night");
     assert.equal(floorBounce.intensity, 0, "dawn_floor_bounce intensity resets to 0 at night");
@@ -279,7 +289,52 @@ test("sunlit dust motes, window exterior backplate, and clean dispose teardown w
     assert.equal(rig.dustMotes.material.uniforms.uOpacity.value, 0, "dust mote opacity resets to 0 at night");
     assert.equal(beamMat.uniforms.uOpacity.value, 0.012, "window beam opacity restores night value on return to night");
 
-    // Verify clean disposal removes owned objects and leaves zero dangling motes/exterior/caps.
+    // Verify locker box restenciling (LOCKER 212 -> LOCKER 1147) and assembly_vise upgrade preserve animated children.
+    const drawnTexts = [];
+    const boxCanvas = {
+      width: 256,
+      height: 256,
+      getContext: () => ({ fillRect() {}, fillText(txt) { drawnTexts.push(txt); } })
+    };
+    const boxTex = new T.CanvasTexture(boxCanvas);
+    const boxMat = new T.MeshStandardMaterial({ map: boxTex });
+    const lockerGrp = new T.Group();
+    for (let i = 0; i < 5; i++) lockerGrp.add(new T.Mesh(new T.BoxGeometry(0.4, 0.25, 0.008), boxMat));
+    lockerGrp.add(new T.Mesh(new T.SphereGeometry(0.11, 8, 6), new T.MeshStandardMaterial()));
+    lockerGrp.add(new T.Mesh(new T.CylinderGeometry(0.135, 0.135, 0.008, 8), new T.MeshStandardMaterial()));
+    lockerGrp.add(new T.Mesh(new T.CylinderGeometry(0.038, 0.038, 0.27, 8), new T.MeshStandardMaterial()));
+    scene.add(lockerGrp);
+
+    const av = new T.Group();
+    av.name = "assembly_vise";
+    const dummyMat = new T.MeshStandardMaterial();
+    av.add(new T.Mesh(new T.BoxGeometry(0.13, 0.01, 0.15), dummyMat));
+    av.add(new T.Mesh(new T.BoxGeometry(0.074, 0.013, 0.016), dummyMat));
+    av.add(new T.Mesh(new T.BoxGeometry(0.072, 0.012, 0.002), dummyMat));
+    const moving = new T.Group();
+    moving.add(new T.Mesh(new T.BoxGeometry(0.074, 0.013, 0.016), dummyMat));
+    moving.add(new T.Mesh(new T.BoxGeometry(0.072, 0.012, 0.002), dummyMat));
+    av.add(moving);
+    av.add(new T.Mesh(new T.BoxGeometry(0.034, 0.016, 0.012), dummyMat));
+    const screw = new T.Mesh(new T.CylinderGeometry(0.0042, 0.0042, 0.1, 12), dummyMat);
+    av.add(screw);
+    const handle = new T.Group();
+    handle.name = "assembly_vise_handle";
+    handle.add(new T.Mesh(new T.CylinderGeometry(0.0032, 0.0032, 0.074, 10), dummyMat));
+    av.add(handle);
+    scene.add(av);
+
+    rig.update(0.05);
+    assert.equal(lockerGrp.userData.lockerRestenciled, "LOCKER 1147", "locker box is restenciled to LOCKER 1147");
+    assert.ok(drawnTexts.includes("LOCKER 1147"), "canvas text updated to LOCKER 1147");
+    assert.equal(av.userData.polishedVise, true, "assembly_vise upgraded in-place");
+    assert.equal(av.children[3], moving, "moving jaw group identity preserved for setViseClamp");
+    assert.equal(av.children[5], screw, "lead-screw mesh identity preserved for setViseClamp");
+    assert.equal(av.children[6], handle, "handle group identity preserved for setViseClamp");
+    assert.equal(screw.geometry.type, "LatheGeometry", "lead-screw upgraded to threaded LatheGeometry");
+    assert.ok(av.children.length > 10, "hex socket bolts, rails, and brass thrust bushing added to assembly_vise");
+
+    // Verify clean disposal removes owned objects and leaves zero dangling motes/exterior/caps/dapple.
     const prevBeforeRender = scene.onBeforeRender;
     assert.equal(typeof prevBeforeRender, "function");
     assert.ok(scene.getObjectByName("garage_ceiling_bounce_car"), "subtle ceiling bounce fill created");
@@ -288,11 +343,37 @@ test("sunlit dust motes, window exterior backplate, and clean dispose teardown w
     assert.equal(scene.getObjectByName("garage_upper_wall_bounce").userData.ptIgnore, true);
     rig.dispose();
     assert.equal(scene.getObjectByName("window_dust_motes"), undefined, "dust motes removed on dispose");
+    assert.equal(scene.getObjectByName("window_sun_dapple"), undefined, "sun dapple removed on dispose");
     assert.equal(scene.getObjectByName("dawn_floor_bounce"), undefined, "dawn floor bounce removed on dispose");
     assert.equal(scene.getObjectByName("garage_ceiling_bounce_car"), undefined, "ceiling bounce removed on dispose");
     assert.equal(scene.getObjectByName("garage_upper_wall_bounce"), undefined, "upper-wall bounce removed on dispose");
     assert.equal(shell.getObjectByName("garage_window_exterior"), undefined, "window exterior removed on dispose");
     assert.equal(shell.getObjectByName("garage_sun_shadow_cap"), undefined, "shadow cap removed on dispose");
+
+    // Verify createCarReflections clones shared CAR_REFLECTIVE materials so the prologue car's mirror glass keeps envMap=null.
+    const sharedMirror = new T.MeshStandardMaterial({ name: "gw_car_mirror_glass", metalness: 0.95, roughness: 0.05 });
+    const garageCar = new T.Group();
+    const gMirrorMesh = new T.Mesh(new T.BoxGeometry(0.1, 0.06, 0.01), sharedMirror);
+    gMirrorMesh.name = "car_mirror_glass_l";
+    garageCar.add(gMirrorMesh);
+    const fakeProbeTex = { isTexture: true, dispose() {} };
+    const fakeThree = Object.assign({}, T, {
+      WebGLCubeRenderTarget: class { constructor() { this.texture = {}; } dispose() {} },
+      CubeCamera: class { constructor() { this.position = vec(); this.children = [{}]; } update() {} },
+      PMREMGenerator: class { compileCubemapShader() {} fromCubemap() { return { texture: fakeProbeTex, dispose() {} }; } dispose() {} }
+    });
+    const carRefl = GL.createCarReflections({ THREE: fakeThree, renderer: {}, scene });
+    const prevRaf = globalThis.requestAnimationFrame;
+    globalThis.requestAnimationFrame = (fn) => { fn(); return 0; };
+    try {
+      await carRefl.captureWhenReady(garageCar);
+    } finally {
+      globalThis.requestAnimationFrame = prevRaf;
+    }
+    assert.equal(sharedMirror.envMap, null, "shared prologue gw_car_mirror_glass must stay untouched (envMap=null)");
+    assert.notEqual(gMirrorMesh.material, sharedMirror, "garage car gets its own cloned mirror material");
+    assert.equal(gMirrorMesh.material.envMap, fakeProbeTex, "garage car clone receives the garage room probe");
+    carRefl.dispose();
   } finally {
     globalThis.document = prevDoc;
     globalThis.Image = prevImg;
