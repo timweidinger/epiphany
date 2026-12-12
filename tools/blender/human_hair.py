@@ -1362,23 +1362,23 @@ def build_beard(fit, mesh, rng, pal, *, parts, kind="stubble", sb=-0.12, cheek=0
     if kind == "stubble":
         pick = poisson_pick(P, 0.015 * fit.k, rng, weight=rho)
         for i in pick:
-            surface_patch(fit, mesh, rng, P[i], direction(i), pal.card(rng), length=0.038, width=0.028, tile="sparse",
-                          off=(0.0011, 0.0015), rows=3, cols=3, ao=(0.95, 1.0), alpha=0.9 * density, alpha_edge=alpha_edge, tag="beard")
+            surface_patch(fit, mesh, rng, P[i], direction(i), pal.card(rng), length=0.030, width=0.022, tile="sparse",
+                          off=(0.0020, 0.0025), rows=3, cols=3, ao=(0.95, 1.0), alpha=0.85 * density, alpha_edge=alpha_edge, tag="beard")
         return
-    # Short beard: a dense conforming coat, then lifted tufts for depth and a soft silhouette.
-    pick = poisson_pick(P, 0.0155 * fit.k, rng, weight=rho)
+    # Short beard: a dense conforming coat with clean cheek clearance (no chord clipping / shadow acne), then lifted tufts.
+    pick = poisson_pick(P, 0.0145 * fit.k, rng, weight=rho)
     for i in pick:
-        surface_patch(fit, mesh, rng, P[i], direction(i), pal.card(rng), length=0.036, width=0.027, tile="fur",
-                      off=(0.0012, 0.0012 + length * 0.35), rows=3, cols=3, ao=(0.62, 0.9), alpha=density, alpha_edge=alpha_edge, tag="beard")
+        surface_patch(fit, mesh, rng, P[i], direction(i), pal.card(rng), length=0.028, width=0.021, tile="fur",
+                      off=(0.0024, 0.0028 + length * 0.35), rows=4, cols=4, ao=(0.68, 0.92), alpha=density, alpha_edge=alpha_edge, tag="beard")
     m2 = (rho > 0.55) & (P[:, 2] < fit.mouth_z)
     idx = np.where(m2)[0]
     if len(idx):
         pick = idx[poisson_pick(P[idx], 0.016 * fit.k, rng)]
         for i in pick:
             dvec = direction(i)
-            grow_card(fit, mesh, rng, P[i], N[i], (lambda q, nq, _d=dvec: _proj(_d, nq)), pal.card(rng), length=length * rng.uniform(1.1, 1.7),
-                      width=rng.uniform(0.011, 0.015), nseg=1, lift=0.42, off=(0.0004, length * 0.55), hug=0.3, stiff=0.7,
-                      tile=("clumpy" if rng.random() < 0.5 else "wispy"), ao=(0.7, 1.0), alpha=(float(density), float(density)), ear_stop=False, taper=0.3, tag="beard")
+            grow_card(fit, mesh, rng, P[i], N[i], (lambda q, nq, _d=dvec: _proj(_d, nq)), pal.card(rng), length=length * rng.uniform(1.1, 1.6),
+                      width=rng.uniform(0.010, 0.014), nseg=1, lift=0.42, off=(0.0018, 0.0024 + length * 0.55), hug=0.3, stiff=0.7,
+                      tile=("clumpy" if rng.random() < 0.5 else "wispy"), ao=(0.72, 1.0), alpha=(float(density), float(density)), ear_stop=False, taper=0.3, root_alpha=0.72, tag="beard")
 
 
 # ---------------------------------------------------------------------------
@@ -1552,7 +1552,7 @@ GROOMS = {
         hair=dict(base_srgb=(0.075, 0.068, 0.065)),
         brows=dict(thick=1.2, length=1.0, arch=0.003, density=1.0),
         lashes=dict(length=0.95, density=1.0),
-        beard=dict(parts=("mustache", "chin", "jaw"), kind="short", length=0.0045, density=0.95, sb=-0.12, cheek=-0.006)),
+        beard=dict(parts=("mustache", "chin", "jaw"), kind="short", length=0.0038, density=0.88, sb=-0.12, cheek=-0.008)),
     "worker_carpenter": dict(
         groom=_groom_bun, hl=dict(f0=0.55, rec=0.05, sb=-0.10, nape=-0.60, soft=0.06),
         hair=dict(base_srgb=(0.115, 0.105, 0.105), tip_srgb=(0.15, 0.135, 0.13)),

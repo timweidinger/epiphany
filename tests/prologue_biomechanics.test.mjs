@@ -165,18 +165,36 @@ test("Speaker gaze chain, expressive speaker gestures, press cycle, and smoker c
   }
   assert.ok(sawBracket && sawNoBracket, "press operator retrieves and releases stamped bracket");
 
-  let sawRaise = false, sawExhale = false;
+  let sawRaise = false, sawExhale = false, sawColdBreath = false;
   for (let t = 0; t < 7.4; t += 0.2) {
     const sm = B.computeSmokerCycle(t, 0);
     assertAllFinite(sm, `smokerCycle@${t.toFixed(1)}`);
     if (sm.raise > 0.7) sawRaise = true;
     if (sm.exhale > 0.6) sawExhale = true;
+    if (sm.coldBreath) sawColdBreath = true;
   }
-  assert.ok(sawRaise && sawExhale, "smoker completes drag raise and head-back exhale");
+  assert.ok(sawRaise && sawExhale && sawColdBreath, "smoker completes drag raise, head-back exhale, and cold-air breath puff");
+
+  // Glen uncrosses folded forearms smoothly across upperarm+lowerarm Y swing with zero X wrist twist; Linda keeps hands low & level on desk.
+  const glenG = B.computeSpeakerGesture("glen", 2.4, 1.5, 1.0, {});
+  assert.ok(glenG.armL[1] + glenG.elbL[1] > 0.9 && glenG.armR[1] + glenG.elbR[1] < -0.9, "Glen swings folded forearms cleanly outward along +/-Y");
+  assert.equal(glenG.elbL[0], 0, "Glen left elbow avoids axial X twist");
+  assert.equal(glenG.elbR[0], 0, "Glen right elbow avoids axial X twist");
+  const lindaG = B.computeSpeakerGesture("linda", 2.4, 2.0, 1.0, { pushK: 0 });
+  assert.ok(Math.abs(lindaG.armR[0]) < 0.12 && Math.abs(lindaG.elbR[0]) < 0.12, "Linda keeps speaking gestures poised low at desk level");
+  assert.ok(lindaG.wristR[0] < -0.05 && lindaG.wristL[0] < -0.05, "Linda levels wrists cleanly above desk surface");
 
   // Edge inputs must never produce NaN.
   assertAllFinite(B.computeWalkPose(NaN, NaN, NaN), "walkPoseNaN");
   assertAllFinite(B.computeGazeChain(NaN, Infinity), "gazeNaN");
+});
+
+test("Grounded contact shadows and lot door clearance are wired in act1_prologue.js", () => {
+  assert.match(proSrc, /prologue_shadow_blob/);
+  assert.match(proSrc, /prologue_coffee_cup/);
+  assert.match(proSrc, /function visualCenterOf\(/);
+  assert.match(proSrc, /new THREE\.Box3\(\)\.setFromObject\(obj\)/);
+  assert.match(proSrc, /tub\.position\.set\(0, -0\.045, -0\.86\)/);
 });
 
 test("Press floor operators and new QC/rack background workers are collision-free and em-dash-free", () => {

@@ -216,7 +216,7 @@
     }),
     hair: Object.freeze({
       globals: "varying vec3 vHuDome;\n" +
-        "uniform float uHumanStrandAxis;\nvec3 huT;float huStrand=0.5;float huRoot=1.0;float huAo=1.0;\n" +
+        "uniform float uHumanStrandAxis;\nvec3 huT;float huStrand=0.5;float huRoot=1.0;float huAo=1.0;float huSpecMask=1.0;\n" +
         "float huKK(vec3 T,vec3 H,float e){float th=dot(T,H);return smoothstep(-1.0,0.0,th)*pow(max(1.0-th*th,0.0),e*0.5);}\n",
       vertGlobals: "varying vec3 vHuDome;\n",
       // Smooth dome normal around the head axis so separate hair cards shade as one volume (generic mode).
@@ -232,8 +232,8 @@
           "huStrand=clamp(0.5+(huL-huLl)/max(huLl,0.04)*0.9,0.0,1.0);\n" +
           "#endif\n" +
           "diffuseColor*=sampledDiffuseColor;}\n#endif\n" +
-          "#ifdef HU_GROOM\n{float huSid=0.5;\n#ifdef USE_ROUGHNESSMAP\nhuSid=texture2D(roughnessMap,vRoughnessMapUv).r;\n#endif\n" +
-          "huStrand=huSid;}\n#endif"
+          "#ifdef HU_GROOM\n{float huSid=0.5;float huRgh=0.6;\n#ifdef USE_ROUGHNESSMAP\nvec3 huData=texture2D(roughnessMap,vRoughnessMapUv).rgb;huSid=huData.r;huRgh=huData.g;\n#endif\n" +
+          "huStrand=huSid;huSpecMask=1.0-smoothstep(0.86,0.95,huRgh);}\n#endif"
       }),
       after: Object.freeze({
         lights_physical_pars_fragment:
@@ -248,7 +248,7 @@
           "vec3 huTint=clamp(material.diffuseContribution*2.4+0.03,0.0,1.0);\n" +
           // Primary cuticle highlight is narrow and takes the light color; the secondary one passes through the fiber and takes its color.
           "vec3 huLc=mix(directLight.color,vec3(dot(directLight.color,vec3(0.3333))),0.5);\n" +
-          "reflectedLight.directSpecular+=huLc*huOcc*(vec3(HU_SPEC_R)*huKK(huT1,H,150.0)+huTint*HU_SPEC_TRT*huKK(huT2,H,26.0));\n" +
+          "reflectedLight.directSpecular+=huLc*huOcc*huSpecMask*(vec3(HU_SPEC_R)*huKK(huT1,H,150.0)+huTint*HU_SPEC_TRT*huKK(huT2,H,26.0));\n" +
           // Light from behind the head scatters forward through the outer strands.
           "float huRim=pow(saturate(dot(geometryViewDir,-L)*0.5+0.5),5.0)*pow(1.0-saturate(abs(dot(geometryNormal,geometryViewDir))),2.0);\n" +
           "reflectedLight.directDiffuse+=directLight.color*huTint*huRim*HU_RIM;\n" +
@@ -273,13 +273,13 @@
           "{vec3 huLe=normalize(normalize((viewMatrix*vec4(0.0,1.0,0.0,0.0)).xyz)*0.85+geometryViewDir*0.40);vec3 huHe=normalize(huLe+geometryViewDir);\n" +
           "vec3 huAmb=(irradiance+iblIrradiance)*RECIPROCAL_PI;vec3 huTintE=clamp(material.diffuseContribution*2.4+0.03,0.0,1.0);\n" +
           "vec3 huT1e=normalize(huT+geometryNormal*(-0.12+(huStrand-0.5)*0.34));vec3 huT2e=normalize(huT+geometryNormal*(0.14+(huStrand-0.5)*0.48));\n" +
-          "reflectedLight.directSpecular+=huAmb*HU_ENV_SPEC*saturate(dot(geometryNormal,huLe)*1.4+0.45)*(vec3(HU_SPEC_R)*huKK(huT1e,huHe,90.0)+huTintE*HU_SPEC_TRT*huKK(huT2e,huHe,20.0));\n" +
+          "reflectedLight.directSpecular+=huAmb*HU_ENV_SPEC*huSpecMask*saturate(dot(geometryNormal,huLe)*1.4+0.45)*(vec3(HU_SPEC_R)*huKK(huT1e,huHe,90.0)+huTintE*HU_SPEC_TRT*huKK(huT2e,huHe,20.0));\n" +
           // Thin outer strands let ambient light through, so silhouettes lighten instead of outlining dark.
           "reflectedLight.directDiffuse+=huAmb*huTintE*pow(1.0-abs(dot(geometryNormal,geometryViewDir)),3.0)*HU_ENV_RIM;\n" +
           "reflectedLight.directDiffuse*=huAo;reflectedLight.indirectDiffuse*=huAo;reflectedLight.directSpecular*=huAo;" +
           "reflectedLight.indirectSpecular*=huAo*0.30;}"
       }),
-      defines: "#define HU_SPEC_R 0.034\n#define HU_SPEC_TRT 0.055\n#define HU_RIM 0.14\n#define HU_DOME 0.30\n#define HU_ENV_SPEC 2.2\n#define HU_ENV_RIM 0.35\n"
+      defines: "#define HU_SPEC_R 0.034\n#define HU_SPEC_TRT 0.055\n#define HU_RIM 0.14\n#define HU_DOME 0.30\n#define HU_ENV_SPEC 1.45\n#define HU_ENV_RIM 0.35\n"
     }),
     eye: Object.freeze({
       globals: "uniform vec3 uHumanIris;uniform vec3 uHumanIris2;uniform vec4 uHumanIrisColor;uniform float uHumanEyeBaked;\nvec3 huNg;vec3 huRadV=vec3(0.0);float huIris=0.0;float huRad=0.0;float huCatch=0.0;\n",
@@ -750,8 +750,17 @@
     };
 
     if (kind === "hair") {
-      // Opaque hair gets alpha-to-coverage edges under MSAA.
-      if (mat.transparent !== true && mat.alphaToCoverage !== true) mat.alphaToCoverage = true;
+      // Groom hair cards carry baked strand alpha and a solid scalp undercap: keep depthWrite on with MSAA
+      // alpha-to-coverage so overlapping cards and scalp never depth-sort inside out.
+      if (groom) {
+        mat.transparent = false;
+        mat.depthWrite = true;
+        if (!(mat.alphaTest > 0)) mat.alphaTest = 0.16;
+        mat.alphaToCoverage = true;
+      } else if (mat.transparent !== true && mat.alphaToCoverage !== true) {
+        // Opaque hair gets alpha-to-coverage edges under MSAA.
+        mat.alphaToCoverage = true;
+      }
       // Standard properties, for renderers that ignore this shader (the GPU path tracer): a smooth dielectric
       // turns hair into white plastic at grazing angles, and brow and lash cards black out the eye sockets.
       if (typeof mat.roughness === "number" && mat.roughness < 0.62) mat.roughness = 0.62;
