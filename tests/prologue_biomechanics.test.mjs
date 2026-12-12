@@ -308,8 +308,8 @@ test("Dale portrait clipboard palm-side grip, QC pinch/caliper, seated bench 90 
   assert.match(proSrc, /BoxGeometry\(0\.007, 0\.30, 0\.22\)/);
   assert.match(proSrc, /clipBase\.position\.set\(-0\.0085, 0\.132, 0\)/);
   assert.match(proSrc, /cb\.position\.set\(-0\.111, -0\.086, 0\.093\)/);
-  // QC bracket mounted cleanly in front of left thumb/fingertip pinch clear of the left palm.
-  assert.match(proSrc, /qcB\.position\.set\(-0\.072, -0\.132, 0\.064\)/);
+  // QC bracket mounted cleanly in front of left thumb/fingertip pinch clear of the left palm and thumb-index web.
+  assert.match(proSrc, /qcB\.position\.set\(-0\.088, -0\.130, 0\.088\)/);
   // Seated locker bench worker rotated 90 degrees (yaw = 0) across X-aligned oak slats.
   assert.match(proSrc, /const initYaw = isSeated \? 0 : Math\.atan2/);
   // Break Room crossed arms tuck elbows inward with relaxed curled fingers (zero floating drooping wrists)
@@ -471,9 +471,9 @@ test("Iter 13 Track 3 regressions: Press 1-3 OSHA pedestal alignment & clearance
   assert.match(proSrc, /if \(g\.userData\.seatedAtTable && g\.userData\.coffeeGrounded\)/);
 
   // 3. Linda Marsh binocular eye lock enforces identical left/right pitch and yaw across asymmetric baked eye positions
-  // and full head-nod / close-camera sweeps, plus levels her baked left eyelid aperture.
+  // and full head-nod / close-camera sweeps, plus levels her baked left eyelid aperture with calm resting droop.
   assert.match(proSrc, /who === "linda" \? \{ yawBias: 0, convergeBias: 0, pitchBias: -0\.145, maxYaw: 0\.14, maxPitch: 0\.075, symmetricLock: true \}/);
-  assert.match(proSrc, /if \(b\.lid_upper_l\) b\.lid_upper_l\.rotation\.set\(-0\.085, 0, 0\);/);
+  assert.match(proSrc, /if \(b\.lid_upper_l\) b\.lid_upper_l\.rotation\.set\(-0\.085 \+ lidDroop, 0, 0\);/);
   const lindaEyeL = [0.0225, 0.0281, 0.0731];
   const lindaEyeR = [-0.0337, 0.0253, 0.0697];
   const lindaOpts = { yawBias: 0, convergeBias: 0, pitchBias: -0.145, maxYaw: 0.14, maxPitch: 0.075, symmetricLock: true };
@@ -489,4 +489,54 @@ test("Iter 13 Track 3 regressions: Press 1-3 OSHA pedestal alignment & clearance
     assert.equal(v.l[1], v.r[1], `Linda binocular yaw must match identically for target ${tgt}`);
     assert.ok(Math.abs(v.l[0]) <= 0.075 + 1e-6 && Math.abs(v.l[1]) <= 0.14 + 1e-6, "Linda eye angles respect tight anatomical clamps");
   }
+});
+
+test("Iter 14 Track 3 regressions: smoker inter-finger cigarette grip, QC thumb-web clearance, lot door approach framing, and Linda calm lids", () => {
+  // 1. Smoker cigarette mounts in the distal palmar/inter-finger space between index & middle phalanges (never dorsal knuckles).
+  const cigPos = proSrc.match(/cig\.name = "prologue_cigarette"[\s\S]*?cig\.position\.set\(\s*([-0-9.]+),\s*([-0-9.]+),\s*([-0-9.]+)\s*\)/);
+  assert.ok(cigPos, "smoker mounts prologue_cigarette with explicit inter-finger pinch offset");
+  const [, cigX, cigY, cigZ] = cigPos.map(Number);
+  assert.ok(cigX >= 0.012 && cigX <= 0.030, `smoker cigarette sits in palmar/inter-finger space (+X), not dorsal (-X) (x=${cigX})`);
+  assert.ok(cigY <= -0.132 && cigY >= -0.158, `smoker cigarette seats distally between index/middle phalanges clear of knuckles (y=${cigY})`);
+  assert.ok(cigZ >= 0.002 && cigZ <= 0.022, `smoker cigarette centers between index & middle fingers (z=${cigZ})`);
+  const cigRot = proSrc.match(/cig\.name = "prologue_cigarette"[\s\S]*?cig\.rotation\.set\(\s*([-0-9.]+),\s*([-0-9.]+),\s*([-0-9.]+)\s*\)/);
+  assert.ok(cigRot, "smoker cigarette defines explicit outward orientation");
+  const [, , , cigRZ] = cigRot.map(Number);
+  assert.ok(cigRZ >= 1.45 && cigRZ <= 1.90, `smoker cigarette ember extends outward away from palm/knuckles (rz=${cigRZ})`);
+  assert.match(proSrc, /filter\.position\.y = -0\.011;/, "cigarette filter extends inward toward palm/lips from pinch origin");
+  assert.match(proSrc, /ember\.position\.y = 0\.058;/, "cigarette glowing ember sits cleanly at outer tip");
+  assert.match(proSrc, /function curlSmokerFingers\(/, "dedicated inter-finger V-pinch helper wired for smoker");
+  assert.match(proSrc, /curlSmokerFingers\(b, sm\.raise\);/, "smoker finger grip updates cleanly across idle and drag phases");
+
+  // Smoker wrist supinates cleanly in idle and drag so palm faces loosely inward instead of dangling claw.
+  const smIdle = B.computeSmokerCycle(0.2, 0);
+  const smDrag = B.computeSmokerCycle(4.2, 0);
+  assert.ok(smIdle.wristR[1] <= -0.40, `smoker idle wrist supinates cleanly (wristR[1]=${smIdle.wristR[1].toFixed(3)})`);
+  assert.ok(smDrag.wristR[1] < smIdle.wristR[1] - 0.25, `smoker drag wrist turns palm further inward toward lips (${smDrag.wristR[1].toFixed(3)})`);
+
+  // 2. QC Inspector bracket offset clears left thumb-index web and thumb tip while maintaining caliper alignment.
+  const qcPos = proSrc.match(/qcB\.name = "prologue_qc_bracket"[\s\S]*?qcB\.position\.set\(\s*([-0-9.]+),\s*([-0-9.]+),\s*([-0-9.]+)\s*\)/);
+  assert.ok(qcPos, "qc_inspector mounts prologue_qc_bracket with explicit offset");
+  const [, qcX, qcY, qcZ] = qcPos.map(Number);
+  assert.ok(qcX <= -0.080 && qcX >= -0.105, `QC bracket clears left thumb-index web outward (-X) (x=${qcX})`);
+  assert.ok(qcY <= -0.124 && qcY >= -0.150, `QC bracket seats along fingertips cleanly (y=${qcY})`);
+  assert.ok(qcZ >= 0.075 && qcZ <= 0.100, `QC bracket clears left thumb tip forward (+Z) (z=${qcZ})`);
+
+  // 3. Dedicated straight-on concrete walkway approach for plant_lot_entrance_door (frames full door, handle, vision-lite window).
+  const doorApproach = proSrc.match(/if \(name === "plant_lot_entrance_door"\)[\s\S]*?const sz = dc\.z \+ ([0-9.]+);/);
+  assert.ok(doorApproach, "dedicated straight-on plant_lot_entrance_door approach branch exists");
+  const doorBack = Number(doorApproach[1]);
+  assert.ok(doorBack >= 1.25 && doorBack <= 1.75, `lot entrance door approach stands ~1.25-1.75 m back inside 2.0 m reach (got ${doorBack} m)`);
+
+  // 4. Linda Marsh upper-eyelid resting droop (~10% calmer) preserves -0.085 left-lid leveling and symmetricLock: true.
+  const droopMatch = proSrc.match(/const lidDroop = ([0-9.]+);/);
+  assert.ok(droopMatch, "Linda calm upper-eyelid resting droop constant exists");
+  const lidDroop = Number(droopMatch[1]);
+  assert.ok(lidDroop >= 0.08 && lidDroop <= 0.18, `Linda upper-eyelid droop stays subtle and composed (got ${lidDroop})`);
+  assert.match(proSrc, /if \(b\.lid_upper_r\) b\.lid_upper_r\.rotation\.set\(lidDroop, 0, 0\);/);
+
+  // 5. Marek thumb-hole clearance, crane rigger clipboard backing grip, and extra_h flush tabletop resting hands.
+  assert.match(proSrc, /hb\.position\.set\(0\.048, -0\.141, 0\.021\)/);
+  assert.match(proSrc, /if \(g\.userData\.who === "mat_handler"\) \{[\s\S]*?tuckSideThumb\(bones, "l", 0\.78\)/);
+  assert.match(proSrc, /whoSeated === "extra_h" \? \[-0\.46, -0\.10, -0\.04\]/);
 });

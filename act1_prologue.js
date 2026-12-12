@@ -621,9 +621,9 @@
         spineX: 0.032 - exhale * 0.024,
         clavL: [0, 0, -0.032],
         clavR: [0, 0, 0.026 - raise * 0.055],
-        armR: [-0.18 - raise * 0.98, 0.08 + raise * 0.24, -0.09 + raise * 0.14],
-        elbR: [-0.46 - raise * 0.84, 0.18 + raise * 0.68, -0.04 + raise * 0.08],
-        wristR: [raise * 0.20, 0, 0.06],
+        armR: [-0.28 - raise * 0.76, 0.08 + raise * 0.16, -0.06 + raise * 0.10],
+        elbR: [-0.82 - raise * 0.56, 0.24 + raise * 0.30, -0.04 + raise * 0.06],
+        wristR: [-0.12 + raise * 0.02, -0.58 - raise * 0.42, 0.14 + raise * 0.04],
         // Relaxed left arm resting casually near hip/pocket with natural outward elbow clearance.
         armL: [0.04, -0.05, 0.12],
         elbL: [-0.34, -0.28, -0.06],
@@ -2033,6 +2033,26 @@
     function curlClipboardFingers(b, sd) {
       curlGripFingers(b, sd || "l", 0.72, 0.26, { indexScale: 1.24, indexAdduct: -0.16 });
     }
+    // Natural smoker inter-finger V-pinch: index & middle extend softly around the cigarette barrel while ring & pinky
+    // curl loosely into the palm and the thumb rests relaxed beside the palm (zero claw dangle, zero knuckle pierce).
+    function curlSmokerFingers(b, raise) {
+      const r = BIOMECH.clamp(raise || 0, 0, 1);
+      const pinch = 0.20 + r * 0.06;
+      if (b.finger2_1_r) b.finger2_1_r.rotation.set(0.05, 0, pinch);
+      if (b.finger2_2_r) b.finger2_2_r.rotation.set(0, 0, pinch * 0.92);
+      if (b.finger2_3_r) b.finger2_3_r.rotation.set(0, 0, pinch * 0.62);
+      if (b.finger3_1_r) b.finger3_1_r.rotation.set(-0.05, 0, pinch * 1.15);
+      if (b.finger3_2_r) b.finger3_2_r.rotation.set(0, 0, pinch * 1.02);
+      if (b.finger3_3_r) b.finger3_3_r.rotation.set(0, 0, pinch * 0.70);
+      for (let f = 4; f <= 5; f++) {
+        const w = 0.82 + (f - 4) * 0.14;
+        const b1 = b["finger" + f + "_1_r"], b2 = b["finger" + f + "_2_r"], b3 = b["finger" + f + "_3_r"];
+        if (b1) b1.rotation.set(0, 0, 0.80 * w);
+        if (b2) b2.rotation.set(0, 0, 0.76 * w);
+        if (b3) b3.rotation.set(0, 0, 0.52 * w);
+      }
+      tuckSideThumb(b, "r", 0.42 + r * 0.08);
+    }
     function curlFingers(b, amt, thumbAmt) {
       curlSideFingers(b, "l", amt, thumbAmt);
       curlSideFingers(b, "r", amt, thumbAmt);
@@ -2360,58 +2380,66 @@
       }
       else applyIdlePose(g);
       if (g.userData.isSmoker && bones.wrist_r) {
+        // Seat cigarette origin squarely between the distal phalanges of right index (finger2) and middle (finger3)
+        // in the palmar/inter-finger space (+X palmar, -Y distal), with filter inward toward palm/lips and glowing
+        // ember pointing cleanly outward away from face and knuckles (zero dorsal knuckle piercing).
         const cig = new THREE.Group(); cig.name = "prologue_cigarette";
-        cig.position.set(0.01, -0.095, 0.036);
-        cig.rotation.set(1.25, 0.15, -0.3);
+        cig.position.set(0.017, -0.140, 0.012);
+        cig.rotation.set(0.0, 0.22, 1.68);
         const filter = mesh(new THREE.CylinderGeometry(0.0040, 0.0040, 0.022, 8), mat({ color: 0xc98a4a, roughness: 0.85 }), cig);
-        filter.position.y = 0.011; filter.castShadow = false;
+        filter.position.y = -0.011; filter.castShadow = false;
         const paper = mesh(new THREE.CylinderGeometry(0.0040, 0.0040, 0.056, 8), mat({ color: 0xefede8, roughness: 0.9 }), cig);
-        paper.position.y = 0.05; paper.castShadow = false;
+        paper.position.y = 0.028; paper.castShadow = false;
         const emberMat = own(new THREE.MeshBasicMaterial({ color: 0xff6e18, toneMapped: false }));
-        const ember = new THREE.Mesh(own(new THREE.SphereGeometry(0.0072, 10, 10)), emberMat);
-        ember.position.y = 0.081;
+        const ember = new THREE.Mesh(own(new THREE.SphereGeometry(0.0056, 10, 10)), emberMat);
+        ember.position.y = 0.058;
         cig.add(ember);
         const emberLight = new THREE.PointLight(0xff6618, 0.36, 1.25, 2);
-        emberLight.position.set(0, 0.088, 0);
+        emberLight.position.set(0, 0.066, 0);
         cig.add(emberLight);
         bones.wrist_r.add(cig);
+        curlSmokerFingers(bones, 0);
+        g.userData.cig = cig;
         g.userData.cigEmber = ember;
         g.userData.cigEmberMat = emberMat;
         g.userData.cigLight = emberLight;
       }
       if (g.userData.pressTend && bones.wrist_r) {
         // Seat stamped steel L-bracket down inside right palmar thumb-and-index pinch pocket (+X palmar, -Y distal)
-        // with the flat base flange cradled inside the curled fingers and vertical flange extending cleanly outward.
+        // with the flat base flange cradled inside the curled fingers and right thumb pad squarely on solid steel clear of the punched hole.
         const hb = mesh(bracketGeo.clone(), bracketMat, bones.wrist_r);
         hb.name = "prologue_press_bracket";
         hb.scale.setScalar(0.92);
-        hb.position.set(0.048, -0.138, 0.014);
+        hb.position.set(0.048, -0.141, 0.021);
         hb.rotation.set(0.10, 0.14, 1.48);
         hb.visible = false;
         g.userData.handBracket = hb;
       }
       if (g.userData.qcInspect) {
         if (bones.wrist_l) {
-          // Mount stamped steel L-bracket cleanly between left thumb pad and curled index/middle fingertips
-          // extending outward (-X / +Z) toward the right-hand caliper so steel NEVER clips his left palm.
+          // Mount stamped steel L-bracket cleanly along left fingertips & palm outward (-X / +Z) clear of the left
+          // thumb-index web and thumb tip so steel NEVER clips skin while staying aligned with the right-hand vernier caliper.
           const qcB = mesh(bracketGeo.clone(), bracketMat, bones.wrist_l);
           qcB.name = "prologue_qc_bracket";
           qcB.scale.setScalar(0.94);
-          qcB.position.set(-0.072, -0.132, 0.064);
-          qcB.rotation.set(0.16, 0.24, 0.22);
+          qcB.position.set(-0.088, -0.130, 0.088);
+          qcB.rotation.set(0.10, 0.24, 0.12);
           qcB.visible = true;
           g.userData.handBracket = qcB;
         }
         if (bones.wrist_r) {
           g.userData.caliper = attachCaliper(bones.wrist_r);
         }
-        curlSideFingers(bones, "l", 0.46, 0.58);
+        curlGripFingers(bones, "l", 0.50, 0.14);
         curlSideFingers(bones, "r", 0.54, 0.66);
       }
       if ((g.userData.rackCheck || g.userData.holdsClipboard) && bones.wrist_l && !g.userData.clipboard) {
         g.userData.clipboard = attachClipboard(bones.wrist_l, { cradled: g.userData.idlePose === "dale_office", rigger: g.userData.who === "mat_handler" });
         curlClipboardFingers(bones, "l");
-        if (g.userData.who === "mat_handler") curlSideFingers(bones, "r", 0.34, 0.42);
+        if (g.userData.who === "mat_handler") {
+          tuckSideThumb(bones, "l", 0.78);
+          curlSideFingers(bones, "r", 0.44, 0.82);
+        }
       }
       if (g.userData.holdsCoffee && !g.userData.coffeeCup) {
         if (g.userData.seatedAtTable && g.parent) {
@@ -2451,12 +2479,12 @@
             spine03: [0.08, 0, 0],
             // Table-seated Break Room posture: forearms lowered gently so palms and fingerpads rest naturally in contact
             // with the 0.750 m laminate tabletop with zero hover, and extra_f's left hand sits cleanly clear of North table props.
-            upperarm01_l: whoSeated === "extra_f" ? [-0.52, 0.12, 0.06] : (whoSeated === "extra_h" ? [-0.47, -0.10, -0.04] : [-0.49, -0.10, -0.04]),
-            lowerarm01_l: whoSeated === "extra_f" ? [-0.86, 0.06, 0.02] : (whoSeated === "extra_h" ? [-0.77, -0.40, 0.02] : [-0.80, -0.44, 0.02]),
-            wrist_l:      whoSeated === "extra_f" ? [-0.18, -0.16, -0.02] : (whoSeated === "extra_h" ? [-0.12, -0.34, -0.02] : [-0.10, -0.34, -0.02]),
-            upperarm01_r: whoSeated === "extra_f" ? [-0.46, 0.04, 0.00] : (whoSeated === "extra_h" ? [-0.64, 0.10, 0.04] : [-0.42, 0.10, 0.04]),
-            lowerarm01_r: whoSeated === "extra_f" ? [-0.80, 0.18, -0.02] : (whoSeated === "extra_h" ? [-0.70, 0.42, -0.02] : [-0.82, 0.42, -0.02]),
-            wrist_r:      whoSeated === "extra_f" ? [-0.14, 0.24, 0.02] : (whoSeated === "extra_h" ? [-0.22, 0.32, 0.02] : [-0.08, 0.32, 0.02])
+            upperarm01_l: whoSeated === "extra_f" ? [-0.52, 0.12, 0.06] : (whoSeated === "extra_h" ? [-0.46, -0.10, -0.04] : [-0.49, -0.10, -0.04]),
+            lowerarm01_l: whoSeated === "extra_f" ? [-0.86, 0.06, 0.02] : (whoSeated === "extra_h" ? [-0.75, -0.40, 0.02] : [-0.80, -0.44, 0.02]),
+            wrist_l:      whoSeated === "extra_f" ? [-0.18, -0.16, -0.02] : (whoSeated === "extra_h" ? [-0.14, -0.34, -0.02] : [-0.10, -0.34, -0.02]),
+            upperarm01_r: whoSeated === "extra_f" ? [-0.46, 0.04, 0.00] : (whoSeated === "extra_h" ? [-0.61, 0.10, 0.04] : [-0.42, 0.10, 0.04]),
+            lowerarm01_r: whoSeated === "extra_f" ? [-0.80, 0.18, -0.02] : (whoSeated === "extra_h" ? [-0.69, 0.41, -0.02] : [-0.82, 0.42, -0.02]),
+            wrist_r:      whoSeated === "extra_f" ? [-0.14, 0.24, 0.02] : (whoSeated === "extra_h" ? [-0.20, 0.34, 0.02] : [-0.08, 0.32, 0.02])
           }
         : {
             spine03: [0.10, 0, 0],
@@ -2477,7 +2505,7 @@
         if (wr) wr.rotation.set.apply(wr.rotation, seatBase["wrist_" + sd]);
       });
       if (b.spine03) b.spine03.rotation.set(seatBase.spine03[0], 0, 0);
-      curlFingers(b, atTable ? 0.10 : 0.15, atTable ? 0.56 : 0.70);
+      curlFingers(b, atTable ? (whoSeated === "extra_h" ? 0.18 : 0.10) : 0.15, atTable ? 0.56 : 0.70);
       g.updateMatrixWorld(true);
       const hip = b.upperleg01_l.getWorldPosition(new THREE.Vector3()), o = g.getWorldPosition(new THREE.Vector3());
       g.userData.body.position.y = o.y + g.userData.seatY + 0.095 - hip.y;
@@ -2850,6 +2878,7 @@
             if (b.upperarm01_r) { b.upperarm01_r.rotation.order = "YXZ"; b.upperarm01_r.rotation.set(sm.armR[0], sm.armR[1], sm.armR[2]); }
             if (b.lowerarm01_r) { b.lowerarm01_r.rotation.order = "YXZ"; b.lowerarm01_r.rotation.set(sm.elbR[0], sm.elbR[1], sm.elbR[2]); }
             if (b.wrist_r) b.wrist_r.rotation.set(sm.wristR[0], sm.wristR[1], sm.wristR[2]);
+            curlSmokerFingers(b, sm.raise);
             if (b.upperarm01_l) { b.upperarm01_l.rotation.order = "YXZ"; b.upperarm01_l.rotation.set(sm.armL[0], sm.armL[1], sm.armL[2]); }
             if (b.lowerarm01_l) { b.lowerarm01_l.rotation.order = "YXZ"; b.lowerarm01_l.rotation.set(sm.elbL[0], sm.elbL[1], sm.elbL[2]); }
             if (g.userData.cigEmberMat) {
@@ -2999,9 +3028,9 @@
               if (b.lowerarm01_l) { b.lowerarm01_l.rotation.order = "YXZ"; b.lowerarm01_l.rotation.set(-1.04 - 0.10 * activeClip, -0.30, 0.04); }
               if (b.wrist_l) b.wrist_l.rotation.set(0.02, 0.28, -0.02);
               if (isRigger) {
-                if (b.upperarm01_r) { b.upperarm01_r.rotation.order = "YXZ"; b.upperarm01_r.rotation.set(-0.34 - 0.12 * checkClipK - 0.08 * lookUpK, 0.10 + 0.04 * checkClipK, 0.02); }
-                if (b.lowerarm01_r) { b.lowerarm01_r.rotation.order = "YXZ"; b.lowerarm01_r.rotation.set(-0.96 - 0.14 * checkClipK - 0.08 * lookUpK, 0.44 + 0.10 * checkClipK + 0.04 * Math.sin(runT * 6.2) * checkClipK, -0.02); }
-                if (b.wrist_r) b.wrist_r.rotation.set(0.04, -0.24, 0.04);
+                if (b.upperarm01_r) { b.upperarm01_r.rotation.order = "YXZ"; b.upperarm01_r.rotation.set(-0.29 - 0.10 * checkClipK - 0.08 * lookUpK, 0.06 + 0.04 * checkClipK, 0.04); }
+                if (b.lowerarm01_r) { b.lowerarm01_r.rotation.order = "YXZ"; b.lowerarm01_r.rotation.set(-0.84 - 0.12 * checkClipK - 0.08 * lookUpK, 0.32 + 0.08 * checkClipK + 0.04 * Math.sin(runT * 6.2) * checkClipK, -0.02); }
+                if (b.wrist_r) b.wrist_r.rotation.set(0.14, -0.46, 0.12);
               } else {
                 if (b.upperarm01_r) { b.upperarm01_r.rotation.order = "YXZ"; b.upperarm01_r.rotation.set(-0.14 - 0.24 * activeClip, 0.08 * activeClip, 0.02); }
                 if (b.lowerarm01_r) { b.lowerarm01_r.rotation.order = "YXZ"; b.lowerarm01_r.rotation.set(-0.34 - 0.62 * activeClip, 0.48 * activeClip + 0.06 * Math.sin(runT * 6.8) * activeClip, -0.02); }
@@ -3308,9 +3337,11 @@
             if (g.userData.eyeRestR) b.eye_r.quaternion.copy(g.userData.eyeRestR).multiply(tmpEyeQ);
             else b.eye_r.quaternion.copy(tmpEyeQ);
             if (who === "linda") {
-              // Level investor_exec_f's baked left-lid tilt so left and right eyelid apertures stay identical across every speech nod.
-              if (b.lid_upper_l) b.lid_upper_l.rotation.set(-0.085, 0, 0);
-              if (b.lid_upper_r) b.lid_upper_r.rotation.set(0, 0, 0);
+              // Level investor_exec_f's baked left-lid tilt and relax both upper eyelids ~10% calmer
+              // so her eyes stay 100% locked on Roger without showing startled sclera above the irises.
+              const lidDroop = 0.145;
+              if (b.lid_upper_l) b.lid_upper_l.rotation.set(-0.085 + lidDroop, 0, 0);
+              if (b.lid_upper_r) b.lid_upper_r.rotation.set(lidDroop, 0, 0);
               if (b.lid_lower_l) b.lid_lower_l.rotation.set(0.03, 0, 0);
               if (b.lid_lower_r) b.lid_lower_r.rotation.set(0, 0, 0);
             }
@@ -5567,6 +5598,21 @@
             if (FP().setPose({ x: inX, z: inZ, yaw: yawTo({ x: inX, z: inZ }, linda), pitch: 0 })) return "ok";
           }
         }
+        if (name === "plant_lot_entrance_door") {
+          const doorNode = node("plant_lot_entrance_door");
+          const dc = doorNode ? visualCenterOf(doorNode, new THREE.Vector3()) : wp("plant_lot_entrance_door");
+          // Dedicated straight-on stand position ~1.45 m back on the concrete entry walkway centered on the
+          // staff entrance door leaf so the full door, steel handle/pushbar, vision-lite window, concrete step,
+          // and overhead canopy light frame cleanly like a film shot while staying inside door interact reach.
+          const sx = dc.x;
+          const sz = dc.z + 1.48;
+          const ty = 1.32;
+          if (FP().setPose({ x: sx, z: sz, yaw: yawTo({ x: sx, z: sz }, dc), pitch: 0 })) {
+            const p = FP().getPose();
+            FP().setPose({ x: p.x, z: p.z, yaw: Math.atan2(-(dc.x - p.eyeX), -(dc.z - p.eyeZ)), pitch: Math.atan2(ty - p.eyeY, Math.hypot(dc.x - p.eyeX, dc.z - p.eyeZ)) });
+            return "ok";
+          }
+        }
         const v = wp(name);
         const ty = name === "plant_floor_pallet_jack" || name === "plant_floor_parts_box" || name === "plant_floor_staging_bay" ? 0.65 : (v.y < 0.35 ? 1.35 : v.y);
         const minR = name === "plant_floor_staging_bay" ? 1.25 : (name === "plant_floor_pallet_jack" || name === "plant_floor_parts_box" ? 0.95 : 0.35);
@@ -5590,6 +5636,11 @@
         if (name === "plant_entrance_locker" && node("plant_entrance_locker_stand")) {
           const st = wp("plant_entrance_locker_stand");
           return { x: st.x, y: st.y, z: st.z };
+        }
+        if (name === "plant_lot_entrance_door") {
+          const doorNode = node("plant_lot_entrance_door");
+          const dc = doorNode ? visualCenterOf(doorNode, new THREE.Vector3()) : wp("plant_lot_entrance_door");
+          return { x: dc.x, y: 0, z: dc.z + 1.48 };
         }
         return null;
       },
