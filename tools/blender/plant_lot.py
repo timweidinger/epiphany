@@ -2627,12 +2627,12 @@ TREE_TILE = 512
 TREE_KINDS = ["maple", "oak", "yellow", "mixed", "thinning", "bare", "spruce", "brush"]
 BARK = np.array(pc.hexc("#3b332b"), dtype=np.float32)
 LEAF_PALETTES = {
-    "maple": ["#9c2f1f", "#b4441f", "#c0661e", "#7d2a1c", "#a85a24"],
-    "oak": ["#7a5a2e", "#6b4f2a", "#8a6a34", "#5e5a30", "#73532b"],
-    "yellow": ["#c9a227", "#b58f24", "#d2b03a", "#9c8a2e", "#a9952f"],
-    "mixed": ["#6f7a33", "#8a7b2e", "#b0662a", "#5d6a30", "#9c8530"],
-    "thinning": ["#a87a2c", "#8e5e26", "#b9942f", "#7d6a2c"],
-    "brush": ["#6b5a2e", "#5c5a30", "#7a4e2a", "#4f5530", "#8a6a2c", "#3f4a2c"],
+    "maple": ["#7a3222", "#8a4626", "#965b2b", "#642b1f", "#7e4d29", "#5c3d24"],
+    "oak": ["#6a4f2d", "#5c4527", "#795d33", "#524d2c", "#644827", "#484225"],
+    "yellow": ["#9e7f34", "#8e702d", "#aa8c3e", "#796a2f", "#847330", "#6b612c"],
+    "mixed": ["#5a6432", "#756732", "#8c572b", "#4c562d", "#7f6c32", "#674a28"],
+    "thinning": ["#87642d", "#724f27", "#957635", "#63552a", "#574925"],
+    "brush": ["#5b4d2b", "#4e4d2c", "#694527", "#454b2c", "#74592c", "#3a4329"],
 }
 
 
@@ -2735,16 +2735,30 @@ def tree_tile(kind, rng, n=TREE_TILE):
         return img, a
     pal = [np.array(pc.hexc(c), dtype=np.float32) for c in LEAF_PALETTES[kind]]
     cx = n / 2
-    per_tip = 7 if kind != "thinning" else 2
+    # Irregular feathery autumn foliage sub-clusters (avoids uniform round "pompom" blobs & keeps natural crown gaps).
+    per_tip = 9 if kind != "thinning" else 3
     for (tx, ty) in tips:
         tx, ty = sx(tx), sy(ty)
+        # Skip occasional inner tips so dark forked branches peek organically through the October canopy.
+        if rng.random() < (0.14 if kind != "thinning" else 0.30):
+            continue
         for j in range(per_tip):
-            x = tx + rng.normal(0, n * 0.035)
-            y = ty + rng.normal(0, n * 0.03)
-            col = pal[int(rng.integers(0, len(pal)))] * rng.uniform(0.75, 1.15)
-            # Darker toward the bottom and the inside of the crown, lighter on the upper right.
-            col = col * (0.7 + 0.3 * np.clip(1.2 - y / n, 0, 1)) * (0.85 + 0.25 * np.clip((x - cx) / (n * 0.4), -1, 1) * 0.5 + 0.1)
-            _stamp_disc(img, a, x, y, rng.uniform(2.5, 6.0) * max(k, 0.7), col)
+            ang_j = rng.uniform(0.0, 2.0 * math.pi)
+            dist_j = abs(rng.normal(0.0, n * 0.036))
+            x = tx + math.cos(ang_j) * dist_j * 1.18
+            y = ty + math.sin(ang_j) * dist_j * 0.88
+            col_base = pal[int(rng.integers(0, len(pal)))] * rng.uniform(0.72, 1.12)
+            # Stronger interior-crown AO darkening toward center/bottom, soft cool overcast sky lift at top tips.
+            radial_ao = 0.72 + 0.28 * np.clip(math.hypot(x - cx, y - n * 0.42) / (n * 0.34), 0.0, 1.0)
+            height_ao = 0.68 + 0.34 * np.clip(1.12 - y / n, 0.0, 1.0)
+            col = col_base * radial_ao * height_ao * (0.90 + 0.16 * np.clip((x - cx) / (n * 0.42), -1.0, 1.0))
+            # Stamp an asymmetric 3-leaf feathery sprig cluster rather than a single big round pompom disc.
+            r_main = rng.uniform(1.8, 3.8) * max(k, 0.72)
+            _stamp_disc(img, a, x, y, r_main, col)
+            for _sub in range(2):
+                ox = rng.normal(0.0, r_main * 1.05)
+                oy = rng.normal(0.0, r_main * 0.85)
+                _stamp_disc(img, a, x + ox, y + oy, r_main * rng.uniform(0.55, 0.85), col * rng.uniform(0.86, 1.08))
     return img, a
 
 

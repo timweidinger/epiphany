@@ -366,6 +366,9 @@
           } else if (n === "pf_chute_steel") {
             // Controlled brushed dark-galvanized Press 4 chute bed: never blow out to #FFFFFF under highbay fixtures.
             m.envMapIntensity = 0.55;
+          } else if (n === "pf_die_paint") {
+            // Oiled matte cast-iron Press 4 die enamel: suppress harsh highbay specular spots inside the die cavity.
+            m.envMapIntensity = 0.42;
           } else if (n === "pl_puddle") {
             // Soft damp-asphalt moisture ring around storm drains: avoids harsh overhead lamp spotlight glare.
             m.transparent = true;
@@ -875,39 +878,39 @@
       if (!b) return;
       ["l", "r"].forEach(function (sd) {
         const sgn = sd === "l" ? 1 : -1;
-        if (b["upperleg01_" + sd]) b["upperleg01_" + sd].rotation.set(-1.46, 0, sgn * 0.05);
-        if (b["lowerleg01_" + sd]) b["lowerleg01_" + sd].rotation.set(1.36, 0, 0);
-        if (b["foot_" + sd]) b["foot_" + sd].rotation.set(0.14, 0, 0);
+        if (b["upperleg01_" + sd]) b["upperleg01_" + sd].rotation.set(-1.48, 0, sgn * 0.05);
+        if (b["lowerleg01_" + sd]) b["lowerleg01_" + sd].rotation.set(1.32, 0, 0);
+        if (b["foot_" + sd]) b["foot_" + sd].rotation.set(0.18, 0, 0);
       });
       if (b.hips) b.hips.rotation.set(0, 0, 0);
-      if (b.spine03) b.spine03.rotation.set(0.18 + breath * 0.012, lookYaw * 0.14, 0);
-      if (b.spine02) b.spine02.rotation.set(0.08, lookYaw * 0.08, 0);
+      if (b.spine03) b.spine03.rotation.set(0.14 + breath * 0.012, lookYaw * 0.14, 0);
+      if (b.spine02) b.spine02.rotation.set(0.06, lookYaw * 0.08, 0);
       if (b.spine01) b.spine01.rotation.set(0, 0, 0);
       if (b.neck01) b.neck01.rotation.set(-0.04, lookYaw * 0.32, 0);
       if (b.head) b.head.rotation.set(-0.04, lookYaw * 0.45, 0);
 
-      // Left hand firmly grips the steering wheel rim (9-10 o'clock); right hand grips the middle hydraulic lever knob.
+      // Both hands grip the outer steering wheel rim cleanly (10 and 2 o'clock) well clear of the central steering shaft.
       const lUpper = b.upperarm01_l, lLower = b.lowerarm01_l;
       const rUpper = b.upperarm01_r, rLower = b.lowerarm01_r;
       if (lUpper) {
         lUpper.rotation.order = "YXZ";
-        lUpper.rotation.set(-1.02 - steerBias * 0.12, -0.02, -0.06);
+        lUpper.rotation.set(-1.08 - steerBias * 0.12, -0.08, -0.10);
       }
       if (lLower) {
         lLower.rotation.order = "YXZ";
-        lLower.rotation.set(-0.62 + steerBias * 0.08, -0.14, 0.05);
+        lLower.rotation.set(-0.56 + steerBias * 0.08, -0.14, 0.06);
       }
       if (rUpper) {
         rUpper.rotation.order = "YXZ";
-        rUpper.rotation.set(-1.18 - leverReach * 0.10, 0.00, 0.04);
+        rUpper.rotation.set(-1.08 + steerBias * 0.12 - leverReach * 0.08, 0.08, 0.10);
       }
       if (rLower) {
         rLower.rotation.order = "YXZ";
-        rLower.rotation.set(-0.28 + leverReach * 0.12, 0.06, -0.02);
+        rLower.rotation.set(-0.56 - steerBias * 0.08 + leverReach * 0.12, 0.14, -0.06);
       }
-      if (b.wrist_l) b.wrist_l.rotation.set(0, 0, -0.1);
-      if (b.wrist_r) b.wrist_r.rotation.set(0, 0, 0.1);
-      curlWorkerFingers(b, 0.62);
+      if (b.wrist_l) b.wrist_l.rotation.set(0, 0, -0.12);
+      if (b.wrist_r) b.wrist_r.rotation.set(0, 0, 0.12);
+      curlWorkerFingers(b, 0.68);
     }
 
     // Pose the floor crane rigger: calibrated biomechanical stride while holding the pendant, standing & looking up
@@ -1199,11 +1202,11 @@
           }
         });
 
-        // Seated forklift driver inside the cab: cushion top at y = 1.04, center x = +0.32, facing -X toward steering wheel & levers.
+        // Seated forklift driver inside the cab: contoured cushion top at y = 1.10, seated flush at x = +0.36 facing -X.
         const driverRoot = new THREE.Group();
         driverRoot.name = "plant_floor_forklift_driver";
         driverRoot.userData.noMerge = true;
-        driverRoot.position.set(0.32, 0, 0);
+        driverRoot.position.set(0.36, 0, 0);
         driverRoot.rotation.y = -Math.PI / 2;
         const driverSrc = crewScene ? crewScene.getObjectByName("worker_machinist") : null;
         const driverRig = driverSrc
@@ -1220,10 +1223,10 @@
         if (driver.bones.upperleg01_l) {
           const hipW = driver.bones.upperleg01_l.getWorldPosition(new THREE.Vector3());
           const pivW = pivot.getWorldPosition(new THREE.Vector3());
-          // Seat cushion top is at local y = 1.04; hip joint center rests 0.10 m above cushion surface.
-          driver.body.position.y += (pivW.y + 1.14) - hipW.y;
+          // Seat cushion top is at local y = 1.10; seat hip joint at y = 1.11 so seated pelvis/thighs rest flush with zero gap.
+          driver.body.position.y += (pivW.y + 1.11) - hipW.y;
         } else {
-          driver.body.position.y = 0.25;
+          driver.body.position.y = 0.22;
         }
 
         const strobeLight = new THREE.PointLight(0xff9c18, 0, 9, 2);
@@ -2001,21 +2004,37 @@
             m.needsUpdate = true;
             return;
           }
-          // Commuter fleet automotive glass: glossy dark-tinted reflective glass catching sky & sodium-lamp specular sheen.
-          if (m.name === "pc_glass") {
-            m.roughness = 0.032;
-            m.metalness = 0.18;
-            m.envMapIntensity = 2.2;
+          // Commuter fleet window glass: deep dark-tinted semi-transparent automotive glass with crisp sky sheen
+          // revealing sculpted dark interior cabin pillars, dashboard, and seat headrests behind the glass.
+          if (m.name === "pc_window_glass") {
+            m.color = new THREE.Color(0x091018);
+            m.transparent = true;
+            m.opacity = lightKey === "night" ? 0.78 : 0.70;
+            m.depthWrite = false;
+            m.roughness = 0.055;
+            m.metalness = 0.06;
+            m.envMapIntensity = lightKey === "night" ? 0.55 : 0.62;
             if ("clearcoat" in m) {
-              m.clearcoat = 1.0;
-              m.clearcoatRoughness = 0.03;
+              m.clearcoat = 0.65;
+              m.clearcoatRoughness = 0.06;
             }
             m.needsUpdate = true;
             return;
           }
-          // The player's car and its repainted copies have cabins to see into; the period cars have none, so their
-          // glass stays opaque (dark and glossy).
-          if (mn.indexOf("glass") !== -1 && m.name !== "pc_glass") {
+          // Commuter fleet lamp optics (headlamps, tail lamps, amber corners).
+          if (m.name === "pc_glass") {
+            m.roughness = 0.04;
+            m.metalness = 0.12;
+            m.envMapIntensity = 1.15;
+            if ("clearcoat" in m) {
+              m.clearcoat = 0.85;
+              m.clearcoatRoughness = 0.04;
+            }
+            m.needsUpdate = true;
+            return;
+          }
+          // The player's car and its repainted copies have cabins to see into.
+          if (mn.indexOf("glass") !== -1 && m.name !== "pc_glass" && m.name !== "pc_window_glass") {
             m.transmission = 0;
             m.transparent = true;
             m.opacity = Math.min(m.opacity, 0.35);

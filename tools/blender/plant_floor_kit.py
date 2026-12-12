@@ -563,19 +563,33 @@ def forklift(bm, x, z, yaw):
     F.box(bm, 0.28, 0.37, 0.48, 0.54, -0.16, -0.04, 2, bevel=0.005)
     F.cyl(bm, (0.44, 0.43, 0.12), (0.33, 0.47, 0.12), 0.009, 3, segs=8)
     F.box(bm, 0.29, 0.41, 0.41, 0.48, 0.08, 0.17, 2, bevel=0.005)
-    # Seat and backrest, hip restraints.
-    F.box(bm, -0.55, -0.08, 0.94, 1.04, -0.24, 0.24, 2, bevel=0.03, segs=2)
-    F.box(bm, -0.64, -0.54, 1.02, 1.45, -0.24, 0.24, 2, bevel=0.03, segs=2)
+    # Contoured suspension seat cushion, lumbar backrest, and rounded hip restraints (zero hover gap under seated driver).
+    F.box(bm, -0.54, -0.11, 0.94, 0.985, -0.21, 0.21, 1, bevel=0.008, segs=1)
+    F.box(bm, -0.54, -0.07, 0.98, 1.10, -0.24, 0.24, 2, bevel=0.032, segs=3)
+    F.box(bm, -0.15, -0.055, 1.00, 1.108, -0.232, 0.232, 2, bevel=0.024, segs=2)
+    F.box(bm, -0.57, -0.45, 1.06, 1.48, -0.235, 0.235, 2, bevel=0.032, segs=3)
+    F.box(bm, -0.465, -0.425, 1.12, 1.35, -0.20, 0.20, 2, bevel=0.018, segs=2)
     for s in (-1, 1):
-        F.box(bm, -0.5, -0.2, 1.04, 1.16, s * 0.24, s * 0.28, 2)
-    # Steering column and wheel, the hydraulic levers (angled ergonomically back beside the wheel rim).
-    F.cyl(bm, (0.48, 1.02, 0.0), (0.20, 1.36, 0.0), 0.03, 2, segs=10)
-    ax = (-0.56, 0.83, 0.0)
-    F.lathe(bm, (0.2, 1.36, 0.0), ax, [(0.15, -0.016), (0.18, -0.016), (0.18, 0.016), (0.15, 0.016), (0.15, -0.016)], mat=2, segs=24)
+        F.box(bm, -0.49, -0.19, 1.05, 1.175, s * 0.235, s * 0.275, 2, bevel=0.014, segs=2)
+    # Steering column boot, angled column shaft, center hub, 3-spoke wheel rim, spinner knob, and outboard hydraulic levers.
+    F.cyl(bm, (0.49, 1.00, 0.0), (0.42, 1.10, 0.0), 0.048, 2, segs=12)
+    F.cyl(bm, (0.47, 1.03, 0.0), (0.21, 1.37, 0.0), 0.026, 2, segs=12)
+    ax = (-0.607, 0.794, 0.0)
+    F.cyl(bm, (0.228, 1.346, 0.0), (0.186, 1.402, 0.0), 0.052, 2, segs=14)
+    F.cyl(bm, (0.186, 1.402, 0.0), (0.178, 1.412, 0.0), 0.032, 1, segs=12)
+    F.lathe(bm, (0.195, 1.390, 0.0), ax, [
+        (0.146, -0.016), (0.162, -0.019), (0.178, -0.012), (0.180, 0.0),
+        (0.178, 0.012), (0.162, 0.019), (0.146, 0.016), (0.142, 0.0), (0.146, -0.016)
+    ], mat=2, segs=28)
+    # Three structural spokes linking center steering hub cleanly to the wheel rim.
+    for s in (-1, 1):
+        F.cyl(bm, (0.205, 1.378, s * 0.035), (0.196, 1.390, s * 0.156), 0.013, 2, segs=8)
+    F.cyl(bm, (0.205, 1.378, 0.0), (0.078, 1.293, 0.0), 0.014, 2, segs=8)
+    # Ergonomic hydraulic control levers tucked outboard of the wheel rim on the cowl right side.
     for k in range(3):
-        lz = 0.13 + k * 0.055
-        F.cyl(bm, (0.50, 1.02, lz), (0.25, 1.28, lz), 0.009, 2, segs=6)
-        F.cyl(bm, (0.25, 1.28, lz), (0.23, 1.32, lz), 0.022, 2, segs=10)
+        lz = 0.23 + k * 0.048
+        F.cyl(bm, (0.48, 1.00, lz), (0.29, 1.25, lz), 0.0085, 3, segs=8)
+        F.cyl(bm, (0.29, 1.25, lz), (0.275, 1.29, lz), 0.020, 2, segs=10)
     # Wheels: cushion tires on steel rims.
     for (wx, r, w, tz) in ((0.55, 0.265, 0.18, 0.42), (-0.82, 0.205, 0.13, 0.38)):
         for s in (-1, 1):
@@ -605,11 +619,29 @@ def forklift(bm, x, z, yaw):
     F.lathe(bm, (-0.72, 2.30, 0.36), (0, 1, 0), [
         (0.055, -0.004), (0.063, -0.004), (0.063, 0.004), (0.055, 0.004), (0.055, -0.004)
     ], mat=2, segs=18)
-    # Work headlights mounted outboard on the front ROPS pillars, well clear of the center mast.
+    # Work headlights mounted outboard on the front ROPS pillars with bolted steel clamp brackets, U-yokes,
+    # tapered cast housings, and deep recessed bezel hoods shrouding the lenses (well clear of the center mast).
     for s in (-1, 1):
-        F.box(bm, 0.55, 0.61, 1.63, 1.69, s * 0.45, s * 0.50, 2)
-        F.cyl(bm, (0.56, 1.66, s * 0.50), (0.65, 1.66, s * 0.50), 0.052, 2, segs=14)
-        F.cyl(bm, (0.65, 1.66, s * 0.50), (0.665, 1.66, s * 0.50), 0.044, 5, segs=14)
+        # Heavy bolted steel clamp collar wrapping the front ROPS pillar at y = 1.61..1.70.
+        F.box(bm, 0.528, 0.602, 1.608, 1.702, s * 0.414, s * 0.486, 1, bevel=0.006, segs=1)
+        for yb_c in (1.628, 1.682):
+            F.cyl(bm, (0.520, yb_c, s * 0.450), (0.610, yb_c, s * 0.450), 0.0065, 3, segs=6)
+        # Welded steel L-bracket shelf + lower gusset + vertical U-yoke cradle arms + stainless pivot bolts.
+        F.box(bm, 0.545, 0.628, 1.612, 1.634, s * 0.450, s * 0.562, 1, bevel=0.003, segs=1)
+        F.box(bm, 0.558, 0.612, 1.578, 1.614, s * 0.450, s * 0.506, 1, bevel=0.003, segs=1)
+        for dy_s in (-0.056, 0.056):
+            F.box(bm, 0.584, 0.616, 1.630, 1.698, s * 0.545 + dy_s - 0.006, s * 0.545 + dy_s + 0.006, 1, bevel=0.002, segs=1)
+        F.cyl(bm, (0.600, 1.690, s * 0.545 - 0.068), (0.600, 1.690, s * 0.545 + 0.068), 0.0085, 3, segs=8)
+        # Tapered cast-metal work-lamp bucket housing with overhanging protective bezel shroud.
+        F.lathe(bm, (0.556, 1.690, s * 0.545), (1, 0, 0), [
+            (0.0, 0.0), (0.030, 0.002), (0.048, 0.024), (0.056, 0.066), (0.058, 0.094),
+            (0.058, 0.114), (0.047, 0.114), (0.045, 0.092), (0.0, 0.090)
+        ], mat=2, segs=18)
+        # Recessed forward glass lens nested inside the bezel hood (never protrudes past the dark bezel!).
+        F.cyl(bm, (0.644, 1.690, s * 0.545), (0.656, 1.690, s * 0.545), 0.044, 5, segs=16)
+        # Rubber power conduit lead from lamp rear cap back into the ROPS pillar.
+        gw.bm_tube(bm, [F.p(0.558, 1.682, s * 0.545), F.p(0.542, 1.662, s * 0.515), F.p(0.548, 1.622, s * 0.468)],
+                   0.0055, mat=2, segs=6)
     # Mast: outer and inner channels, crossheads, lift cylinder and chains, tilt cylinders.
     for s in (-1, 1):
         F.box(bm, 0.84, 0.95, 0.08, 2.08, s * 0.28, s * 0.4, 1)

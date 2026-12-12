@@ -876,6 +876,74 @@ def industrial_labels_image(w=512, h=512):
     return rgba
 
 
+def rack_shipping_labels_image(w=1024, h=1024):
+    """2x2 atlas of distinct Halvorsen & supplier shipping labels so warehouse racks never look copy-pasted:
+    (0,0) BKT-160, (1,0) STAMP-084, (0,1) DIE-LUBE 55G, (1,1) MERIDIAN COIL."""
+    canvas = np.ones((h, w, 3), dtype=np.float32) * 0.92
+    tw, th = w // 2, h // 2
+    ink = (0.06, 0.06, 0.07)
+    blue = (0.10, 0.24, 0.50)
+    red = (0.68, 0.13, 0.10)
+    amber = (0.84, 0.64, 0.14)
+    white = (0.95, 0.94, 0.91)
+
+    def _barcode(x0, y0, seed_k):
+        bx = x0 + 36
+        for k in range(34):
+            bw = 5 if (k * seed_k + 3) % 4 == 0 else (9 if (k * (seed_k + 2)) % 3 == 0 else 3)
+            if bx + bw < x0 + tw - 36:
+                _px_rect(canvas, bx, y0 + 332, bx + bw, y0 + 456, ink)
+            bx += bw + (5 if k % 2 == 0 else 8)
+
+    # (0, 0): HALVORSEN STAMPING - PART: BKT-160 (classic off-white production manifest)
+    x0, y0 = 0, 0
+    _px_rect(canvas, x0, y0, x0 + tw, y0 + th, (0.91, 0.89, 0.84))
+    _px_frame(canvas, x0 + 14, y0 + 14, x0 + tw - 14, y0 + th - 14, ink, thick=6)
+    _px_text(canvas, "HALVORSEN STAMPING", x0 + tw * 0.5, y0 + 36, 18, 36, ink, rad=3.0, gap=0.20, align="center")
+    _px_rect(canvas, x0 + 24, y0 + 88, x0 + tw - 24, y0 + 96, ink)
+    _px_text(canvas, "PART: BKT-160", x0 + 36, y0 + 122, 24, 48, ink, rad=3.8, gap=0.22)
+    _px_text(canvas, "QTY:  400 PCS", x0 + 36, y0 + 194, 21, 42, ink, rad=3.4, gap=0.22)
+    _px_text(canvas, "LINE 4   LOT 1017", x0 + 36, y0 + 260, 18, 34, blue, rad=2.8, gap=0.20)
+    _barcode(x0, y0, 7)
+
+    # (1, 0): HALVORSEN STAMPING - PART: STAMP-084 (pale thermal yellow-cream tag with amber header)
+    x0, y0 = tw, 0
+    _px_rect(canvas, x0, y0, x0 + tw, y0 + th, (0.94, 0.90, 0.76))
+    _px_rect(canvas, x0 + 14, y0 + 14, x0 + tw - 14, y0 + 96, amber)
+    _px_frame(canvas, x0 + 14, y0 + 14, x0 + tw - 14, y0 + th - 14, ink, thick=5)
+    _px_text(canvas, "WORK IN PROCESS", x0 + tw * 0.5, y0 + 36, 20, 38, ink, rad=3.2, gap=0.22, align="center")
+    _px_text(canvas, "PART: STAMP-084", x0 + 34, y0 + 122, 22, 46, ink, rad=3.6, gap=0.20)
+    _px_text(canvas, "QTY:  250 PCS  LH", x0 + 34, y0 + 194, 19, 38, ink, rad=3.2, gap=0.20)
+    _px_text(canvas, "PRESS 2  BAY B-04", x0 + 34, y0 + 258, 17, 32, red, rad=2.8, gap=0.20)
+    _barcode(x0, y0, 5)
+
+    # (0, 1): MIDWEST LUBE SUPPLY - DIE-LUBE 55G (supplier consumable carton label with red banner)
+    x0, y0 = 0, th
+    _px_rect(canvas, x0, y0, x0 + tw, y0 + th, (0.93, 0.92, 0.89))
+    _px_rect(canvas, x0 + 14, y0 + 14, x0 + tw - 14, y0 + 104, red)
+    _px_frame(canvas, x0 + 14, y0 + 14, x0 + tw - 14, y0 + th - 14, ink, thick=5)
+    _px_text(canvas, "MIDWEST LUBE CO.", x0 + tw * 0.5, y0 + 38, 20, 40, white, rad=3.2, gap=0.20, align="center")
+    _px_text(canvas, "DIE-LUBE 55G", x0 + 36, y0 + 132, 25, 50, ink, rad=4.0, gap=0.22)
+    _px_text(canvas, "HD SYNTH DRAW FLUID", x0 + 36, y0 + 206, 17, 34, red, rad=2.8, gap=0.18)
+    _px_text(canvas, "BATCH 95-408  STORE DRY", x0 + 36, y0 + 266, 15, 28, ink, rad=2.4, gap=0.18)
+    _barcode(x0, y0, 11)
+
+    # (1, 1): MERIDIAN COIL CORP - CRS 1018 supplier receiving tag with navy header
+    x0, y0 = tw, th
+    _px_rect(canvas, x0, y0, x0 + tw, y0 + th, (0.90, 0.91, 0.90))
+    _px_rect(canvas, x0 + 14, y0 + 14, x0 + tw - 14, y0 + 102, blue)
+    _px_frame(canvas, x0 + 14, y0 + 14, x0 + tw - 14, y0 + th - 14, ink, thick=5)
+    _px_text(canvas, "MERIDIAN COIL", x0 + tw * 0.5, y0 + 36, 22, 42, white, rad=3.4, gap=0.22, align="center")
+    _px_text(canvas, "CRS 1018  14 GA", x0 + 36, y0 + 130, 22, 46, ink, rad=3.6, gap=0.20)
+    _px_text(canvas, "PO 95-4418  4200 LB", x0 + 36, y0 + 202, 18, 36, ink, rad=3.0, gap=0.18)
+    _px_text(canvas, "DETROIT, MI  RECV OK", x0 + 36, y0 + 264, 16, 30, blue, rad=2.6, gap=0.18)
+    _barcode(x0, y0, 13)
+
+    rgba = np.ones((h, w, 4), dtype=np.float32)
+    rgba[:, :, :3] = np.clip(canvas[::-1], 0.0, 1.0)
+    return rgba
+
+
 def wall_clock_image(size=512):
     """High-contrast industrial factory wall clock dial: clean off-white face, bold black ticks & numerals 1-12."""
     canvas = np.ones((size, size, 3), dtype=np.float32) * 0.93
@@ -1211,7 +1279,7 @@ def build_materials():
     m["press"] = kit.chipped_paint("pf_press_paint", (0.37, 0.47, 0.56), seed=41, roughness=0.72, metal_chip=0.14)
     m["press_crown"] = kit.chipped_paint("pf_press_crown_paint", (0.33, 0.42, 0.51), seed=45, coverage=0.992, oil=0.16, roughness=0.88, metal_chip=0.02)
     m["guardy"] = kit.chipped_paint("pf_guard_paint", (0.85, 0.64, 0.09), seed=43, coverage=0.975, roughness=0.80, metal_chip=0.06)
-    m["die"] = kit.chipped_paint("pf_die_paint", (0.52, 0.2, 0.14), seed=47, coverage=0.97, oil=0.6, roughness=0.68, metal_chip=0.15)
+    m["die"] = kit.chipped_paint("pf_die_paint", (0.50, 0.18, 0.13), seed=47, under=(0.18, 0.15, 0.14), coverage=0.992, oil=0.55, roughness=0.80, metal_chip=0.05)
     m["highbay"] = gw.pbr_material("pf_highbay_lens", base=(0.95, 0.93, 0.88), roughness=0.3, emission=(1.0, 0.95, 0.86), emission_strength=6.0)
     for k, col in (("red", (1.0, 0.08, 0.05)), ("yellow", (1.0, 0.7, 0.05)), ("green", (0.1, 1.0, 0.25))):
         m["andon_" + k] = gw.pbr_material("pf_andon_" + k, base=tuple(c * 0.6 for c in col), roughness=0.3, emission=col, emission_strength=4.0)
@@ -1285,6 +1353,8 @@ def build_materials():
                                       normal=flat_nrm, orm=satin_orm)
     m["ind_labels"] = gw.pbr_material("pf_ind_labels", color=gw.np_image("pf_ind_labels_color", industrial_labels_image()),
                                       normal=flat_nrm, orm=matte_orm)
+    m["rack_labels"] = gw.pbr_material("pf_rack_labels", color=gw.np_image("pf_rack_labels_color", rack_shipping_labels_image()),
+                                       normal=flat_nrm, orm=matte_orm)
     clk_img = gw.np_image("pf_wall_clock_color", wall_clock_image())
     m["wall_clock_face"] = gw.pbr_material("pf_wall_clock_face", color=clk_img, normal=flat_nrm, orm=satin_orm,
                                            emission=(1.0, 1.0, 1.0), emission_strength=0.14)
@@ -2469,45 +2539,64 @@ def build_office(m, root):
         reparent(fr, mk)
         reparent(st, mk)
         if name.endswith("_supervisor"):
-            # Naturally draped canvas work jacket slung casually over the guest chair backrest:
-            # sculpted cloth sheet wrapping smoothly over the top edge with soft gravity folds, collar lapel, and hanging sleeve.
+            # Softly curved, gravity-draped wool/canvas jacket resting naturally over Linda's HR office guest chair backrest:
+            # rounded slumped shoulders, parted open-front lapels, deep soft vertical pleats, curved organic hem, and two draped sleeves.
             def coat(bm, cx_=cx_, cz_=cz_):
                 uv = bm.loops.layers.uv.verify()
                 bx_ = cx_ + 0.228
-                # Lofted continuous draped cloth ribbon: front chest lapel -> rounded top shoulder wrap -> pleated hanging back tail.
-                nz = 16
-                # (x_off from bx_, y_height, half_width_z, fold_amp, z_shift)
-                # Front backrest cushion face is at cx + 0.185 (bx_ - 0.043), so keep front drape strictly <= bx_ - 0.054!
+                nz = 24
+                # Continuous draped cloth spine strictly proud of the backrest cushion (front face at bx_ - 0.043, top at y = 0.885).
                 spine = [
-                    (-0.062, 0.725, 0.165, 0.006, -0.010),  # lower front chest hem cleanly proud of cushion
-                    (-0.060, 0.805, 0.178, 0.005, -0.005),  # mid front chest & folded lapel
-                    (-0.052, 0.872, 0.190, 0.004, -0.002),  # upper front shoulder curve
-                    (-0.012, 0.904, 0.195, 0.003,  0.000),  # rounded crest wrapping chair top rail
-                    ( 0.022, 0.896, 0.196, 0.004,  0.002),  # rear top shoulder roll
-                    ( 0.038, 0.815, 0.195, 0.008,  0.005),  # upper rear back drape
-                    ( 0.042, 0.700, 0.190, 0.011,  0.008),  # mid back vertical folds
-                    ( 0.046, 0.565, 0.182, 0.014,  0.010),  # lower hanging jacket hem
+                    (-0.072, 0.655, 0.174, 0.016,  0.012, 0.26),  # soft uneven hanging front hem (open center V)
+                    (-0.069, 0.722, 0.186, 0.014,  0.009, 0.20),  # lower front panels with soft gravity folds
+                    (-0.065, 0.788, 0.194, 0.012,  0.006, 0.14),  # mid chest panels parting toward lapels
+                    (-0.061, 0.848, 0.198, 0.008,  0.003, 0.07),  # upper chest / lapel fold roll (proud of cushion!)
+                    (-0.050, 0.892, 0.202, 0.005,  0.001, 0.02),  # front rounded shoulder wrap clearing y=0.885 top rail
+                    (-0.014, 0.910, 0.205, 0.004,  0.000, 0.00),  # soft slumped crest hugging chair top rail
+                    ( 0.020, 0.902, 0.204, 0.005,  0.002, 0.00),  # rear shoulder slope
+                    ( 0.036, 0.848, 0.200, 0.010,  0.006, 0.00),  # upper rear back drape
+                    ( 0.044, 0.760, 0.194, 0.016,  0.010, 0.00),  # mid back vertical pleats
+                    ( 0.050, 0.655, 0.188, 0.020,  0.014, 0.00),  # lower rear drape folds
+                    ( 0.054, 0.535, 0.180, 0.022,  0.018, 0.00),  # softly curved hanging rear hem
                 ]
                 thick = 0.011
                 outer_grid, inner_grid = [], []
-                for si, (xo, yy, hw, famp, zsh) in enumerate(spine):
+                for si, (xo, yy, hw, famp, zsh, split_w) in enumerate(spine):
                     row_o, row_i = [], []
-                    # Tangent along spine to compute outward thickness normal.
                     sp_prev = spine[max(0, si - 1)]
                     sp_next = spine[min(len(spine) - 1, si + 1)]
                     tx, ty = sp_next[0] - sp_prev[0], sp_next[1] - sp_prev[1]
                     tl = max(math.hypot(tx, ty), 1e-6)
-                    # Outward normal points away from chair backrest (-x on front, +y on top, +x on back).
                     nx_, ny_ = -ty / tl, tx / tl
                     for zi in range(nz + 1):
                         u = (zi / nz) * 2.0 - 1.0  # -1..+1 along z
-                        fold = famp * (0.60 * math.sin(u * math.pi * 2.5 + 0.5) + 0.40 * math.cos(u * math.pi * 4.0 - 0.3))
-                        droop = -0.014 * (u * u) if si in (0, len(spine) - 1) else -0.006 * (u * u)
-                        # Natural asymmetric drape: slightly longer & fuller on one side.
-                        asym = 0.012 * u * (si / (len(spine) - 1))
-                        px_ = bx_ + xo + nx_ * (thick * 0.5 + fold)
-                        py_ = yy + droop + asym + ny_ * (thick * 0.5 + fold)
-                        pz_ = cz_ + zsh + u * hw
+                        au = abs(u)
+                        # Multi-harmonic soft vertical drapery pleats + subtle asymmetric weight toward +z.
+                        fold = famp * (
+                            0.55 * math.sin(u * math.pi * 2.2 + 0.7 + si * 0.18)
+                            + 0.30 * math.cos(u * math.pi * 3.8 - 0.4)
+                            + 0.15 * math.sin(u * math.pi * 5.5 + 0.9)
+                        )
+                        # Soft open-front center lapel V-dip and curled lapel ridges on the front panels (si <= 4).
+                        lapel_lift = 0.0
+                        center_dip = 0.0
+                        if split_w > 0.0:
+                            center_dip = split_w * 0.15 * math.exp(-((u / 0.24) ** 2))
+                            lapel_lift = 0.010 * math.exp(-(((au - 0.28) / 0.14) ** 2)) * (1.0 - si * 0.15)
+                        # Organic drooping curved hem on hanging ends; keep shoulder crest (si 4..6) strictly above chair top y=0.885!
+                        if si in (4, 5, 6):
+                            edge_droop = -0.008 * (au ** 2.6)
+                        else:
+                            edge_droop = -0.024 * (au ** 2.2) - 0.010 * math.sin(u * math.pi * 1.5 + 0.5)
+                        asym_y = -0.012 * u * (0.3 + 0.7 * (si / (len(spine) - 1))) if si not in (4, 5, 6) else -0.003 * u
+                        px_ = bx_ + xo + nx_ * (thick * 0.5 + fold + lapel_lift)
+                        # Clamp front drape strictly in front of backrest cushion (bx_ - 0.043) so zero green fabric ever pokes through!
+                        if si <= 3:
+                            px_ = min(px_, bx_ - 0.056)
+                        py_ = yy + edge_droop + center_dip + asym_y + ny_ * (thick * 0.5 + fold * 0.45)
+                        if si in (4, 5, 6):
+                            py_ = max(py_, 0.892)
+                        pz_ = cz_ + zsh + u * hw * (1.0 - 0.05 * (au ** 3))
                         row_o.append(bm.verts.new(gw.g2b(px_, py_, pz_)))
                         row_i.append(bm.verts.new(gw.g2b(px_ - nx_ * thick, py_ - ny_ * thick, pz_)))
                     outer_grid.append(row_o)
@@ -2518,7 +2607,7 @@ def build_office(m, root):
                         f = bm.faces.new(vs)
                         f.smooth = True
                         for lp in f.loops:
-                            lp[uv].uv = (lp.vert.co.y * 2.4, lp.vert.co.z * 2.4)
+                            lp[uv].uv = (lp.vert.co.y * 2.6, lp.vert.co.z * 2.6)
                     except ValueError:
                         pass
 
@@ -2526,30 +2615,64 @@ def build_office(m, root):
                     for zi in range(nz):
                         _quad((outer_grid[si][zi], outer_grid[si][zi + 1], outer_grid[si + 1][zi + 1], outer_grid[si + 1][zi]))
                         _quad((inner_grid[si][zi + 1], inner_grid[si][zi], inner_grid[si + 1][zi], inner_grid[si + 1][zi + 1]))
-                    # Close left and right side edges of the jacket cloth.
                     _quad((inner_grid[si][0], outer_grid[si][0], outer_grid[si + 1][0], inner_grid[si + 1][0]))
                     _quad((outer_grid[si][nz], inner_grid[si][nz], inner_grid[si + 1][nz], outer_grid[si + 1][nz]))
                 for zi in range(nz):
                     _quad((inner_grid[0][zi], inner_grid[0][zi + 1], outer_grid[0][zi + 1], outer_grid[0][zi]))
                     _quad((outer_grid[-1][zi], outer_grid[-1][zi + 1], inner_grid[-1][zi + 1], inner_grid[-1][zi]))
-                # Folded corduroy/canvas collar resting flush along the front-top shoulder crease (never floating above).
-                gw.bm_tube(bm, [
-                    (bx_ - 0.056, 0.858, cz_ - 0.088),
-                    (bx_ - 0.044, 0.888, cz_ - 0.048),
-                    (bx_ - 0.022, 0.902, cz_ + 0.000),
-                    (bx_ - 0.044, 0.888, cz_ + 0.050),
-                    (bx_ - 0.056, 0.856, cz_ + 0.088),
-                ], 0.012, segs=8)
-                # Casually draped sleeve folding over the south (+z) side edge of the backrest.
-                gw.bm_tube(bm, [
-                    (bx_ + 0.006, 0.892, cz_ + 0.162),
-                    (bx_ + 0.026, 0.820, cz_ + 0.194),
-                    (bx_ + 0.034, 0.715, cz_ + 0.196),
-                    (bx_ + 0.028, 0.610, cz_ + 0.178),
-                ], 0.024, segs=10)
 
-            ct = pc.bm_obj("plant_floor_office_coat", coat, [m["office_fabric"]], parent=root, smooth_angle=50)
-            pc.tint(ct, pc.hexc("#785c3a"), grime=lambda q: 0.76 + 0.24 * np.clip((q[:, 1] - 0.52) / 0.42, 0, 1))
+                # Soft folded wool collar roll nestled organically around the top neck crest (integrated cloth loft, never a floating rod).
+                col_n = 14
+                col_rings = []
+                for ci in range(col_n + 1):
+                    u = (ci / col_n) * 2.0 - 1.0
+                    cx_c = bx_ - 0.010 - 0.044 * (u * u)
+                    cy_c = 0.906 - 0.042 * (u * u) - 0.008 * abs(u)
+                    cz_c = cz_ + 0.004 + u * 0.105
+                    rx_c = 0.018 * (1.0 - 0.25 * u * u)
+                    ry_c = 0.011 * (1.0 - 0.20 * u * u)
+                    ring = []
+                    for k in range(10):
+                        ang = 2.0 * math.pi * k / 10
+                        ring.append(bm.verts.new(gw.g2b(cx_c + math.cos(ang) * rx_c, cy_c + math.sin(ang) * ry_c, cz_c)))
+                    col_rings.append(ring)
+                for r0, r1 in zip(col_rings[:-1], col_rings[1:]):
+                    for k in range(10):
+                        _quad((r0[k], r0[(k + 1) % 10], r1[(k + 1) % 10], r1[k]))
+
+                # Two naturally flattened, gravity-draped wool jacket sleeves hanging over the backrest shoulders (south sleeve slightly forward).
+                sleeve_specs = [
+                    [(bx_ - 0.018, 0.878, cz_ + 0.188, 0.030, 0.024),
+                     (bx_ - 0.036, 0.805, cz_ + 0.214, 0.032, 0.022),
+                     (bx_ - 0.044, 0.720, cz_ + 0.220, 0.030, 0.020),
+                     (bx_ - 0.036, 0.635, cz_ + 0.212, 0.028, 0.018),
+                     (bx_ - 0.024, 0.565, cz_ + 0.198, 0.024, 0.015)],
+                    [(bx_ + 0.004, 0.876, cz_ - 0.186, 0.029, 0.022),
+                     (bx_ + 0.024, 0.800, cz_ - 0.208, 0.031, 0.020),
+                     (bx_ + 0.034, 0.710, cz_ - 0.212, 0.029, 0.019),
+                     (bx_ + 0.032, 0.618, cz_ - 0.202, 0.026, 0.017),
+                     (bx_ + 0.026, 0.555, cz_ - 0.190, 0.022, 0.014)],
+                ]
+                for sl_pts in sleeve_specs:
+                    s_rings = []
+                    for idx_s, (sx, sy, sz, rx_s, rz_s) in enumerate(sl_pts):
+                        ring = []
+                        for k in range(12):
+                            ang = 2.0 * math.pi * k / 12
+                            wrinkle = 0.004 * math.sin(3.0 * ang + idx_s * 1.4)
+                            ring.append(bm.verts.new(gw.g2b(sx + math.cos(ang) * (rx_s + wrinkle), sy, sz + math.sin(ang) * (rz_s + wrinkle))))
+                        s_rings.append(ring)
+                    for r0, r1 in zip(s_rings[:-1], s_rings[1:]):
+                        for k in range(12):
+                            _quad((r0[k], r0[(k + 1) % 12], r1[(k + 1) % 12], r1[k]))
+                    try:
+                        bm.faces.new(s_rings[-1])
+                    except ValueError:
+                        pass
+
+            ct = pc.bm_obj("plant_floor_office_coat", coat, [m["office_fabric"]], parent=root, smooth_angle=55)
+            pc.tint(ct, pc.hexc("#685947"), grime=lambda q: np.clip(
+                0.70 + 0.24 * np.clip((q[:, 1] - 0.52) / 0.42, 0, 1) + 0.09 * np.sin((q[:, 2] - cz_) * 26.0), 0.55, 1.0))
             reparent(ct, mk)
     pc.marker("plant_floor_linda", (dx + 0.7, 0.0, dz + 1.05), 35.0, parent=root, extras={"note": "HR (Linda), seated in the HR chair"})
 
@@ -3678,8 +3801,21 @@ def _add_rack_load(bm, xc, y0, zc, face_axis, rng, swap_xz=False):
     hw = 0.44 if swap_xz else 0.52
     hd = 0.52 if swap_xz else 0.44
     kind = int(rng.integers(0, 4))
+    # Pick varied shipping label (4 distinct Halvorsen/supplier manifests + ~33% rotated blank kraft sides).
+    def _place_varied_label(lx, ly, lz, lw, lh):
+        pick = int(rng.integers(0, 6))
+        if pick >= 4:
+            return  # rotated blank kraft/crate face so racks never look copy-pasted
+        tc, tr = pick % 2, pick // 2
+        off_t = float(rng.uniform(-0.10, 0.10))
+        off_y = float(rng.uniform(-0.04, 0.04))
+        if face_axis in ("+x", "-x"):
+            _add_label_quad(bm, lx, ly + off_y, lz + off_t, lw, lh, face_axis, 5, tc, tr)
+        else:
+            _add_label_quad(bm, lx + off_t, ly + off_y, lz, lw, lh, face_axis, 5, tc, tr)
+
     if kind == 0:
-        # Heavy corrugated bulk gaylord box with folded flaps, poly liner lip, and manifest label.
+        # Heavy corrugated bulk gaylord box with folded flaps, poly liner lip, and varied shipping label.
         h = float(rng.uniform(0.76, 0.96))
         kit.B(bm, xc - hw, xc + hw, yp, yp + h, zc - hd, zc + hd, 1, bevel=0.012)
         kit.B(bm, xc - hw * 0.96, xc + hw * 0.96, yp + h - 0.03, yp + h + 0.025, zc - hd * 0.96, zc + hd * 0.96, 2)
@@ -3692,7 +3828,7 @@ def _add_rack_load(bm, xc, y0, zc, face_axis, rng, swap_xz=False):
             lz = zc + hd + 0.004
         else:
             lz = zc - hd - 0.004
-        _add_label_quad(bm, lx, yp + h * 0.62, lz, 0.28, 0.24, face_axis, 5, 0, 1)
+        _place_varied_label(lx, yp + h * 0.62, lz, 0.28, 0.24)
     elif kind == 1:
         # Strapped wooden shipping crate with corner framing battens and dark steel banding straps.
         h = float(rng.uniform(0.62, 0.86))
@@ -3718,9 +3854,9 @@ def _add_rack_load(bm, xc, y0, zc, face_axis, rng, swap_xz=False):
             lz = zc + hd * 0.98 + 0.006
         else:
             lz = zc - hd * 0.98 - 0.006
-        _add_label_quad(bm, lx, yp + h * 0.56, lz, 0.26, 0.22, face_axis, 5, 0, 1)
+        _place_varied_label(lx, yp + h * 0.56, lz, 0.26, 0.22)
     elif kind == 2:
-        # Stacked kraft cartons wrapped tightly in glossy clear polyethylene stretch film + manifest label.
+        # Stacked kraft cartons wrapped tightly in glossy clear polyethylene stretch film + varied manifest label.
         h1 = float(rng.uniform(0.38, 0.48))
         h2 = float(rng.uniform(0.34, 0.44))
         kit.B(bm, xc - hw * 0.94, xc + hw * 0.94, yp, yp + h1, zc - hd * 0.94, zc + hd * 0.94, 3, bevel=0.015)
@@ -3736,7 +3872,7 @@ def _add_rack_load(bm, xc, y0, zc, face_axis, rng, swap_xz=False):
             lz = zc + hd * 0.945 + 0.004
         else:
             lz = zc - hd * 0.945 - 0.004
-        _add_label_quad(bm, lx, yp + (h1 + h2) * 0.52, lz, 0.24, 0.20, face_axis, 5, 0, 1)
+        _place_varied_label(lx, yp + (h1 + h2) * 0.52, lz, 0.24, 0.20)
     else:
         # Open-top dark steel corrugated parts bin with vertical ribs & stamped steel parts heaped inside.
         bh = 0.68
@@ -3870,7 +4006,7 @@ def build_industrial_density(m, root):
     pc.tint(dk_e, (0.48, 0.50, 0.52))
 
     ld_e = gw.obj_from_bm("plant_floor_extra_rack_loads", bm_l,
-                          [m["paint"], m["paint"], m["steel"], m["shrink_wrap"], m["stamped_steel"], m["ind_labels"]],
+                          [m["paint"], m["paint"], m["steel"], m["shrink_wrap"], m["stamped_steel"], m["rack_labels"]],
                           parent=root, smooth_angle=30)
     kit.tint_mats(ld_e, [
         pc.hexc("#8f6e46"),    # 0 wood pallets & crates
@@ -3929,9 +4065,9 @@ def build_industrial_density(m, root):
     ])
 
     # Two staged floor shipping skids beside the QC bench & north-east pallet jack (x = 18.2 & 19.8, z = -43.6).
-    # Apply crisp PART: BKT-160 barcode manifest labels to -x, -z, and +z faces on both stacked cartons so none read blank!
+    # Vary shipping labels across the two skids (BKT-160 and STAMP-084) so adjacent pallets read authentically distinct.
     def staged_skids(bm):
-        for sx_sk, seed_sk in ((18.2, 12), (19.8, 19)):
+        for idx_sk, (sx_sk, seed_sk) in enumerate(((18.2, 12), (19.8, 19))):
             zc_sk = -43.6
             _add_pallet_wood(bm, sx_sk, 0.0, zc_sk, 0, w=1.14, d=0.96, swap_xz=True)
             yp = 0.135
@@ -3942,14 +4078,19 @@ def build_industrial_density(m, root):
             kit.B(bm, sx_sk - hw * 0.94, sx_sk + hw * 0.94, yp, yp + h1, zc_sk - hd * 0.94, zc_sk + hd * 0.94, 3, bevel=0.014)
             kit.B(bm, sx_sk - hw * 0.92, sx_sk + hw * 0.92, yp + h1 + 0.004, yp + h1 + h2, zc_sk - hd * 0.92, zc_sk + hd * 0.92, 3, bevel=0.014)
             kit.B(bm, sx_sk - hw * 0.88, sx_sk + hw * 0.88, yp + h1 + h2, yp + h1 + h2 + 0.012, zc_sk - hd * 0.88, zc_sk + hd * 0.88, 1)
-            # Crisp PART: BKT-160 manifest labels on lower & upper cartons facing QC bench (-x and -z) and south aisle (+z).
-            for yc_lbl, box_w, box_d in ((yp + h1 * 0.54, hw * 0.94, hd * 0.94), (yp + h1 + 0.004 + h2 * 0.54, hw * 0.92, hd * 0.92)):
-                _add_label_quad(bm, sx_sk - box_w - 0.004, yc_lbl, zc_sk, 0.28, 0.22, "-x", 5, 0, 1)
-                _add_label_quad(bm, sx_sk, yc_lbl, zc_sk - box_d - 0.004, 0.28, 0.22, "-z", 5, 0, 1)
-                _add_label_quad(bm, sx_sk, yc_lbl, zc_sk + box_d + 0.004, 0.28, 0.22, "+z", 5, 0, 1)
+            # Varied manifest labels on lower & upper cartons facing QC bench (-x and -z) and south aisle (+z).
+            tc_l, tr_l = (0, 0) if idx_sk == 0 else (1, 0)
+            tc_u, tr_u = (0, 0) if idx_sk == 0 else (1, 1)
+            for (yc_lbl, box_w, box_d, tc, tr) in (
+                (yp + h1 * 0.54, hw * 0.94, hd * 0.94, tc_l, tr_l),
+                (yp + h1 + 0.004 + h2 * 0.54, hw * 0.92, hd * 0.92, tc_u, tr_u),
+            ):
+                _add_label_quad(bm, sx_sk - box_w - 0.004, yc_lbl, zc_sk, 0.28, 0.22, "-x", 5, tc, tr)
+                _add_label_quad(bm, sx_sk, yc_lbl, zc_sk - box_d - 0.004, 0.28, 0.22, "-z", 5, tc, tr)
+                _add_label_quad(bm, sx_sk, yc_lbl, zc_sk + box_d + 0.004, 0.28, 0.22, "+z", 5, tc, tr)
 
     ss = pc.bm_obj("plant_floor_staged_skids", staged_skids,
-                   [m["paint"], m["paint"], m["steel"], m["shrink_wrap"], m["stamped_steel"], m["ind_labels"]],
+                   [m["paint"], m["paint"], m["steel"], m["shrink_wrap"], m["stamped_steel"], m["rack_labels"]],
                    parent=root, smooth_angle=30)
     kit.tint_mats(ss, [pc.hexc("#8f6e46"), pc.hexc("#a68458"), (0.24, 0.26, 0.29), (1.0, 1.0, 1.0), (0.82, 0.85, 0.88), (1.0, 1.0, 1.0)])
 
@@ -4607,6 +4748,105 @@ def build_industrial_density(m, root):
 
     abm = pc.bm_obj("plant_floor_aisle_basket_mesh", aisle_basket_mesh, [m["mesh"]], parent=root, smooth_angle=None)
     pc.tint(abm, (0.36, 0.37, 0.38))
+
+    # ------------------------------------------------------------------
+    # 10. Under-Mezzanine Concrete Bay Dressing (x in [18.90, 21.65], z in [-17.95, -16.40]):
+    #     Yellow 2-drum spill containment pallet with oil/lube drums & rotary hand pump,
+    #     lived-in rolling red 2-tier maintenance cart with parts bin & oil can, and
+    #     wall-hung coiled pneumatic air hose + air drop regulator on the south CMU wall.
+    #     Stays >= 1.35 m clear of dale_start (21.2, -19.4) and office doorway (22.0, -19.7),
+    #     and >= 2.5 m clear of all 7 prologue patrol/walkout coordinates!
+    # ------------------------------------------------------------------
+    # Materials: 0 yellow spill pallet & safety hose, 1 dark rubber/grate/casters, 2 blue oil drum & parts tote,
+    # 3 red maintenance cart / lube drum / rag, 4 galvanized steel pump / air drop / trays, 5 industrial_labels atlas.
+    def mezz_bay_dressing(bm):
+        # A. Yellow 2-drum polyethylene spill containment pallet + dark drain grate at (19.65, -17.15).
+        sx_m, sz_m = 19.65, -17.15
+        kit.B(bm, sx_m - 0.68, sx_m + 0.68, 0.0, 0.16, sz_m - 0.39, sz_m + 0.39, 0, bevel=0.012)
+        kit.B(bm, sx_m - 0.62, sx_m + 0.62, 0.155, 0.172, sz_m - 0.33, sz_m + 0.33, 1)
+        # Two ribbed 55-gallon drums (west: blue hydraulic oil + rotary hand pump; east: red stamping lube).
+        for (ox, dmat, lbl_col, has_pump) in ((-0.33, 2, 0, True), (0.33, 3, 1, False)):
+            dx_m, dz_m = sx_m + ox, sz_m
+            gw.bm_lathe(bm, (dx_m, 0.172, dz_m), (0, 1, 0), [
+                (0.0, 0.0), (0.272, 0.0), (0.282, 0.015), (0.282, 0.28), (0.294, 0.295), (0.294, 0.315),
+                (0.282, 0.33), (0.282, 0.57), (0.294, 0.585), (0.294, 0.605), (0.282, 0.62), (0.282, 0.86),
+                (0.290, 0.875), (0.272, 0.88), (0.260, 0.865), (0.0, 0.865)
+            ], mat=dmat, segs=22)
+            kit.C(bm, (dx_m + 0.11, 1.037, dz_m), (dx_m + 0.11, 1.062, dz_m), 0.030, 4, segs=10)
+            kit.C(bm, (dx_m - 0.13, 1.037, dz_m), (dx_m - 0.13, 1.058, dz_m), 0.018, 4, segs=8)
+            _add_label_quad(bm, dx_m, 0.62, dz_m - 0.296, 0.26, 0.24, "-z", 5, lbl_col, 0)
+            if has_pump:
+                px_p = dx_m + 0.11
+                kit.C(bm, (px_p, 1.06, dz_m), (px_p, 1.56, dz_m), 0.018, 4, segs=10)
+                kit.C(bm, (px_p, 1.52, dz_m - 0.045), (px_p, 1.52, dz_m + 0.045), 0.065, 3, segs=14)
+                kit.C(bm, (px_p + 0.05, 1.52, dz_m), (px_p + 0.09, 1.65, dz_m), 0.010, 4, segs=6)
+                kit.C(bm, (px_p + 0.09, 1.65, dz_m), (px_p + 0.17, 1.65, dz_m), 0.014, 1, segs=8)
+                gw.bm_tube(bm, [(px_p, 1.52, dz_m), (px_p, 1.54, dz_m - 0.16), (px_p, 1.38, dz_m - 0.24)], 0.013, mat=4, segs=6)
+                kit.B(bm, dx_m - 0.15, dx_m + 0.15, 1.038, 1.076, dz_m - 0.14, dz_m + 0.14, 4)
+
+        # B. Lived-in rolling 2-tier red steel maintenance cart tucked beside the spill pallet at (21.02, -17.32).
+        MC = kit.Frame(21.02, -17.32, math.radians(-14.0))
+        # Four swivel caster wheels + corner angle-iron uprights.
+        for sx_c in (-0.36, 0.36):
+            for sz_c in (-0.21, 0.21):
+                MC.cyl(bm, (sx_c, 0.055, sz_c - 0.022), (sx_c, 0.055, sz_c + 0.022), 0.055, 1, segs=12)
+                MC.box(bm, sx_c - 0.022, sx_c + 0.022, 0.06, 0.13, sz_c - 0.022, sz_c + 0.022, 4)
+                MC.box(bm, sx_c - 0.016, sx_c + 0.016, 0.13, 0.88, sz_c - 0.016, sz_c + 0.016, 3)
+        # Lower & upper lipped red steel service trays (y = 0.22 and y = 0.82).
+        for ty_c in (0.22, 0.82):
+            MC.box(bm, -0.40, 0.40, ty_c, ty_c + 0.022, -0.25, 0.25, 3)
+            MC.box(bm, -0.40, 0.40, ty_c + 0.022, ty_c + 0.072, -0.25, -0.232, 3)
+            MC.box(bm, -0.40, 0.40, ty_c + 0.022, ty_c + 0.072, 0.232, 0.25, 3)
+            MC.box(bm, -0.40, -0.382, ty_c + 0.022, ty_c + 0.072, -0.232, 0.232, 3)
+            MC.box(bm, 0.382, 0.40, ty_c + 0.022, ty_c + 0.072, -0.232, 0.232, 3)
+        # Tubular steel push handle on the west (-x) end of the cart.
+        for sz_h in (-0.21, 0.21):
+            MC.cyl(bm, (-0.39, 0.86, sz_h), (-0.50, 0.94, sz_h), 0.013, 4, segs=8)
+        MC.cyl(bm, (-0.50, 0.94, -0.22), (-0.50, 0.94, 0.22), 0.014, 4, segs=10)
+        # Lived-in maintenance load on cart: blue parts bin, galvanized socket case, oil squirt can, and red rag on handle.
+        MC.box(bm, 0.04, 0.34, 0.842, 1.02, -0.18, 0.18, 2, bevel=0.008, segs=1)
+        MC.box(bm, -0.32, -0.04, 0.842, 0.91, -0.17, 0.08, 4, bevel=0.006, segs=1)
+        MC.cyl(bm, (-0.22, 0.842, 0.14), (-0.22, 0.97, 0.14), 0.046, 0, segs=12)
+        MC.cyl(bm, (-0.22, 0.97, 0.14), (-0.22, 1.07, 0.14), 0.008, 4, segs=6)
+        MC.box(bm, -0.28, 0.26, 0.242, 0.46, -0.18, 0.16, 1, bevel=0.010, segs=1)  # dark tool case on lower tray
+        # Folded red shop rag casually draped over the cart push handle.
+        MC.box(bm, -0.525, -0.475, 0.78, 0.955, 0.02, 0.16, 3, bevel=0.008, segs=2)
+
+        # C. Wall-hung coiled pneumatic air hose + vertical air drop pipe with regulator on the south CMU wall (z = BZ0).
+        hx_a, hy_a, hz_w = 20.62, 1.48, BZ0 - 0.02
+        # Bolted dark-steel wall hose saddle bracket.
+        kit.B(bm, hx_a - 0.11, hx_a + 0.11, hy_a - 0.12, hy_a + 0.12, hz_w - 0.02, hz_w + 0.02, 1)
+        kit.C(bm, (hx_a, hy_a + 0.02, hz_w), (hx_a, hy_a + 0.02, hz_w - 0.15), 0.075, 4, segs=14)
+        kit.C(bm, (hx_a, hy_a + 0.02, hz_w - 0.14), (hx_a, hy_a + 0.02, hz_w - 0.16), 0.095, 1, segs=14)
+        # 5 concentric hanging coils of bright safety-yellow pneumatic rubber air hose + brass coupler hanging down.
+        for ci in range(5):
+            cz_c = hz_w - 0.045 - ci * 0.021
+            r_x = 0.21 + 0.014 * math.sin(ci * 1.3)
+            r_y = 0.27 + 0.016 * math.cos(ci * 1.1)
+            pts_c = []
+            for s_k in range(17):
+                ang = (s_k / 16.0) * 2.0 * math.pi
+                pts_c.append((hx_a + math.cos(ang) * r_x, hy_a - 0.15 + math.sin(ang) * r_y, cz_c + 0.005 * math.sin(ang * 2.0)))
+            gw.bm_tube(bm, pts_c, 0.011, mat=0, segs=6)
+        # Vertical galvanized steel plant compressed-air drop pipe from mezzanine deck down to wall regulator & manifold.
+        ax_p = 20.96
+        kit.C(bm, (ax_p, 1.32, hz_w - 0.04), (ax_p, MEZZ[4] - 0.05, hz_w - 0.04), 0.016, 4, segs=10)
+        kit.B(bm, ax_p - 0.055, ax_p + 0.055, 1.24, 1.40, hz_w - 0.09, hz_w - 0.01, 1, bevel=0.006)
+        kit.C(bm, (ax_p, 1.34, hz_w - 0.09), (ax_p, 1.34, hz_w - 0.12), 0.032, 4, segs=12)
+        gw.bm_tube(bm, [(ax_p, 1.28, hz_w - 0.05), (ax_p - 0.16, 1.18, hz_w - 0.08), (hx_a + 0.14, hy_a - 0.04, hz_w - 0.08)],
+                   0.011, mat=0, segs=6)
+
+    mbd = pc.bm_obj("plant_floor_mezz_bay_dressing", mezz_bay_dressing,
+                    [m["guardy"], m["plastic"], m["paint"], m["paint"], m["steel"], m["ind_labels"]],
+                    parent=root, smooth_angle=35)
+    kit.tint_mats(mbd, [
+        (1.0, 1.0, 1.0),       # 0 yellow spill-containment pallet, oil can & yellow air hose
+        (0.06, 0.065, 0.07),   # 1 dark drain grate, casters, tool case & wall mounts
+        pc.hexc("#21538c"),    # 2 blue hydraulic oil drum & parts bin
+        pc.hexc("#b5281e"),    # 3 red rolling maintenance cart, lube drum & shop rag
+        (0.70, 0.72, 0.74),    # 4 galvanized steel hand pump, air drop pipe & cart handle
+        (1.0, 1.0, 1.0),       # 5 crisp fluid labels
+    ])
 
 
 # ---------------------------------------------------------------------------

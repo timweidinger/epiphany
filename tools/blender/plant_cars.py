@@ -87,7 +87,7 @@ VARIANTS = {
 # Face kinds: what a face is, so its material, atlas cell and vertex color follow.
 (PAINT, GLASS, LINER, BLACK, GRAY, CHROME, TIRE, W_COVER, W_STEEL, W_ALLOY, GRILLE, PLATE, HEAD, TAIL, AMBER,
  REVERSE, BED, MIRROR) = range(18)
-MAT_OF = {PAINT: 0, GLASS: 1, HEAD: 1, TAIL: 1, AMBER: 1, REVERSE: 1}
+MAT_OF = {PAINT: 0, GLASS: 3, HEAD: 1, TAIL: 1, AMBER: 1, REVERSE: 1}
 # Parts atlas: 4 x 4 cells; kind -> cell. Patterned cells are mapped per face, plain ones at the cell's center.
 CELL = {LINER: 1, BLACK: 0, GRAY: 0, CHROME: 2, TIRE: 1, W_COVER: 4, W_STEEL: 5, W_ALLOY: 6, GRILLE: 7, PLATE: 8,
         BED: 1, MIRROR: 2}
@@ -593,6 +593,39 @@ class Builder:
                 y_rub = b + (c.belt((d0 + d1) * 0.5) - b) * 0.36
                 self.ribbon([self.ray(axis, c.z(t), y_rub) for t in np.linspace(d0 + 0.01, d1 - 0.01, 14)],
                             kind=BLACK, width=0.028, off=0.0038)
+            # Wheel-arch fender flare moldings tracing front & rear wheel openings cleanly (stronger on workvan/SUV/pickup).
+            flare_w = 0.036 if v.get("van") else (0.026 if (v.get("bed") or v.get("arch_gap", 0.065) > 0.07) else 0.018)
+            flare_off = 0.0075 if v.get("van") else 0.0042
+            for za in c.axz:
+                arch_hits = []
+                for ang in np.linspace(math.radians(16), math.radians(164), 15):
+                    z_a = za + math.cos(ang) * (c.R + 0.024)
+                    y_a = c.r + math.sin(ang) * (c.R + 0.024)
+                    if y_a < c.b + 0.02 or y_a > c.belt(c.t_of(z_a)) - 0.03:
+                        continue
+                    h_a = self.ray(axis, z_a, y_a)
+                    if h_a is not None:
+                        arch_hits.append(h_a)
+                if len(arch_hits) >= 4:
+                    self.ribbon(arch_hits, kind=BLACK, width=flare_w, off=flare_off)
+            # Cargo van body-side moldings, lower rocker guard, stamped cargo panel ribs, and roof drip rail!
+            if v.get("van"):
+                y_mld = b + (c.belt(0.60) - b) * 0.44
+                self.ribbon([self.ray(axis, c.z(t), y_mld) for t in np.linspace(0.05, 0.96, 26)],
+                            kind=BLACK, width=0.068, off=0.0115)
+                self.ribbon([self.ray(axis, c.z(t), b + 0.085) for t in np.linspace(0.24, 0.64, 14)],
+                            kind=GRAY, width=0.052, off=0.0085)
+                # Stamped cargo-van upper belt crease and recessed panel framing ribs (breaks up flat white side panel).
+                for y_rib in (c.belt(0.65) - 0.02, c.belt(0.65) + 0.34, c.top(0.65) - 0.14):
+                    self.ribbon([self.ray(axis, c.z(t), y_rib) for t in np.linspace(0.36, 0.95, 18)],
+                                kind=GRAY, width=0.014, off=0.0040)
+                for t_seam in (0.58, 0.78):
+                    zs = c.z(t_seam)
+                    self.ribbon([self.ray(axis, zs, y) for y in np.linspace(c.belt(t_seam) - 0.01, c.top(t_seam) - 0.12, 10)],
+                                kind=LINER, width=0.012, off=0.0032)
+                # Roofline drip-rail molding along the full length of the van.
+                self.ribbon([self.ray(axis, c.z(t), c.top(t) - 0.055) for t in np.linspace(0.29, 0.98, 20)],
+                            kind=BLACK, width=0.020, off=0.0055)
         if "track" in v:
             t0, t1 = v["track"]
             y = c.belt((t0 + t1) / 2) - 0.07
@@ -671,21 +704,43 @@ class Builder:
         # Grille between the headlamps: recessed dark backing + subdivided anti-aliased slat texture + 3D louver bars.
         gx = x0 - 0.024
         gy0, gy1 = yh - hh / 2 + 0.004, yh + hh / 2 - 0.004
-        # Outer dark recess bezel + anti-aliased recessed grille mesh with high horizontal subdivision so it never clips curved fascia.
-        self.patch("front", -gx - 0.012, gx + 0.012, gy0 - 0.010, gy1 + 0.010, LINER, nu=12, nv=3, off=0.0038)
-        self.patch("front", -gx, gx, gy0, gy1, GRILLE, nu=12, nv=4, off=0.0078)
-        # 3 physical horizontal louver ribs across the recessed grille so depth & shading stay crisp without zebra aliasing.
-        bar_kind = CHROME if v.get("chrome_grille") else BLACK
-        for frac in (0.28, 0.50, 0.72):
-            yb = gy0 + (gy1 - gy0) * frac
-            self.ribbon([self.ray("front", x, yb) for x in np.linspace(-gx + 0.012, gx - 0.012, 12)],
-                        kind=bar_kind, width=0.009, off=0.0105)
-        # Top/bottom subtle perimeter grille trim molding.
-        frame_kind = CHROME if v.get("chrome_grille") else GRAY
-        self.ribbon([self.ray("front", x, gy1 + 0.006) for x in np.linspace(-gx - 0.010, gx + 0.010, 12)],
-                    kind=frame_kind, width=0.013, off=0.0110)
-        self.ribbon([self.ray("front", x, gy0 - 0.006) for x in np.linspace(-gx - 0.010, gx + 0.010, 12)],
-                    kind=BLACK, width=0.011, off=0.0105)
+        if v.get("van"):
+            # Commercial cargo van recessed matte-dark grille surround bezel + deep horizontal louver slats + recessed headlamp buckets.
+            self.patch("front", -hwf * 0.86, hwf * 0.86, gy0 - 0.042, gy1 + 0.036, LINER, nu=16, nv=4, off=0.0042)
+            # Raised dark perimeter molding framing the full commercial grille & headlamp fascia recess.
+            for yb_f in (gy1 + 0.032, gy0 - 0.038):
+                self.ribbon([self.ray("front", x, yb_f) for x in np.linspace(-hwf * 0.85, hwf * 0.85, 16)],
+                            kind=BLACK, width=0.024, off=0.0155)
+            for s_v in (-1, 1):
+                for xb_v in (s_v * (gx + 0.016), s_v * (hwf * 0.84)):
+                    self.ribbon([self.ray("front", xb_v, y) for y in np.linspace(gy0 - 0.036, gy1 + 0.032, 8)],
+                                kind=BLACK, width=0.022, off=0.0145)
+                # Dedicated lower amber parking/turn signal strip inset cleanly below each rectangular sealed-beam headlamp.
+                self.patch("front", s_v * (x0 + 0.01), s_v * (x_turn + 0.03), gy0 - 0.036, gy0 - 0.004, AMBER, nu=5, nv=2, off=0.0085)
+            # Bold recessed grille louver mesh + 4 physical horizontal bars + center vertical bar.
+            self.patch("front", -gx, gx, gy0 - 0.022, gy1 + 0.018, GRILLE, nu=12, nv=4, off=0.0080)
+            for frac in (0.18, 0.39, 0.61, 0.82):
+                yb = (gy0 - 0.020) + (gy1 - gy0 + 0.036) * frac
+                self.ribbon([self.ray("front", x, yb) for x in np.linspace(-gx + 0.008, gx - 0.008, 12)],
+                            kind=GRAY, width=0.013, off=0.0135)
+            self.ribbon([self.ray("front", 0.0, y) for y in np.linspace(gy0 - 0.022, gy1 + 0.018, 8)],
+                        kind=BLACK, width=0.022, off=0.0145)
+        else:
+            # Outer dark recess bezel + anti-aliased recessed grille mesh with high horizontal subdivision so it never clips curved fascia.
+            self.patch("front", -gx - 0.012, gx + 0.012, gy0 - 0.010, gy1 + 0.010, LINER, nu=12, nv=3, off=0.0038)
+            self.patch("front", -gx, gx, gy0, gy1, GRILLE, nu=12, nv=4, off=0.0078)
+            # 3 physical horizontal louver ribs across the recessed grille so depth & shading stay crisp without zebra aliasing.
+            bar_kind = CHROME if v.get("chrome_grille") else BLACK
+            for frac in (0.28, 0.50, 0.72):
+                yb = gy0 + (gy1 - gy0) * frac
+                self.ribbon([self.ray("front", x, yb) for x in np.linspace(-gx + 0.012, gx - 0.012, 12)],
+                            kind=bar_kind, width=0.009, off=0.0105)
+            # Top/bottom subtle perimeter grille trim molding.
+            frame_kind = CHROME if v.get("chrome_grille") else GRAY
+            self.ribbon([self.ray("front", x, gy1 + 0.006) for x in np.linspace(-gx - 0.010, gx + 0.010, 12)],
+                        kind=frame_kind, width=0.013, off=0.0110)
+            self.ribbon([self.ray("front", x, gy0 - 0.006) for x in np.linspace(-gx - 0.010, gx + 0.010, 12)],
+                        kind=BLACK, width=0.011, off=0.0105)
         hw1 = c.plan(1.0)
         if v["tail"] == "wide":
             yt = c.top(0.99) - 0.115
@@ -897,6 +952,80 @@ class Builder:
             for s in (1, -1):
                 self.tag_all(gw.bm_box(bm, (s * (iw - 0.13), floor + 0.13, za), (0.26, 0.26, 2 * c.R * 0.9), bevel=0.06, segs=2), BED)
 
+    def cabin(self):
+        """Opaque sculpted dark interior cabin silhouette behind the tinted glass: cabin tub floor, dashboard cowl,
+        steering wheel, rearview mirror, front/rear seatbacks + headrests, and interior structural pillars so
+        commuter cars read with real three-dimensional glass depth (zero flat gray/beige opaque window slabs!)."""
+        c, v, bm = self.c, self.c.v, self.bm
+        g0, g1, g2, g3 = v["glass"]
+        s0, s1 = v["side"]
+        t_front = max(g0 + 0.015, 0.05)
+        t_rear = min(max(g3 - 0.015, s1 + 0.01), 0.96)
+        z_f, z_r = c.z(t_front), c.z(t_rear)
+        zm = 0.5 * (z_f + z_r)
+        clen = max(z_r - z_f, 0.55)
+        yb = c.belt(0.5 * (t_front + t_rear))
+        yt = c.top(0.5 * (g1 + max(g2, g1 + 0.05)))
+        cab_w = c.hw * 1.44
+        # 1. Dark opaque interior tub floor & lower side trim blocking any sky/asphalt see-through below the beltline.
+        self.tag_all(gw.bm_box(bm, (0.0, yb - 0.24, zm), (cab_w, 0.06, clen + 0.14)), LINER)
+        for s in (-1, 1):
+            self.tag_all(gw.bm_box(bm, (s * cab_w * 0.48, yb - 0.06, zm), (0.06, 0.36, clen + 0.08)), LINER)
+        # Inner dark roof headliner slab tucked strictly below the exterior roof skin.
+        t_h0, t_h1 = min(g1 + 0.02, t_rear - 0.05), max(g2 - 0.02, g1 + 0.04)
+        if t_h1 > t_h0 + 0.04:
+            self.tag_all(gw.bm_box(bm, (0.0, yt - 0.045, 0.5 * (c.z(t_h0) + c.z(t_h1))),
+                                   (cab_w * 0.78, 0.025, c.z(t_h1) - c.z(t_h0))), LINER)
+        # 2. Dashboard cowl behind windshield base + steering wheel on driver side (-x) + rearview mirror.
+        z_dash = c.z(g0 + (g1 - g0) * 0.45)
+        y_dash = c.belt(g0 + 0.03) + 0.04
+        self.tag_all(gw.bm_box(bm, (0.0, y_dash - 0.06, z_dash), (cab_w * 0.92, 0.22, 0.34), bevel=0.02, segs=1), BLACK)
+        # Steering wheel rim tilted toward driver seat (clearly silhouetted through the dark tinted windshield).
+        sw_x = -c.hw * 0.34
+        self.tag_all(gw.bm_lathe(bm, (sw_x, y_dash + 0.09, z_dash + 0.18), (0.0, 0.36, 0.93), [
+            (0.13, -0.015), (0.16, -0.015), (0.16, 0.015), (0.13, 0.015), (0.13, -0.015)
+        ], segs=16), GRAY)
+        # Rearview mirror mounted under windshield header.
+        self.tag_all(gw.bm_box(bm, (0.0, c.top(g1) - 0.11, c.z(g1) + 0.05), (0.21, 0.055, 0.035), bevel=0.008, segs=1), BLACK)
+        # 3. Sculpted front bucket seatbacks + distinct raised headrests (subtle mid-dark gray so they read through tint!).
+        t_seat1 = min(v["bpillar"] - 0.025, t_rear - 0.06)
+        z_seat1 = c.z(t_seat1)
+        y_seat_top = min(yb + 0.23, yt - 0.21)
+        for s in (-1, 1):
+            sx = s * c.hw * 0.34
+            self.tag_all(gw.bm_box(bm, (sx, y_seat_top - 0.16, z_seat1), (0.44, 0.38, 0.12), bevel=0.025, segs=1), BLACK)
+            # Twin headrest posts + sculpted headrest cushion clearly visible in profile & rear 3/4 view!
+            for dx_p in (-0.065, 0.065):
+                self.tag_all(gw.bm_cyl(bm, (sx + dx_p, y_seat_top + 0.01, z_seat1), (sx + dx_p, y_seat_top + 0.07, z_seat1), 0.009, segs=6), GRAY)
+            self.tag_all(gw.bm_box(bm, (sx, y_seat_top + 0.115, z_seat1 + 0.01), (0.23, 0.14, 0.095), bevel=0.022, segs=1), GRAY)
+        # 4. Rear bench seatback + twin headrests (sedans/SUVs/minivans) or steel bulkhead screen (workvan) or cab back (pickup).
+        if v.get("van"):
+            z_bulk = c.z(v["bpillar"] + 0.025)
+            self.tag_all(gw.bm_box(bm, (0.0, 0.5 * (yb + yt) - 0.06, z_bulk), (cab_w * 0.90, yt - yb + 0.18, 0.05)), LINER)
+        elif v.get("bed"):
+            z_bk = c.z(g3 - 0.025)
+            self.tag_all(gw.bm_box(bm, (0.0, yb - 0.02, z_bk), (cab_w * 0.88, 0.26, 0.06)), LINER)
+        else:
+            t_seat2 = min(max(v["bpillar"] + 0.15, g2 - 0.02), t_rear - 0.04)
+            z_seat2 = c.z(t_seat2)
+            y_rtop = min(c.belt(t_seat2) + 0.20, c.top(t_seat2) - 0.22)
+            self.tag_all(gw.bm_box(bm, (0.0, y_rtop - 0.14, z_seat2), (cab_w * 0.84, 0.34, 0.13), bevel=0.025, segs=1), BLACK)
+            for s in (-1, 1):
+                self.tag_all(gw.bm_box(bm, (s * c.hw * 0.34, y_rtop + 0.085, z_seat2 + 0.01), (0.22, 0.115, 0.085), bevel=0.02, segs=1), GRAY)
+            # Rear parcel shelf sealing rear backlight base.
+            if t_rear > t_seat2 + 0.03:
+                self.tag_all(gw.bm_box(bm, (0.0, c.belt(t_rear) - 0.03, 0.5 * (z_seat2 + z_r)),
+                                       (cab_w * 0.84, 0.05, max(z_r - z_seat2, 0.10))), LINER)
+        # 5. Interior structural B-pillar & C-pillar columns inside the glass greenhouse for crisp parallax depth.
+        for tp in (v["bpillar"], *v.get("pillars", ())):
+            zp = c.z(tp)
+            yp0, yp1 = c.belt(tp) - 0.04, c.top(tp) - 0.05
+            if yp1 > yp0 + 0.10:
+                for s in (-1, 1):
+                    xb = s * c.plan(tp) * 0.86
+                    xt = s * c.plan(tp) * c.roof(tp) * 0.88
+                    self.tag_all(gw.bm_cyl(bm, (xb, yp0, zp), (xt, yp1, zp), 0.032, segs=8), BLACK)
+
     def finish_uvs(self):
         for f in self.bm.faces:
             if f[self.patterned]:
@@ -1008,11 +1137,11 @@ def color_object(obj, car):
         rgba[tail_m, :3] = np.array([0.34, 0.016, 0.011], np.float32) * flute_t[:, None]
     glass_m = lk == GLASS
     if glass_m.any():
-        # Subtle automotive safety-glass sky-sheen gradient (darker smoked base, faint cool-blue upper tint, always < 0.08).
+        # Deep dark-tinted automotive safety glass gradient (rich smoked charcoal-blue, never washed-out gray/beige).
         gp = pg[lv[glass_m]]
         g_up = np.clip((gp[:, 1] - 0.85) / 0.55, 0.0, 1.0)
-        base_g = np.array([0.010, 0.018, 0.026], np.float32)
-        top_g = np.array([0.026, 0.042, 0.058], np.float32)
+        base_g = np.array([0.008, 0.014, 0.020], np.float32)
+        top_g = np.array([0.016, 0.026, 0.036], np.float32)
         rgba[glass_m, :3] = base_g[None, :] * (1.0 - g_up[:, None]) + top_g[None, :] * g_up[:, None]
     paint = lk == PAINT
     if paint.any():
@@ -1050,6 +1179,7 @@ def build_car(key, v, mats):
     b.bumpers()
     b.wheels()
     b.boxes()
+    b.cabin()
     b.finish_uvs()
     bm = b.bm
     bm.faces.ensure_lookup_table()
@@ -1057,7 +1187,7 @@ def build_car(key, v, mats):
     pbm.faces.ensure_lookup_table()
     bmesh.ops.delete(pbm, geom=[f for f in pbm.faces if f.index not in panel_idx], context="FACES")
     bmesh.ops.delete(bm, geom=[bm.faces[i] for i in sorted(panel_idx)], context="FACES")
-    order = [mats["paint"], mats["glass"], mats["parts"]]
+    order = [mats["paint"], mats["glass"], mats["parts"], mats["window"]]
     body = gw.obj_from_bm(f"{name}_body", bm, order, parent=root, smooth_angle=38, recalc=False)
     panel = gw.obj_from_bm(f"{name}_panel", pbm, order, parent=root, smooth_angle=38, recalc=False)
     for o in (body, panel):
@@ -1073,8 +1203,10 @@ def main():
     col, orm = atlas_images()
     mats = {
         "paint": gw.pbr_material("pc_paint", base=(1.0, 1.0, 1.0), roughness=0.45, metallic=0.0, vertex_color=True, coat=0.25),
-        "glass": gw.pbr_material("pc_glass", base=(1.0, 1.0, 1.0), roughness=0.032, metallic=0.16, ior=1.54, coat=1.0, vertex_color=True),
+        "glass": gw.pbr_material("pc_glass", base=(1.0, 1.0, 1.0), roughness=0.04, metallic=0.12, ior=1.52, coat=0.85, vertex_color=True),
         "parts": gw.pbr_material("pc_parts", color=col, orm=orm, vertex_color=True),
+        "window": gw.pbr_material("pc_window_glass", base=(1.0, 1.0, 1.0), roughness=0.055, metallic=0.06, ior=1.52, coat=0.65,
+                                  alpha=True, vertex_color=True),
     }
     total = 0
     for k, v in VARIANTS.items():

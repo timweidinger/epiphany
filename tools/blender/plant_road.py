@@ -606,11 +606,11 @@ def build_ground(m, root):
     # Scattered fallen autumn orange, gold, amber, and russet maple/oak leaves along curbs, tree lawns, and residential yards!
     lf_rng = np.random.default_rng(101795)
     leaf_palette = [
-        pc.hexc("#d65a1a"),  # vibrant sugar-maple orange
-        pc.hexc("#e0a626"),  # golden autumn maple yellow
-        pc.hexc("#a63318"),  # deep russet red-orange
-        pc.hexc("#c47a22"),  # warm amber-ochre
-        pc.hexc("#8c4e1e"),  # dried red-oak bronze
+        pc.hexc("#a84c22"),  # muted October sugar-maple rust
+        pc.hexc("#b58a30"),  # weathered golden-ochre maple
+        pc.hexc("#85341e"),  # deep russet red-brown
+        pc.hexc("#9c6828"),  # warm dry amber-bronze
+        pc.hexc("#6e4624"),  # dried red-oak umber
     ]
     n_gaps = _driveway_gaps(-1)
     s_gaps = _driveway_gaps(1)
@@ -1139,25 +1139,54 @@ def build_buildings(m, uv_reg, root):
     pcol[(pv[:, 0] > 572) & (pv[:, 0] < 583) & (pv[:, 1] > 1.82) & (pv[:, 1] < 2.05)] = pc.hexc("#b3261e")  # pump caps
     pc.tint(ps_obj, pcol, grime=lambda q: pc.ground_dirt(q, 0.7, 0.22))
 
-    # --- 4. Siding ribs (Merrick steel R-panel ribs + clapboard horizontal lap courses on clap houses) ---
+    # --- 4. Siding ribs (Merrick steel R-panel ribs + full-wrap clapboard lap siding on all clapboard houses) ---
     def siding_ribs(bm):
         x = 300.2
         while x < 336.0:
             box(bm, x - 0.02, x + 0.02, 2.3, 6.2, 40.0, 40.035)
             x += 0.32
-        for (hx, hz, sgn, wk, _wc, _rc, _tc, _g, _d) in HOUSES:
+        for (hx, hz, sgn, wk, _wc, _rc, _tc, gside, _d) in HOUSES:
             if wk != "clap":
                 continue
             zf = hz + 4.51 if sgn < 0 else hz - 4.51
-            y = 1.25
-            while y < 2.95:
-                box(bm, hx - 6.0, hx + 6.0, y, y + 0.018, zf - 0.015, zf + 0.015)
-                y += 0.22
+            # Crisp 17 cm horizontal clapboard lap courses across the road-facing facade AND west/east gable walls + garage.
+            y = 1.22
+            while y < 2.94:
+                box(bm, hx - 6.02, hx + 6.02, y, y + 0.022, zf - 0.018, zf + 0.018)
+                y += 0.175
+            # West-facing & east-facing side gable walls (directly visible as Roger drives east!)
+            y = 0.50
+            while y < 2.94:
+                box(bm, hx - 6.03, hx - 5.99, y, y + 0.022, hz - 4.52, hz + 4.52)
+                box(bm, hx + 5.99, hx + 6.03, y, y + 0.022, hz - 4.52, hz + 4.52)
+                y += 0.175
+            # Gable triangle clapboard courses tapering cleanly up to the ridge at y = 4.82.
+            y = 3.06
+            while y < 4.72:
+                frac = (y - 2.98) / (4.85 - 2.98)
+                hw_g = max(0.25, 4.45 * (1.0 - frac))
+                box(bm, hx - 6.03, hx - 5.99, y, y + 0.022, hz - hw_g, hz + hw_g)
+                box(bm, hx + 5.99, hx + 6.03, y, y + 0.022, hz - hw_g, hz + hw_g)
+                y += 0.19
+            # Garage front & outer side clapboard courses.
+            gx0, gx1 = (hx + 6.0, hx + 11.4) if gside > 0 else (hx - 11.4, hx - 6.0)
+            zg = hz + 3.61 if sgn < 0 else hz - 3.61
+            gx_out = gx1 if gside > 0 else gx0
+            y = 0.48
+            while y < 2.62:
+                box(bm, gx0, gx1, y, y + 0.020, zg - 0.015, zg + 0.015)
+                box(bm, gx_out - 0.02, gx_out + 0.02, y, y + 0.020, hz - 3.62, hz + 3.62)
+                y += 0.18
 
     rb = pc.bm_obj("plant_road_siding", siding_ribs, [m["paint"]], parent=root, smooth_angle=None)
     rv = pc.world_verts(rb)
-    pc.tint(rb, np.where((rv[:, 0] < 350)[:, None], np.array(pc.hexc("#827c70"))[None, :],
-                         np.array(pc.hexc("#c8c2b3"))[None, :]))
+    rcol = np.tile(np.array(pc.hexc("#827c70")), (len(rv), 1))
+    # Tint each clapboard house's lap courses to a crisp 0.84 shadow-edge shade of that house's own wall paint!
+    for (hx, hz, _sgn, wk, wc, _rc, _tc, _g, _d) in HOUSES:
+        if wk == "clap":
+            mask = (np.abs(rv[:, 0] - hx) < 12.2) & (np.abs(rv[:, 2] - hz) < 5.6)
+            rcol[mask] = np.array(pc.hexc(wc)) * 0.82
+    pc.tint(rb, rcol, grime=lambda q: pc.ground_dirt(q, 0.7, 0.22))
 
     # --- 5. Pitched asphalt-shingle house roofs (gable roofs, overhangs, garage roofs, dormers) ---
     def shingle_roofs(bm):
@@ -1213,32 +1242,56 @@ def build_buildings(m, uv_reg, root):
             for ze in (hz - 3.6, hz + 3.6):
                 pc.bm_quad(bm, (gx0, 2.68, ze), (gx1, 2.68, ze), (gx_c, 3.62, ze), (gx_c, 3.62, ze))
                 pc.bm_quad(bm, (gx1, 2.68, ze), (gx0, 2.68, ze), (gx_c, 3.62, ze), (gx_c, 3.62, ze))
-            # Windows with sills, mullions & shutters on road-facing facade
+            # Crisp outer corner trim boards on clapboard houses + gable rake bargeboards & frieze trim on every house.
+            for cx_c in (hx - 6.0, hx + 6.0):
+                for cz_c in (hz - 4.5, hz + 4.5):
+                    box(bm, cx_c - 0.065, cx_c + 0.065, 0.42, 2.98, cz_c - 0.065, cz_c + 0.065)
+            # Crisp pitched white gable rake boards (bargeboards) framing west & east roof overhangs.
+            for xe_r in (hx - 6.52, hx + 6.52):
+                for rs in (-1, 1):
+                    p0_r = (xe_r, 2.86, hz + rs * 5.15)
+                    p1_r = (xe_r, 4.94, hz)
+                    gw.bm_tube(bm, [p0_r, p1_r], 0.065, segs=4)
+            # Crisp eave frieze board running along top of front wall under the gutter.
+            box(bm, hx - 6.08, hx + 6.08, 2.84, 2.98, zf, zf + out * 0.06)
+            # Mullioned 6-over-6 window frames with projecting sills, header drip-caps, inner muntins & side shutters.
             for wx in (hx - 4.1, hx + 3.8):
-                box(bm, wx - 0.72, wx + 0.72, 1.02, 1.10, zf, zf + out * 0.08)
-                box(bm, wx - 0.70, wx + 0.70, 2.18, 2.26, zf, zf + out * 0.06)
-                for e in (-0.68, 0.0, 0.68):
-                    box(bm, wx + e - 0.04, wx + e + 0.04, 1.10, 2.18, zf, zf + out * 0.05)
-                box(bm, wx - 0.68, wx + 0.68, 1.62, 1.66, zf, zf + out * 0.05)
-                for sh in (-0.90, 0.90):
-                    box(bm, wx + sh - 0.18, wx + sh + 0.18, 1.04, 2.24, zf, zf + out * 0.05)
-            # West-facing side gable window (faces approaching driver so side walls never look blank!)
+                # Projecting sill & top drip-cap header lintel
+                box(bm, wx - 0.78, wx + 0.78, 1.00, 1.09, zf, zf + out * 0.11)
+                box(bm, wx - 0.76, wx + 0.76, 2.20, 2.30, zf, zf + out * 0.095)
+                # Outer jamb casings + central meeting rail + vertical/horizontal 6-over-6 sash mullions
+                for e in (-0.70, 0.70):
+                    box(bm, wx + e - 0.055, wx + e + 0.055, 1.09, 2.20, zf, zf + out * 0.068)
+                for e in (-0.23, 0.23):
+                    box(bm, wx + e - 0.022, wx + e + 0.022, 1.09, 2.20, zf, zf + out * 0.056)
+                box(bm, wx - 0.68, wx + 0.68, 1.61, 1.67, zf, zf + out * 0.064)
+                for ym_h in (1.35, 1.93):
+                    box(bm, wx - 0.68, wx + 0.68, ym_h - 0.018, ym_h + 0.018, zf, zf + out * 0.052)
+            # West-facing side gable windows with projecting sills, drip-caps, and 4-over-4 mullions (faces approaching driver!)
             xw = hx - 6.02
             for wz in (hz - 1.6, hz + 1.6):
-                box(bm, xw - 0.06, xw + 0.02, 1.06, 1.14, wz - 0.56, wz + 0.56)
-                box(bm, xw - 0.05, xw + 0.02, 2.12, 2.20, wz - 0.54, wz + 0.54)
-                for e in (-0.52, 0.0, 0.52):
-                    box(bm, xw - 0.04, xw + 0.02, 1.14, 2.12, wz + e - 0.035, wz + e + 0.035)
-                box(bm, xw - 0.04, xw + 0.02, 1.61, 1.65, wz - 0.52, wz + 0.52)
-            # Front door + covered porch slab, steps, columns & top rail
-            box(bm, hx - 0.52, hx + 0.52, 0.45, 2.52, zf, zf + out * 0.06)
+                box(bm, xw - 0.095, xw + 0.02, 1.04, 1.13, wz - 0.60, wz + 0.60)
+                box(bm, xw - 0.085, xw + 0.02, 2.13, 2.23, wz - 0.58, wz + 0.58)
+                for e in (-0.54, 0.54):
+                    box(bm, xw - 0.062, xw + 0.02, 1.13, 2.13, wz + e - 0.048, wz + e + 0.048)
+                box(bm, xw - 0.052, xw + 0.02, 1.13, 2.13, wz - 0.022, wz + 0.022)
+                box(bm, xw - 0.058, xw + 0.02, 1.60, 1.66, wz - 0.54, wz + 0.54)
+                for ym_s in (1.36, 1.88):
+                    box(bm, xw - 0.048, xw + 0.02, ym_s - 0.016, ym_s + 0.016, wz - 0.52, wz + 0.52)
+            # Front door frame + covered porch slab, steps, columns, top rail & porch railing spindles!
+            box(bm, hx - 0.56, hx + 0.56, 0.45, 2.54, zf, zf + out * 0.07)
             box(bm, hx - 2.35, hx + 2.35, 0.0, 0.44, zf, zf + out * 1.75)
             box(bm, hx - 0.95, hx + 0.95, 0.0, 0.22, zf + out * 1.75, zf + out * 2.15)
             for px_ in (hx - 2.15, hx - 0.95, hx + 0.95, hx + 2.15):
-                box(bm, px_ - 0.06, px_ + 0.06, 0.44, 2.54, zf + out * 1.62, zf + out * 1.74)
-            box(bm, hx - 2.15, hx - 0.95, 1.15, 1.22, zf + out * 1.65, zf + out * 1.71)
-            box(bm, hx + 0.95, hx + 2.15, 1.15, 1.22, zf + out * 1.65, zf + out * 1.71)
-            # Fascia gutter + corner downspout
+                box(bm, px_ - 0.065, px_ + 0.065, 0.44, 2.54, zf + out * 1.62, zf + out * 1.74)
+            for rx0, rx1 in ((hx - 2.15, hx - 0.95), (hx + 0.95, hx + 2.15)):
+                box(bm, rx0, rx1, 1.14, 1.21, zf + out * 1.65, zf + out * 1.71)
+                box(bm, rx0, rx1, 0.52, 0.57, zf + out * 1.66, zf + out * 1.70)
+                for sp_i in range(1, 6):
+                    spx = rx0 + (rx1 - rx0) * (sp_i / 6.0)
+                    box(bm, spx - 0.018, spx + 0.018, 0.56, 1.15, zf + out * 1.665, zf + out * 1.695)
+            # Porch fascia board along porch roof front edge + main gutter & downspout
+            box(bm, hx - 2.42, hx + 2.42, 2.44, 2.58, zf + out * 1.84, zf + out * 1.94)
             box(bm, hx - 6.55, hx + 6.55, 2.80, 2.94, zf + out * 0.55, zf + out * 0.68)
             box(bm, hx + 5.85, hx + 5.96, 0.0, 2.82, zf + out * 0.55, zf + out * 0.66)
             # Sectional white garage door facing the road
@@ -1340,6 +1393,30 @@ def build_buildings(m, uv_reg, root):
     # Mill Rd Hardware dark green awning
     tcol[(tv[:, 0] > 574.5) & (tv[:, 0] < 611.0) & (tv[:, 1] > 3.0) & (tv[:, 1] < 3.5) & (tv[:, 2] > 68.3) & (tv[:, 2] < 70.2)] = pc.hexc("#1c4d2e")
     pc.tint(tr, tcol)
+
+    # Distinctly tinted dark louvered exterior shutters on all roadside Michigan houses (forest green, slate navy, burgundy, charcoal).
+    shutter_pal = ("#25382c", "#263344", "#452422", "#353431")
+
+    def house_shutters(bm):
+        for (hx, hz, sgn, _wk, _wc, _rc, _tc, _g, _d) in HOUSES:
+            zf = hz + 4.5 if sgn < 0 else hz - 4.5
+            out = -sgn
+            for wx in (hx - 4.1, hx + 3.8):
+                for sh in (-0.96, 0.96):
+                    box(bm, wx + sh - 0.21, wx + sh + 0.21, 1.04, 2.24, zf, zf + out * 0.055)
+            # Side gable shutters flanking the west-facing windows facing approaching traffic.
+            xw = hx - 6.02
+            for wz in (hz - 1.6, hz + 1.6):
+                for sh in (-0.76, 0.76):
+                    box(bm, xw - 0.055, xw + 0.02, 1.08, 2.18, wz + sh - 0.17, wz + sh + 0.17)
+
+    sh_obj = pc.bm_obj("plant_road_house_shutters", house_shutters, [m["paint"]], parent=root, smooth_angle=None)
+    shv = pc.world_verts(sh_obj)
+    shcol = np.tile(np.array(pc.hexc("#263344")), (len(shv), 1))
+    for idx_h, (hx, hz, *_r) in enumerate(HOUSES):
+        mask = (np.abs(shv[:, 0] - hx) < 7.0) & (np.abs(shv[:, 2] - hz) < 5.5)
+        shcol[mask] = pc.hexc(shutter_pal[idx_h % len(shutter_pal)])
+    pc.tint(sh_obj, shcol)
 
     # --- 7. Warm interior glow behind commercial storefront windows & select house windows/porches + dark window glazing ---
     house_warm = gw.pbr_material("pr_house_warm_glow", base=(1.0, 0.80, 0.46), roughness=0.35,
@@ -1704,7 +1781,7 @@ def build_trees(m, root):
         (568.0, 14.0, 15.0, 1), (588.0, 12.0, 15.8, 2), (546.0, 14.0, 14.8, 0),
     ]
     for (tx, tz, th, kind) in yard_trees:
-        card(tx, tz, th, th * RNG.uniform(0.84, 0.98), kind, RNG.uniform(0.80, 1.00))
+        card(tx, tz, th, th * RNG.uniform(0.92, 1.12), kind, RNG.uniform(0.72, 0.92))
         trunks.append((tx, tz, th * 0.34, RNG.uniform(0.16, 0.24)))
 
     # Low autumn brush ONLY in the rural industrial stretches (x < 306 and x > 654), never inside suburban yards/sidewalks!

@@ -1261,6 +1261,8 @@ def build_materials():
     m["paint"] = gw.worn_paint_material("pi_paint", (0.93, 0.93, 0.93), size=1024, seed=9, dirt=0.25, roughness=0.45, vertex_color=True)
     m["steel"] = gw.pbr_material("pi_steel", base=(0.8, 0.8, 0.8), roughness=0.32, metallic=1.0, vertex_color=True)
     m["brass"] = gw.pbr_material("pi_brass", base=pc.hexc("#c8a048"), roughness=0.30, metallic=0.84, vertex_color=False)
+    m["brass_tag"] = gw.pbr_material("pi_brass_tag", base=pc.hexc("#efd27c"), roughness=0.38, metallic=0.32,
+                                     emission=pc.hexc("#3a2b0d"), emission_strength=0.22, vertex_color=False)
     m["ext_red"] = gw.pbr_material("pi_ext_red", base=pc.hexc("#b61c16"), roughness=0.25, metallic=0.08, coat=0.45, vertex_color=False)
     m["rubber_black"] = gw.pbr_material("pi_rubber_black", base=pc.hexc("#1b1c1e"), roughness=0.82, metallic=0.0, vertex_color=False)
     m["ext_label"] = gw.pbr_material("pi_ext_label", color=load_label_art("extinguisher_label", "pi_ext_label_color"),
@@ -3683,24 +3685,26 @@ def locker_work_shirt(bm, x, zw, y_top):
             except ValueError:
                 pass
 
-    # 2. Slim flat-draped navy cotton coverall torso with natural asymmetric hanging cloth folds & gravity pleats.
+    # 2. Natural gravity-draped navy cotton coverall torso with continuous vertical cloth pleats & zero stiff waist bar.
     def torso_pt(a, d, hw, zf, zb, fold_amp):
         ca, sa = math.cos(a), math.sin(a)
         front_w = max(0.0, sa)
         back_w = max(0.0, -sa)
-        # Asymmetric diagonal gravity pull + multi-harmonic vertical cloth folds so coveralls never look stiff/boxy.
-        diag_wave = 0.0055 * math.sin(a * 2.0 + d * 8.5 + 0.6) * front_w * min(1.0, d / 0.16)
-        pleat = fold_amp * (
-            0.52 * math.sin(4.0 * a + 0.55 + d * 1.8)
-            + 0.30 * math.cos(6.0 * a - 0.85 - d * 1.4)
-            + 0.18 * math.sin(9.0 * a + 0.25)
-        ) * (0.16 + 0.84 * front_w) + diag_wave
-        sway_x = 0.0045 * math.sin(d * 6.5)  # subtle natural hang sway
-        xx = x + sway_x + ca * (hw + pleat * 0.32)
+        # Continuous vertical gravity folds hanging cleanly from wire hanger shoulder tips down through the waist.
+        hang_k = min(1.0, max(0.0, (d - 0.025) / 0.14))
+        vert_pleat = fold_amp * (
+            0.54 * math.sin(3.0 * a + 0.35 + d * 0.6)
+            + 0.28 * math.cos(5.0 * a - 0.60 - d * 0.4)
+            + 0.18 * math.sin(7.0 * a + 0.15)
+        ) * (0.18 + 0.82 * front_w) * hang_k
+        soft_drape = 0.0042 * math.sin(a * 2.0 + d * 5.2 + 0.5) * front_w * hang_k
+        pleat = vert_pleat + soft_drape
+        sway_x = 0.0040 * math.sin(d * 5.0 + 0.3)
+        xx = x + sway_x + ca * (hw + pleat * 0.28)
         z_mid = zw + 0.5 * (zf + zb)
         z_half = 0.5 * (zf - zb)
-        shape_z = sa * z_half * (1.0 - 0.26 * ca * ca) if sa >= 0 else sa * z_half * 0.55
-        zz = max(z_mid + shape_z + pleat * (0.95 * front_w - 0.15 * back_w), zw + 0.006)
+        shape_z = sa * z_half * (1.0 - 0.28 * ca * ca) if sa >= 0 else sa * z_half * 0.55
+        zz = max(z_mid + shape_z + pleat * (1.05 * front_w - 0.12 * back_w), zw + 0.006)
         v_dip = 0.0
         if d < 0.072 and front_w > 0.35:
             neck_w = math.exp(-((ca / 0.30) ** 2))
@@ -3708,15 +3712,17 @@ def locker_work_shirt(bm, x, zw, y_top):
         return (xx, y_top - d - v_dip, zz)
 
     prof = [
-        # (d, hw, zf, zb, fold_amp) - richer vertical gravity drape folds so hanging coveralls read as natural heavy twill.
+        # (d, hw, zf, zb, fold_amp) - smooth continuous gravity-draped profile with soft waist gather, no horizontal ledge.
         (0.002, 0.036, 0.036, 0.014, 0.000),   # collar neckband around hanger neck
-        (0.020, 0.078, 0.044, 0.013, 0.0035),  # sloped hanger shoulder line
-        (0.044, 0.112, 0.050, 0.012, 0.0075),  # outer wire-hanger shoulder points
-        (0.115, 0.106, 0.056, 0.012, 0.0145),  # upper chest drape pleats
-        (0.215, 0.102, 0.058, 0.012, 0.0185),  # chest / pocket level folds
-        (0.325, 0.097, 0.055, 0.012, 0.0195),  # mid torso hanging gathers
-        (0.435, 0.090, 0.049, 0.013, 0.0135),  # cinched coverall waist seam
-        (0.490, 0.098, 0.054, 0.013, 0.0165),  # upper hip / crotch transition
+        (0.020, 0.078, 0.044, 0.013, 0.004),   # sloped hanger shoulder line
+        (0.046, 0.111, 0.049, 0.012, 0.009),   # outer wire-hanger shoulder tips
+        (0.105, 0.104, 0.055, 0.012, 0.016),   # upper chest drape pleats
+        (0.185, 0.100, 0.057, 0.012, 0.020),   # chest / pocket level vertical folds
+        (0.270, 0.097, 0.056, 0.012, 0.022),   # mid torso hanging gathers
+        (0.355, 0.094, 0.054, 0.012, 0.021),   # lower torso smooth vertical pleats
+        (0.425, 0.092, 0.051, 0.013, 0.018),   # soft natural waist taper (continuous, zero protruding bar)
+        (0.465, 0.095, 0.052, 0.013, 0.018),   # smooth upper hip continuation
+        (0.500, 0.097, 0.053, 0.013, 0.017),   # crotch saddle transition into hanging trouser legs
     ]
     rings = []
     for (d, hw, zf, zb, fold_amp) in prof:
@@ -3842,22 +3848,29 @@ def locker_work_shirt(bm, x, zw, y_top):
         except ValueError:
             pass
 
-    # Waistband stitched belt strip across the front at d = 0.435.
-    gw.bm_box(bm, (x, y_top - 0.435, front_z_at(0.0, 0.435) + 0.0018), (0.175, 0.026, 0.006), mat=0, bevel=0.001, segs=1, uv_scale=4.0)
-
     # Concealed coverall snaps / zipper pull down the front placket (mat 1 dark button, mat 2 brass/chrome zipper pull).
-    for d_btn in (0.105, 0.200, 0.295, 0.390, 0.435):
-        zb_p = front_z_at(0.0, d_btn) + 0.0030
-        gw.bm_cyl(bm, (x, y_top - d_btn, zb_p), (x, y_top - d_btn, zb_p + 0.0020), 0.0044, mat=1, segs=10)
-    gw.bm_box(bm, (x, y_top - 0.088, front_z_at(0.0, 0.088) + 0.0045), (0.006, 0.014, 0.003), mat=2, uv_scale=1.0)
+    # Note: protruding horizontal waist bar removed so vertical gravity cloth folds flow naturally from shoulders to legs.
+    for d_btn in (0.105, 0.200, 0.295, 0.390, 0.440):
+        zb_p = front_z_at(0.0, d_btn) + 0.0026
+        gw.bm_cyl(bm, (x, y_top - d_btn, zb_p), (x, y_top - d_btn, zb_p + 0.0018), 0.0040, mat=1, segs=10)
+    gw.bm_box(bm, (x, y_top - 0.088, front_z_at(0.0, 0.088) + 0.0040), (0.006, 0.013, 0.0026), mat=2, uv_scale=1.0)
 
-    # Two slim flat stitched chest pockets with pointed buttoned flaps.
+    # Two surface-conformed flat stitched chest pockets hugging the curved cloth drape (zero flat protruding slabs).
     for sgn in (-1.0, 1.0):
-        pcx = sgn * 0.052
-        zf_pk = front_z_at(pcx, 0.195) + 0.0025
-        gw.bm_box(bm, (x + pcx, y_top - 0.205, zf_pk), (0.056, 0.068, 0.0038), mat=0, bevel=0.001, segs=1, uv_scale=4.0)
-        gw.bm_box(bm, (x + pcx, y_top - 0.176, zf_pk + 0.0018), (0.059, 0.020, 0.0032), mat=0, bevel=0.001, segs=1, uv_scale=4.0)
-        gw.bm_cyl(bm, (x + pcx, y_top - 0.178, zf_pk + 0.0034), (x + pcx, y_top - 0.178, zf_pk + 0.0052), 0.0038, mat=1, segs=10)
+        pcx = sgn * 0.050
+        p_xs = [pcx - 0.026, pcx - 0.009, pcx + 0.009, pcx + 0.026]
+        p_ds = [0.172, 0.194, 0.236]
+        pk_g = [[bm.verts.new(gw.g2b(x + lx_, y_top - dd_, front_z_at(lx_, dd_) + 0.0022)) for lx_ in p_xs] for dd_ in p_ds]
+        for r_i in range(len(p_ds) - 1):
+            for c_i in range(len(p_xs) - 1):
+                try:
+                    f = bm.faces.new((pk_g[r_i][c_i], pk_g[r_i + 1][c_i], pk_g[r_i + 1][c_i + 1], pk_g[r_i][c_i + 1]))
+                    f.material_index = 0
+                    f.smooth = True
+                except ValueError:
+                    pass
+        zf_btn = front_z_at(pcx, 0.184) + 0.0028
+        gw.bm_cyl(bm, (x + pcx, y_top - 0.184, zf_btn), (x + pcx, y_top - 0.184, zf_btn + 0.0018), 0.0036, mat=1, segs=10)
 
 
 def garments(bm, items, zw, y_top, sw=1.0):
@@ -4290,15 +4303,16 @@ def build_locker_room(m, root):
     rh = pc.bm_obj("plant_entrance_locker_hardware", lambda bm: plates(bm, rx, rzf, rf), [m["steel"], m["locker_plate"]], parent=root, smooth_angle=None)
     pc.tint(rh, C["alum"])
     lt = pc.text_object("plant_entrance_locker_tag", "1147", 0.0235, m["clock_hand"], (rx, 1.612, rzf + 0.0052), (1, 0, 0), (0, 1, 0), depth=0.0018, parent=root)
-    # Stamped brushed-brass '1147' tag with corner rivets mounted strictly flush on the 16 mm interior shelf lip face
-    # (zero overhang below the shelf and generous clearance above Roger's lowered coat hanger & collar).
+    # Stamped brushed-brass '1147' tag with dark bezel border, corner rivets, and high-contrast deeply-inked black numerals
+    # mounted flush on the interior shelf lip face (bright satin brass so engraved 1147 reads crisply inside the shaded locker).
     def inner_brass_tag(bm):
-        gw.bm_box(bm, (rx, SHELF_Y - 0.008, rzf - 0.0172), (0.068, 0.0152, 0.0030), bevel=0.0006, segs=1, uv_scale=1.0)
-        for dx_r in (-0.028, 0.028):
-            gw.bm_cyl(bm, (rx + dx_r, SHELF_Y - 0.008, rzf - 0.0160), (rx + dx_r, SHELF_Y - 0.008, rzf - 0.0148), 0.0018, segs=10)
+        gw.bm_box(bm, (rx, SHELF_Y - 0.008, rzf - 0.0176), (0.072, 0.0160, 0.0028), mat=1, bevel=0.0005, segs=1, uv_scale=1.0)
+        gw.bm_box(bm, (rx, SHELF_Y - 0.008, rzf - 0.0164), (0.067, 0.0138, 0.0016), mat=0, bevel=0.0004, segs=1, uv_scale=1.0)
+        for dx_r in (-0.0285, 0.0285):
+            gw.bm_cyl(bm, (rx + dx_r, SHELF_Y - 0.008, rzf - 0.0156), (rx + dx_r, SHELF_Y - 0.008, rzf - 0.0142), 0.0018, mat=1, segs=10)
 
-    pc.bm_obj("plant_entrance_locker_inner_plate", inner_brass_tag, [m["brass"]], parent=root, smooth_angle=35)
-    pc.text_object("plant_entrance_locker_inner_tag", "1147", 0.0124, m["clock_hand"], (rx, SHELF_Y - 0.0124, rzf - 0.0154), (1, 0, 0), (0, 1, 0), depth=0.0010, parent=root)
+    pc.bm_obj("plant_entrance_locker_inner_plate", inner_brass_tag, [m["brass_tag"], m["brass"]], parent=root, smooth_angle=35)
+    pc.text_object("plant_entrance_locker_inner_tag", "1147", 0.0144, m["clock_hand"], (rx, SHELF_Y - 0.0132, rzf - 0.0148), (1, 0, 0), (0, 1, 0), depth=0.0014, parent=root)
     # Black embossing-label tape under the number, white letters.
     tp = pc.bm_obj("plant_entrance_locker_nameplate", lambda bm: gw.bm_box(bm, (rx, 1.566, rzf + 0.0018), (0.104, 0.020, 0.0022), uv_scale=1.0),
                    [m["plastic"]], parent=root, smooth_angle=None)
@@ -4399,12 +4413,12 @@ def build_locker_room(m, root):
     sq = pc.world_verts(sh)
     zw_lkr = rzf - LK_D + 0.022
     y_sh_top = SHELF_Y - 0.116
-    # Rich dark-navy shop cotton-twill coveralls with crisp vertical fold AO, collar/waist/pocket seam depth.
-    twill_base = np.array(pc.hexc("#263952"), dtype=np.float32)
-    z_depth = np.clip((sq[:, 2] - zw_lkr) / 0.052, 0.0, 1.0)
-    fold_ao = 0.72 + 0.28 * z_depth
+    # Rich dark-navy shop cotton-twill coveralls with crisp vertical fold AO & soft natural drape shading.
+    twill_base = np.array(pc.hexc("#2a3e58"), dtype=np.float32)
+    z_depth = np.clip((sq[:, 2] - zw_lkr) / 0.056, 0.0, 1.0)
+    fold_ao = 0.66 + 0.34 * z_depth
     neck_ao = 1.0 - 0.36 * np.exp(-((sq[:, 0] - rx) / 0.024) ** 2 - ((sq[:, 1] - (y_sh_top - 0.028)) / 0.030) ** 2) * (sq[:, 2] < zw_lkr + 0.044)
-    waist_ao = 1.0 - 0.18 * np.exp(-((sq[:, 1] - (y_sh_top - 0.435)) / 0.016) ** 2)
+    waist_ao = 1.0 - 0.07 * np.exp(-((sq[:, 1] - (y_sh_top - 0.430)) / 0.022) ** 2)
     placket_seam = 1.0 - 0.14 * np.exp(-((np.abs(sq[:, 0] - rx) - 0.012) / 0.003) ** 2) * (sq[:, 1] < y_sh_top - 0.06) * (sq[:, 1] > y_sh_top - 0.48)
     leg_gap_ao = 1.0 - 0.24 * np.exp(-((sq[:, 0] - rx) / 0.014) ** 2) * (sq[:, 1] < y_sh_top - 0.48)
     side_ao = 0.84 + 0.16 * (1.0 - np.clip(np.abs(sq[:, 0] - rx) / 0.13, 0.0, 1.0) ** 2)
