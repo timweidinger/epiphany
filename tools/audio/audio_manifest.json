@@ -5,7 +5,8 @@
   "models": {
     "music": "music_v2_5",
     "sfx": "eleven_text_to_sound_v3",
-    "tts": "eleven_multilingual_v2",
+    "tts": "eleven_v3",
+    "dialogue": "eleven_v3",
     "stt": "scribe_v1"
   },
   "targets": {
@@ -24,6 +25,7 @@
       "name": "David - Deep, Southern, Cowboy (ElevenLabs Voice Library)",
       "voice_id": "0hh7H4ZVAtaGpm1VZyEN",
       "phone_eq": false,
+      "model": "eleven_multilingual_v2",
       "status": "interim: the nine narrator lines are due to change with the Act 1 story",
       "settings": {
         "stability": 0.40,
@@ -36,6 +38,7 @@
       "name": "David - Deep, Southern, Cowboy (hint reads: calm, close, quieter)",
       "voice_id": "0hh7H4ZVAtaGpm1VZyEN",
       "phone_eq": false,
+      "model": "eleven_multilingual_v2",
       "lufs": -19.0,
       "settings": {
         "stability": 0.5,
@@ -186,8 +189,178 @@
         "stability": 0.0,
         "similarity_boost": 0.8
       }
+    },
+    "uncle_ray": {
+      "name": "Bill - Wise, Mature, Balanced (Uncle Ray, retired Macomb County HVAC contractor)",
+      "voice_id": "pqHfZKP75CvOlQylNhV4",
+      "phone_eq": false,
+      "model": "eleven_v3",
+      "direction": "[warmly, plain-spoken] ",
+      "settings": {
+        "stability": 0.0,
+        "similarity_boost": 0.8
+      }
+    },
+    "great_lakes_angels": {
+      "name": "Cliff - Warm, Authoritative Narrator (Great Lakes Hardware Angels partner)",
+      "voice_id": "lFBWqzBMUNR1xG2cyvq0",
+      "phone_eq": false,
+      "model": "eleven_v3",
+      "direction": "[skeptical, dry] ",
+      "settings": {
+        "stability": 0.0,
+        "similarity_boost": 0.8
+      }
+    },
+    "motor_city_vc": {
+      "name": "Sloane - Bold and Polished (Motor City Frontier Ventures partner)",
+      "voice_id": "m8AHWg36LJTQWKmfeGVv",
+      "phone_eq": false,
+      "model": "eleven_v3",
+      "direction": "[businesslike, crisp] ",
+      "settings": {
+        "stability": 0.5,
+        "similarity_boost": 0.8
+      }
+    },
+    "sba_bank": {
+      "name": "Reid - Corporate Training & E-Learning (Community bank loan officer)",
+      "voice_id": "wrHdxd5OU8KhX2yo1gWt",
+      "phone_eq": false,
+      "model": "eleven_v3",
+      "direction": "[cautiously, measured] ",
+      "settings": {
+        "stability": 0.5,
+        "similarity_boost": 0.8
+      }
     }
   },
+  "dialogue_scenes": [
+    {
+      "id": "scene_locker_room",
+      "description": "5:45 AM locker room banter between Stan, Devon, Marek, and Hector before shift",
+      "stability": 0.0,
+      "seed": 11,
+      "turns": [
+        { "clip_id": "v_lk_stan_doughnuts" },
+        { "clip_id": "v_lk_devon_contract" },
+        { "clip_id": "v_lk_marek_suits" },
+        { "clip_id": "v_lk_hector_house" },
+        { "clip_id": "v_lk_stan_bathrooms" },
+        { "clip_id": "v_lk_devon_quarter" },
+        { "clip_id": "v_lk_marek_four" },
+        { "clip_id": "v_lk_hector_friday" },
+        { "clip_id": "v_lk_marek_friday" },
+        { "clip_id": "v_lk_stan_rog" },
+        { "clip_id": "v_lk_marek_coffee" }
+      ]
+    },
+    {
+      "id": "scene_all_hands",
+      "description": "Break room all-hands layoff speech by Glen with stunned crew reactions",
+      "stability": 0.5,
+      "seed": 21,
+      "turns": [
+        { "clip_id": "v_ah_mgr_morning" },
+        { "clip_id": "v_ah_mgr_year" },
+        { "clip_id": "v_ah_mgr_leaner" },
+        { "clip_id": "v_ah_mgr_staffing" },
+        { "clip_id": "v_ah_mgr_thanks" },
+        { "clip_id": "v_ah_marek" },
+        { "clip_id": "v_ah_hector" },
+        { "clip_id": "v_ah_stan" }
+      ]
+    },
+    {
+      "id": "scene_hr_office",
+      "description": "Dale calls Roger off the line into HR office with Linda Marsh",
+      "stability": 0.5,
+      "seed": 31,
+      "turns": [
+        { "clip_id": "v_pro_dale_office" },
+        { "context_only": true, "voice": "player", "text": "[quietly, uneasy] Alright, Dale." },
+        { "clip_id": "v_pro_linda_seat" },
+        { "clip_id": "v_pro_linda_cut" },
+        { "clip_id": "v_pro_dale_work" },
+        { "clip_id": "v_pro_linda_envelope" },
+        { "clip_id": "v_pro_linda_badge" },
+        { "clip_id": "v_pro_dale_sorry" }
+      ]
+    },
+    {
+      "id": "scene_call_meridian",
+      "description": "Arthur Vance pilot order phone call with Roger conversational anchor turns",
+      "stability": 0.5,
+      "seed": 41,
+      "turns": [
+        { "clip_id": "v_call_meridian_1" },
+        { "context_only": true, "voice": "player", "text": "[steady, surprised] Yeah, this is Roger. That was me." },
+        { "clip_id": "v_call_meridian_2" },
+        { "context_only": true, "voice": "player", "text": "[quiet, matter-of-fact] No electronics. Just wax and billet aluminum." },
+        { "clip_id": "v_call_meridian_3" }
+      ]
+    },
+    {
+      "id": "scene_call_counter",
+      "description": "Dealership parts counter phone call with Roger context turn",
+      "stability": 0.0,
+      "seed": 51,
+      "turns": [
+        { "context_only": true, "voice": "player", "text": "[tired, polite] Hi, looking for a thermostat bypass housing for a twenty-eleven sedan." },
+        { "clip_id": "v_counter_1" }
+      ]
+    },
+    {
+      "id": "scene_call_walt",
+      "description": "Walt job-shop machinist phone quote with Roger context turn",
+      "stability": 0.0,
+      "seed": 61,
+      "turns": [
+        { "context_only": true, "voice": "player", "text": "[plain, direct] Walt, it's Roger. Sent over a print for two billet valve housings. What's it look like?" },
+        { "clip_id": "v_walt_1" }
+      ]
+    },
+    {
+      "id": "scene_call_chain",
+      "description": "National parts chain buyer phone brush-off with Roger context turn",
+      "stability": 0.0,
+      "seed": 71,
+      "turns": [
+        { "context_only": true, "voice": "player", "text": "[earnest, steady] Hi, I built a metal replacement for a plastic coolant valve that fails on every fleet car. Hoping to send your buyer a sample." },
+        { "clip_id": "v_chain_1" }
+      ]
+    },
+    {
+      "id": "scene_call_tier1",
+      "description": "Tier-1 supplier receptionist phone brush-off with Roger context turn",
+      "stability": 0.0,
+      "seed": 81,
+      "turns": [
+        { "context_only": true, "voice": "player", "text": "[polite, steady] Hi, trying to reach powertrain engineering about a passive bypass valve I prototyped." },
+        { "clip_id": "v_tier1_1" }
+      ]
+    },
+    {
+      "id": "scene_call_vance_cold",
+      "description": "Arthur Vance skeptical cold-call response with Roger context turn",
+      "stability": 0.5,
+      "seed": 91,
+      "turns": [
+        { "context_only": true, "voice": "player", "text": "[steady, direct] Mr. Vance, I machined a billet bypass valve that stops the cold-seep failure on your fleet. Can I overnight a sample?" },
+        { "clip_id": "v_vance_0" }
+      ]
+    },
+    {
+      "id": "scene_call_vance_apology",
+      "description": "Arthur Vance humbled callback apology with Roger context turn",
+      "stability": 0.5,
+      "seed": 101,
+      "turns": [
+        { "context_only": true, "voice": "player", "text": "[half awake] Hello?" },
+        { "clip_id": "v_vance_1" }
+      ]
+    }
+  ],
   "clips": [
     {
       "id": "m_opening",
@@ -1440,7 +1613,7 @@
       "kind": "voice",
       "voice": "dale_pa",
       "seed": 1,
-      "direction": "[tired, flat, authoritative into microphone] ",
+      "direction": "[tired, flat, authoritative] ",
       "text": "Line four, shut it down. All hands to the break area. Five minutes."
     },
     {
@@ -1497,7 +1670,7 @@
       "kind": "voice",
       "voice": "hector",
       "seed": 1,
-      "direction": "[whispering, panicked, stunned] ",
+      "direction": "[tense, panicked, stunned] ",
       "text": "Individually. What's individually mean?"
     },
     {

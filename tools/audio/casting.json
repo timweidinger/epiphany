@@ -1,10 +1,8 @@
 {
-  "model": "eleven_multilingual_v2",
+  "model": "eleven_v3",
   "settings": {
     "stability": 0.5,
-    "similarity_boost": 0.8,
-    "style": 0.2,
-    "use_speaker_boost": true
+    "similarity_boost": 0.8
   },
   "seed": 42,
   "characters": {
@@ -224,6 +222,13 @@
       "name": "Uncle Ray",
       "brief": "Male, late 60s, retired Macomb County HVAC contractor. Plain-spoken, warm, hates buzzwords.",
       "phone": false,
+      "model": "eleven_v3",
+      "settings": {
+        "stability": 0.0,
+        "similarity_boost": 0.8
+      },
+      "direction": "[warmly, plain-spoken] ",
+      "say": "[warmly, plain-spoken] Kid, I ran heating trucks for thirty years. [chuckles dryly] Forget Silicon Valley slides. When you sell one valve, how much real cash stays in your pocket after parts and day-labor?",
       "line": "Kid, I ran heating trucks for thirty years. Forget Silicon Valley slides. When you sell one valve, how much real cash stays in your pocket after parts and day-labor?",
       "candidates": [
         {
@@ -253,6 +258,13 @@
       "name": "Great Lakes Hardware Angels partner",
       "brief": "Male, 60s, retired Detroit Tier-1 VP. Sharp, dry, skeptical of slides. Boardroom Lead Partner seat.",
       "phone": false,
+      "model": "eleven_v3",
+      "settings": {
+        "stability": 0.0,
+        "similarity_boost": 0.8
+      },
+      "direction": "[skeptical, dry] ",
+      "say": "[skeptical, dry] You are paying $54 to $78 a kit for billet housings in a garage. [sharp, pressing] How on earth do you get ThermoLock-82 down to $21 COGS before Meridian squeezes your price?",
       "line": "You are paying $54 to $78 a kit for billet housings in a garage. How on earth do you get ThermoLock-82 down to $21 COGS before Meridian squeezes your price?",
       "candidates": [
         {
@@ -282,6 +294,13 @@
       "name": "Motor City Frontier Ventures partner",
       "brief": "Female, 40s, hardtech seed-fund partner. Technical, direct, polished. Boardroom Technical Hardware Partner seat.",
       "phone": false,
+      "model": "eleven_v3",
+      "settings": {
+        "stability": 0.5,
+        "similarity_boost": 0.8
+      },
+      "direction": "[businesslike, crisp] ",
+      "say": "[businesslike, crisp] We see ten garage parts a week. [pointedly] Why cannot Bosch or BorgWarner copy your ThermoLock-82 wax valve in six months?",
       "line": "We see ten garage parts a week. Why cannot Bosch or BorgWarner copy your ThermoLock-82 wax valve in six months?",
       "candidates": [
         {
@@ -311,6 +330,13 @@
       "name": "Community bank loan officer",
       "brief": "Male, 30s, conservative Michigan commercial loan officer. Careful, even, by the book. Boardroom Financial Associate seat.",
       "phone": false,
+      "model": "eleven_v3",
+      "settings": {
+        "stability": 0.5,
+        "similarity_boost": 0.8
+      },
+      "direction": "[cautiously, measured] ",
+      "say": "[cautiously, measured] SBA 7(a) credit committee requires verified gross margins of at least 35% before we underwrite $85,000 in equipment and working capital. [businesslike] Show me your live unit ledger.",
       "line": "SBA 7(a) credit committee requires verified gross margins of at least 35% before we underwrite $85,000 in equipment and working capital. Show me your live unit ledger.",
       "candidates": [
         {

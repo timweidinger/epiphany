@@ -10,6 +10,7 @@ Usage:
 
 import argparse
 import array
+import base64
 import concurrent.futures as cf
 import json
 import math
@@ -585,7 +586,7 @@ def measure_vq(path):
     return {"hf": hf, "decay_ms": decay, "noise_db": round(floor - loud, 1)}
 
 
-def stt_transcribe(path, key):
+def stt_transcribe_words(path, key):
     boundary = "----" + uuid.uuid4().hex
     def field(k, v):
         return (
@@ -594,13 +595,16 @@ def stt_transcribe(path, key):
         ).encode("utf-8")
     with open(path, "rb") as f:
         audio_bytes = f.read()
+    ctype = "audio/wav" if path.lower().endswith(".wav") else "audio/mpeg"
+    fname = "clip.wav" if path.lower().endswith(".wav") else "clip.mp3"
     body = (
         field("model_id", "scribe_v1")
         + field("language_code", "en")
+        + field("timestamps_granularity", "word")
         + (
             f"--{boundary}\r\n"
-            'Content-Disposition: form-data; name="file"; filename="clip.mp3"\r\n'
-            "Content-Type: audio/mpeg\r\n\r\n"
+            f'Content-Disposition: form-data; name="file"; filename="{fname}"\r\n'
+            f"Content-Type: {ctype}\r\n\r\n"
         ).encode("utf-8")
         + audio_bytes
         + f"\r\n--{boundary}--\r\n".encode("utf-8")
@@ -611,9 +615,100 @@ def stt_transcribe(path, key):
         accept="application/json",
         key=key,
         headers={"Content-Type": f"multipart/form-data; boundary={boundary}"},
-        timeout=120,
+        timeout=180,
     )
-    return res.get("text", "")
+    words = []
+    for w in res.get("words") or []:
+        if w.get("type") == "word" and w.get("text"):
+            words.append({
+                "text": w["text"],
+                "start": float(w["start"]),
+                "end": float(w["end"]),
+            })
+    return res.get("text", ""), words
+
+
+def align_turns_to_stt_words(turn_meta, stt_words):
+    """Align each dialogue turn's normalized word list to exact spans in scribe_v1 word timestamps."""
+    # Expand each stt word into normalized tokens keeping its original (start, end)
+    hyp_tokens = []
+    for w in stt_words:
+        toks = norm_words(w["text"])
+        for t in toks:
+            hyp_tokens.append((t, w["start"], w["end"]))
+    if not hyp_tokens:
+        return None
+
+    ref_tokens = []
+    turn_ranges = []
+    for k, tm in enumerate(turn_meta):
+        toks = norm_words(tm["spoken_text"])
+        s0 = len(ref_tokens)
+        for t in toks:
+            ref_tokens.append((t, k))
+        turn_ranges.append((s0, len(ref_tokens)))
+
+    n, m = len(ref_tokens), len(hyp_tokens)
+    if n == 0 or m == 0:
+        return None
+
+    # Standard Levenshtein DP with backpointers to align ref_tokens[0..n-1] to hyp_tokens[0..m-1]
+    dp = [[0] * (m + 1) for _ in range(n + 1)]
+    bt = [[0] * (m + 1) for _ in range(n + 1)]  # 1=diag, 2=up(del ref), 3=left(ins hyp)
+    for i in range(1, n + 1):
+        dp[i][0] = i
+        bt[i][0] = 2
+    for j in range(1, m + 1):
+        dp[0][j] = j
+        bt[0][j] = 3
+    for i in range(1, n + 1):
+        rt = ref_tokens[i - 1][0]
+        row = dp[i]
+        prow = dp[i - 1]
+        brow = bt[i]
+        for j in range(1, m + 1):
+            cost = 0 if rt == hyp_tokens[j - 1][0] else 1
+            d_diag = prow[j - 1] + cost
+            d_up = prow[j] + 1
+            d_left = row[j - 1] + 1
+            if d_diag <= d_up and d_diag <= d_left:
+                row[j] = d_diag
+                brow[j] = 1
+            elif d_up <= d_left:
+                row[j] = d_up
+                brow[j] = 2
+            else:
+                row[j] = d_left
+                brow[j] = 3
+
+    # Traceback: map each ref token index to matched hyp token index (or None)
+    ref_to_hyp = [None] * n
+    i, j = n, m
+    while i > 0 or j > 0:
+        b = bt[i][j]
+        if b == 1:
+            ref_to_hyp[i - 1] = j - 1
+            i -= 1
+            j -= 1
+        elif b == 2:
+            i -= 1
+        else:
+            j -= 1
+
+    out = []
+    for k, (r0, r1) in enumerate(turn_ranges):
+        matched_h = [ref_to_hyp[r] for r in range(r0, r1) if ref_to_hyp[r] is not None]
+        if not matched_h:
+            out.append(None)
+            continue
+        h_lo, h_hi = min(matched_h), max(matched_h)
+        out.append((hyp_tokens[h_lo][1], hyp_tokens[h_hi][2]))
+    return out
+
+
+def stt_transcribe(path, key):
+    text, _ = stt_transcribe_words(path, key)
+    return text
 
 
 ONES = "zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen".split()
@@ -634,8 +729,13 @@ def norm_words(t):
     t = re.sub(r"\[[^\]]+\]", " ", t)
     t = re.sub(r"\b(\d+):00\b", r"\1", t)
     t = re.sub(r"(\d),(\d)", r"\1\2", t.lower())
+    t = t.replace("%", " percent")
     t = t.replace("donuts", "doughnuts").replace("back order", "backorder")
+    t = re.sub(r"thermo[\s-]*lock?", "thermolock", t)
+    t = t.replace("halverson", "halvorsen")
+    t = re.sub(r"\braj\b", "rog", t)
     t = re.sub(r"\bax\b", "axe", t)
+    t = re.sub(r"\b389\b", "three eighty nine", t)
     t = re.sub(r"\d+", lambda m: num_to_words(int(m.group())), t)
     t = re.sub(r"[^a-z' ]+", " ", t.replace("-", " ")).replace("'", "")
     return [w for w in t.split() if w]
@@ -649,6 +749,416 @@ def word_error_rate(ref, hyp):
         for j in range(1, len(b) + 1):
             prev, d[j] = d[j], min(d[j] + 1, d[j - 1] + 1, prev + (a[i - 1] != b[j - 1]))
     return d[len(b)] / max(1, len(a))
+
+
+def strip_tags(text):
+    return re.sub(r"\[[^\]]+\]", " ", text).strip()
+
+
+def extract_tag_words(text):
+    tags = re.findall(r"\[([^\]]+)\]", text or "")
+    out = set()
+    for t in tags:
+        out.update(norm_words(t))
+    return out
+
+
+def compute_rms_env(samples, win=441, hop=220):
+    """Return list of (center_sample, rms) across 16-bit mono samples."""
+    n = len(samples)
+    if n < win:
+        rms = math.sqrt(sum(v * v for v in samples) / max(1, n))
+        return [(n // 2, rms)]
+    env = []
+    acc = sum(samples[i] * samples[i] for i in range(win))
+    env.append((win // 2, math.sqrt(acc / win)))
+    pos = 0
+    while pos + hop + win <= n:
+        for i in range(pos, pos + hop):
+            acc -= samples[i] * samples[i]
+        for i in range(pos + win, pos + win + hop):
+            acc += samples[i] * samples[i]
+        pos += hop
+        env.append((pos + win // 2, math.sqrt(max(acc, 0.0) / win)))
+    return env
+
+
+def find_energy_valley(env, lo_s, hi_s, target_s=None):
+    lo_n = int(round(lo_s * SR))
+    hi_n = int(round(hi_s * SR))
+    if hi_n <= lo_n:
+        return max(0, int(round(((lo_s + hi_s) * 0.5) * SR)))
+    cands = [(pos, rms) for pos, rms in env if lo_n <= pos <= hi_n]
+    if not cands:
+        return max(0, (lo_n + hi_n) // 2)
+    min_rms = min(r for _, r in cands)
+    # Prefer quietest region; break near-ties (within +3 dB of valley floor) closest to target_s
+    thresh = max(min_rms * 1.41, 12.0)
+    quiet = [pos for pos, rms in cands if rms <= thresh]
+    if not quiet:
+        return min(cands, key=lambda p: p[1])[0]
+    if target_s is not None:
+        tgt_n = int(round(target_s * SR))
+        return min(quiet, key=lambda p: abs(p - tgt_n))
+    return quiet[len(quiet) // 2]
+
+
+def snap_zero_crossing(samples, idx, radius=132):
+    n = len(samples)
+    idx = max(0, min(n - 1, idx))
+    lo = max(1, idx - radius)
+    hi = min(n - 1, idx + radius)
+    best = None
+    best_dist = radius + 1
+    for i in range(lo, hi):
+        if (samples[i - 1] <= 0 <= samples[i]) or (samples[i - 1] >= 0 >= samples[i]):
+            d = abs(i - idx)
+            if d < best_dist:
+                best = i
+                best_dist = d
+    if best is not None:
+        return best
+    # Fallback: smallest absolute sample near idx
+    return min(range(lo, hi + 1), key=lambda i: abs(samples[i]))
+
+
+def extract_turn_spoken_bounds(seg, align):
+    c0 = int(seg["character_start_index"])
+    c1 = int(seg["character_end_index"])
+    seg_s = float(seg["start_time_seconds"])
+    seg_e = float(seg["end_time_seconds"])
+    if not align:
+        return seg_s, seg_e
+    chars = align.get("characters") or []
+    starts = align.get("character_start_times_seconds") or []
+    ends = align.get("character_end_times_seconds") or []
+    in_tag = False
+    first_s = None
+    last_e = None
+    for idx in range(max(0, c0), min(c1, len(chars), len(starts), len(ends))):
+        ch = chars[idx]
+        if ch == "[":
+            in_tag = True
+            continue
+        if ch == "]":
+            in_tag = False
+            continue
+        if in_tag or ch.isspace():
+            continue
+        if first_s is None:
+            first_s = float(starts[idx])
+        last_e = float(ends[idx])
+    if first_s is None or last_e is None:
+        return seg_s, seg_e
+    return first_s, last_e
+
+
+NONVERBAL_TAG_RE = re.compile(
+    r"^\s*\[[^\]]*(sigh|chuckle|chuckling|laugh|clears throat|gasp|groan|exhale|inhale)[^\]]*\]",
+    re.IGNORECASE,
+)
+
+
+def repair_raw_blips(raw_wav):
+    sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "takes"))
+    from trim_end_blips import blips, read as read_blips
+    fixed = {}
+    for _ in range(4):
+        x = read_blips(raw_wav)
+        b = blips(x)
+        if not b:
+            break
+        fixed.update(b)
+        fade = 220
+        if "end" in b:
+            e = b["end"]
+            for n in range(e, len(x)):
+                x[n] = 0
+            for k in range(min(fade, e)):
+                x[e - fade + k] = round(x[e - fade + k] * (1.0 - (k + 1) / float(fade)))
+        if "start" in b:
+            s0 = b["start"]
+            for n in range(0, s0):
+                x[n] = 0
+            for k in range(min(fade, len(x) - s0)):
+                x[s0 + k] = round(x[s0 + k] * ((k + 1) / float(fade)))
+        with wave.open(raw_wav, "wb") as w:
+            w.setnchannels(1)
+            w.setsampwidth(2)
+            w.setframerate(SR)
+            w.writeframes(struct.pack(f"<{len(x)}h", *x))
+    return fixed
+
+
+def repair_raw_chunk_clicks(raw_wav):
+    sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "takes"))
+    from fix_chunk_clicks import repair
+    return repair(raw_wav)
+
+
+def generate_dialogue_scene(scene, manifest, raw_dir, force, key, seed_override=None, stability_override=None):
+    """Generate a multi-speaker dialogue scene via /v1/text-to-dialogue/with-timestamps and slice side-character turns."""
+    scene_id = scene["id"]
+    clip_by_id = {c["id"]: c for c in manifest["clips"]}
+    scenes_dir = os.path.join(raw_dir, "scenes")
+    os.makedirs(scenes_dir, exist_ok=True)
+    scene_wav = os.path.join(scenes_dir, f"{scene_id}.wav")
+    scene_json = os.path.join(scenes_dir, f"{scene_id}.json")
+
+    inputs = []
+    turn_meta = []
+    for turn in scene["turns"]:
+        if turn.get("context_only"):
+            voice_key = turn["voice"]
+            vcfg = manifest["voices"][voice_key]
+            text_to_send = turn["text"]
+            inputs.append({"text": text_to_send, "voice_id": vcfg["voice_id"]})
+            turn_meta.append({
+                "context_only": True,
+                "voice": voice_key,
+                "raw_text": text_to_send,
+                "spoken_text": strip_tags(text_to_send),
+            })
+        else:
+            cid = turn["clip_id"]
+            clip = clip_by_id[cid]
+            if clip["voice"] == "player":
+                raise RuntimeError(f"Refusing to overwrite player clip {cid} from dialogue scene {scene_id}")
+            vcfg = manifest["voices"][clip["voice"]]
+            direction = clip["direction"] if "direction" in clip else vcfg.get("direction", "")
+            text_to_send = direction + clip.get("say", clip["text"])
+            inputs.append({"text": text_to_send, "voice_id": vcfg["voice_id"]})
+            turn_meta.append({
+                "context_only": False,
+                "clip": clip,
+                "voice": clip["voice"],
+                "raw_text": text_to_send,
+                "spoken_text": clip["text"],
+            })
+
+    if os.path.exists(scene_wav) and os.path.exists(scene_json) and not force:
+        with open(scene_json, "r", encoding="utf-8") as f:
+            meta = json.load(f)
+        status = "cached"
+    else:
+        body = {
+            "inputs": inputs,
+            "model_id": manifest["models"].get("dialogue", "eleven_v3"),
+            "settings": {
+                "stability": float(stability_override if stability_override is not None else scene.get("stability", 0.5)),
+            },
+            "seed": int(seed_override if seed_override is not None else scene.get("seed", 42)),
+            "apply_text_normalization": "auto",
+        }
+        res = api_post(
+            "/text-to-dialogue/with-timestamps?output_format=pcm_44100",
+            body,
+            accept="application/json",
+            key=key,
+            timeout=600,
+        )
+        pcm_bytes = base64.b64decode(res["audio_base64"])
+        with wave.open(scene_wav, "wb") as w:
+            w.setnchannels(1)
+            w.setsampwidth(2)
+            w.setframerate(SR)
+            w.writeframes(pcm_bytes)
+        repair_raw_chunk_clicks(scene_wav)
+        meta = {
+            "scene_id": scene_id,
+            "seed": body["seed"],
+            "stability": body["settings"]["stability"],
+            "voice_segments": res.get("voice_segments", []),
+            "alignment": res.get("alignment"),
+            "normalized_alignment": res.get("normalized_alignment"),
+        }
+        with open(scene_json, "w", encoding="utf-8") as f:
+            json.dump(meta, f, indent=2, ensure_ascii=False)
+        status = "generated"
+
+    with wave.open(scene_wav, "rb") as w:
+        raw_frames = w.readframes(w.getnframes())
+    samples = list(struct.unpack(f"<{len(raw_frames) // 2}h", raw_frames))
+    total_dur = len(samples) / float(SR)
+    env = compute_rms_env(samples)
+
+    segments = meta.get("voice_segments") or []
+    seg_by_idx = {}
+    for seg in segments:
+        idx = int(seg["dialogue_input_index"])
+        if idx not in seg_by_idx:
+            seg_by_idx[idx] = dict(seg)
+        else:
+            seg_by_idx[idx]["end_time_seconds"] = max(seg_by_idx[idx]["end_time_seconds"], seg["end_time_seconds"])
+            seg_by_idx[idx]["character_end_index"] = max(seg_by_idx[idx]["character_end_index"], seg["character_end_index"])
+
+    # Use scribe_v1 word-level forced alignment on the full scene WAV to eliminate any TTS timestamp drift
+    stt_words = meta.get("stt_words")
+    if stt_words is None or force:
+        _, stt_words = stt_transcribe_words(scene_wav, key)
+        meta["stt_words"] = stt_words
+        with open(scene_json, "w", encoding="utf-8") as f:
+            json.dump(meta, f, indent=2, ensure_ascii=False)
+    stt_bounds = align_turns_to_stt_words(turn_meta, stt_words)
+
+    align = meta.get("alignment") or meta.get("normalized_alignment")
+    bounds = []
+    for k in range(len(turn_meta)):
+        if k not in seg_by_idx:
+            raise RuntimeError(f"Scene {scene_id}: missing voice_segment for input index {k}")
+        seg = seg_by_idx[k]
+        sp_s, sp_e = extract_turn_spoken_bounds(seg, align)
+        if stt_bounds and stt_bounds[k] is not None:
+            sp_s, sp_e = stt_bounds[k]
+        bounds.append({
+            "seg_start": float(seg["start_time_seconds"]),
+            "seg_end": float(seg["end_time_seconds"]),
+            "spoken_start": sp_s,
+            "spoken_end": sp_e,
+            "has_lead_nonverbal": bool(NONVERBAL_TAG_RE.match(turn_meta[k]["raw_text"])),
+        })
+
+    pad_zeros = [0] * int(0.10 * SR)
+    results = []
+    for k, tm in enumerate(turn_meta):
+        if tm["context_only"]:
+            continue
+        clip = tm["clip"]
+        cid = clip["id"]
+        b = bounds[k]
+
+        if k == 0:
+            cut_start = 0
+        else:
+            prev_end = bounds[k - 1]["spoken_end"]
+            curr_start = b["spoken_start"]
+            mid = (prev_end + curr_start) * 0.5
+            gap = curr_start - prev_end
+            if gap > 0.16:
+                if b["has_lead_nonverbal"]:
+                    # Preserve intentional sigh/chuckle while staying well clear of previous speaker
+                    lo_s = prev_end + 0.08
+                    hi_s = min(curr_start - 0.03, max(lo_s + 0.04, curr_start - 0.35))
+                    tgt_s = lo_s + 0.04
+                else:
+                    lo_s = max(prev_end + 0.06, curr_start - 0.22)
+                    hi_s = curr_start - 0.03
+                    tgt_s = (lo_s + hi_s) * 0.5
+            else:
+                lo_s = min(prev_end + 0.015, curr_start)
+                hi_s = max(prev_end + 0.025, curr_start - 0.008)
+                tgt_s = mid
+            if hi_s <= lo_s:
+                lo_s = min(prev_end, curr_start)
+                hi_s = max(prev_end, curr_start)
+                tgt_s = mid
+            cut_start = find_energy_valley(env, lo_s, hi_s, target_s=tgt_s)
+            cut_start = snap_zero_crossing(samples, cut_start)
+
+        if k == len(turn_meta) - 1:
+            cut_end = len(samples)
+        else:
+            curr_end = b["spoken_end"]
+            next_b = bounds[k + 1]
+            next_start = next_b["spoken_start"]
+            mid = (curr_end + next_start) * 0.5
+            gap = next_start - curr_end
+            if gap > 0.16:
+                lo_s = curr_end + 0.06
+                hi_s = min(next_start - 0.08, curr_end + 0.25)
+                if next_b["has_lead_nonverbal"]:
+                    hi_s = min(hi_s, curr_end + 0.18)
+                tgt_s = min(hi_s, max(lo_s, curr_end + 0.14))
+            else:
+                lo_s = min(curr_end + 0.015, next_start - 0.008)
+                hi_s = max(curr_end + 0.025, next_start - 0.008)
+                tgt_s = mid
+            if hi_s <= lo_s:
+                lo_s = min(curr_end, next_start)
+                hi_s = max(curr_end, next_start)
+                tgt_s = mid
+            cut_end = find_energy_valley(env, lo_s, hi_s, target_s=tgt_s)
+            cut_end = snap_zero_crossing(samples, cut_end)
+
+        if cut_end <= cut_start + int(0.15 * SR):
+            raise RuntimeError(
+                f"Scene {scene_id} clip {cid}: slice too short ({cut_start / SR:.3f}s..{cut_end / SR:.3f}s)"
+            )
+
+        seg_samples = samples[cut_start:cut_end]
+        fi = min(int(0.020 * SR), len(seg_samples) // 6) if k > 0 else 0
+        fo = min(int(0.025 * SR), len(seg_samples) // 6) if k < len(turn_meta) - 1 else 0
+        for i in range(fi):
+            w_in = 0.5 * (1.0 - math.cos(math.pi * i / float(fi)))
+            seg_samples[i] = round(seg_samples[i] * w_in)
+        for i in range(fo):
+            w_out = 0.5 * (1.0 - math.cos(math.pi * i / float(fo)))
+            seg_samples[len(seg_samples) - 1 - i] = round(seg_samples[len(seg_samples) - 1 - i] * w_out)
+
+        padded = pad_zeros + seg_samples + pad_zeros
+        raw_wav = os.path.join(raw_dir, f"{cid}.wav")
+        with wave.open(raw_wav, "wb") as w:
+            w.setnchannels(1)
+            w.setsampwidth(2)
+            w.setframerate(SR)
+            w.writeframes(struct.pack(f"<{len(padded)}h", *padded))
+
+        repair_raw_blips(raw_wav)
+        out_mp3, lufs, tp = master_clip(clip, manifest, raw_wav)
+        info = ffprobe_info(out_mp3)
+        results.append({
+            "id": cid,
+            "scene": scene_id,
+            "status": status,
+            "slice": (round(cut_start / SR, 3), round(cut_end / SR, 3)),
+            "duration": info["duration"],
+            "lufs": lufs,
+            "tp": tp,
+            "bytes": info["bytes"],
+        })
+    return results
+
+
+def cmd_dialogue(args):
+    manifest = load_manifest()
+    raw_dir = args.raw_dir or manifest["raw_dir_default"]
+    os.makedirs(raw_dir, exist_ok=True)
+    os.makedirs(OUT_DIR, exist_ok=True)
+    key = get_api_key()
+    scenes = manifest.get("dialogue_scenes") or []
+    only = set(args.scene.split(",")) if args.scene else None
+    scenes = [s for s in scenes if not only or s["id"] in only]
+    if not scenes:
+        raise RuntimeError("No matching dialogue_scenes found in manifest")
+
+    sub = api_get("/user/subscription", key=key)
+    print(f"ElevenLabs credits before: {sub['character_limit'] - sub['character_count']} remaining", flush=True)
+
+    for scene in scenes:
+        t0 = time.time()
+        res = generate_dialogue_scene(
+            scene,
+            manifest,
+            raw_dir,
+            args.force,
+            key,
+            seed_override=args.seed,
+            stability_override=args.stability,
+        )
+        dt = time.time() - t0
+        print(f"\n[SCENE {scene['id']}] ({len(res)} clips, {dt:.1f}s)", flush=True)
+        for r in res:
+            print(
+                f"  {r['id']:22s} {r['status']:9s} slice={r['slice'][0]:5.2f}..{r['slice'][1]:5.2f}s "
+                f"dur={r['duration']:5.2f}s I={r['lufs']:+5.1f} LUFS TP={r['tp']:+5.1f} dBTP {r['bytes']/1024:6.1f} KB",
+                flush=True,
+            )
+
+    index = write_index(manifest)
+    total_bytes = sum(v["bytes"] for v in index.values())
+    print(f"\nWrote {INDEX_PATH} ({len(index)}/{len(manifest['clips'])} clips, {total_bytes / (1024 * 1024):.2f} MB)")
+    sub2 = api_get("/user/subscription", key=key)
+    print(f"ElevenLabs credits after:  {sub2['character_limit'] - sub2['character_count']} remaining")
 
 
 def cmd_generate(args):
@@ -699,6 +1209,25 @@ def cmd_remaster(args):
     raw_dir = args.raw_dir or manifest["raw_dir_default"]
     only = set(args.only.split(",")) if args.only else None
     clips = [c for c in manifest["clips"] if not only or c["id"] in only]
+    # Build scene neighbor map for cross-speaker bleed detection during STT verification
+    clip_by_id = {c["id"]: c for c in manifest["clips"]}
+    neighbor_words = {}
+    for scene in manifest.get("dialogue_scenes") or []:
+        turns = scene.get("turns") or []
+        turn_words = []
+        for t in turns:
+            if t.get("context_only"):
+                turn_words.append(norm_words(t["text"]))
+            else:
+                c = clip_by_id.get(t["clip_id"], {})
+                turn_words.append(norm_words(c.get("text", "")))
+        for k, t in enumerate(turns):
+            if t.get("context_only"):
+                continue
+            prev_tail = turn_words[k - 1][-3:] if k > 0 else []
+            next_head = turn_words[k + 1][:3] if k + 1 < len(turns) else []
+            neighbor_words[t["clip_id"]] = (prev_tail, next_head)
+
     for clip in clips:
         raw_wav = os.path.join(raw_dir, f"{clip['id']}.wav")
         if not os.path.exists(raw_wav):
@@ -738,6 +1267,25 @@ def cmd_verify(args):
     no_raw = []
     total_bytes = 0
     count = 0
+
+    # Build scene neighbor map for cross-speaker bleed detection during STT verification
+    clip_by_id = {c["id"]: c for c in manifest["clips"]}
+    neighbor_words = {}
+    for scene in manifest.get("dialogue_scenes") or []:
+        turns = scene.get("turns") or []
+        turn_words = []
+        for t in turns:
+            if t.get("context_only"):
+                turn_words.append(norm_words(t["text"]))
+            else:
+                c = clip_by_id.get(t["clip_id"], {})
+                turn_words.append(norm_words(c.get("text", "")))
+        for k, t in enumerate(turns):
+            if t.get("context_only"):
+                continue
+            prev_tail = turn_words[k - 1][-3:] if k > 0 else []
+            next_head = turn_words[k + 1][:3] if k + 1 < len(turns) else []
+            neighbor_words[t["clip_id"]] = (prev_tail, next_head)
 
     for clip in clips:
         cid = clip["id"]
@@ -797,8 +1345,27 @@ def cmd_verify(args):
                 heard = stt_transcribe(mp3_path, key)
                 w = word_error_rate(clip["text"], heard) if clip["text"] else 0.0
                 extra += f"  wer={w:.0%}"
-                if w > 0.15:
+                if w > (0.0 if args.strict_stt else 0.15):
                     flags.append(f"stt_mismatch({w:.0%}: {heard!r})")
+                # Check for leaked acting tags
+                vcfg = manifest["voices"][clip["voice"]]
+                raw_script = (clip["direction"] if "direction" in clip else vcfg.get("direction", "")) + clip.get("say", clip["text"])
+                ref_set = set(norm_words(clip["text"]))
+                tag_words = extract_tag_words(raw_script) - ref_set
+                heard_words = norm_words(heard)
+                leaked = sorted(w_tok for w_tok in tag_words if w_tok in heard_words and len(w_tok) >= 4)
+                if leaked:
+                    flags.append(f"leaked_tag({','.join(leaked)}: {heard!r})")
+                # Check for cross-speaker bleed from adjacent turns in dialogue_scenes
+                if cid in neighbor_words and heard_words:
+                    prev_tail, next_head = neighbor_words[cid]
+                    ref_words = norm_words(clip["text"])
+                    if prev_tail and len(heard_words) > len(ref_words):
+                        if heard_words[0] == prev_tail[-1] and (not ref_words or ref_words[0] != prev_tail[-1]):
+                            flags.append(f"bleed_start({heard_words[0]!r}: {heard!r})")
+                    if next_head and len(heard_words) > len(ref_words):
+                        if heard_words[-1] == next_head[0] and (not ref_words or ref_words[-1] != next_head[0]):
+                            flags.append(f"bleed_end({heard_words[-1]!r}: {heard!r})")
 
         status = "OK" if not flags else "FLAG: " + ", ".join(flags)
         if flags:
@@ -840,9 +1407,17 @@ def main():
     r.add_argument("--only", default="")
     r.add_argument("--raw-dir", default="")
 
+    d = sub.add_parser("dialogue")
+    d.add_argument("--scene", default="")
+    d.add_argument("--force", action="store_true")
+    d.add_argument("--seed", type=int, default=None)
+    d.add_argument("--stability", type=float, default=None)
+    d.add_argument("--raw-dir", default="")
+
     v = sub.add_parser("verify")
     v.add_argument("--only", default="")
     v.add_argument("--stt", action="store_true")
+    v.add_argument("--strict-stt", action="store_true")
     v.add_argument("--raw-dir", default="")
 
     args = p.parse_args()
@@ -850,6 +1425,8 @@ def main():
         cmd_generate(args)
     elif args.cmd == "remaster":
         cmd_remaster(args)
+    elif args.cmd == "dialogue":
+        cmd_dialogue(args)
     elif args.cmd == "verify":
         cmd_verify(args)
 
