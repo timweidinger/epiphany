@@ -2728,20 +2728,29 @@ def build_corridor(m, root):
     tb = pc.bm_obj("plant_entrance_threshold_tape_b", tape_b, [m["plastic"]], parent=root, smooth_angle=None)
     pc.tint(tb, C["black"])
 
-    # Upgraded Elkay-style stainless corridor drinking fountain (clear of the wall phone at z=-10.9).
+    # Upgraded Elkay-style stainless corridor drinking fountain (clear of the wall phone at z=-10.9
+    # and framed cleanly inside the split corridor bump rail at z in [-11.72, -11.18]).
     fz = -11.45
 
     def fountain(bm):
-        # mat 0: brushed stainless basin/deck, mat 1: chrome bubbler/pushbar/P-trap, mat 2: dark drain grate & louvers,
-        # mat 3: slate-enamel cooler shroud, mat 4: water-spot stainless backsplash plate
+        # mat 0: brushed stainless basin/deck & wall backing, mat 1: chrome bubbler/pushbar/P-trap/fasteners,
+        # mat 2: dark drain grate & louvers, mat 3: slate-enamel cooler shroud, mat 4: water-spot stainless backsplash plate
         x = COR[0]
-        # Water-spot stainless wall backing / backsplash plate behind & above the basin
-        gw.bm_box(bm, (x + 0.004, 0.87, fz), (0.008, 0.62, 0.44), mat=0, bevel=0.002, segs=1, uv_scale=1.5)
-        wall_atlas_quad(bm, (x + 0.008, 1.03, fz), (1, 0), 0.42, 0.24, "fountain_splash", mat=4, off=0.0012)
+        # Flush wall-mounted brushed stainless backing & upper backsplash plate seated cleanly on the cinderblock wall
+        gw.bm_box(bm, (x + 0.005, 0.84, fz), (0.010, 0.68, 0.44), mat=0, bevel=0.003, segs=1, uv_scale=1.5)
+        # Perimeter stainless return lip framing the upper water-spot backsplash panel cleanly
+        gw.bm_box(bm, (x + 0.0085, 1.175, fz), (0.013, 0.012, 0.442), mat=0, bevel=0.002, segs=1, uv_scale=1.5)
+        for sgn_z in (-1.0, 1.0):
+            gw.bm_box(bm, (x + 0.0085, 1.05, fz + sgn_z * 0.216), (0.013, 0.24, 0.010), mat=0, bevel=0.002, segs=1, uv_scale=1.5)
+        wall_atlas_quad(bm, (x + 0.010, 1.055, fz), (1, 0), 0.414, 0.224, "fountain_splash", mat=4, off=0.0012)
+        # Four tiny chrome oval-head mounting screws anchoring the stainless backsplash corners flush to the wall
+        for sy_sc in (0.96, 1.15):
+            for sgn_z in (-1.0, 1.0):
+                gw.bm_cyl(bm, (x + 0.009, sy_sc, fz + sgn_z * 0.200), (x + 0.014, sy_sc, fz + sgn_z * 0.200), 0.0045, mat=1, segs=8)
         # Concave stainless top basin deck (outer raised rim walls around a recessed sunken bowl floor!)
         by0, by1 = 0.88, 0.945
-        # Rear, front, left, right raised rims framing the recessed bowl
-        gw.bm_box(bm, (x + 0.045, (by0 + by1) * 0.5, fz), (0.090, by1 - by0, 0.42), mat=0, bevel=0.008, segs=2, uv_scale=2.0)
+        # Rear, front, left, right raised rims framing the recessed bowl (seated flush against backsplash)
+        gw.bm_box(bm, (x + 0.052, (by0 + by1) * 0.5, fz), (0.090, by1 - by0, 0.42), mat=0, bevel=0.008, segs=2, uv_scale=2.0)
         gw.bm_box(bm, (x + 0.345, (by0 + by1) * 0.5, fz), (0.070, by1 - by0, 0.42), mat=0, bevel=0.008, segs=2, uv_scale=2.0)
         for sgn_z in (-1.0, 1.0):
             gw.bm_box(bm, (x + 0.20, (by0 + by1) * 0.5, fz + sgn_z * 0.175), (0.28, by1 - by0, 0.070), mat=0, bevel=0.008, segs=2, uv_scale=2.0)
@@ -4847,18 +4856,71 @@ def build_locker_room(m, root):
     hat_c = np.array([C["white"], C["yellow"], C["white"], pc.hexc("#2a5bb0"), C["white"]], np.float32)
     pc.tint(hh, hat_c[np.argmin(np.abs(hq[:, 0][:, None] - hat_x[None, :]), axis=1)])
 
-    # Changing corner (northeast): beige steel partitions on pilasters, a bench and hooks.
+    # Changing corner (northeast): beige baked-enamel steel partitions on pilasters with brushed aluminum
+    # overhead headrail, stainless floor plinth shoes, mounting U-brackets, barrel hinges, door stop trim,
+    # and slide-bolt latch housing on the visible entry edge.
     cx0, cz0, cx1 = CHANGE
 
     def partitions(bm):
-        gw.bm_box(bm, (cx0, 1.03, (cz0 + z1) / 2), (0.025, 1.45, cz0 - z1), uv_scale=1.0)
-        gw.bm_box(bm, ((cx0 + cx1) / 2, 1.03, cz0), (cx1 - cx0, 1.45, 0.025), uv_scale=1.0)
-        gw.bm_box(bm, (cx0, 1.0, cz0), (0.06, 2.0, 0.06), uv_scale=1.0)
-        gw.bm_box(bm, (cx1, 1.0, cz0), (0.06, 2.0, 0.06), uv_scale=1.0)
+        # mat 0: beige baked-enamel panels & pilasters, mat 1: brushed aluminum/stainless headrail, hinges, shoes & trim,
+        # mat 2: chrome latch bolt/knob & fasteners, mat 3: dark rubber bumper pads & latch slot
+        gw.bm_box(bm, (cx0, 1.03, (cz0 + z1) / 2), (0.025, 1.45, cz0 - z1), mat=0, uv_scale=1.0)
+        gw.bm_box(bm, ((cx0 + cx1) / 2, 1.03, cz0), (cx1 - cx0, 1.45, 0.025), mat=0, uv_scale=1.0)
+        gw.bm_box(bm, (cx0, 1.0, cz0), (0.06, 2.0, 0.06), mat=0, bevel=0.003, segs=1, uv_scale=1.0)
+        gw.bm_box(bm, (cx1, 1.0, cz0), (0.06, 2.0, 0.06), mat=0, bevel=0.003, segs=1, uv_scale=1.0)
+        # Interior coat hooks on the side partition panel
         for zz in (z1 + 0.35, z1 + 0.85, z1 + 1.35):
-            gw.bm_cyl(bm, (cx0 + 0.013, 1.62, zz), (cx0 + 0.08, 1.66, zz), 0.008, segs=6)
+            gw.bm_cyl(bm, (cx0 + 0.013, 1.62, zz), (cx0 + 0.08, 1.66, zz), 0.008, mat=2, segs=8)
+        # Brushed stainless wrap-around pilaster floor shoes anchored cleanly to the tile floor (y = 0.0..0.095)
+        for px_p in (cx0, cx1):
+            gw.bm_box(bm, (px_p, 0.048, cz0), (0.070, 0.096, 0.070), mat=1, bevel=0.003, segs=1, uv_scale=1.5)
+        # Continuous extruded brushed-aluminum overhead anti-grip headrail tying pilasters into north & east walls
+        gw.bm_box(bm, ((cx0 + x1) * 0.5, 2.022, cz0), (x1 - cx0 + 0.06, 0.046, 0.056), mat=1, bevel=0.004, segs=1, uv_scale=1.5)
+        gw.bm_box(bm, (cx0, 2.022, (cz0 + z1) * 0.5), (0.056, 0.046, cz0 - z1 + 0.06), mat=1, bevel=0.004, segs=1, uv_scale=1.5)
+        # Wall & headrail mounting flange brackets where headrail meets the east and north cinderblock walls
+        gw.bm_box(bm, (x1 - 0.008, 2.022, cz0), (0.016, 0.078, 0.086), mat=1, bevel=0.002, segs=1, uv_scale=1.5)
+        gw.bm_box(bm, (cx0, 2.022, z1 + 0.008), (0.086, 0.078, 0.016), mat=1, bevel=0.002, segs=1, uv_scale=1.5)
+        # Brushed aluminum top & bottom edge-cap trim channels framing the front & side partition panels
+        for y_cap in (0.305, 1.755):
+            gw.bm_box(bm, ((cx0 + cx1) * 0.5, y_cap, cz0), (cx1 - cx0 - 0.05, 0.014, 0.032), mat=1, bevel=0.002, segs=1, uv_scale=1.5)
+            gw.bm_box(bm, (cx0, y_cap, (cz0 + z1) * 0.5), (0.032, 0.014, cz0 - z1 - 0.05), mat=1, bevel=0.002, segs=1, uv_scale=1.5)
+        # Brushed aluminum U-bracket mounting stirrups clamping the panels to pilasters and north wall
+        for y_br in (0.44, 1.03, 1.62):
+            gw.bm_box(bm, (cx0 + 0.038, y_br, cz0), (0.036, 0.056, 0.040), mat=1, bevel=0.002, segs=1, uv_scale=1.5)
+            gw.bm_box(bm, (cx1 - 0.038, y_br, cz0), (0.036, 0.056, 0.040), mat=1, bevel=0.002, segs=1, uv_scale=1.5)
+            gw.bm_box(bm, (cx0, y_br, cz0 - 0.038), (0.040, 0.056, 0.036), mat=1, bevel=0.002, segs=1, uv_scale=1.5)
+            gw.bm_box(bm, (cx0, y_br, z1 + 0.020), (0.048, 0.056, 0.040), mat=1, bevel=0.002, segs=1, uv_scale=1.5)
+        # Visible entry-edge hardware along the east pilaster (cx1 = 28.2, z = -15.2):
+        # 1) Full-height brushed aluminum door-stop / strike-keeper channel + dark rubber bumper pads
+        gw.bm_box(bm, (cx1 + 0.036, 1.03, cz0), (0.016, 1.46, 0.044), mat=1, bevel=0.002, segs=1, uv_scale=1.5)
+        for y_pad in (0.50, 1.03, 1.56):
+            gw.bm_box(bm, (cx1 + 0.045, y_pad, cz0 - 0.008), (0.009, 0.038, 0.016), mat=3, bevel=0.002, segs=1, uv_scale=1.0)
+        # 2) Three brushed-aluminum heavy-duty stall hinge barrels + wrap-around mounting leaves + chrome screw heads
+        for y_hg in (0.42, 1.03, 1.66):
+            # Wrap-around leaf plates hugging both front (+z) and back (-z) faces of the pilaster edge
+            gw.bm_box(bm, (cx1 + 0.012, y_hg, cz0 + 0.032), (0.044, 0.072, 0.007), mat=1, bevel=0.0015, segs=1, uv_scale=1.5)
+            gw.bm_box(bm, (cx1 + 0.012, y_hg, cz0 - 0.032), (0.044, 0.072, 0.007), mat=1, bevel=0.0015, segs=1, uv_scale=1.5)
+            # Cylindrical brushed-aluminum gravity hinge barrel & chrome pin cap
+            gw.bm_cyl(bm, (cx1 + 0.044, y_hg - 0.046, cz0 + 0.012), (cx1 + 0.044, y_hg + 0.046, cz0 + 0.012), 0.0135, mat=1, segs=14)
+            gw.bm_cyl(bm, (cx1 + 0.044, y_hg + 0.046, cz0 + 0.012), (cx1 + 0.044, y_hg + 0.052, cz0 + 0.012), 0.010, mat=2, segs=12)
+            gw.bm_cyl(bm, (cx1 + 0.044, y_hg - 0.052, cz0 + 0.012), (cx1 + 0.044, y_hg - 0.046, cz0 + 0.012), 0.010, mat=2, segs=12)
+            # Pair of chrome mounting screw heads on front (+z) hinge leaf
+            for dy_s in (-0.020, 0.020):
+                gw.bm_cyl(bm, (cx1 + 0.006, y_hg + dy_s, cz0 + 0.034), (cx1 + 0.006, y_hg + dy_s, cz0 + 0.039), 0.0045, mat=2, segs=8)
+        # 3) Heavy brushed-aluminum & chrome slide-bolt latch housing & keeper plate (y = 1.06, front & side faces)
+        yl = 1.06
+        gw.bm_box(bm, (cx1 - 0.002, yl, cz0 + 0.034), (0.056, 0.115, 0.012), mat=1, bevel=0.0025, segs=1, uv_scale=1.5)
+        # Recessed dark emergency-release slot + chrome occupancy screw boss on exterior (+z) face
+        gw.bm_box(bm, (cx1 - 0.002, yl + 0.022, cz0 + 0.041), (0.026, 0.008, 0.004), mat=3, uv_scale=1.0)
+        gw.bm_cyl(bm, (cx1 - 0.002, yl - 0.022, cz0 + 0.038), (cx1 - 0.002, yl - 0.022, cz0 + 0.046), 0.011, mat=2, segs=12)
+        # Protruding chrome slide-bolt bar & knurled sliding handle knob on the strike edge
+        gw.bm_box(bm, (cx1 + 0.044, yl, cz0 - 0.004), (0.022, 0.072, 0.028), mat=1, bevel=0.002, segs=1, uv_scale=1.5)
+        gw.bm_box(bm, (cx1 + 0.046, yl, cz0 - 0.004), (0.032, 0.020, 0.012), mat=2, bevel=0.002, segs=1, uv_scale=1.0)
+        gw.bm_cyl(bm, (cx1 + 0.024, yl, cz0 - 0.030), (cx1 + 0.024, yl, cz0 - 0.054), 0.010, mat=2, segs=12)
 
-    pt = pc.bm_obj("plant_lkr_partitions", partitions, [m["paint"]], parent=root, smooth_angle=None)
+    pt = pc.bm_obj("plant_lkr_partitions", partitions,
+                   [m["paint"], m["thermos_steel"], m["chrome"], m["rubber_black"]],
+                   parent=root, smooth_angle=35)
     pc.tint(pt, C["beige"], grime=lambda q: 0.85 + 0.15 * np.clip((q[:, 1] - 0.3) / 1.0, 0, 1))
 
     def change_bench(bm):
@@ -5427,18 +5489,37 @@ def build_services_and_wear(m, root):
     pc.tint(gd, (0.9, 0.9, 0.9))
 
     def rail(bm):
+        # mat 0: corridor vinyl bumper rail body, mat 1: chamfered dark-gray rubber return end caps
         hw = OPEN_W / 2 + 0.06
+        fountain_cut = (-11.45 - 0.27, -11.45 + 0.27)  # clean 5 cm margin on both sides of the 0.44 m fountain backsplash
+        cap_len = 0.026
+
+        def add_rail_seg(x, nx, z_lo, z_hi):
+            if z_hi - z_lo <= cap_len * 2.5:
+                return
+            # Main extruded vinyl bumper rail body tucked cleanly between chamfered rubber end caps
+            zb0, zb1 = z_lo + cap_len, z_hi - cap_len
+            gw.bm_box(bm, (x + nx * 0.015, 0.9, (zb0 + zb1) * 0.5), (0.030, 0.14, zb1 - zb0), mat=0, bevel=0.006, segs=1, uv_scale=1.0)
+            # Chamfered dark-gray rubber return-to-wall end caps at both ends of every rail run
+            for z_end, sgn_z in ((z_lo, 1.0), (z_hi, -1.0)):
+                gw.bm_box(bm, (x + nx * 0.0125, 0.9, z_end + sgn_z * cap_len * 0.5),
+                          (0.025, 0.136, cap_len), mat=1, bevel=0.008, segs=2, uv_scale=1.0)
+
         for (x, nx, holes) in ((COR[0], 1, [BREAK_DOOR_Z] + [z for _, z in WEST_DOORS]), (COR[1], -1, [LOCKER_DOOR_Z] + [z for _, z in EAST_DOORS])):
-            cuts = sorted([(z - hw, z + hw) for z in holes] + [(SIDE[3] - 0.06, SIDE[2] + 0.06)] * (nx < 0))
+            cuts = [(z - hw, z + hw) for z in holes]
+            if nx > 0:
+                cuts.append(fountain_cut)
+            else:
+                cuts.append((SIDE[3] - 0.06, SIDE[2] + 0.06))
             za = HALL[3] - 0.25
             for (h0, h1) in sorted(cuts, key=lambda c: -c[1]):
                 if za > h1:
-                    gw.bm_box(bm, (x + nx * 0.015, 0.9, (za + h1) / 2), (0.03, 0.14, za - h1), bevel=0.006, segs=1, uv_scale=1.0)
+                    add_rail_seg(x, nx, h1, za)
                 za = min(za, h0)
             if za > FLOOR_DOORS_Z + 0.3:
-                gw.bm_box(bm, (x + nx * 0.015, 0.9, (za + FLOOR_DOORS_Z + 0.3) / 2), (0.03, 0.14, za - FLOOR_DOORS_Z - 0.3), bevel=0.006, segs=1, uv_scale=1.0)
+                add_rail_seg(x, nx, FLOOR_DOORS_Z + 0.3, za)
 
-    rl = pc.bm_obj("plant_int_bump_rail", rail, [m["plastic"]], parent=root, smooth_angle=None)
+    rl = pc.bm_obj("plant_int_bump_rail", rail, [m["plastic"], m["rubber_black"]], parent=root, smooth_angle=35)
     pc.tint(rl, pc.hexc("#5c5f58"))
 
     # Decals.

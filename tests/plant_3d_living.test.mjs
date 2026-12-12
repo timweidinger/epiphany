@@ -360,6 +360,35 @@ test("plant_lot night builds indigo-to-sodium pre-dawn sky gradient and idling e
     const nb1 = h1.find((v) => v.name === nb0.name);
     assert.ok(sb1.pos > sb0.pos + 10, "southbound expressway halogen headlights advance along +z");
     assert.ok(nb1.pos < nb0.pos - 10, "northbound expressway ruby taillights advance along -z");
+
+    // Verify drive-through-the-lot shift vehicles move smoothly through the entire lot with zero visible teleporting.
+    const sv0 = handle.lotState.shiftVehicles;
+    assert.equal(sv0.length, 2, "two shift drive-through vehicles reported in lotState.shiftVehicles");
+    const prev = sv0.map((v) => ({ x: v.x, z: v.z }));
+    const stats = sv0.map((v) => ({ minX: v.x, maxX: v.x, maxZ: v.z, maxVisibleJump: 0, dist: 0 }));
+    for (let stepIdx = 0; stepIdx < 1100; stepIdx++) {
+      handle.update(0.1);
+      const cur = handle.lotState.shiftVehicles;
+      cur.forEach((v, idx) => {
+        const jump = Math.hypot(v.x - prev[idx].x, v.z - prev[idx].z);
+        const wasVisible = prev[idx].x >= -65 && prev[idx].x <= 65 && prev[idx].z >= 0 && prev[idx].z <= 56;
+        const isVisible = v.x >= -65 && v.x <= 65 && v.z >= 0 && v.z <= 56;
+        if (wasVisible || isVisible) {
+          if (jump > stats[idx].maxVisibleJump) stats[idx].maxVisibleJump = jump;
+        }
+        if (jump < 2.0) stats[idx].dist += jump;
+        if (v.x < stats[idx].minX) stats[idx].minX = v.x;
+        if (v.x > stats[idx].maxX) stats[idx].maxX = v.x;
+        if (v.z > stats[idx].maxZ) stats[idx].maxZ = v.z;
+        prev[idx] = { x: v.x, z: v.z };
+      });
+    }
+    stats.forEach((st, idx) => {
+      assert.ok(st.maxVisibleJump < 1.0, `shift glider ${idx} never teleports inside visible lot (max jump ${st.maxVisibleJump.toFixed(3)} m)`);
+      assert.ok(st.minX < -48 && st.maxX > 100 && st.maxZ > 52,
+        `shift glider ${idx} drives continuously all the way through the lot, turnaround, and out onto the county road`);
+      assert.ok(st.dist > 350, `shift glider ${idx} travels a full continuous drive-through loop (${st.dist.toFixed(1)} m)`);
+    });
     handle.dispose();
     assert.equal(scene.children.length, 0, "scene cleaned on dispose");
   } finally {
@@ -432,4 +461,12 @@ test("workvan front bumper stays tucked flush ahead of front wheel arch and plan
   assert.match(p3dSrc, /function upgradeHeroPalletJack\(/, "plant_3d.js upgrades hero yellow pallet jack hydraulic detail");
   assert.match(p3dSrc, /_driver_silhouette/, "plant_3d.js adds driver head-and-shoulders silhouette to oncoming traffic");
   assert.ok(!p3dSrc.includes("commuter_idle_exhaust_"), "night lot exhaust wisps stay strictly tied to idling player/arriving cars");
+
+  // 6. Verify Iter 14 Track 4 polish: split bumper rail around drinking fountain, stocked Press 2 utility cart,
+  //    butcher-block QC benchtop texture, unlit parked lot car material overrides, and wide-set forklift seat bolsters.
+  assert.ok(floorNodeNames.has("plant_floor_tool_cart_gear"), "plant_floor.glb embeds stocked Press 2 green utility cart gear");
+  assert.ok(floorMatNames.has("pf_butcher_block"), "plant_floor.glb embeds laminated butcher-block texture for QC benchtop");
+  assert.match(p3dSrc, /pc_glass_parked_unlit/, "plant_3d.js clones parked lot car lamp glass to unlit non-emissive material");
+  const entPy = fs.readFileSync(path.join(repoRoot, "tools/blender/plant_entrance.py"), "utf8");
+  assert.match(entPy, /fountain_cut\s*=/, "plant_entrance.py splits corridor bumper rail cleanly around drinking fountain");
 });

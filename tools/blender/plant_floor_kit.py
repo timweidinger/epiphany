@@ -664,14 +664,17 @@ def forklift(bm, x, z, yaw):
     F.box(bm, 0.28, 0.37, 0.48, 0.54, -0.16, -0.04, 2, bevel=0.005)
     F.cyl(bm, (0.44, 0.43, 0.12), (0.33, 0.47, 0.12), 0.009, 3, segs=8)
     F.box(bm, 0.29, 0.41, 0.41, 0.48, 0.08, 0.17, 2, bevel=0.005)
-    # Contoured suspension seat cushion, lumbar backrest, and rounded hip restraints (zero hover gap under seated driver).
-    F.box(bm, -0.54, -0.11, 0.94, 0.985, -0.21, 0.21, 1, bevel=0.008, segs=1)
-    F.box(bm, -0.54, -0.07, 0.98, 1.10, -0.24, 0.24, 2, bevel=0.032, segs=3)
-    F.box(bm, -0.15, -0.055, 1.00, 1.108, -0.232, 0.232, 2, bevel=0.024, segs=2)
-    F.box(bm, -0.57, -0.45, 1.06, 1.48, -0.235, 0.235, 2, bevel=0.032, segs=3)
-    F.box(bm, -0.465, -0.425, 1.12, 1.35, -0.20, 0.20, 2, bevel=0.018, segs=2)
+    # Contoured suspension seat cushion with ergonomic waterfall front edge, lumbar backrest, and wide-set low hip bolsters.
+    # Cushion top sits cleanly at y = 1.025 (dropping to 1.005 at the front knee waterfall) so seated denim thighs rest
+    # flush ON TOP of the cushion with zero cushion-through-thigh or bolster-through-thigh clipping.
+    F.box(bm, -0.54, -0.14, 0.94, 0.968, -0.23, 0.23, 1, bevel=0.008, segs=1)
+    F.box(bm, -0.54, -0.16, 0.962, 1.025, -0.268, 0.268, 2, bevel=0.024, segs=3)
+    F.box(bm, -0.20, -0.105, 0.955, 1.005, -0.254, 0.254, 2, bevel=0.020, segs=2)
+    F.box(bm, -0.57, -0.45, 1.015, 1.445, -0.260, 0.260, 2, bevel=0.032, segs=3)
+    F.box(bm, -0.465, -0.425, 1.085, 1.315, -0.22, 0.22, 2, bevel=0.018, segs=2)
     for s in (-1, 1):
-        F.box(bm, -0.49, -0.19, 1.05, 1.175, s * 0.235, s * 0.275, 2, bevel=0.014, segs=2)
+        # Pushed outward ~4 cm and lowered ~4 cm so both seated denim thighs clear the hip bolsters with zero clipping.
+        F.box(bm, -0.50, -0.27, 0.985, 1.090, s * 0.276, s * 0.312, 2, bevel=0.014, segs=2)
     # Steering column boot, angled column shaft, center hub, 3-spoke wheel rim, spinner knob, and outboard hydraulic levers.
     F.cyl(bm, (0.49, 1.00, 0.0), (0.42, 1.10, 0.0), 0.048, 2, segs=12)
     F.cyl(bm, (0.47, 1.03, 0.0), (0.21, 1.37, 0.0), 0.026, 2, segs=12)

@@ -1599,6 +1599,70 @@ def build_materials():
     m["mezz_steel"] = gw.pbr_material("pf_mezz_steel", base=(0.34, 0.35, 0.37), roughness=0.90, metallic=0.18, vertex_color=True)
     m["bulkhead_glow"] = gw.pbr_material("pf_bulkhead_glow", base=(0.98, 0.94, 0.84), roughness=0.28,
                                          emission=(1.0, 0.92, 0.76), emission_strength=4.2, normal=flat_nrm)
+    # Laminated hardwood maple/oak butcher-block benchtop with plank staves, subtle oil/grease work rings,
+    # metallic caliper tool scratches, and darkened worn front working edge.
+    bb_n = 512
+    yy_b, xx_b = np.mgrid[0:bb_n, 0:bb_n].astype(np.float32) / bb_n
+    rng_bb = np.random.default_rng(4618)
+    n_staves = 16
+    stave_f = yy_b * n_staves
+    stave_i = np.clip(stave_f.astype(np.int32), 0, n_staves - 1)
+    stave_frac = stave_f - stave_i
+    stave_tones = rng_bb.uniform(0.84, 1.12, n_staves).astype(np.float32)
+    stave_warm = rng_bb.uniform(-0.04, 0.05, n_staves).astype(np.float32)
+    stave_off = rng_bb.uniform(0.0, 1.0, n_staves).astype(np.float32)
+    # Finger-joint lengthwise splits along staves (2-3 joints per stave)
+    joint_pos = rng_bb.uniform(0.18, 0.82, n_staves).astype(np.float32)
+    joint_step = (xx_b > joint_pos[stave_i]).astype(np.float32)
+    joint_shift = rng_bb.uniform(-0.07, 0.07, n_staves).astype(np.float32)[stave_i] * joint_step
+    joint_seam = np.exp(-((xx_b - joint_pos[stave_i]) / 0.0022) ** 2)
+    stave_seam = np.exp(-((np.minimum(stave_frac, 1.0 - stave_frac)) / 0.032) ** 2)
+    # Fine longitudinal hardwood grain fibers + mild cathedral wave
+    g_fbm = gw.fbm((bb_n, bb_n), 18, 4619, 3, periodic=True)
+    grain_x = (xx_b + stave_off[stave_i]) % 1.0
+    fiber = 0.5 + 0.5 * np.sin((yy_b * 185.0 + g_fbm * 11.0 + stave_off[stave_i] * 25.0) * math.pi)
+    fine_grain = 0.5 + 0.5 * np.sin((yy_b * 540.0 + g_fbm * 19.0) * math.pi)
+    wood_val = np.clip((stave_tones[stave_i] + joint_shift) * (0.90 + 0.09 * fiber + 0.04 * fine_grain)
+                       - 0.16 * stave_seam - 0.11 * joint_seam, 0.45, 1.18)
+    # Subtle dark cutting-oil / grease work rings & front-edge hand wear
+    oil_mask = np.zeros((bb_n, bb_n), dtype=np.float32)
+    for (ox_b, oy_b, rad_b, str_b) in ((0.64, 0.62, 0.11, 0.24), (0.76, 0.48, 0.075, 0.20),
+                                       (0.52, 0.72, 0.09, 0.18), (0.34, 0.76, 0.085, 0.16)):
+        d_r = np.hypot((xx_b - ox_b) * 1.4, yy_b - oy_b)
+        ring = np.exp(-((d_r - rad_b * 0.72) / (rad_b * 0.22)) ** 2) * 0.65 + np.exp(-(d_r / rad_b) ** 2) * 0.55
+        oil_mask = np.maximum(oil_mask, ring * str_b)
+    # Darkened worn front edge (y near 1.0 = +z front inspection edge) + subtle oil blotch noise
+    edge_wear = np.exp(-((1.0 - yy_b) / 0.11) ** 2) * (0.14 + 0.08 * g_fbm)
+    # Fine metallic tool / caliper scratches across the inspection work zone
+    scratch_mask = np.zeros((bb_n, bb_n), dtype=np.float32)
+    for si_s in range(28):
+        sx0 = float(rng_bb.uniform(0.12, 0.88))
+        sy0 = float(rng_bb.uniform(0.18, 0.88))
+        ang_s = float(rng_bb.uniform(-0.55, 0.55))
+        ln_s = float(rng_bb.uniform(0.035, 0.11))
+        dx_s, dy_s = math.cos(ang_s), math.sin(ang_s)
+        px_s, py_s = xx_b - sx0, yy_b - sy0
+        proj = np.clip(px_s * dx_s + py_s * dy_s, 0.0, ln_s)
+        perp = np.hypot(px_s - proj * dx_s, py_s - proj * dy_s)
+        scratch_mask = np.maximum(scratch_mask, np.exp(-(perp / 0.0016) ** 2) * float(rng_bb.uniform(0.45, 0.90)))
+    # Compose warm golden-honey laminated butcher-block albedo (sRGB-like -> linear)
+    bb_col = np.empty((bb_n, bb_n, 3), dtype=np.float32)
+    base_r = np.clip(0.50 * wood_val + stave_warm[stave_i] * 0.45, 0.10, 0.82)
+    base_g = np.clip(0.32 * wood_val + stave_warm[stave_i] * 0.22, 0.06, 0.62)
+    base_b = np.clip(0.14 * wood_val, 0.03, 0.36)
+    darken = 1.0 - np.clip(oil_mask * 1.15 + edge_wear * 0.95, 0.0, 0.52)
+    bb_col[:, :, 0] = np.clip(base_r * darken + scratch_mask * 0.14, 0.03, 0.88)
+    bb_col[:, :, 1] = np.clip(base_g * darken + scratch_mask * 0.11, 0.02, 0.72)
+    bb_col[:, :, 2] = np.clip(base_b * darken + scratch_mask * 0.06, 0.01, 0.48)
+    bb_orm = np.ones((bb_n, bb_n, 3), dtype=np.float32)
+    bb_orm[:, :, 0] = np.clip(1.0 - 0.18 * stave_seam - 0.12 * joint_seam - 0.08 * scratch_mask, 0.65, 1.0)
+    bb_orm[:, :, 1] = np.clip(0.54 + 0.08 * (1.0 - fiber) - 0.14 * oil_mask - 0.07 * edge_wear + 0.24 * scratch_mask, 0.34, 0.86)
+    bb_orm[:, :, 2] = 0.0
+    bb_h = (0.00018 * fiber - 0.00055 * stave_seam - 0.00038 * joint_seam - 0.00065 * scratch_mask).astype(np.float32)
+    bb_nrm = gw.height_to_normal(bb_h, 1.0)
+    m["butcher_block"] = gw.pbr_material("pf_butcher_block", color=gw.np_image("pf_butcher_block_color", bb_col),
+                                         normal=gw.np_image("pf_butcher_block_normal", bb_nrm, "Non-Color"),
+                                         orm=gw.np_image("pf_butcher_block_orm", bb_orm[::2, ::2], "Non-Color"), vertex_color=True)
     return m
 
 
@@ -1905,25 +1969,145 @@ def build_line(m, root):
     kit.tint_mats(cl, [(0.6, 0.61, 0.62), (0.22, 0.24, 0.27), (0.94, 0.96, 0.98)])
 
     def cradle(bm):
-        box(bm, -22.6, -20.4, 0.0, 0.28, z - 0.6, z + 0.6)
+        # mat 0: press blue-slate frame/base, mat 1: dark machined steel bearings/gearbox/leadscrews,
+        # mat 2: bright brushed hardened-steel pinch & leveling rolls, mat 3: safety-orange NEMA control box,
+        # mat 4: black handwheel grips/conduit/bezel, mat 5: safety-yellow pinch-point guard bar
+        # Uncoiler cradle pedestal & twin support rollers under the steel coil (-22.6..-20.4)
+        kit.B(bm, -22.6, -20.4, 0.0, 0.28, z - 0.62, z + 0.62, 0, bevel=0.010)
+        for sx_a in (-22.48, -20.52):
+            for sz_a in (z - 0.64, z + 0.64):
+                kit.B(bm, sx_a - 0.10, sx_a + 0.10, 0.0, 0.035, sz_a - 0.08, sz_a + 0.08, 1)
         for dx in (-0.55, 0.55):
-            gw.bm_cyl(bm, (-21.5 + dx, 0.4, z - 0.5), (-21.5 + dx, 0.4, z + 0.5), 0.12, segs=14)
-        # Straightener: a housing with a stack of rolls, and the strip running from coil to press 1.
-        box(bm, -18.4, -16.6, 0.0, 1.5, z - 0.75, z + 0.75)
-        box(bm, -18.2, -16.8, 1.5, 1.9, z - 0.55, z + 0.55)
+            gw.bm_cyl(bm, (-21.5 + dx, 0.40, z - 0.52), (-21.5 + dx, 0.40, z + 0.52), 0.12, mat=2, segs=16)
+            for sgn_z in (-1.0, 1.0):
+                kit.B(bm, -21.5 + dx - 0.11, -21.5 + dx + 0.11, 0.28, 0.50, z + sgn_z * 0.51 - 0.055, z + sgn_z * 0.51 + 0.055, 1, bevel=0.006)
 
-    cr = pc.bm_obj("plant_floor_coil_cradle", cradle, [m["paint"]], parent=root, smooth_angle=None)
-    pc.tint(cr, C["press"])
+        # Authentic industrial multi-roll coil straightener (-18.40..-16.60, z in [z - 0.75, z + 0.75]):
+        # 1) Bolted heavy structural steel base pedestal & 4 flared floor-anchor feet with hex bolts (y = 0.0..0.74)
+        sx0, sx1 = -18.38, -16.62
+        for sx_f in (sx0 + 0.08, sx1 - 0.08):
+            for sz_f in (z - 0.64, z + 0.64):
+                kit.B(bm, sx_f - 0.13, sx_f + 0.13, 0.0, 0.038, sz_f - 0.11, sz_f + 0.11, 1, bevel=0.004)
+                for bx_o in (-0.075, 0.075):
+                    gw.bm_cyl(bm, (sx_f + bx_o, 0.038, sz_f), (sx_f + bx_o, 0.062, sz_f), 0.015, mat=2, segs=6)
+        kit.B(bm, sx0 + 0.04, sx1 - 0.04, 0.038, 0.14, z - 0.64, z + 0.64, 0, bevel=0.008)      # lower base skid flange
+        kit.B(bm, sx0 + 0.12, sx1 - 0.12, 0.14, 0.70, z - 0.56, z + 0.56, 0, bevel=0.010)       # heavy welded pedestal cabinet
+        kit.B(bm, sx0 + 0.02, sx1 - 0.02, 0.70, 0.78, z - 0.62, z + 0.62, 1, bevel=0.008)       # machined steel bed plate
+        # Recessed lower inspection door & vent louvers on south (+z) pedestal face
+        kit.B(bm, -17.92, -17.08, 0.22, 0.60, z + 0.556, z + 0.576, 1, bevel=0.004)
+        for lv in range(5):
+            kit.B(bm, -17.80, -17.20, 0.28 + lv * 0.055, 0.30 + lv * 0.055, z + 0.574, z + 0.586, 4)
+
+        # 2) Heavy structural C-frame side housing plates leaving a WIDE-OPEN strip feed throat (z in [z-0.44, z+0.44], y=0.88..1.38)
+        for sgn_z in (-1.0, 1.0):
+            zf0 = z + sgn_z * 0.44
+            zf1 = z + sgn_z * 0.60
+            z_lo, z_hi = min(zf0, zf1), max(zf0, zf1)
+            # Solid heavy steel side cheeks with front/rear vertical ribs framing the roll-bank window
+            kit.B(bm, sx0 + 0.06, sx1 - 0.06, 0.78, 1.66, z_lo, z_hi, 0, bevel=0.010)
+            # Machined steel side-frame guide-way rails & vertical clamp ribs
+            for rx_c in (-18.24, -17.50, -16.76):
+                kit.B(bm, rx_c - 0.055, rx_c + 0.055, 0.78, 1.68, z_lo - 0.012, z_hi + 0.012, 0, bevel=0.006)
+        # Entry & exit open steel strip guide chutes + vertical chrome edge-guide rollers (clearing the strip cleanly!)
+        for gx_e, dx_lip in ((-18.38, -0.08), (-16.62, 0.08)):
+            kit.B(bm, min(gx_e, gx_e + dx_lip), max(gx_e, gx_e + dx_lip), 0.94, 0.985, z - 0.44, z + 0.44, 1, bevel=0.004)
+            for sgn_z in (-1.0, 1.0):
+                gw.bm_cyl(bm, (gx_e + dx_lip * 0.45, 0.985, z + sgn_z * 0.345),
+                          (gx_e + dx_lip * 0.45, 1.155, z + sgn_z * 0.345), 0.028, mat=2, segs=12)
+
+        # 3) Visible upper & lower staggered rows of brushed hardened-steel pinch & leveling rolls + pillow-block bearings!
+        # Steel strip passes cleanly along y = 1.050..1.056 (width z in [z - 0.30, z + 0.30]).
+        # Entry heavy pinch rolls at x = -18.18 (r = 0.082), then 5 staggered leveling rolls (r = 0.056), plus exit pinch pair.
+        roll_specs = [
+            (-18.18, 0.968, 0.082), (-18.18, 1.140, 0.082),  # heavy entry pinch pair
+            (-17.90, 0.992, 0.056), (-17.64, 1.114, 0.056),  # staggered leveling rolls 1 & 2
+            (-17.38, 0.992, 0.056), (-17.12, 1.114, 0.056),  # staggered leveling rolls 3 & 4
+            (-16.86, 0.992, 0.056), (-16.72, 1.132, 0.072),  # exit leveling & pinch rolls
+        ]
+        for (rx_r, ry_r, rr_r) in roll_specs:
+            # Bright brushed hardened-steel roll barrel spanning the open feed throat
+            gw.bm_cyl(bm, (rx_r, ry_r, z - 0.445), (rx_r, ry_r, z + 0.445), rr_r, mat=2, segs=18)
+            # Machined axle journal extending out through both side frames
+            gw.bm_cyl(bm, (rx_r, ry_r, z - 0.665), (rx_r, ry_r, z + 0.665), rr_r * 0.42, mat=1, segs=12)
+            # Pillow-block bearing housings bolted to BOTH exterior side frames (+z and -z)
+            for sgn_z in (-1.0, 1.0):
+                zb_c = z + sgn_z * 0.625
+                kit.B(bm, rx_r - rr_r * 0.85, rx_r + rr_r * 0.85, ry_r - rr_r * 0.72, ry_r + rr_r * 0.72,
+                      zb_c - 0.032, zb_c + 0.032, 1, bevel=0.005)
+                gw.bm_cyl(bm, (rx_r, ry_r, zb_c - 0.044), (rx_r, ry_r, zb_c + 0.044), rr_r * 0.34, mat=2, segs=10)
+
+        # 4) Upper headstock cross-bridge, twin chrome acme leadscrews & spoked black cast-iron adjustment handwheels
+        kit.B(bm, sx0 + 0.08, sx1 - 0.08, 1.54, 1.66, z - 0.56, z + 0.56, 0, bevel=0.008)      # upper roll-yoke cross-bridge
+        kit.B(bm, sx0 + 0.14, sx1 - 0.14, 1.38, 1.54, z - 0.44, z + 0.44, 1, bevel=0.006)      # upper backup-roll platen
+        # Safety-yellow pinch-point guard bars across both entry and exit throats above the strip
+        for gx_y in (-18.36, -16.64):
+            kit.B(bm, gx_y - 0.035, gx_y + 0.035, 1.24, 1.32, z - 0.48, z + 0.48, 5, bevel=0.005)
+        for wx_h in (-17.92, -17.08):
+            # Screw jack housing + threaded chrome acme leadscrew + micrometer depth dial collar
+            gw.bm_cyl(bm, (wx_h, 1.66, z), (wx_h, 1.76, z), 0.068, mat=1, segs=14)
+            gw.bm_cyl(bm, (wx_h, 1.76, z), (wx_h, 1.98, z), 0.026, mat=2, segs=12)
+            gw.bm_cyl(bm, (wx_h, 1.76, z), (wx_h, 1.81, z), 0.048, mat=2, segs=14)
+            # 4-spoke black cast-iron handwheel rim + hub + vertical crank handle at y = 1.97
+            gw.bm_cyl(bm, (wx_h, 1.95, z), (wx_h, 1.995, z), 0.038, mat=4, segs=12)
+            gw.bm_lathe(bm, (wx_h, 1.972, z), (0, 1, 0), [
+                (0.145, -0.015), (0.168, -0.015), (0.175, 0.0), (0.168, 0.015), (0.145, 0.015), (0.138, 0.0), (0.145, -0.015)
+            ], mat=4, segs=24)
+            for sp_k in range(4):
+                ang_sp = sp_k * math.pi * 0.5
+                gw.bm_cyl(bm, (wx_h, 1.972, z),
+                          (wx_h + math.cos(ang_sp) * 0.155, 1.972, z + math.sin(ang_sp) * 0.155), 0.011, mat=4, segs=8)
+            gw.bm_cyl(bm, (wx_h + 0.155, 1.985, z), (wx_h + 0.155, 2.065, z), 0.013, mat=2, segs=8)
+
+        # 5) North-side (-z) electric drive motor & sheet-metal chain-drive guard housing
+        kit.B(bm, -18.22, -16.82, 0.34, 1.18, z - 0.74, z - 0.62, 1, bevel=0.012)
+        gw.bm_cyl(bm, (-17.85, 0.46, z - 0.68), (-17.25, 0.46, z - 0.68), 0.16, mat=0, segs=18)
+
+        # 6) Safety-orange NEMA electrical control box mounted prominently on the south (+z) aisle-facing side!
+        kit.B(bm, -17.80, -17.20, 0.88, 1.44, z + 0.62, z + 0.78, 3, bevel=0.012, segs=2)       # orange NEMA enclosure
+        kit.B(bm, -17.74, -17.26, 0.94, 1.38, z + 0.778, z + 0.794, 4, bevel=0.004)             # dark recessed control panel
+        for (px_b, py_b, mat_b) in ((-17.64, 1.24, 5), (-17.50, 1.24, 2), (-17.36, 1.24, 3)):
+            gw.bm_cyl(bm, (px_b, py_b, z + 0.792), (px_b, py_b, z + 0.816), 0.022, mat=mat_b, segs=10)
+        kit.B(bm, -17.68, -17.32, 1.04, 1.12, z + 0.792, z + 0.812, 2, bevel=0.002)             # speed-control gauge bezel
+        kit.B(bm, -17.34, -17.24, 0.96, 1.06, z + 0.792, z + 0.822, 4, bevel=0.003)             # rotary disconnect handle
+        # Steel conduit drop from NEMA box into the base pedestal
+        gw.bm_cyl(bm, (-17.50, 0.56, z + 0.69), (-17.50, 0.88, z + 0.69), 0.018, mat=2, segs=8)
+        gw.bm_cyl(bm, (-17.50, 0.56, z + 0.56), (-17.50, 0.56, z + 0.69), 0.018, mat=2, segs=8)
+
+    cr = pc.bm_obj("plant_floor_coil_cradle", cradle,
+                   [m["press"], m["steel"], m["precision_steel"], m["paint"], m["plastic"], m["guardy"]],
+                   parent=root, smooth_angle=35)
+    kit.tint_mats(cr, [
+        (0.95, 0.96, 0.98),    # 0 industrial blue-slate straightener frame & pedestal
+        (0.30, 0.32, 0.34),    # 1 dark machined steel bearings, bed plate & drive guard
+        (0.84, 0.86, 0.88),    # 2 bright brushed hardened-steel pinch & leveling rolls + leadscrews
+        pc.hexc("#e06818"),    # 3 safety-orange NEMA electrical control cabinet on south side
+        (0.06, 0.06, 0.065),   # 4 black cast-iron handwheels, control bezel & louvers
+        (1.0, 1.0, 1.0),       # 5 safety-yellow pinch-point guard bars
+    ], grime=lambda q: 0.84 + 0.16 * np.clip(q[:, 1] / 0.75, 0.0, 1.0))
 
     def strip(bm):
-        for (a, b) in (((-21.5, 1.734), (-18.4, 1.2)),):
-            for flip in (False, True):
-                q = [(a[0], a[1], z - 0.3), (b[0], b[1], z - 0.3), (b[0], b[1], z + 0.3), (a[0], a[1], z + 0.3)]
+        # Smooth continuous cold-rolled steel strip curving gently from uncoiler top (-21.5, 1.734)
+        # down into the open straightener entry pinch throat (-18.25, 1.053), threading cleanly between the
+        # upper and lower brushed leveling rolls and feeding straight into Press 1!
+        pts_arc = [
+            (-21.50, 1.734), (-20.85, 1.665), (-20.20, 1.495), (-19.55, 1.295),
+            (-18.90, 1.135), (-18.42, 1.062), (-18.18, 1.053)
+        ]
+        for (a, b) in zip(pts_arc[:-1], pts_arc[1:]):
+            dx_s, dy_s = b[0] - a[0], b[1] - a[1]
+            ln_s = max(1e-4, math.hypot(dx_s, dy_s))
+            nx_s, ny_s = -dy_s / ln_s * 0.003, dx_s / ln_s * 0.003
+            for sgn_t, flip in ((1.0, False), (-1.0, True)):
+                q = [(a[0] + sgn_t * nx_s, a[1] + sgn_t * ny_s, z - 0.30),
+                     (b[0] + sgn_t * nx_s, b[1] + sgn_t * ny_s, z - 0.30),
+                     (b[0] + sgn_t * nx_s, b[1] + sgn_t * ny_s, z + 0.30),
+                     (a[0] + sgn_t * nx_s, a[1] + sgn_t * ny_s, z + 0.30)]
                 pc.bm_quad(bm, *(q[::-1] if flip else q))
-        box(bm, -16.6, PRESS_X[0] - 1.0, 1.05, 1.056, z - 0.3, z + 0.3)
+        # Continuous horizontal strip threading right through the open leveling rolls to Press 1 die entry
+        box(bm, -18.20, PRESS_X[0] - 1.0, 1.050, 1.056, z - 0.30, z + 0.30)
 
-    sp = pc.bm_obj("plant_floor_strip", strip, [m["steel"]], parent=root, smooth_angle=None)
-    pc.tint(sp, (0.75, 0.76, 0.77))
+    sp = pc.bm_obj("plant_floor_strip", strip, [m["precision_steel"]], parent=root, smooth_angle=35)
+    pc.tint(sp, (0.86, 0.88, 0.90))
 
     frame_mats = [m["press"], m["steel"], m["plastic"], m["guardy"], m["led_green"], m["hmi"], m["plastic"], m["press_crown"], m["paint"], m["amber"]]
     for k, px in enumerate(PRESS_X, start=1):
@@ -3800,6 +3984,110 @@ def build_bay(m, root):
     gw.import_ph_model("metal_tool_chest", "plant_floor_tool_chest", res="1k", tex_size=512, parent=root, loc=(-7.4, 0.98, z + 4.95), yaw_deg=180.0)
     gw.import_ph_model("tool_cart", "plant_floor_tool_cart", res="1k", tex_size=512, parent=root, loc=(-4.4, 0.0, z + 5.0), yaw_deg=4.0)
 
+    # Stock Press 2's green 2-tier utility cart (measured tray floors: top y = 0.901, bottom y = 0.199)
+    # with authentic press-operator gear: steel parts tray with spare stamped brackets, red-spout oil can,
+    # folded shop rags, pair of tan leather work gloves, operator clipboard & caliper box, plus bottom-tray supplies.
+    def tool_cart_gear(bm):
+        # mat 0: galvanized steel parts tray/wrenches/clip, mat 1: stamped brackets, mat 2: red oil can & red rag,
+        # mat 3: brass spout/latches, mat 4: blue shop rags & parts tote, mat 5: tan leather work gloves,
+        # mat 6: dark caliper box & bottle cap, mat 7: hardwood clipboard, mat 8: white inspection sheet/lube jug
+        TC = kit.Frame(-4.4, z + 5.0, math.radians(4.0))
+        yt = 0.901
+        yb = 0.199
+
+        # --- TOP TRAY (y = 0.901, clear span x in [-0.48, +0.48], z in [-0.28, +0.26]) ---
+        # 1) Galvanized steel parts tray (-0.43..-0.06, -0.22..+0.14) holding 6 spare stamped steel brackets
+        TC.box(bm, -0.43, -0.06, yt, yt + 0.012, -0.22, 0.14, 0)
+        TC.box(bm, -0.43, -0.06, yt + 0.010, yt + 0.068, -0.22, -0.205, 0, bevel=0.002)
+        TC.box(bm, -0.43, -0.06, yt + 0.010, yt + 0.068, 0.125, 0.14, 0, bevel=0.002)
+        TC.box(bm, -0.43, -0.415, yt + 0.010, yt + 0.068, -0.21, 0.13, 0, bevel=0.002)
+        TC.box(bm, -0.075, -0.06, yt + 0.010, yt + 0.068, -0.21, 0.13, 0, bevel=0.002)
+        for bi, (bx_p, by_p, bz_p, rot_b) in enumerate((
+            (-0.35, yt + 0.014, -0.12, 0.12), (-0.23, yt + 0.014, -0.10, -0.24),
+            (-0.14, yt + 0.014, -0.13, 0.42), (-0.33, yt + 0.014, 0.04, -0.15),
+            (-0.20, yt + 0.014, 0.03, 0.28), (-0.27, yt + 0.056, -0.03, 0.65),
+        )):
+            p_w = TC.p(bx_p, by_p, bz_p)
+            # Bracket helper uses mat 0 by default; tag faces to mat 1 (stamped steel) cleanly
+            before_n = len(bm.faces)
+            bracket(bm, p_w, (0.04 * (bi % 2), 0.0, rot_b))
+            for f_new in list(bm.faces)[before_n:]:
+                f_new.material_index = 1
+
+        # 2) Classic red-enamel pistol-grip pump oil can with curved brass spout at (0.04, yt, -0.14)
+        TC.lathe(bm, (0.04, yt, -0.14), (0, 1, 0), [
+            (0.0, 0.0), (0.046, 0.0), (0.048, 0.010), (0.046, 0.108), (0.036, 0.132), (0.018, 0.140), (0.0, 0.140)
+        ], mat=2, segs=18)
+        TC.cyl(bm, (0.04, yt + 0.138, -0.14), (0.04, yt + 0.158, -0.14), 0.017, 3, segs=12)   # brass collar
+        gw.bm_tube(bm, [TC.p(0.04, yt + 0.155, -0.14), TC.p(0.045, yt + 0.215, -0.125),
+                        TC.p(0.068, yt + 0.258, -0.095), TC.p(0.092, yt + 0.276, -0.070)], 0.0045, mat=3, segs=8)
+        TC.box(bm, -0.015, 0.018, yt + 0.035, yt + 0.120, -0.168, -0.152, 2, bevel=0.003)       # side handle loop
+        TC.cyl(bm, (0.018, yt + 0.118, -0.148), (-0.008, yt + 0.092, -0.160), 0.006, 0, segs=8) # thumb trigger
+
+        # 3) Folded stack of red & blue cotton shop rags at (0.08, yt, +0.10)
+        for ri, (rx_r, ry_r, rz_r, mat_r) in enumerate((
+            (0.08, yt, 0.10, 2), (0.09, yt + 0.024, 0.09, 4), (0.07, yt + 0.048, 0.11, 2)
+        )):
+            TC.box(bm, rx_r - 0.105, rx_r + 0.105, ry_r, ry_r + 0.024, rz_r - 0.085, rz_r + 0.085, mat_r, bevel=0.008, segs=2)
+
+        # 4) Pair of tan leather work gloves resting side-by-side at (0.28, yt, -0.12)
+        for gi, (gx_g, gz_g, sgn_th) in enumerate(((0.24, -0.13, 1.0), (0.37, -0.11, -1.0))):
+            # Gauntlet cuff + contoured palm + thumb + 4 sculpted fingers
+            TC.box(bm, gx_g - 0.048, gx_g + 0.048, yt, yt + 0.024, gz_g - 0.095, gz_g - 0.015, 5, bevel=0.007, segs=2)
+            TC.box(bm, gx_g - 0.052, gx_g + 0.052, yt + 0.002, yt + 0.028, gz_g - 0.020, gz_g + 0.068, 5, bevel=0.008, segs=2)
+            TC.cyl(bm, (gx_g + sgn_th * 0.044, yt + 0.013, gz_g + 0.012),
+                   (gx_g + sgn_th * 0.078, yt + 0.011, gz_g + 0.055), 0.012, 5, segs=8)
+            for fi in range(4):
+                fx_f = gx_g - 0.036 + fi * 0.024
+                flen = 0.068 if fi in (1, 2) else 0.056
+                TC.cyl(bm, (fx_f, yt + 0.012, gz_g + 0.062), (fx_f, yt + 0.010, gz_g + 0.062 + flen), 0.0095, 5, segs=8)
+
+        # 5) Hardwood operator clipboard with white inspection sheet & steel clip + hinged black caliper box (right front)
+        TC.box(bm, 0.22, 0.46, yt, yt + 0.010, 0.02, 0.24, 7, bevel=0.002)
+        TC.box(bm, 0.24, 0.44, yt + 0.010, yt + 0.014, 0.04, 0.22, 8)
+        TC.box(bm, 0.29, 0.39, yt + 0.012, yt + 0.025, 0.025, 0.055, 0)
+        # Black molded vernier caliper case resting angled on top-rear edge beside the oil can
+        TC.box(bm, 0.14, 0.46, yt + 0.014, yt + 0.052, 0.08, 0.17, 6, bevel=0.005)
+        for lx_c in (0.20, 0.40):
+            TC.box(bm, lx_c - 0.014, lx_c + 0.014, yt + 0.024, yt + 0.046, 0.168, 0.178, 3)
+
+        # --- BOTTOM TRAY (y = 0.199, clear span x in [-0.50, +0.50], z in [-0.30, +0.28]) ---
+        # 1) Blue industrial parts tote box loaded with spare stamped brackets (left half of bottom tray)
+        TC.box(bm, -0.45, -0.05, yb, yb + 0.018, -0.22, 0.18, 4, bevel=0.005)
+        TC.box(bm, -0.45, -0.05, yb + 0.016, yb + 0.22, -0.22, -0.195, 4, bevel=0.004)
+        TC.box(bm, -0.45, -0.05, yb + 0.016, yb + 0.22, 0.155, 0.18, 4, bevel=0.004)
+        TC.box(bm, -0.45, -0.425, yb + 0.016, yb + 0.22, -0.20, 0.16, 4, bevel=0.004)
+        TC.box(bm, -0.075, -0.05, yb + 0.016, yb + 0.22, -0.20, 0.16, 4, bevel=0.004)
+        TC.box(bm, -0.42, -0.08, yb + 0.02, yb + 0.15, -0.19, 0.15, 1)
+        # 2) One-gallon white HDPE die-lube jug with molded handle & dark cap + spare grease tin + wrenches (right half)
+        TC.box(bm, 0.08, 0.24, yb, yb + 0.26, -0.18, -0.02, 8, bevel=0.016, segs=2)
+        TC.cyl(bm, (0.16, yb + 0.26, -0.10), (0.16, yb + 0.305, -0.10), 0.026, 6, segs=12)
+        TC.box(bm, 0.22, 0.26, yb + 0.14, yb + 0.24, -0.12, -0.08, 8, bevel=0.005)
+        TC.cyl(bm, (0.36, yb, -0.10), (0.36, yb + 0.18, -0.10), 0.068, 2, segs=16)                # red grease tin
+        TC.cyl(bm, (0.36, yb + 0.18, -0.10), (0.36, yb + 0.192, -0.10), 0.071, 0, segs=16)       # tin steel lid
+        # Folded blue shop rag & pair of bright steel combination wrenches on bottom-right front
+        TC.box(bm, 0.08, 0.30, yb, yb + 0.032, 0.04, 0.22, 4, bevel=0.009, segs=2)
+        for wi, (wz_w, wlen) in enumerate(((0.08, 0.24), (0.14, 0.20))):
+            TC.box(bm, 0.34 - wlen * 0.5, 0.34 + wlen * 0.5, yb, yb + 0.009, wz_w - 0.010, wz_w + 0.010, 0)
+            TC.cyl(bm, (0.34 - wlen * 0.5, yb, wz_w), (0.34 - wlen * 0.5, yb + 0.010, wz_w), 0.019, 0, segs=10)
+            TC.cyl(bm, (0.34 + wlen * 0.5, yb, wz_w), (0.34 + wlen * 0.5, yb + 0.010, wz_w), 0.017, 0, segs=10)
+
+    tcg = pc.bm_obj("plant_floor_tool_cart_gear", tool_cart_gear,
+                    [m["precision_steel"], m["stamped_steel"], m["paint"], m["brass"], m["paint"],
+                     m["paint"], m["abs_plastic"], m["paint"], m["paper"]],
+                    parent=root, smooth_angle=35)
+    kit.tint_mats(tcg, [
+        (0.76, 0.78, 0.80),    # 0 galvanized steel parts tray, clip & wrenches
+        (0.84, 0.86, 0.90),    # 1 spare stamped steel brackets
+        pc.hexc("#b8261c"),    # 2 red pump oil can, red shop rags & grease tin
+        (1.0, 1.0, 1.0),       # 3 brass oil spout & case clasps
+        pc.hexc("#2a5482"),    # 4 blue shop rags & parts tote
+        pc.hexc("#b58954"),    # 5 tan leather work gloves
+        (0.08, 0.085, 0.095),  # 6 dark caliper box & jug cap
+        pc.hexc("#8c6842"),    # 7 hardwood operator clipboard
+        pc.hexc("#e6e4dc"),    # 8 inspection sheet & white HDPE die-lube jug
+    ])
+
     # Production board on a rolling stand by the conveyor end, facing the station.
     bx, bz = 17.3, z + 2.2
 
@@ -4151,11 +4439,27 @@ def build_bay(m, root):
         gw.bm_cyl(bm, (19.09, 5.52, z + 1.2), (19.31, 5.52, z + 1.2), 0.145, mat=4, segs=20)
         kit.B(bm, 19.06, 19.10, 5.44, 5.68, z + 1.16, z + 1.24, 1)   # steel side cheeks cradling reel
         kit.B(bm, 19.30, 19.34, 5.44, 5.68, z + 1.16, z + 1.24, 1)
-        gw.bm_tube(bm, [(19.2, 5.38, z + 1.2), (19.2, 4.10, z + 1.18), (19.22, 2.72, z + 1.16)], 0.008, mat=2, segs=5)
-        gw.bm_cyl(bm, (19.22, 2.65, z + 1.16), (19.22, 2.74, z + 1.16), 0.018, mat=1, segs=8)
+        gw.bm_tube(bm, [(19.2, 5.38, z + 1.2), (19.2, 4.10, z + 1.18), (19.22, 2.74, z + 1.16)], 0.0085, mat=2, segs=6)
+        # Forged yellow-and-black hazard-striped sheave hook block + steel clevis J-hook + spring safety latch
+        # terminating the overhead hoist drop cleanly at y = 2.15..2.80 (never a bare cable tip in mid-air!).
+        hx_b, hz_b = 19.22, z + 1.16
+        gw.bm_cyl(bm, (hx_b, 2.72, hz_b), (hx_b, 2.81, hz_b), 0.022, mat=1, segs=10)             # swaged cable thimble collar
+        kit.B(bm, hx_b - 0.11, hx_b + 0.11, 2.40, 2.73, hz_b - 0.068, hz_b + 0.068, 4, bevel=0.012, segs=2)  # yellow sheave block
+        for y_hz in (2.46, 2.565, 2.67):
+            kit.B(bm, hx_b - 0.115, hx_b + 0.115, y_hz - 0.020, y_hz + 0.020, hz_b - 0.072, hz_b + 0.072, 5) # black hazard stripes
+        gw.bm_cyl(bm, (hx_b, 2.565, hz_b - 0.082), (hx_b, 2.565, hz_b + 0.082), 0.030, mat=1, segs=12)       # steel sheave axle pin
+        gw.bm_cyl(bm, (hx_b, 2.34, hz_b), (hx_b, 2.41, hz_b), 0.024, mat=5, segs=10)             # forged swivel trunnion shank
+        # Curved forged steel clevis J-hook (y = 2.16..2.35) + bright steel spring safety latch closing the throat
+        hook_pts = [
+            (hx_b, 2.35, hz_b), (hx_b + 0.028, 2.31, hz_b), (hx_b + 0.052, 2.25, hz_b),
+            (hx_b + 0.044, 2.19, hz_b), (hx_b, 2.165, hz_b), (hx_b - 0.048, 2.19, hz_b),
+            (hx_b - 0.062, 2.245, hz_b), (hx_b - 0.046, 2.275, hz_b)
+        ]
+        gw.bm_tube(bm, hook_pts, 0.015, mat=5, segs=8)
+        gw.bm_cyl(bm, (hx_b + 0.016, 2.315, hz_b), (hx_b - 0.052, 2.258, hz_b), 0.006, mat=1, segs=6)        # spring safety latch
 
-    ai = pc.bm_obj("plant_floor_air_drops", air, [m["paint"], m["steel"], m["plastic"], m["glass"], m["guardy"]], parent=root, smooth_angle=40)
-    kit.tint_mats(ai, [pc.hexc("#2a6fb0"), (0.55, 0.55, 0.55), pc.hexc("#c8271e"), (1, 1, 1), (1, 1, 1)])
+    ai = pc.bm_obj("plant_floor_air_drops", air, [m["paint"], m["steel"], m["plastic"], m["glass"], m["guardy"], m["abs_plastic"]], parent=root, smooth_angle=40)
+    kit.tint_mats(ai, [pc.hexc("#2a6fb0"), (0.58, 0.60, 0.62), pc.hexc("#c8271e"), (1, 1, 1), (1, 1, 1), (0.05, 0.052, 0.058)])
 
     # Power: a bus duct behind the line with a plug at each press feeding its cabinet.
     def bus(bm):
@@ -4615,7 +4919,17 @@ def build_industrial_density(m, root):
                 kit.B(bm, sx - 0.032, sx + 0.032, 0.0, bh, sz - 0.032, sz + 0.032, 0)
                 kit.B(bm, sx - 0.055, sx + 0.055, 0.0, 0.012, sz - 0.055, sz + 0.055, 0)
         kit.B(bm, x0 + 0.04, x1 - 0.04, 0.22, 0.26, z0 + 0.04, z1 - 0.04, 0)
-        kit.B(bm, x0 - 0.02, x1 + 0.02, bh, bh + 0.05, z0 - 0.02, z1 + 0.02, 1, bevel=0.008)
+        # Warm laminated butcher-block benchtop with explicit world-aligned UV mapping (staves along X, oil wear & scratches)
+        tx0, tx1, tz0, tz1 = x0 - 0.02, x1 + 0.02, z0 - 0.02, z1 + 0.02
+        before_top = len(bm.faces)
+        kit.B(bm, tx0, tx1, bh, bh + 0.05, tz0, tz1, 1, bevel=0.008)
+        uv_bb = bm.loops.layers.uv.verify()
+        for f_bb in list(bm.faces)[before_top:]:
+            for lp in f_bb.loops:
+                co_b = lp.vert.co
+                # Blender (x, y, z) -> glTF (x, z, -y)
+                gx_b, gz_b = co_b.x, -co_b.y
+                lp[uv_bb].uv = ((gx_b - tx0) / max(tx1 - tx0, 1e-4), (gz_b - tz0) / max(tz1 - tz0, 1e-4))
         yt = bh + 0.05
         # Dark polished black speckled Mitutoyo-style granite precision surface plate (left-center of bench).
         gx0, gx1, gz0, gz1 = qx - 0.92, qx - 0.02, qz - 0.30, qz + 0.30
@@ -4674,7 +4988,7 @@ def build_industrial_density(m, root):
             bracket(bm, (gx0 + 0.42 + k_b * 0.18, yg + 0.004, qz + 0.18), (0.0, 0.0, 0.12 * (k_b - 1)))
         # Angled QC clipboard on the right side of the bench with crisp UV-mapped inspection log sheet.
         cx_c, cz_c = qx + 0.52, qz + 0.08
-        kit.B(bm, cx_c - 0.15, cx_c + 0.15, yt, yt + 0.014, cz_c - 0.20, cz_c + 0.20, 1)
+        kit.B(bm, cx_c - 0.15, cx_c + 0.15, yt, yt + 0.014, cz_c - 0.20, cz_c + 0.20, 14)
         kit.B(bm, cx_c - 0.07, cx_c + 0.07, yt + 0.014, yt + 0.032, cz_c - 0.19, cz_c - 0.14, 3)
         _uv_quad(bm, (cx_c - 0.13, yt + 0.016, cz_c + 0.17), (cx_c + 0.13, yt + 0.016, cz_c + 0.17),
                  (cx_c + 0.13, yt + 0.016, cz_c - 0.15), (cx_c - 0.13, yt + 0.016, cz_c - 0.15), 6, 0.5, 0.0, 1.0, 0.5)
@@ -4706,7 +5020,7 @@ def build_industrial_density(m, root):
         for k_cb, (ox_c, oz_c, ang_c) in enumerate(((0.34, 0.06, 0.06), (0.36, 0.04, -0.12), (0.33, 0.07, 0.18), (0.35, 0.05, -0.03))):
             CB = kit.Frame(qx + ox_c, qz + oz_c, ang_c)
             ycb = ys + k_cb * 0.020
-            CB.box(bm, -0.135, 0.135, ycb, ycb + 0.011, -0.185, 0.185, 1, bevel=0.002)
+            CB.box(bm, -0.135, 0.135, ycb, ycb + 0.011, -0.185, 0.185, 14, bevel=0.002)
             CB.box(bm, -0.115, 0.115, ycb + 0.011, ycb + 0.017, -0.155, 0.155, 10)
             CB.box(bm, -0.055, 0.055, ycb + 0.014, ycb + 0.026, -0.175, -0.135, 3)
         # Folded stack of blue & red cotton shop rags resting neatly on the right side of the lower shelf.
@@ -4788,12 +5102,12 @@ def build_industrial_density(m, root):
             kit.C(bm, (lx0 + 0.065, 2.185, tz_l), (lx1 - 0.065, 2.185, tz_l), 0.017, 7, segs=12)
 
     qc = pc.bm_obj("plant_floor_qc_bench", qc_bench,
-                   [m["paint"], m["paint"], m["granite"], m["precision_steel"], m["stamped_steel"], m["abs_plastic"],
-                    m["ind_labels"], m["qc_lamp_tube"], m["paint"], m["office_fabric"], m["paper"], m["brass"], m["reject_bin_label"], m["dial_gauge"]],
+                   [m["paint"], m["butcher_block"], m["granite"], m["precision_steel"], m["stamped_steel"], m["abs_plastic"],
+                    m["ind_labels"], m["qc_lamp_tube"], m["paint"], m["office_fabric"], m["paper"], m["brass"], m["reject_bin_label"], m["dial_gauge"], m["paint"]],
                    parent=root, smooth_angle=35)
     kit.tint_mats(qc, [
         pc.hexc("#3a4b5a"),    # 0 bench frame, gauge-block box & lamp reflector hood
-        pc.hexc("#9b794e"),    # 1 butcher-block wood top & clipboards
+        (1.0, 1.0, 1.0),       # 1 laminated hardwood butcher-block top (full texture wear & grain)
         (1.0, 1.0, 1.0),       # 2 black speckled granite surface plate & lamp sockets
         (0.86, 0.88, 0.90),    # 3 precision brushed stainless gauge, fixture & clasps
         (0.84, 0.86, 0.90),    # 4 stamped steel brackets
@@ -4806,6 +5120,7 @@ def build_industrial_density(m, root):
         (1.0, 1.0, 1.0),       # 11 brass micrometer-case clasps, gauge knobs & Grade AA plaque
         (1.0, 1.0, 1.0),       # 12 crisp white-on-red REJECT / SCRAP bin stencil
         (1.0, 1.0, 1.0),       # 13 crisp white Mitutoyo dial gauge face
+        pc.hexc("#9b794e"),    # 14 hardboard inspection clipboards
     ], grime=lambda q: 0.88 + 0.12 * np.clip(q[:, 1] / 0.65, 0.0, 1.0))
 
     # ------------------------------------------------------------------
@@ -4995,13 +5310,16 @@ def build_industrial_density(m, root):
         scuff_strip(-18.6, -28.0, -18.6, -19.0, 1.10)  # west forklift patrol loop
         scuff_strip(20.2, -34.2, 22.8, -28.4, 0.95)    # Press 4 to Staging roll path
 
-        # Yellow/black safety zone border around the Die-Change Crane Drop Zone (x in [-11.5, -1.5], z in [-57.0, -54.0]).
+        # Yellow/black safety zone borders built with strictly non-overlapping flush-corner rectangles (zero corner Z-fight!).
         def safety_box(x0, x1, z0, z1, w_line=0.10, hatch_corners=False):
-            y_l = 0.0042
-            pc.bm_strip_on_ground(bm, (x0, z0), (x1, z0), w_line, y_l, mat=2)
-            pc.bm_strip_on_ground(bm, (x0, z1), (x1, z1), w_line, y_l, mat=2)
-            pc.bm_strip_on_ground(bm, (x0, z0), (x0, z1), w_line, y_l, mat=2)
-            pc.bm_strip_on_ground(bm, (x1, z0), (x1, z1), w_line, y_l, mat=2)
+            y_l = 0.0052
+            hw = w_line * 0.5
+            # North & south horizontal bars span full outer width [x0 - hw, x1 + hw];
+            # west & east vertical bars span strictly inner length [z0 + hw, z1 - hw] so corners never overlap!
+            pc.bm_strip_on_ground(bm, (x0 - hw, z0), (x1 + hw, z0), w_line, y_l, mat=2)
+            pc.bm_strip_on_ground(bm, (x0 - hw, z1), (x1 + hw, z1), w_line, y_l, mat=2)
+            pc.bm_strip_on_ground(bm, (x0, z0 + hw), (x0, z1 - hw), w_line, y_l, mat=2)
+            pc.bm_strip_on_ground(bm, (x1, z0 + hw), (x1, z1 - hw), w_line, y_l, mat=2)
             if hatch_corners:
                 # Alternating black hash marks along the yellow border for classic industrial staging bay look.
                 for tx in np.arange(x0 + 0.16, x1 - 0.12, 0.36):

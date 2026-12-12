@@ -923,11 +923,16 @@
     function poseForkliftDriver(driver, steerBias, lookYaw, leverReach, breath) {
       const b = driver.bones;
       if (!b) return;
+      // Keep thighs centered clear of side hip bolsters and extend shins/ankles so BOTH boot soles rest solidly
+      // grounded flat on the y = 0.40 cab floorboard & pedal deck with zero toe hover.
       ["l", "r"].forEach(function (sd) {
         const sgn = sd === "l" ? 1 : -1;
-        if (b["upperleg01_" + sd]) b["upperleg01_" + sd].rotation.set(-1.48, 0, sgn * 0.05);
-        if (b["lowerleg01_" + sd]) b["lowerleg01_" + sd].rotation.set(1.32, 0, 0);
-        if (b["foot_" + sd]) b["foot_" + sd].rotation.set(0.18, 0, 0);
+        const hipPitch = sd === "l" ? -1.36 : -1.33;
+        const kneeBend = sd === "l" ? 1.24 : 1.21;
+        const anklePitch = sd === "l" ? 0.13 : 0.13;
+        if (b["upperleg01_" + sd]) b["upperleg01_" + sd].rotation.set(hipPitch, 0, sgn * 0.032);
+        if (b["lowerleg01_" + sd]) b["lowerleg01_" + sd].rotation.set(kneeBend, 0, 0);
+        if (b["foot_" + sd]) b["foot_" + sd].rotation.set(anklePitch, 0, 0);
       });
       if (b.hips) b.hips.rotation.set(0, 0, 0);
       if (b.spine03) b.spine03.rotation.set(0.14 + breath * 0.012, lookYaw * 0.14, 0);
@@ -941,19 +946,19 @@
       const rUpper = b.upperarm01_r, rLower = b.lowerarm01_r;
       if (lUpper) {
         lUpper.rotation.order = "YXZ";
-        lUpper.rotation.set(-1.08 - steerBias * 0.12, -0.08, -0.10);
+        lUpper.rotation.set(-1.14 - steerBias * 0.12, -0.08, -0.10);
       }
       if (lLower) {
         lLower.rotation.order = "YXZ";
-        lLower.rotation.set(-0.56 + steerBias * 0.08, -0.14, 0.06);
+        lLower.rotation.set(-0.52 + steerBias * 0.08, -0.14, 0.06);
       }
       if (rUpper) {
         rUpper.rotation.order = "YXZ";
-        rUpper.rotation.set(-1.08 + steerBias * 0.12 - leverReach * 0.08, 0.08, 0.10);
+        rUpper.rotation.set(-1.14 + steerBias * 0.12 - leverReach * 0.08, 0.08, 0.10);
       }
       if (rLower) {
         rLower.rotation.order = "YXZ";
-        rLower.rotation.set(-0.56 - steerBias * 0.08 + leverReach * 0.12, 0.14, -0.06);
+        rLower.rotation.set(-0.52 - steerBias * 0.08 + leverReach * 0.12, 0.14, -0.06);
       }
       if (b.wrist_l) b.wrist_l.rotation.set(0, 0, -0.12);
       if (b.wrist_r) b.wrist_r.rotation.set(0, 0, 0.12);
@@ -1270,10 +1275,11 @@
         if (driver.bones.upperleg01_l) {
           const hipW = driver.bones.upperleg01_l.getWorldPosition(new THREE.Vector3());
           const pivW = pivot.getWorldPosition(new THREE.Vector3());
-          // Seat cushion top is at local y = 1.10; seat hip joint at y = 1.11 so seated pelvis/thighs rest flush with zero gap.
-          driver.body.position.y += (pivW.y + 1.11) - hipW.y;
+          // Seat cushion top is at local y = 1.085; anchor hip joint at y = 1.072 so pelvis rests flush on cushion
+          // and both orange boot soles plant solidly on the y = 0.40 cab floorboard with zero toe hover.
+          driver.body.position.y += (pivW.y + 1.072) - hipW.y;
         } else {
-          driver.body.position.y = 0.22;
+          driver.body.position.y = 0.18;
         }
 
         const strobeLight = new THREE.PointLight(0xff9c18, 0, 9, 2);
@@ -2478,6 +2484,55 @@
         parked.add(car);
       });
       prepareCar(parked);
+      // Guarantee ALL unattended parked lot vehicles stay 100% unlit with zero emissive glow and zero
+      // clearcoat/lamp specular hotspots under pre-dawn sodium poles (cloned so arriving/moving cars keep lit optics).
+      const parkedMatCache = new Map();
+      parked.traverse(function (o) {
+        if (!o.isMesh || !o.material) return;
+        const mats = Array.isArray(o.material) ? o.material : [o.material];
+        const next = mats.map(function (m) {
+          if (!m) return m;
+          const mn = m.name || "";
+          if (mn !== "pc_glass" && mn !== "pc_paint" && mn !== "pc_window_glass" && !/lamp|bulb|lens/i.test(mn)) return m;
+          if (parkedMatCache.has(m)) return parkedMatCache.get(m);
+          const cl = m.clone();
+          if (cl.emissive) {
+            cl.emissive.setHex(0x000000);
+            cl.emissiveIntensity = 0;
+          }
+          if (mn === "pc_glass") {
+            cl.name = "pc_glass_parked_unlit";
+            cl.color = new THREE.Color(lightKey === "night" ? 0x24282e : 0x686c72);
+            cl.roughness = lightKey === "night" ? 0.68 : 0.36;
+            cl.metalness = 0.0;
+            cl.envMapIntensity = lightKey === "night" ? 0.06 : 0.20;
+            if ("clearcoat" in cl) {
+              cl.clearcoat = 0.0;
+              cl.clearcoatRoughness = 0.80;
+            }
+          } else if (mn === "pc_paint" && lightKey === "night") {
+            cl.name = "pc_paint_parked_night";
+            cl.roughness = Math.max(cl.roughness || 0.5, 0.58);
+            if ("clearcoat" in cl) {
+              cl.clearcoat = 0.06;
+              cl.clearcoatRoughness = 0.48;
+            }
+          } else if (mn === "pc_window_glass" && lightKey === "night") {
+            cl.name = "pc_window_glass_parked_night";
+            cl.roughness = 0.24;
+            cl.envMapIntensity = 0.18;
+            if ("clearcoat" in cl) {
+              cl.clearcoat = 0.06;
+              cl.clearcoatRoughness = 0.40;
+            }
+          }
+          cl.needsUpdate = true;
+          owned.mats.add(cl);
+          parkedMatCache.set(m, cl);
+          return cl;
+        });
+        o.material = next.length === 1 ? next[0] : next;
+      });
       if (PERF && PERF.mergeStaticSceneGroups) PERF.mergeStaticSceneGroups(parked, { THREE: THREE, trackGeo: function (g) { owned.geos.add(g); } });
       group.add(parked);
     }
@@ -2781,59 +2836,131 @@
       }
     }
 
-    // Distant arriving shift headlights gliding smoothly across the clear open east-west parking lot lanes (5:41 AM night lot).
+    // Arriving/passing shift commuters driving smoothly ALL THE WAY through the parking lot (5:41 AM night lot):
+    // enters from far east county road (x=138, z=51.9), turns smoothly through the south gate (41.6, 46.0), drives
+    // westbound across the open C/D aisle (z=28.4), sweeps around the open west turnaround apron, drives eastbound
+    // back along z=31.3, exits through the gate (38.4, 46.0) onto the eastbound county road (z=55.6), and only loops
+    // once >90 m off-screen at x=138 (zero visible teleporting anywhere in or near the lot!).
     function placeShiftHeadlights(variantsScene) {
       if (spaceId !== "plant_lot" || lightKey !== "night" || !variantsScene) return;
       const shiftGroup = new THREE.Group();
       shiftGroup.name = "plant_lot_shift_headlights";
       const flareTex = createSoftRadialTexture(64, 1.0, 1.9);
+      const drivePts = [
+        [138.0, 51.9], [64.0, 51.9], [46.0, 51.2], [42.2, 48.2], [41.6, 42.5],
+        [41.2, 34.5], [38.0, 29.6], [30.0, 28.4], [12.0, 28.4], [-6.0, 28.4],
+        [-26.0, 28.4], [-44.0, 28.7], [-50.2, 30.0], [-53.5, 33.4], [-53.6, 37.2],
+        [-50.5, 39.4], [-46.2, 38.4], [-44.6, 34.8], [-43.8, 31.3], [-37.5, 31.3],
+        [-20.0, 31.3], [-2.0, 31.3], [16.0, 31.3], [31.0, 31.4], [36.8, 32.8],
+        [38.4, 37.0], [38.4, 43.0], [38.6, 48.5], [41.8, 53.8], [52.0, 55.6],
+        [138.0, 55.6]
+      ].map(function (p) { return new THREE.Vector3(p[0], 0, p[1]); });
+      const curve = new THREE.CatmullRomCurve3(drivePts, false, "centripetal");
+      const samples = curve.getSpacedPoints(900);
+      const total = curve.getLength();
       const gliders = [];
+      let sharedLitLensMat = null;
       [
-        { name: "plant_lot_shift_glider_0", class: "midsize90", paint: "#3a4552", x0: 33.5, z: 11.55, speed: 3.4, minX: 14.0, maxX: 43.0 },
-        { name: "plant_lot_shift_glider_1", class: "pickup", paint: "#5e2d28", x0: 29.0, z: 29.85, speed: 4.4, minX: -46.0, maxX: 43.0 }
+        { name: "plant_lot_shift_glider_0", class: "midsize90", paint: "#3a4552", sFrac: 0.275, speed: 4.2 },
+        { name: "plant_lot_shift_glider_1", class: "pickup", paint: "#5e2d28", sFrac: 0.655, speed: 4.5 }
       ].forEach(function (sp) {
         const car = variantCar(variantsScene, sp);
         if (!car) return;
         car.name = sp.name;
         prepareCar(car);
+        // Enable glowing white headlamps and ruby-red taillights on moving drive-through vehicles (never parked cars).
+        car.traverse(function (o) {
+          if (!o.isMesh || !o.material || o.material.name !== "pc_glass") return;
+          if (!sharedLitLensMat) {
+            sharedLitLensMat = o.material.clone();
+            sharedLitLensMat.name = "pc_glass_shift_glider_lamps";
+            sharedLitLensMat.color = new THREE.Color(0xffffff);
+            sharedLitLensMat.emissive = new THREE.Color(1.0, 0.90, 0.72);
+            sharedLitLensMat.emissiveIntensity = 4.2;
+            sharedLitLensMat.onBeforeCompile = function (sh) {
+              sh.fragmentShader = sh.fragmentShader.replace("vec3 totalEmissiveRadiance = emissive;",
+                "vec3 totalEmissiveRadiance = emissive * vColor.rgb * step(0.15, max(vColor.r, max(vColor.g, vColor.b)));");
+            };
+            owned.mats.add(sharedLitLensMat);
+          }
+          o.material = sharedLitLensMat;
+        });
         const box = new THREE.Box3().setFromObject(car);
         const frontZ = box.min.z;
-        // Twin glowing halogen low-beam headlamp flares + subtle beam cones throwing warm pools on the far lot lane.
+        const backZ = box.max.z;
+        // Twin glowing halogen low-beam headlamp flares + twin ruby taillight flares + tight downward beam cone.
         [-0.62, 0.62].forEach(function (lx) {
           const fMat = new THREE.SpriteMaterial({
-            map: flareTex, color: 0xfff0d4, transparent: true, opacity: 0.94,
+            map: flareTex, color: 0xfff0d4, transparent: true, opacity: 0.88,
             depthWrite: false, blending: THREE.AdditiveBlending
           });
           owned.mats.add(fMat);
           const spMesh = new THREE.Sprite(fMat);
           spMesh.position.set(lx, 0.72, frontZ - 0.06);
-          spMesh.scale.set(0.68, 0.48, 1);
+          spMesh.scale.set(0.62, 0.44, 1);
           car.add(spMesh);
+
+          const tMat = new THREE.SpriteMaterial({
+            map: flareTex, color: 0xff2818, transparent: true, opacity: 0.72,
+            depthWrite: false, blending: THREE.AdditiveBlending
+          });
+          owned.mats.add(tMat);
+          const tailMesh = new THREE.Sprite(tMat);
+          tailMesh.position.set(lx, 0.78, backZ + 0.06);
+          tailMesh.scale.set(0.38, 0.24, 1);
+          car.add(tailMesh);
         });
-        const spot = new THREE.SpotLight(0xffecc8, 1450, 36, 0.48, 0.80, 2);
+        const spot = new THREE.SpotLight(0xffecc8, 260, 13, 0.30, 0.85, 2);
         spot.position.set(0, 0.72, frontZ + 0.05);
-        spot.target.position.set(0, 0, frontZ - 11.5);
+        spot.target.position.set(0, 0, frontZ - 6.0);
         car.add(spot);
         car.add(spot.target);
         lights.push(spot);
         const shaft = headlightShaft(spot);
         car.add(shaft);
-        car.position.set(sp.x0, 0, sp.z);
-        car.rotation.y = Math.PI / 2; // nose pointing -X gliding smoothly across open lot drive aisle
         shiftGroup.add(car);
-        gliders.push({ car: car, x: sp.x0, z: sp.z, speed: sp.speed, minX: sp.minX, maxX: sp.maxX });
+        const g = { car: car, name: sp.name, samples: samples, total: total, s: sp.sFrac * total, speed: sp.speed, x: 0, z: 0, yaw: 0 };
+        poseShiftGlider(g);
+        gliders.push(g);
       });
       group.add(shiftGroup);
       shiftHeadlights = { group: shiftGroup, gliders: gliders };
+    }
+
+    function poseShiftGlider(g) {
+      const n = g.samples.length;
+      const f = Math.min(n - 1, Math.max(0, (g.s / g.total) * (n - 1)));
+      const i = Math.min(n - 2, Math.floor(f));
+      const p = g.samples[i].clone().lerp(g.samples[i + 1], f - i);
+      const i0 = Math.max(0, i - 2);
+      const i1 = Math.min(n - 1, i + 3);
+      const d = g.samples[i1].clone().sub(g.samples[i0]);
+      g.x = p.x;
+      g.z = p.z;
+      g.yaw = Math.atan2(-d.x, -d.z);
+      g.car.position.set(p.x, 0, p.z);
+      g.car.rotation.y = g.yaw;
+      return i;
     }
 
     function updateShiftHeadlights(dt) {
       if (!shiftHeadlights) return;
       const step = Math.min(Math.max(dt || 0, 0), 0.15);
       shiftHeadlights.gliders.forEach(function (g) {
-        g.x -= g.speed * step;
-        if (g.x < g.minX) g.x = g.maxX;
-        g.car.position.x = g.x;
+        const n = g.samples.length;
+        const idx = Math.min(n - 2, Math.max(0, Math.floor((g.s / g.total) * (n - 1))));
+        const a0 = Math.max(0, idx - 6);
+        const a1 = Math.min(n - 1, idx + 6);
+        const dA = g.samples[Math.min(n - 1, a0 + 2)].clone().sub(g.samples[a0]);
+        const dB = g.samples[a1].clone().sub(g.samples[Math.max(0, a1 - 2)]);
+        let dYaw = Math.atan2(-dB.x, -dB.z) - Math.atan2(-dA.x, -dA.z);
+        while (dYaw > Math.PI) dYaw -= Math.PI * 2;
+        while (dYaw < -Math.PI) dYaw += Math.PI * 2;
+        const baseSpeed = g.z > 47.0 ? 7.2 : g.speed;
+        const turnSlow = Math.max(0.52, 1.0 / (1.0 + Math.abs(dYaw) * 1.45));
+        g.s += baseSpeed * turnSlow * step;
+        if (g.s >= g.total) g.s -= g.total;
+        poseShiftGlider(g);
       });
     }
 
@@ -3194,6 +3321,9 @@
           roofSteamEmitters: lotExhaust ? (lotExhaust.roofSteamCount || 0) : 0,
           horizonStackPlumes: lotExhaust ? (lotExhaust.horizonStackCount || 0) : 0,
           shiftGliders: shiftHeadlights ? shiftHeadlights.gliders.length : 0,
+          shiftVehicles: shiftHeadlights ? shiftHeadlights.gliders.map(function (g) {
+            return { name: g.name, x: g.x, z: g.z, yaw: g.yaw, s: g.s, total: g.total };
+          }) : [],
           horizonTrafficCount: horizonTraffic ? horizonTraffic.vehicles.length : 0,
           horizonVehicles: horizonTraffic ? horizonTraffic.vehicles.map(function (v) {
             return { name: v.name, axis: v.axis, kind: v.kind, dir: v.dir, pos: v.pos };
