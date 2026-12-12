@@ -2069,7 +2069,30 @@ def build_materials():
     mats["tig_weld"] = make_pbr_mat(
         "Mat_TIG_Weld_Steel", tw_base, tw_orm, _sobel_normal(tw_h, 3.4), normal_strength=0.62
     )
-    mats["shop_towel_blue"] = make_simple_mat("Mat_ShopTowel_Blue", (0.14, 0.34, 0.56), roughness=0.90, metallic=0.0)
+    # Upgraded 256x256 diamond-quilted embossed Scott blue shop-towel crepe PBR texture (used on shelf rolls & wall dispenser!)
+    S_st = 256
+    yy_st, xx_st = np.meshgrid(np.linspace(0.0, 1.0, S_st, dtype=np.float32), np.linspace(0.0, 1.0, S_st, dtype=np.float32), indexing="ij")
+    st_f1 = _fbm(S_st, [6, 18, 48], 767)
+    # Diamond-quilted embossed dimple pattern + subtle vertical perforation tear seams
+    d_a = np.abs(np.sin((xx_st + yy_st) * 28.0 * math.pi))
+    d_b = np.abs(np.sin((xx_st - yy_st) * 28.0 * math.pi))
+    st_quilt = 0.55 * (d_a * d_b) + 0.45 * _fbm(S_st, [16, 48], 768)
+    perf_line = (np.abs((xx_st * 2.0) % 1.0 - 0.5) < 0.008).astype(np.float32) * (np.sin(yy_st * 64.0 * math.pi) > 0.1).astype(np.float32)
+    st_smudge = np.clip((0.36 - _fbm(S_st, [3, 8], 769)) * 2.8, 0.0, 1.0)
+    st_v = (0.86 + 0.16 * (st_quilt - 0.5) + 0.08 * (st_f1 - 0.5)) * (1.0 - 0.24 * st_smudge) * (1.0 - 0.35 * perf_line)
+    st_base = np.stack([
+        np.clip(0.105 * st_v + 0.015 * st_smudge, 0.03, 0.22),
+        np.clip(0.320 * st_v + 0.012 * st_smudge, 0.10, 0.48),
+        np.clip(0.565 * st_v + 0.008 * st_smudge, 0.20, 0.72),
+    ], axis=-1)
+    st_orm = np.stack([
+        np.clip(0.84 + 0.16 * st_quilt - 0.20 * perf_line, 0.54, 1.0),
+        np.clip(0.89 + 0.08 * (1.0 - st_quilt), 0.82, 0.98),
+        np.zeros((S_st, S_st), dtype=np.float32),
+    ], axis=-1)
+    mats["shop_towel_blue"] = make_pbr_mat(
+        "Mat_ShopTowel_Blue", st_base, st_orm, _sobel_normal(0.70 * st_quilt + 0.30 * st_f1 - 0.40 * perf_line, 2.2), normal_strength=0.45
+    )
     mats["vise_blue"] = mats["cast_iron_vise"]
     mats["brass"] = mats["aged_brass"]
     mats["copper"] = make_simple_mat("Mat_Copper", (0.50, 0.21, 0.08), roughness=0.34, metallic=0.88)
@@ -2154,8 +2177,169 @@ def build_materials():
     mats["oil_blue"] = make_simple_mat("Mat_Oil_Blue", (0.024, 0.088, 0.24), roughness=0.44, metallic=0.0)
     mats["oil_white"] = make_simple_mat("Mat_Shop_White", (0.58, 0.56, 0.52), roughness=0.46, metallic=0.0)
     mats["ext_cord"] = make_simple_mat("Mat_Yellow_Cord", (0.68, 0.44, 0.022), roughness=0.40, metallic=0.0)
+    mats["ext_cord_orange"] = make_simple_mat("Mat_Orange_Cord", (0.64, 0.145, 0.018), roughness=0.38, metallic=0.0, clearcoat=0.14)
+    mats["romex_white"] = make_simple_mat("Mat_Romex_White", (0.66, 0.64, 0.59), roughness=0.64, metallic=0.0)
+    mats["romex_yellow"] = make_simple_mat("Mat_Romex_Yellow", (0.64, 0.48, 0.065), roughness=0.58, metallic=0.0)
+    mats["opener_housing"] = make_simple_mat("Mat_Opener_Housing", (0.14, 0.15, 0.17), roughness=0.44, metallic=0.56, clearcoat=0.18)
+    mats["opener_lens"] = make_simple_mat("Mat_Opener_Lens", (0.72, 0.70, 0.64), roughness=0.36, metallic=0.0, clearcoat=0.32)
     mats["needle_red"] = make_simple_mat("Mat_Gauge_Needle", (0.06, 0.06, 0.07), roughness=0.34, metallic=0.35)
-    mats["coffee_mug"] = make_simple_mat("Mat_Coffee_Mug", (0.56, 0.52, 0.44), roughness=0.20, metallic=0.0, clearcoat=0.8)
+
+    # Photoreal Diner-Stoneware Shop Coffee Mug (512x256 cylindrical wrap: warm speckled stoneware glaze,
+    # unglazed raw-clay foot ring, faded vintage navy/rust shop print "HALVORSEN / 10 YRS / DETROIT MI"!)
+    mw, mh = 512, 256
+    mg_n1 = _fbm(256, [6, 18, 48], 781)
+    mg_n1_w = np.concatenate([mg_n1, mg_n1[:, ::-1]], axis=1)
+    rng_mg = np.random.default_rng(782)
+    speck = (rng_mg.random((mh, mw), dtype=np.float32) > 0.986).astype(np.float32)
+    speck_soft = _box_blur(speck, radius=1)
+    yy_mg = np.linspace(0.0, 1.0, mh, dtype=np.float32)[:, None]  # v=0 bottom, v=1 top rim
+    foot_mask = np.clip((0.095 - yy_mg) / 0.035, 0.0, 1.0)
+    rim_glaze = np.exp(-((yy_mg - 0.94) / 0.055) ** 2) * 0.12
+    mg_img = np.zeros((mh, mw, 3), dtype=np.float32)
+    # Warm speckled diner stoneware ceramic base (#d2c5b0 in sRGB -> balanced linear/sRGB stoneware)
+    mg_var = 0.93 + 0.11 * (mg_n1_w - 0.5) - 0.18 * speck_soft - 0.10 * speck
+    mg_img[:, :, 0] = np.clip((0.72 * mg_var - 0.14 * foot_mask - 0.05 * rim_glaze), 0.12, 0.84)
+    mg_img[:, :, 1] = np.clip((0.66 * mg_var - 0.16 * foot_mask - 0.06 * rim_glaze), 0.10, 0.78)
+    mg_img[:, :, 2] = np.clip((0.55 * mg_var - 0.18 * foot_mask - 0.08 * rim_glaze), 0.08, 0.68)
+    # Vintage faded shop print centered squarely on front-facing arc (u = 0.50 -> x = 256)
+    ink_navy = (0.10, 0.16, 0.28)
+    ink_rust = (0.48, 0.14, 0.08)
+    _draw_rect(mg_img, 168, 68, 344, 73, ink_navy)
+    _draw_rect(mg_img, 168, 78, 344, 81, ink_rust)
+    _draw_text(mg_img, 168, 94, "HALVORSEN", 3, ink_navy, center_w=176)
+    _draw_text(mg_img, 168, 128, "10 YRS", 3, ink_rust, center_w=176)
+    _draw_text(mg_img, 168, 160, "DETROIT MI", 2, ink_navy, center_w=176)
+    _draw_rect(mg_img, 168, 184, 344, 187, ink_rust)
+    _draw_rect(mg_img, 168, 191, 344, 196, ink_navy)
+    # Subtle dishwasher wear & warm thumb smudge across ceramic print
+    mg_wear = np.clip((mg_n1_w - 0.58) * 1.4, 0.0, 0.34)
+    mg_base_tone = np.array([0.70, 0.64, 0.54], dtype=np.float32)
+    mg_img = mg_img * (1.0 - mg_wear[:, :, None]) + mg_base_tone * mg_wear[:, :, None]
+    mg_orm = np.stack([
+        np.clip(0.90 + 0.10 * mg_n1_w - 0.10 * foot_mask, 0.68, 1.0),
+        np.clip(0.16 + 0.06 * (1.0 - mg_n1_w) + 0.62 * foot_mask, 0.14, 0.84),
+        np.zeros((mh, mw), dtype=np.float32),
+    ], axis=-1)
+    mats["coffee_mug"] = make_pbr_mat(
+        "Mat_Coffee_Mug", np.clip(mg_img, 0.04, 0.85), mg_orm,
+        _sobel_normal(0.55 * mg_n1_w + 0.45 * speck_soft, 1.2), normal_strength=0.18, clearcoat=0.86, coat_roughness=0.06
+    )
+    _HQ_JPEG_IMAGES.add("Mat_Coffee_Mug_albedo")
+
+    # Recessed ceramic mug interior with authentic tan-brown coffee-stain ring & waterline streaks
+    S_mi = 256
+    yy_mi = np.linspace(0.0, 1.0, S_mi, dtype=np.float32)[:, None]  # v=0 deep interior, v=1 inner lip
+    mi_n = _fbm(S_mi, [6, 18, 48], 783)
+    stain_band = np.exp(-((yy_mi - 0.44) / 0.13) ** 2) * (0.65 + 0.55 * mi_n)
+    stain_low = np.clip((0.46 - yy_mi) / 0.25, 0.0, 1.0) * (0.55 + 0.45 * mi_n)
+    stain_tot = np.clip(stain_band * 0.85 + stain_low * 0.72, 0.0, 0.92)
+    mi_base = np.stack([
+        np.clip(0.68 * (1.0 - 0.52 * stain_tot) + 0.18 * stain_tot, 0.08, 0.76),
+        np.clip(0.62 * (1.0 - 0.64 * stain_tot) + 0.11 * stain_tot, 0.05, 0.70),
+        np.clip(0.52 * (1.0 - 0.76 * stain_tot) + 0.05 * stain_tot, 0.03, 0.60),
+    ], axis=-1)
+    mi_orm = np.stack([
+        np.clip(0.80 + 0.20 * yy_mi - 0.18 * stain_tot, 0.48, 1.0),
+        np.clip(0.18 + 0.24 * stain_tot + 0.06 * (1.0 - mi_n), 0.16, 0.52),
+        np.zeros((S_mi, S_mi), dtype=np.float32),
+    ], axis=-1)
+    mats["coffee_mug_inside"] = make_pbr_mat(
+        "Mat_Coffee_Mug_Inside", mi_base, mi_orm, _sobel_normal(mi_n, 0.9), normal_strength=0.14, clearcoat=0.72, coat_roughness=0.09
+    )
+    mats["coffee_liquid"] = make_simple_mat("Mat_Coffee_Liquid", (0.018, 0.008, 0.003), roughness=0.035, metallic=0.02, clearcoat=1.0, coat_roughness=0.02)
+
+    # Sharpie-Labeled Cardboard Auto-Parts Boxes Atlas (512x512: 3 bands -> WATER PUMP, GASKETS, SHOP RAGS!)
+    S_pb = 512
+    pb_n = _fbm(S_pb, [6, 18, 48], 784)
+    yy_pb = np.linspace(0.0, 1.0, S_pb, dtype=np.float32)[:, None]
+    pb_flute = 0.5 + 0.5 * np.sin(yy_pb * 140.0 * math.pi)
+    pb_img = np.zeros((S_pb, S_pb, 3), dtype=np.float32)
+    pb_v = 0.90 + 0.16 * (pb_n - 0.5) + 0.04 * (pb_flute - 0.5)
+    pb_img[:, :, 0] = np.clip(0.66 * pb_v, 0.28, 0.78)
+    pb_img[:, :, 1] = np.clip(0.54 * pb_v, 0.22, 0.66)
+    pb_img[:, :, 2] = np.clip(0.36 * pb_v, 0.14, 0.48)
+    sharpie = (0.038, 0.038, 0.045)
+    tape_col = (0.56, 0.44, 0.26)
+    # Band 0 (top-down y 0..170 -> v 0.67..1.00): WATER PUMP
+    _draw_rect(pb_img, 0, 0, 512, 22, tape_col)
+    _draw_text(pb_img, 24, 48, "WATER PUMP", 7, sharpie, center_w=464)
+    _draw_text(pb_img, 24, 114, "3.8L + SEALS", 3, (0.12, 0.12, 0.13), center_w=464)
+    # Band 1 (top-down y 171..340 -> v 0.33..0.67): GASKETS
+    _draw_rect(pb_img, 0, 172, 512, 194, tape_col)
+    _draw_text(pb_img, 24, 218, "GASKETS", 8, sharpie, center_w=464)
+    _draw_text(pb_img, 24, 288, "THERMO + INTAKE", 3, (0.12, 0.12, 0.13), center_w=464)
+    # Band 2 (top-down y 341..512 -> v 0.00..0.33): SHOP RAGS
+    _draw_rect(pb_img, 0, 342, 512, 364, tape_col)
+    _draw_text(pb_img, 24, 388, "SHOP RAGS", 7, sharpie, center_w=464)
+    _draw_text(pb_img, 24, 454, "CLEAN COTTON", 3, (0.12, 0.12, 0.13), center_w=464)
+    pb_img = _weather_label_img(pb_img, pb_n, grime_strength=0.28, desat=0.14)
+    pb_orm = np.stack([
+        np.clip(0.84 + 0.16 * pb_n, 0.64, 1.0),
+        np.clip(0.86 + 0.08 * (1.0 - pb_n), 0.76, 0.96),
+        np.zeros((S_pb, S_pb), dtype=np.float32),
+    ], axis=-1)
+    mats["parts_box_labels"] = make_pbr_mat(
+        "Mat_PartsBox_Sharpie", pb_img, pb_orm, _sobel_normal(0.60 * pb_n + 0.40 * pb_flute, 1.6), normal_strength=0.30
+    )
+    _HQ_JPEG_IMAGES.add("Mat_PartsBox_Sharpie_albedo")
+
+    # Pennzoil-Style Yellow 10W-30 & Valvoline-Style Blue 5W-30 Retro Quart Oil Labels (256x256)
+    S_ol = 256
+    ol_n = _fbm(S_ol, [6, 18, 48], 785)
+    # Pennzoil-style bright yellow + black/red vintage quart label
+    pz_img = np.zeros((S_ol, S_ol, 3), dtype=np.float32)
+    pz_img[:, :, :] = (0.76, 0.56, 0.04)
+    _draw_rect(pz_img, 12, 16, 244, 240, (0.08, 0.08, 0.09))
+    _draw_rect(pz_img, 18, 22, 238, 92, (0.78, 0.58, 0.05))
+    _draw_rect(pz_img, 18, 92, 238, 108, (0.56, 0.07, 0.05))
+    _draw_text(pz_img, 18, 38, "PENN-STAR", 4, (0.07, 0.07, 0.08), center_w=220)
+    _draw_text(pz_img, 18, 124, "10W-30", 5, (0.86, 0.74, 0.18), center_w=220)
+    _draw_text(pz_img, 18, 174, "MOTOR OIL", 3, (0.84, 0.82, 0.76), center_w=220)
+    _draw_text(pz_img, 18, 208, "1 QUART", 2, (0.72, 0.54, 0.08), center_w=220)
+    pz_img = _weather_label_img(pz_img, ol_n, grime_strength=0.34, desat=0.16)
+    pz_orm = np.stack([
+        np.clip(0.84 + 0.16 * ol_n, 0.62, 1.0),
+        np.clip(0.32 + 0.22 * (1.0 - ol_n), 0.20, 0.64),
+        np.full((S_ol, S_ol), 0.04, dtype=np.float32),
+    ], axis=-1)
+    mats["label_pennzoil"] = make_pbr_mat(
+        "Mat_Label_Pennzoil", pz_img, pz_orm, _height_to_normal(ol_n, 0.8), normal_strength=0.16, clearcoat=0.32
+    )
+    # Valvoline-style royal-blue & white racing-stripe quart label
+    vl_img = np.zeros((S_ol, S_ol, 3), dtype=np.float32)
+    vl_img[:, :, :] = (0.04, 0.12, 0.34)
+    _draw_rect(vl_img, 14, 18, 242, 238, (0.80, 0.80, 0.78))
+    _draw_rect(vl_img, 14, 18, 242, 86, (0.06, 0.16, 0.42))
+    _draw_rect(vl_img, 14, 86, 242, 104, (0.58, 0.07, 0.07))
+    _draw_text(vl_img, 14, 36, "VALVO-MAX", 4, (0.88, 0.88, 0.86), center_w=228)
+    _draw_text(vl_img, 14, 122, "5W-30", 5, (0.07, 0.14, 0.36), center_w=228)
+    _draw_text(vl_img, 14, 174, "ALL-CLIMATE", 3, (0.52, 0.08, 0.08), center_w=228)
+    _draw_text(vl_img, 14, 208, "1 QT SAE", 2, (0.14, 0.16, 0.20), center_w=228)
+    vl_img = _weather_label_img(vl_img, ol_n, grime_strength=0.34, desat=0.18)
+    mats["label_valvoline"] = make_pbr_mat(
+        "Mat_Label_Valvoline", vl_img, pz_orm, _height_to_normal(ol_n, 0.8), normal_strength=0.16, clearcoat=0.32
+    )
+
+    # Brushed/Blued Steel Carpenter's Framing Square with Stamped White-Chalked Inch Graduations (256x256)
+    S_fs = 256
+    fs_n = _fbm(S_fs, [8, 24, 64], 786)
+    fs_img = np.zeros((S_fs, S_fs, 3), dtype=np.float32)
+    fs_v = 0.44 + 0.14 * (fs_n - 0.5)
+    fs_img[:, :, 0] = np.clip(fs_v * 0.92, 0.24, 0.62)
+    fs_img[:, :, 1] = np.clip(fs_v * 0.96, 0.26, 0.66)
+    fs_img[:, :, 2] = np.clip(fs_v * 1.04, 0.30, 0.72)
+    for ti in range(0, 256, 8):
+        t_len = 28 if (ti % 32 == 0) else (18 if (ti % 16 == 0) else 10)
+        _draw_rect(fs_img, ti, 0, ti + 2, t_len, (0.82, 0.80, 0.74))
+        _draw_rect(fs_img, ti, 256 - t_len, ti + 2, 256, (0.82, 0.80, 0.74))
+    fs_orm = np.stack([
+        np.clip(0.84 + 0.16 * fs_n, 0.66, 1.0),
+        np.clip(0.32 + 0.16 * (1.0 - fs_n), 0.22, 0.52),
+        np.full((S_fs, S_fs), 0.86, dtype=np.float32),
+    ], axis=-1)
+    mats["framing_square"] = make_pbr_mat(
+        "Mat_Framing_Square", fs_img, fs_orm, _sobel_normal(fs_n, 1.4), normal_strength=0.26
+    )
     mats["used_oil"] = make_simple_mat("Mat_Used_Oil", (0.012, 0.010, 0.008), roughness=0.08, metallic=0.15, clearcoat=1.0)
     mats["coolant_bottle"] = make_simple_mat("Mat_Coolant_Cap", (0.04, 0.28, 0.11), roughness=0.28, metallic=0.0, clearcoat=0.4)
     mats["car_interior"] = make_simple_mat("Mat_Car_Interior", (0.030, 0.032, 0.036), roughness=0.86, metallic=0.0)
@@ -2965,6 +3149,183 @@ def bm_tube_gltf(bm, pts_gltf, radius, segs=12, mat_idx=0):
         bm.faces.new(rings[-1]).material_index = mat_idx
     except ValueError:
         pass
+
+
+def bm_lathe_y_uv(bm, uv_layer, center_gltf, profile_ryv, segs=36, mat_idx=0, yaw_offset=0.0):
+    """Revolve an open (radius, y_local, v_uv) profile around glTF +Y with left-to-right cylindrical UVs facing +Z."""
+    cx, cy, cz = center_gltf
+    rings = []
+    for r, y_loc, v_uv in profile_ryv:
+        ring = []
+        for s in range(segs):
+            u = s / float(segs)
+            th = yaw_offset + (u - 0.5) * 2.0 * math.pi
+            ring.append(bm.verts.new(g2b(cx + r * math.sin(th), cy + y_loc, cz + r * math.cos(th))))
+        rings.append((ring, v_uv))
+    created = set()
+    for i in range(len(rings) - 1):
+        r0, v0 = rings[i]
+        r1, v1 = rings[i + 1]
+        for s in range(segs):
+            s2 = (s + 1) % segs
+            u0 = s / float(segs)
+            u1 = (s + 1) / float(segs)
+            try:
+                f = bm.faces.new((r0[s], r0[s2], r1[s2], r1[s]))
+                f.material_index = mat_idx
+                for lp, uv in zip(f.loops, ((u0, v0), (u1, v0), (u1, v1), (u0, v1))):
+                    lp[uv_layer].uv = uv
+                created.add(f)
+            except ValueError:
+                pass
+    return created
+
+
+def bm_tapered_tube_gltf(bm, pts_rx_ry_gltf, segs=12, mat_idx=0):
+    """Sweep a smooth tube with per-point elliptical radii (x, y, z, rx, ry) in glTF coords."""
+    pts = [g2b(p[0], p[1], p[2]) for p in pts_rx_ry_gltf]
+    rxs = [p[3] for p in pts_rx_ry_gltf]
+    rys = [p[4] for p in pts_rx_ry_gltf]
+    n = len(pts)
+    rings = []
+    prev_n = Vector((0, 0, 1))
+    for i, p in enumerate(pts):
+        if i == 0:
+            t = (pts[1] - pts[0]).normalized()
+        elif i == n - 1:
+            t = (pts[-1] - pts[-2]).normalized()
+        else:
+            t = (pts[i + 1] - pts[i - 1]).normalized()
+        if abs(t.dot(prev_n)) > 0.94:
+            prev_n = Vector((1, 0, 0)) if abs(t.x) < 0.8 else Vector((0, 1, 0))
+        b = t.cross(prev_n).normalized()
+        nrm = b.cross(t).normalized()
+        prev_n = nrm
+        ring = []
+        for s in range(segs):
+            th = (2.0 * math.pi * s) / segs
+            ring.append(bm.verts.new(p + nrm * (rxs[i] * math.cos(th)) + b * (rys[i] * math.sin(th))))
+        rings.append(ring)
+    created = set()
+    for i in range(n - 1):
+        r0, r1 = rings[i], rings[i + 1]
+        for s in range(segs):
+            s2 = (s + 1) % segs
+            try:
+                f = bm.faces.new((r0[s], r0[s2], r1[s2], r1[s]))
+                f.material_index = mat_idx
+                created.add(f)
+            except ValueError:
+                pass
+    try:
+        f0 = bm.faces.new(list(reversed(rings[0])))
+        f0.material_index = mat_idx
+        created.add(f0)
+        f1 = bm.faces.new(rings[-1])
+        f1.material_index = mat_idx
+        created.add(f1)
+    except ValueError:
+        pass
+    return created
+
+
+def bm_sharpie_parts_box(bm, uv_layer, base_center_gltf, size_gltf, band_idx, yaw_deg=0.0, box_mat=0, label_mat=1):
+    """Build a folded corrugated cardboard auto-parts box grounded at base_center_gltf.y with crisp Sharpie front/back labels."""
+    cx, by, cz = base_center_gltf
+    w, h, d = size_gltf
+    hw, hd = w * 0.5, d * 0.5
+    v_bands = ((344.0 / 512.0, 506.0 / 512.0), (174.0 / 512.0, 336.0 / 512.0), (6.0 / 512.0, 166.0 / 512.0))
+    v_lo, v_hi = v_bands[band_idx % 3]
+    c_y, s_y = math.cos(math.radians(yaw_deg)), math.sin(math.radians(yaw_deg))
+
+    def _xf(lx, ly, lz):
+        return g2b(cx + lx * c_y + lz * s_y, by + ly, cz - lx * s_y + lz * c_y)
+
+    prev_f = set(bm.faces)
+    # Main corrugated box body + subtle top flap overlap seam & brown packing-tape center strip
+    bm_beveled_box(bm, (cx, by + h * 0.5, cz), (w, h, d), rot_euler_gltf=(0.0, math.radians(yaw_deg), 0.0), bevel_w=0.004, segs=1, mat_idx=box_mat)
+    # Top folded flaps (slight 2mm gap ridge along center)
+    bm_box(bm, (cx + (-hd * 0.48) * s_y, by + h + 0.0018, cz + (-hd * 0.48) * c_y), (w - 0.004, 0.0032, hd * 0.94),
+           rot_euler_gltf=(0.0, math.radians(yaw_deg), 0.0), mat_idx=box_mat)
+    bm_box(bm, (cx + (+hd * 0.48) * s_y, by + h + 0.0018, cz + (+hd * 0.48) * c_y), (w - 0.004, 0.0032, hd * 0.94),
+           rot_euler_gltf=(0.0, math.radians(yaw_deg), 0.0), mat_idx=box_mat)
+    created_custom = set()
+    # Crisp Sharpie-labeled kraft panels on +Z (front) and -Z (back) faces so text reads cleanly from either side
+    for sgn_z in (+1.0, -1.0):
+        lz = sgn_z * (hd + 0.0008)
+        x_l, x_r = (-hw * 0.92, +hw * 0.92) if sgn_z > 0 else (+hw * 0.92, -hw * 0.92)
+        y_b, y_t = h * 0.10, h * 0.92
+        vs = [bm.verts.new(_xf(x_l, y_b, lz)), bm.verts.new(_xf(x_r, y_b, lz)),
+              bm.verts.new(_xf(x_r, y_t, lz)), bm.verts.new(_xf(x_l, y_t, lz))]
+        f = bm.faces.new(vs)
+        f.material_index = label_mat
+        for lp, uv in zip(f.loops, ((0.03, v_lo), (0.97, v_lo), (0.97, v_hi), (0.03, v_hi))):
+            lp[uv_layer].uv = uv
+        created_custom.add(f)
+    return created_custom
+
+
+def bm_oil_quart_bottle(bm, uv_layer, base_pos_gltf, body_mat, cap_mat, label_mat, yaw_deg=0.0):
+    """Build a sculpted 1-quart automotive motor oil jug (Pennzoil/Valvoline style) with proper UV-mapped front/back labels."""
+    ox, oy, oz = base_pos_gltf
+    c_y, s_y = math.cos(math.radians(yaw_deg)), math.sin(math.radians(yaw_deg))
+
+    def _xf(lx, ly, lz):
+        return g2b(ox + lx * c_y + lz * s_y, oy + ly, oz - lx * s_y + lz * c_y)
+
+    q_bm = bmesh.new()
+    bm_beveled_box(q_bm, (0.0, 0.082, 0.0), (0.094, 0.164, 0.056), bevel_w=0.012, segs=1, mat_idx=body_mat)
+    bm_box(q_bm, (0.016, 0.172, 0.0), (0.052, 0.028, 0.044), rot_euler_gltf=(0.0, 0.0, -0.22), mat_idx=body_mat)
+    bm_cyl(q_bm, (0.026, 0.194, 0.0), 0.013, 0.012, 0.024, axis="Y", segs=10, mat_idx=body_mat)
+    bm_cyl(q_bm, (0.026, 0.210, 0.0), 0.0148, 0.0148, 0.016, axis="Y", segs=10, mat_idx=cap_mat)
+    m_q = Matrix.Translation(g2b(ox, oy, oz)) @ Matrix.Rotation(math.radians(yaw_deg), 4, "Z")
+    bmesh.ops.transform(q_bm, matrix=m_q, verts=q_bm.verts)
+    me_q = bpy.data.meshes.new("_tmp_oil_qt_uv")
+    q_bm.to_mesh(me_q)
+    q_bm.free()
+    bm.from_mesh(me_q)
+    bpy.data.meshes.remove(me_q)
+    created_custom = set()
+    for sgn_z in (+1.0, -1.0):
+        lz = sgn_z * 0.0288
+        x_l, x_r = (-0.035, +0.035) if sgn_z > 0 else (+0.035, -0.035)
+        vs = [bm.verts.new(_xf(x_l, 0.030, lz)), bm.verts.new(_xf(x_r, 0.030, lz)),
+              bm.verts.new(_xf(x_r, 0.146, lz)), bm.verts.new(_xf(x_l, 0.146, lz))]
+        f = bm.faces.new(vs)
+        f.material_index = label_mat
+        for lp, uv in zip(f.loops, ((0.02, 0.02), (0.98, 0.02), (0.98, 0.98), (0.02, 0.98))):
+            lp[uv_layer].uv = uv
+        created_custom.add(f)
+    return created_custom
+
+
+def bm_steel_oil_funnel(bm, uv_layer, base_pos_gltf, body_mat, inside_mat, yaw_deg=0.0):
+    """Build an old galvanized/tinned steel oil-drain spout funnel resting inverted or upright on a shelf (rolled lip, oily interior, side loop handle)."""
+    fx, fy, fz = base_pos_gltf
+    # Rest inverted on its wide rolled mouth (y=0.0) so the tapered steel pouring spout points cleanly up (iconic shop shelf silhouette!)
+    prof_out = [
+        (0.068, 0.000, 0.00),
+        (0.071, 0.004, 0.06),
+        (0.068, 0.009, 0.12),
+        (0.065, 0.020, 0.22),
+        (0.056, 0.048, 0.38),
+        (0.024, 0.095, 0.62),
+        (0.015, 0.115, 0.72),
+        (0.011, 0.185, 0.96),
+        (0.0085, 0.190, 1.00),
+    ]
+    created = bm_lathe_y_uv(bm, uv_layer, (fx, fy, fz), prof_out, segs=24, mat_idx=body_mat, yaw_offset=math.radians(yaw_deg))
+    # Dark oil-stained inner throat cap inside the spout tip
+    prof_tip = [(0.0085, 0.190, 0.95), (0.0065, 0.188, 0.70), (0.001, 0.175, 0.10)]
+    created.update(bm_lathe_y_uv(bm, uv_layer, (fx, fy, fz), prof_tip, segs=12, mat_idx=inside_mat, yaw_offset=math.radians(yaw_deg)))
+    # Stamped curved finger-loop handle riveted near the rolled funnel rim
+    c_y, s_y = math.cos(math.radians(yaw_deg)), math.sin(math.radians(yaw_deg))
+    h_pts = [
+        (fx + r_l * c_y, fy + y_l, fz - r_l * s_y)
+        for r_l, y_l in ((0.066, 0.014), (0.088, 0.018), (0.094, 0.036), (0.084, 0.054), (0.058, 0.050))
+    ]
+    bm_tube_gltf(bm, h_pts, 0.0036, segs=8, mat_idx=body_mat)
+    return created
 
 
 def finish_obj(name, bm, mat_list, loc_gltf=(0, 0, 0), uv_scale=1.0, smooth_angle=35.0, custom_uv=False, weighted_normals=False):
@@ -4582,16 +4943,83 @@ def build_workbench_zone(mats):
         min_z_b = min(v.co.z for v in bolt_verts)
         bmesh.ops.translate(bm, vec=Vector((0.0, 0.0, 0.9000 - min_z_b)), verts=bolt_verts)
 
-    # Ceramic Shop Coffee Mug with Dark Coffee Inside (0.32, 0.90, -2.845), clear of shipping box & foam insert
+    # Photoreal Diner-Stoneware Shop Coffee Mug (0.32, 0.900, -2.845), clear of shipping box & foam insert:
+    # Hollow revolved stoneware wall with unglazed clay foot, beveled ceramic drinking lip, recessed coffee-stained
+    # interior, concave glossy espresso meniscus 19mm below rim, faded "HALVORSEN / 10 YRS" print & tapered D-handle!
+    # Extended bench_tools_base mat indices:
+    # 7=coffee_mug, 8=used_oil, 9=coffee_mug_inside, 10=coffee_liquid, 11=cardboard,
+    # 12=parts_box_labels, 13=oil_yellow, 14=oil_blue, 15=label_pennzoil, 16=label_valvoline
+    bt_uv = bm.loops.layers.uv.verify()
+    bt_custom_uv = set()
     mug_x, mug_z = 0.32, -2.845
-    bm_cyl(bm, (mug_x, 0.948, mug_z), 0.042, 0.040, 0.096, axis="Y", segs=24, mat_idx=7)
-    bm_cyl(bm, (mug_x, 0.986, mug_z), 0.036, 0.036, 0.006, axis="Y", segs=22, mat_idx=8)  # dark coffee meniscus
-    ha_c, ha_s = math.cos(math.radians(-30.0)), math.sin(math.radians(-30.0))
-    mug_handle = [
-        (mug_x + r_h * ha_c, y_h, mug_z + r_h * ha_s)
-        for r_h, y_h in ((0.038, 0.974), (0.062, 0.968), (0.065, 0.946), (0.060, 0.925), (0.038, 0.922))
+    mug_outer_profile = [
+        (0.001, 0.0012, 0.00),
+        (0.032, 0.0012, 0.01),
+        (0.0365, 0.0000, 0.02),
+        (0.0385, 0.0000, 0.04),
+        (0.0398, 0.0045, 0.07),
+        (0.0414, 0.0140, 0.14),
+        (0.0422, 0.0480, 0.48),
+        (0.0428, 0.0885, 0.88),
+        (0.0432, 0.0942, 0.94),
+        (0.0418, 0.0972, 0.97),
+        (0.0392, 0.0980, 0.99),
+        (0.0368, 0.0964, 1.00),
     ]
-    bm_tube_gltf(bm, mug_handle, 0.006, segs=10, mat_idx=7)
+    bt_custom_uv.update(bm_lathe_y_uv(bm, bt_uv, (mug_x, 0.900, mug_z), mug_outer_profile, segs=36, mat_idx=7, yaw_offset=math.radians(-1.5)))
+    mug_inner_profile = [
+        (0.0368, 0.0964, 1.00),
+        (0.0360, 0.0920, 0.86),
+        (0.0354, 0.0820, 0.52),
+        (0.0348, 0.0750, 0.30),
+        (0.0340, 0.0680, 0.08),
+    ]
+    bt_custom_uv.update(bm_lathe_y_uv(bm, bt_uv, (mug_x, 0.900, mug_z), mug_inner_profile, segs=36, mat_idx=9, yaw_offset=math.radians(-1.5)))
+    # Recessed dark glossy coffee surface with gentle concave capillary meniscus meeting the stained stoneware wall
+    coffee_profile = [
+        (0.001, 0.0772, 0.00),
+        (0.016, 0.0773, 0.45),
+        (0.029, 0.0776, 0.82),
+        (0.0338, 0.0785, 0.94),
+        (0.0354, 0.0802, 1.00),
+    ]
+    bt_custom_uv.update(bm_lathe_y_uv(bm, bt_uv, (mug_x, 0.900, mug_z), coffee_profile, segs=36, mat_idx=10, yaw_offset=0.0))
+    # Tapered ergonomic ceramic D-handle angled at +38 deg (clearly visible in close-up workbench hero shot!)
+    ha_ang = math.radians(38.0)
+    ha_c, ha_s = math.cos(ha_ang), math.sin(ha_ang)
+    mug_handle_taper = [
+        (mug_x + r_h * ha_c, 0.900 + y_h, mug_z + r_h * ha_s, rx_h, ry_h)
+        for r_h, y_h, rx_h, ry_h in (
+            (0.039, 0.079, 0.0072, 0.0092),
+            (0.052, 0.078, 0.0056, 0.0076),
+            (0.064, 0.068, 0.0048, 0.0068),
+            (0.068, 0.052, 0.0046, 0.0066),
+            (0.064, 0.034, 0.0048, 0.0068),
+            (0.052, 0.022, 0.0056, 0.0078),
+            (0.039, 0.020, 0.0072, 0.0090),
+        )
+    ]
+    handle_faces = bm_tapered_tube_gltf(bm, mug_handle_taper, segs=12, mat_idx=7)
+    for f in handle_faces:
+        for lp in f.loops:
+            # Map handle to clean speckled ceramic strip away from front print (u near 0.06)
+            lp[bt_uv].uv = (0.06, 0.45)
+    bt_custom_uv.update(handle_faces)
+
+    # Under-bench lower shelf (y=0.266): Sharpie-labeled "GASKETS" parts box + steel oil-drain funnel on open right pocket
+    # + Pennzoil-yellow & Valvoline-blue 1-quart motor oil jugs on open left pocket beside the red toolbox!
+    bt_custom_uv.update(
+        bm_sharpie_parts_box(bm, bt_uv, (+0.89, 0.266, -2.56), (0.25, 0.165, 0.21), band_idx=1, yaw_deg=-11.0, box_mat=11, label_mat=12)
+    )
+    bt_custom_uv.update(
+        bm_steel_oil_funnel(bm, bt_uv, (+0.82, 0.266, -2.32), body_mat=0, inside_mat=8, yaw_deg=24.0)
+    )
+    bt_custom_uv.update(
+        bm_oil_quart_bottle(bm, bt_uv, (-0.93, 0.266, -2.42), body_mat=13, cap_mat=2, label_mat=15, yaw_deg=16.0)
+    )
+    bt_custom_uv.update(
+        bm_oil_quart_bottle(bm, bt_uv, (-0.84, 0.266, -2.58), body_mat=14, cap_mat=13, label_mat=16, yaw_deg=-12.0)
+    )
 
     # Keep only the subtle dark oil-stained canvas rag on the right rear bench (+0.53, -2.63), cleanly clear of shipping box flaps
     rag_pre_faces = set(bm.faces)
@@ -4609,7 +5037,7 @@ def build_workbench_zone(mats):
             bm_cyl(bm, (bx + fx_off, 0.916, -2.84 + fz_off), 0.007, 0.007, 0.022, axis="X", segs=6, rot_euler_gltf=(0.2, fx_off * 40, 0.1), mat_idx=0)
     bt_uv = bm.loops.layers.uv.verify()
     for f in bm.faces:
-        if f not in rag_faces:
+        if f not in rag_faces and f not in bt_custom_uv:
             n = f.normal
             ax, ay, az = abs(n.x), abs(n.y), abs(n.z)
             for lp in f.loops:
@@ -4623,7 +5051,9 @@ def build_workbench_zone(mats):
     bench_tools_base = finish_obj(
         "bench_tools_base", bm,
         [mats["brushed_stainless"], mats["rubber_black"], mats["dark_iron"], mats["rag_cloth"],
-         mats["tool_red"], mats["akro_blue"], mats["aged_brass"], mats["coffee_mug"], mats["used_oil"]],
+         mats["tool_red"], mats["akro_blue"], mats["aged_brass"], mats["coffee_mug"], mats["used_oil"],
+         mats["coffee_mug_inside"], mats["coffee_liquid"], mats["cardboard"], mats["parts_box_labels"],
+         mats["oil_yellow"], mats["oil_blue"], mats["label_pennzoil"], mats["label_valvoline"]],
         uv_scale=4.0, smooth_angle=44.0, custom_uv=True
     )
     # Real CC0 Poly Haven laser-scanned forged steel wrenches resting cleanly on the oak workbench beside the black silicone mat!
@@ -4711,7 +5141,8 @@ def build_workbench_zone(mats):
             lp[uv_l].uv = ((v.x + 0.825) / 1.65, (v.z - 1.195) / 0.85)
     objs.append(finish_obj("pegboard_panel", peg_bm, [mats["pegboard"]], smooth_angle=30.0, custom_uv=True))
 
-    # Pegboard Frame, Steel 3D J-Hooks, Screwdriver Rack Bar + Real CC0 Poly Haven Scanned Forged Tools!
+    # Pegboard Frame, Bright Galvanized Steel 3D J-Hooks, Framing Square, Screwdriver Rack Bar + Real CC0 Poly Haven Scanned Tools!
+    # Mat indices: 0=dark_iron (outer trim frame), 1=galv_steel (bright steel pegboard hooks & rack bar), 2=framing_square
     bm = bmesh.new()
     bm_beveled_box(bm, (0.0, 2.045, -3.10), (1.67, 0.024, 0.032), bevel_w=0.003, segs=1, mat_idx=0)
     bm_beveled_box(bm, (0.0, 1.195, -3.10), (1.67, 0.024, 0.032), bevel_w=0.003, segs=1, mat_idx=0)
@@ -4721,37 +5152,37 @@ def build_workbench_zone(mats):
     peg_front_z = -3.101
     peg_parts = []
 
-    # Dedicated pair of steel J-hooks on upper-left pegboard cradling the interactive hacksaw from act1_stage2.js
+    # Dedicated pair of bright galvanized steel J-hooks on upper-left pegboard cradling the interactive hacksaw from act1_stage2.js
     # (saw rests at local x=-0.62, y=1.82, z=-3.085; top spine runs x=-0.766..-0.474 at y=1.906, clear of wrenches).
     for hx_saw in (-0.71, -0.52):
         hy_saw = 1.900
-        bm_beveled_box(bm, (hx_saw, hy_saw + 0.008, peg_front_z + 0.003), (0.012, 0.024, 0.005), bevel_w=0.001, segs=1, mat_idx=0)
+        bm_beveled_box(bm, (hx_saw, hy_saw + 0.008, peg_front_z + 0.003), (0.012, 0.024, 0.005), bevel_w=0.001, segs=1, mat_idx=1)
         bm_tube_gltf(bm, [
             (hx_saw, hy_saw, peg_front_z + 0.001),
             (hx_saw, hy_saw, peg_front_z + 0.020),
             (hx_saw, hy_saw + 0.009, peg_front_z + 0.027),
-        ], 0.0026, segs=8, mat_idx=0)
+        ], 0.0028, segs=8, mat_idx=1)
 
-    # Top Row Mid-to-Right: 7 Graduated Real Scanned Combination Wrenches shifted clear of the hanging hacksaw!
+    # Top Row Mid-to-Right: 7 Graduated Real Scanned Combination Wrenches seated tightly on bright steel J-hooks!
     wrench_scales = [0.92, 0.85, 0.78, 0.72, 0.66, 0.60, 0.54]
     for i, sc_w in enumerate(wrench_scales):
         wx = -0.32 + i * 0.108
         wy_top = 1.94
-        bm_beveled_box(bm, (wx, wy_top + 0.010, peg_front_z + 0.003), (0.014, 0.028, 0.005), bevel_w=0.001, segs=1, mat_idx=0)
+        bm_beveled_box(bm, (wx, wy_top + 0.010, peg_front_z + 0.003), (0.014, 0.028, 0.005), bevel_w=0.001, segs=1, mat_idx=1)
         bm_tube_gltf(bm, [
             (wx, wy_top + 0.002, peg_front_z + 0.001),
             (wx, wy_top + 0.002, peg_front_z + 0.024),
             (wx, wy_top + 0.006, peg_front_z + 0.032),
             (wx, wy_top + 0.017, peg_front_z + 0.035),
-        ], 0.0028, segs=8, mat_idx=0)
+        ], 0.0030, segs=8, mat_idx=1)
         wlen_sc = 0.337 * sc_w
-        # combination_wrench lies along Y with box-end at -Y; Rx=-90 stands it vertically with box-end at top!
+        # combination_wrench lies along Y with box-end at -Y; Rx=-90 stands it vertically with box-end cradled on hook!
         peg_parts.append(
             import_polyhaven_asset(
                 "combination_wrench",
                 target_parent_or_name=f"_ph_peg_wrench_{i}",
                 target_bbox_size_or_scale=sc_w,
-                location=(wx, wy_top - wlen_sc * 0.50 + 0.014, peg_front_z + 0.026),
+                location=(wx, wy_top - wlen_sc * 0.50 + 0.014, peg_front_z + 0.024),
                 rotation_euler=(math.radians(-90.0), 0.0, 0.0),
                 decimate_ratio=0.24,
                 max_tex_res=384,
@@ -4759,57 +5190,88 @@ def build_workbench_zone(mats):
             )
         )
 
-    # Top Row Right: 2 Real Scanned Forged Ratchet Wrenches (ratchet_wrench, 1/2" & 3/8" drives) on twin J-hooks!
+    # Top Row Right: 2 Real Scanned Forged Ratchet Wrenches (ratchet_wrench, 1/2" & 3/8" drives) on bright twin J-hooks!
     for idx_r, (rx_p, sc_r) in enumerate(((+0.50, 1.06), (+0.68, 0.86))):
         wy_top = 1.93
         for hx_off in (-0.018, +0.018):
-            bm_beveled_box(bm, (rx_p + hx_off, wy_top + 0.008, peg_front_z + 0.003), (0.010, 0.022, 0.005), bevel_w=0.001, segs=1, mat_idx=0)
+            bm_beveled_box(bm, (rx_p + hx_off, wy_top + 0.008, peg_front_z + 0.003), (0.010, 0.022, 0.005), bevel_w=0.001, segs=1, mat_idx=1)
             bm_tube_gltf(bm, [
                 (rx_p + hx_off, wy_top, peg_front_z + 0.001),
                 (rx_p + hx_off, wy_top, peg_front_z + 0.026),
                 (rx_p + hx_off, wy_top + 0.010, peg_front_z + 0.035),
-            ], 0.0026, segs=8, mat_idx=0)
+            ], 0.0028, segs=8, mat_idx=1)
         r_h = 0.246 * sc_r
         peg_parts.append(
             import_polyhaven_asset(
                 "ratchet_wrench",
                 target_parent_or_name=f"_ph_peg_ratchet_{idx_r}",
                 target_bbox_size_or_scale=sc_r,
-                location=(rx_p, wy_top - r_h + 0.022, peg_front_z + 0.029),
+                location=(rx_p, wy_top - r_h + 0.022, peg_front_z + 0.026),
                 rotation_euler=(0.0, 0.0, math.radians(-90.0)),
                 decimate_ratio=0.15,
                 max_tex_res=384,
             )
         )
 
-    # Lower Row Left: 2 Real Scanned Insulated-Grip Pliers (pliers) on Twin 3D Steel J-Hooks!
-    for idx_p, (px_p, sc_p, tilt_p) in enumerate(((-0.56, 1.08, -2.5), (-0.34, 0.90, 3.0))):
+    # Lower Row Left: 2 Real Scanned Insulated-Grip Pliers (pliers) on Bright Twin 3D Steel J-Hooks!
+    for idx_p, (px_p, sc_p, tilt_p) in enumerate(((-0.56, 1.08, -2.5), (-0.36, 0.90, 2.5))):
         for hx_off in (-0.018, +0.018):
-            bm_beveled_box(bm, (px_p + hx_off, 1.495, peg_front_z + 0.003), (0.010, 0.022, 0.005), bevel_w=0.001, segs=1, mat_idx=0)
+            bm_beveled_box(bm, (px_p + hx_off, 1.495, peg_front_z + 0.003), (0.010, 0.022, 0.005), bevel_w=0.001, segs=1, mat_idx=1)
             bm_tube_gltf(bm, [
                 (px_p + hx_off, 1.490, peg_front_z + 0.001),
                 (px_p + hx_off, 1.490, peg_front_z + 0.027),
                 (px_p + hx_off, 1.496, peg_front_z + 0.036),
                 (px_p + hx_off, 1.508, peg_front_z + 0.039),
-            ], 0.0028, segs=8, mat_idx=0)
+            ], 0.0028, segs=8, mat_idx=1)
         p_h = 0.180 * sc_p
         peg_parts.append(
             import_polyhaven_asset(
                 "pliers",
                 target_parent_or_name=f"_ph_peg_pliers_{idx_p}",
                 target_bbox_size_or_scale=sc_p,
-                location=(px_p, 1.515 - p_h * 0.72, peg_front_z + 0.028),
+                location=(px_p, 1.515 - p_h * 0.72, peg_front_z + 0.025),
                 rotation_euler=(0.0, math.radians(tilt_p), 0.0),
                 decimate_ratio=0.22,
                 max_tex_res=384,
             )
         )
 
-    # Lower Row Right: Steel Screwdriver Rack Bar + 5 Real Scanned Screwdrivers (screwdrivers_02_a & screwdrivers_02_b)!
+    # Lower Row Center-Left: 12" x 8" Brushed/Blued Steel Framing Square hanging cleanly on a galvanized pegboard hook!
+    # Placed in the clean open pegboard pocket x=-0.22..-0.02, y=1.25..1.57 (clear of wrenches above, pliers left, rack right!)
+    fs_x0, fs_y0, fs_z = -0.22, 1.56, peg_front_z + 0.014
+    bm_beveled_box(bm, (fs_x0 + 0.016, fs_y0 + 0.006, peg_front_z + 0.003), (0.012, 0.024, 0.005), bevel_w=0.001, segs=1, mat_idx=1)
+    bm_tube_gltf(bm, [
+        (fs_x0 + 0.016, fs_y0 - 0.002, peg_front_z + 0.001),
+        (fs_x0 + 0.016, fs_y0 - 0.002, peg_front_z + 0.022),
+        (fs_x0 + 0.016, fs_y0 + 0.007, peg_front_z + 0.028),
+    ], 0.0028, segs=8, mat_idx=1)
+    # Long vertical blade (31 cm tall x 3.8 cm wide) + horizontal tongue (19 cm wide x 3.2 cm tall) with oriented ruler UVs!
+    peg_uv = bm.loops.layers.uv.verify()
+    prev_fs_v = set(bm.faces)
+    bm_beveled_box(bm, (fs_x0 + 0.019, fs_y0 - 0.145, fs_z), (0.038, 0.310, 0.0030), bevel_w=0.0006, segs=1, mat_idx=2)
+    fs_vert_faces = set(bm.faces) - prev_fs_v
+    prev_fs_h = set(bm.faces)
+    bm_beveled_box(bm, (fs_x0 + 0.112, fs_y0 - 0.006, fs_z), (0.165, 0.032, 0.0030), bevel_w=0.0006, segs=1, mat_idx=2)
+    fs_horiz_faces = set(bm.faces) - prev_fs_h
+    for f in fs_vert_faces:
+        for lp in f.loops:
+            v = lp.vert.co  # Blender x=gx, z=gy -> map blade height along u so inch ticks run cleanly down both vertical edges!
+            u_b = (v.z - (fs_y0 - 0.300)) / 0.310 * 2.0
+            v_b = np.clip((v.x - fs_x0) / 0.038, 0.0, 1.0)
+            lp[peg_uv].uv = (u_b, v_b)
+    for f in fs_horiz_faces:
+        for lp in f.loops:
+            v = lp.vert.co
+            u_b = (v.x - (fs_x0 + 0.030)) / 0.165 * 1.2
+            v_b = np.clip((v.z - (fs_y0 - 0.022)) / 0.032, 0.0, 1.0)
+            lp[peg_uv].uv = (u_b, v_b)
+    fs_custom_faces = fs_vert_faces | fs_horiz_faces
+
+    # Lower Row Right: Galvanized Steel Screwdriver Rack Bar + 5 Real Scanned Screwdrivers (screwdrivers_02_a & screwdrivers_02_b)!
     rack_z = peg_front_z + 0.032
-    bm_beveled_box(bm, (0.36, 1.495, rack_z), (0.68, 0.018, 0.040), bevel_w=0.0025, segs=1, mat_idx=0)
+    bm_beveled_box(bm, (0.36, 1.495, rack_z), (0.68, 0.018, 0.040), bevel_w=0.0025, segs=1, mat_idx=1)
     for br_x in (+0.04, +0.36, +0.68):
-        bm_beveled_box(bm, (br_x, 1.505, peg_front_z + 0.016), (0.014, 0.036, 0.032), bevel_w=0.002, segs=1, mat_idx=0)
+        bm_beveled_box(bm, (br_x, 1.505, peg_front_z + 0.016), (0.014, 0.036, 0.032), bevel_w=0.002, segs=1, mat_idx=1)
     sd_specs = [
         ("screwdrivers_02_a", 0.10, 1.06, 0.270),
         ("screwdrivers_02_b", 0.23, 1.04, 0.220),
@@ -4818,14 +5280,14 @@ def build_workbench_zone(mats):
         ("screwdrivers_02_a", 0.62, 0.86, 0.270),
     ]
     for k, (sub_sd, sx_sd, sc_sd, base_len) in enumerate(sd_specs):
-        bm_cyl(bm, (sx_sd, 1.495, rack_z + 0.002), 0.0115, 0.0115, 0.014, axis="Y", segs=12, mat_idx=0)
-        # screwdrivers_02 lies along Y with handle at +Y; Rx=+90 stands handle at top (+Z) & steel shaft pointing down!
+        bm_cyl(bm, (sx_sd, 1.495, rack_z + 0.002), 0.0115, 0.0115, 0.014, axis="Y", segs=12, mat_idx=1)
+        # screwdrivers_02 lies along Y with handle at +Y; Rx=+90 stands handle resting solidly on rack bar!
         peg_parts.append(
             import_polyhaven_asset(
                 "screwdrivers_02",
                 target_parent_or_name=f"_ph_peg_sd_{k}",
                 target_bbox_size_or_scale=sc_sd,
-                location=(sx_sd, 1.515, rack_z + 0.002),
+                location=(sx_sd, 1.508, rack_z + 0.002),
                 rotation_euler=(math.radians(90.0), 0.0, 0.0),
                 decimate_ratio=0.26,
                 max_tex_res=384,
@@ -4834,7 +5296,19 @@ def build_workbench_zone(mats):
             )
         )
 
-    peg_frame_obj = finish_obj("pegboard_frame_hooks", bm, [mats["dark_iron"]], uv_scale=4.5, smooth_angle=35.0)
+    for f in bm.faces:
+        if f not in fs_custom_faces:
+            n = f.normal
+            ax, ay, az = abs(n.x), abs(n.y), abs(n.z)
+            for lp in f.loops:
+                v = lp.vert.co
+                if ax >= ay and ax >= az:
+                    lp[peg_uv].uv = (v.y * 4.5, v.z * 4.5)
+                elif ay >= ax and ay >= az:
+                    lp[peg_uv].uv = (v.x * 4.5, v.z * 4.5)
+                else:
+                    lp[peg_uv].uv = (v.x * 4.5, v.y * 4.5)
+    peg_frame_obj = finish_obj("pegboard_frame_hooks", bm, [mats["dark_iron"], mats["brushed_stainless"], mats["framing_square"]], uv_scale=4.5, smooth_angle=35.0, custom_uv=True)
     objs.append(_join_objects_into("pegboard_tools", [peg_frame_obj] + peg_parts, loc_gltf=(0.0, 0.0, 0.0)))
 
     # Interactive wall telephone (prop_phone + prop_phone_handset). Local frame: x right, y up, z out of the wall.
@@ -6846,36 +7320,21 @@ def _build_slotted_shelving_unit(name, loc_gltf, yaw_deg, mats, bay_variant=Fals
         _add_sculpted_folded_rag(bm, +0.16, 0.920, +0.03, 0.095, 0.082, 6.2, midx=1, yaw_deg=-15.0, thickness=0.0085, nx=10, nz=8)
         _add_sculpted_folded_rag(bm, +0.07, 1.410, +0.05, 0.088, 0.072, 2.7, midx=2, yaw_deg=14.0, thickness=0.0075, nx=10, nz=8)
     else:
-        _add_sculpted_folded_rag(bm, +0.32, s1_y, +0.02, 0.105, 0.088, 3.1, midx=2, yaw_deg=18.0, thickness=0.009, nx=10, nz=8)
+        _add_sculpted_folded_rag(bm, +0.34, s1_y, +0.12, 0.095, 0.080, 3.1, midx=2, yaw_deg=18.0, thickness=0.009, nx=10, nz=8)
     rag_faces = set(bm.faces) - rag_pre_faces
-    # Enrich automotive garage shelves with varied realistic shop clutter (zero extra Poly Haven bloat!):
-    # Distinctly colored 1-quart motor oil bottles + caps, branded aerosol brake-cleaner & penetrant cans,
-    # chrome socket organizer rail (8 graduated chrome sockets), blue disposable shop-towel roll, and red oil funnel!
+    # Enrich automotive garage shelves with varied realistic shop clutter:
+    # Pennzoil-yellow & Valvoline-blue 1-quart motor oil bottles, Sharpie-labeled cardboard auto-parts boxes
+    # (WATER PUMP, GASKETS, SHOP RAGS), old galvanized steel oil-drain spout funnel, aerosol cans & shop towels!
     # Additional mat indices appended to billets mesh:
     # 3=oil_yellow, 4=oil_blue, 5=tool_red, 6=oil_white, 7=chrome, 8=shop_towel_blue,
-    # 9=cardboard, 10=label_brake_cleaner, 11=label_wd_lube, 12=label_motor_oil, 13=dark_iron
+    # 9=cardboard, 10=label_brake_cleaner, 11=label_wd_lube, 12=label_motor_oil, 13=dark_iron,
+    # 14=parts_box_labels, 15=label_pennzoil, 16=label_valvoline, 17=galv_steel, 18=used_oil
+    uv_l = bm.loops.layers.uv.verify()
     clutter_custom_uv = set()
     if bay_variant:
-        # Helper for sculpted 1-quart motor oil bottle (flat oval body + slanted offset pour neck + ribbed screw cap!)
-        def _add_oil_quart(ox, oy, oz, body_mat, cap_mat, yaw_d=0.0):
-            q_bm = bmesh.new()
-            bm_beveled_box(q_bm, (0.0, 0.082, 0.0), (0.092, 0.164, 0.056), bevel_w=0.012, segs=1, mat_idx=body_mat)
-            bm_box(q_bm, (0.016, 0.172, 0.0), (0.052, 0.028, 0.044), rot_euler_gltf=(0.0, 0.0, -0.22), mat_idx=body_mat)
-            bm_cyl(q_bm, (0.026, 0.194, 0.0), 0.013, 0.012, 0.024, axis="Y", segs=10, mat_idx=body_mat)
-            bm_cyl(q_bm, (0.026, 0.210, 0.0), 0.0145, 0.0145, 0.015, axis="Y", segs=10, mat_idx=cap_mat)
-            bm_box(q_bm, (0.0, 0.088, +0.0285), (0.066, 0.096, 0.0015), mat_idx=12)
-            bm_box(q_bm, (0.0, 0.088, -0.0285), (0.066, 0.096, 0.0015), mat_idx=12)
-            m_q = Matrix.Translation(g2b(ox, oy, oz)) @ Matrix.Rotation(math.radians(yaw_d), 4, "Z")
-            bmesh.ops.transform(q_bm, matrix=m_q, verts=q_bm.verts)
-            me_q = bpy.data.meshes.new("_tmp_oil_qt")
-            q_bm.to_mesh(me_q)
-            q_bm.free()
-            bm.from_mesh(me_q)
-            bpy.data.meshes.remove(me_q)
-
-        # Shelf 2 (y=0.920): 2 distinct 1-qt oil bottles (yellow w/ black cap, blue w/ yellow cap) + chrome socket organizer rail!
-        _add_oil_quart(-0.42, 0.920, -0.09, body_mat=3, cap_mat=13, yaw_d=14.0)
-        _add_oil_quart(-0.31, 0.920, -0.10, body_mat=4, cap_mat=3, yaw_d=-8.0)
+        # Shelf 2 (y=0.920): Pennzoil-yellow 10W-30 & Valvoline-blue 5W-30 1-qt oil jugs + chrome socket organizer rail!
+        clutter_custom_uv.update(bm_oil_quart_bottle(bm, uv_l, (-0.42, 0.920, -0.09), body_mat=3, cap_mat=13, label_mat=15, yaw_deg=14.0))
+        clutter_custom_uv.update(bm_oil_quart_bottle(bm, uv_l, (-0.31, 0.920, -0.10), body_mat=4, cap_mat=3, label_mat=16, yaw_deg=-8.0))
         # Crimson socket organizer rail with 8 gleaming graduated chrome sockets on front-right of Shelf 2!
         bm_box(bm, (+0.08, 0.925, +0.135), (0.22, 0.010, 0.024), rot_euler_gltf=(0.0, -0.10, 0.0), mat_idx=5)
         for sk_i in range(8):
@@ -6889,28 +7348,38 @@ def _build_slotted_shelving_unit(name, loc_gltf, yaw_deg, mats, bay_variant=Fals
         bm_labeled_can(bm, (+0.29, 0.920 + 0.1075, -0.10), 0.032, 0.215, mat_idx=10, cap_mat_idx=5, segs=14, yaw_deg=18.0)
         clutter_custom_uv.update(set(bm.faces) - prev_cf)
 
-        # Shelf 3 (y=1.410): Blue disposable shop-towel roll + red & yellow synthetic oil quarts + branded WD-82 & Brake Cleaner cans seated flush!
+        # Shelf 3 (y=1.410): Blue embossed shop-towel roll + Pennzoil & Valvoline quart jugs + Brake Cleaner & WD cans!
         bm_cyl(bm, (-0.25, 1.410 + 0.138, +0.06), 0.066, 0.066, 0.276, axis="Y", segs=18, mat_idx=8)
         bm_cyl(bm, (-0.25, 1.410 + 0.278, +0.06), 0.022, 0.022, 0.006, axis="Y", segs=12, mat_idx=9)
         bm_cyl(bm, (-0.25, 1.410 + 0.280, +0.06), 0.017, 0.017, 0.004, axis="Y", segs=10, mat_idx=13)
-        _add_oil_quart(-0.04, 1.410, +0.08, body_mat=5, cap_mat=6, yaw_d=-18.0)
-        _add_oil_quart(+0.16, 1.410, -0.09, body_mat=3, cap_mat=5, yaw_d=22.0)
+        clutter_custom_uv.update(bm_oil_quart_bottle(bm, uv_l, (-0.04, 1.410, +0.08), body_mat=5, cap_mat=6, label_mat=12, yaw_deg=-18.0))
+        clutter_custom_uv.update(bm_oil_quart_bottle(bm, uv_l, (+0.16, 1.410, -0.09), body_mat=3, cap_mat=5, label_mat=15, yaw_deg=22.0))
         prev_cf = set(bm.faces)
         bm_labeled_can(bm, (+0.32, 1.410 + 0.1025, +0.08), 0.031, 0.205, mat_idx=10, cap_mat_idx=6, segs=14, yaw_deg=-24.0)
         bm_labeled_can(bm, (+0.15, 1.410 + 0.0925, +0.09), 0.028, 0.185, mat_idx=11, cap_mat_idx=5, segs=14, yaw_deg=32.0)
         clutter_custom_uv.update(set(bm.faces) - prev_cf)
 
-        # Shelf 1 (y=0.430): Red automotive oil funnel resting beside aluminum billets
-        bm_cyl(bm, (+0.24, 0.430 + 0.048, -0.08), 0.011, 0.058, 0.096, axis="Y", segs=14, mat_idx=5)
-        bm_cyl(bm, (+0.24, 0.430 + 0.008, -0.08), 0.011, 0.011, 0.016, axis="Y", segs=10, mat_idx=5)
+        # Shelf 1 (y=0.430): Old galvanized steel oil-drain spout funnel resting beside aluminum billets
+        clutter_custom_uv.update(bm_steel_oil_funnel(bm, uv_l, (+0.24, 0.430, -0.08), body_mat=17, inside_mat=18, yaw_deg=-28.0))
+        # Shelf 4 (y=1.900): Sharpie-labeled "GASKETS" auto-parts box in clean center pocket
+        clutter_custom_uv.update(bm_sharpie_parts_box(bm, uv_l, (+0.04, 1.900, -0.04), (0.21, 0.155, 0.19), band_idx=1, yaw_deg=-8.0, box_mat=9, label_mat=14))
     else:
-        # Back-right shelving extra automotive brake-cleaner & penetrant cans seated flush on shelves + blue shop-towel roll
-        # Placed clear of prop_family_photo (Shelf 2 x=0.03, z=0.15) and prop_shop_radio (Shelf 3 x=+0.21, z=+0.045)
+        # Back-right HERO shelving: Sharpie-labeled "WATER PUMP" & "SHOP RAGS" boxes, Pennzoil/Valvoline quarts,
+        # old galvanized steel oil-drain spout funnel, brake-cleaner & penetrant cans, embossed blue shop-towel roll!
+        # Placed cleanly clear of prop_family_photo (S2 x=0.03, z=0.15), prop_shop_radio (S3 x=+0.21, z=+0.045) & flat cartons!
         prev_cf = set(bm.faces)
         bm_labeled_can(bm, (+0.25, 0.920 + 0.1075, -0.06), 0.032, 0.215, mat_idx=10, cap_mat_idx=5, segs=14, yaw_deg=-18.0)
-        bm_labeled_can(bm, (+0.08, 1.900 + 0.095, -0.05), 0.029, 0.190, mat_idx=11, cap_mat_idx=5, segs=14, yaw_deg=26.0)
+        bm_labeled_can(bm, (+0.34, 1.900 + 0.095, -0.11), 0.029, 0.190, mat_idx=11, cap_mat_idx=5, segs=14, yaw_deg=26.0)
         clutter_custom_uv.update(set(bm.faces) - prev_cf)
         bm_cyl(bm, (-0.23, 1.410 + 0.138, -0.09), 0.064, 0.064, 0.276, axis="Y", segs=16, mat_idx=8)
+        # Shelf 1 (y=0.430): Sharpie-labeled "SHOP RAGS" box tucked behind folded red rag, clear of flat shipping cartons
+        clutter_custom_uv.update(bm_sharpie_parts_box(bm, uv_l, (+0.30, 0.430, -0.07), (0.21, 0.145, 0.18), band_idx=2, yaw_deg=-9.0, box_mat=9, label_mat=14))
+        # Shelf 3 (y=1.410): Pennzoil-yellow 10W-30 & Valvoline-blue 5W-30 quart jugs + old steel oil-drain spout funnel front-left!
+        clutter_custom_uv.update(bm_oil_quart_bottle(bm, uv_l, (-0.01, 1.410, +0.10), body_mat=3, cap_mat=13, label_mat=15, yaw_deg=14.0))
+        clutter_custom_uv.update(bm_oil_quart_bottle(bm, uv_l, (+0.08, 1.410, +0.11), body_mat=4, cap_mat=3, label_mat=16, yaw_deg=-16.0))
+        clutter_custom_uv.update(bm_steel_oil_funnel(bm, uv_l, (-0.22, 1.410, +0.13), body_mat=17, inside_mat=18, yaw_deg=-25.0))
+        # Shelf 4 (y=1.900): Sharpie-labeled "WATER PUMP" auto-parts box cleanly visible on top tier!
+        clutter_custom_uv.update(bm_sharpie_parts_box(bm, uv_l, (+0.08, 1.900, +0.05), (0.22, 0.165, 0.20), band_idx=0, yaw_deg=7.0, box_mat=9, label_mat=14))
 
     uv_l = bm.loops.layers.uv.verify()
     for f in bm.faces:
@@ -6930,7 +7399,8 @@ def _build_slotted_shelving_unit(name, loc_gltf, yaw_deg, mats, bay_variant=Fals
         [mats["brushed_alum"], mats["rag_cloth"], mats["red_shop_rag"],
          mats["oil_yellow"], mats["oil_blue"], mats["tool_red"], mats["oil_white"],
          mats["chrome"], mats["shop_towel_blue"], mats["cardboard"],
-         mats["label_brake_cleaner"], mats["label_wd_lube"], mats["label_motor_oil"], mats["dark_iron"]],
+         mats["label_brake_cleaner"], mats["label_wd_lube"], mats["label_motor_oil"], mats["dark_iron"],
+         mats["parts_box_labels"], mats["label_pennzoil"], mats["label_valvoline"], mats["galv_steel"], mats["used_oil"]],
         smooth_angle=35.0, custom_uv=True
     ))
 
@@ -6960,10 +7430,10 @@ def _build_slotted_shelving_unit(name, loc_gltf, yaw_deg, mats, bay_variant=Fals
         _add_ph("lubricant_spray", "s3_lube", 0.98, (+0.25, 1.410, 0.05), yaw_d=52.0, decimate=0.14)
         _add_ph("spray_paint_bottles", "s3_sp", 1.02, (+0.39, 1.410, -0.02), yaw_d=-15.0, decimate=0.18, submeshes=["spray_paint_bottles_dirty"])
 
-        # Top Shelf 4 (y=1.900): Taped cardboard parts carton + bleach bottle + spare 1-gallon jug!
-        _add_ph("cardboard_box_01", "s4_box", 0.76, (-0.22, 1.900, 0.01), yaw_d=8.0, decimate=0.05)
-        _add_ph("bleach_bottle", "s4_bleach", 0.94, (+0.08, 1.900, 0.04), yaw_d=-22.0, decimate=0.20, max_res=256)
-        _add_ph("plastic_bottle_gallon", "s4_jug", 0.92, (+0.29, 1.900, -0.02), yaw_d=-44.0, decimate=0.06)
+        # Top Shelf 4 (y=1.900): Taped cardboard parts carton + Sharpie GASKETS box + bleach bottle + spare 1-gallon jug!
+        _add_ph("cardboard_box_01", "s4_box", 0.74, (-0.29, 1.900, 0.01), yaw_d=8.0, decimate=0.05)
+        _add_ph("bleach_bottle", "s4_bleach", 0.92, (+0.23, 1.900, 0.09), yaw_d=-22.0, decimate=0.20, max_res=256)
+        _add_ph("plastic_bottle_gallon", "s4_jug", 0.90, (+0.37, 1.900, -0.03), yaw_d=-44.0, decimate=0.06)
     else:
         # Back-Right Garage Shelving (visible in Hero FP shot!)
         # Bottom shelf (S1): flattened cartons kept for reuse, built in build_garage_dressing as their own node so the
@@ -7490,6 +7960,548 @@ def _build_articulated_pedestal_fan(mats):
     return [base_obj, head_obj, blades_obj]
 
 
+def _build_garage_door_opener(mats):
+    """Build a 1990s chain-drive garage door opener motor unit hung from the ceiling joists, galvanized steel T-rail
+    bolted to the door header above the torsion springs, drive chain + front idler pulley + trolley carriage +
+    curved J-arm (strictly above y=2.28 so dynamic garage_door_panel_0..3 stay 100% clear!), red emergency release
+    pull-cord & T-handle (y>=1.98, strictly above BAND_MAX_Y=1.90), lower track safety photo-eyes & wall push-button."""
+    # Mat indices: 0=galv_steel, 1=opener_housing, 2=opener_lens, 3=dark_iron, 4=tool_red,
+    #              5=rubber_black, 6=romex_white, 7=aged_brass, 8=coolant_bottle (green photo-eye LED)
+    bm = bmesh.new()
+    joist_y = 2.765
+    motor_y = 2.500
+    motor_z = -0.105
+
+    # 1. 1990s Chain-Drive Opener Motor Chassis + Side Cooling Louvers + Front Frosted Polycarbonate Light Cover
+    bm_beveled_box(bm, (0.0, motor_y, motor_z), (0.340, 0.165, 0.360), bevel_w=0.010, segs=2, mat_idx=1)
+    # Recessed dark steel top drive-motor bezel & stamped side louver vents
+    bm_beveled_box(bm, (0.0, motor_y + 0.086, motor_z + 0.015), (0.280, 0.014, 0.300), bevel_w=0.003, segs=1, mat_idx=3)
+    for sx in (-1, 1):
+        for kz in range(5):
+            bm_box(bm, (sx * 0.171, motor_y + 0.008, motor_z - 0.11 + kz * 0.044), (0.004, 0.068, 0.014), mat_idx=3)
+    # Frosted milky-white polycarbonate front light diffuser lens (+Z face toward garage door)
+    bm_beveled_box(bm, (0.0, motor_y - 0.004, motor_z + 0.205), (0.312, 0.138, 0.056), bevel_w=0.012, segs=2, mat_idx=2)
+    # Top drive sprocket spindle & galvanized chain-guard hood
+    bm_cyl(bm, (0.0, motor_y + 0.106, motor_z + 0.115), 0.036, 0.036, 0.032, axis="Y", segs=18, mat_idx=3)
+    bm_beveled_box(bm, (0.0, motor_y + 0.118, motor_z + 0.115), (0.110, 0.012, 0.115), bevel_w=0.003, segs=1, mat_idx=0)
+    # Rear white low-voltage terminal strip + force adjustment dials
+    bm_box(bm, (0.0, motor_y + 0.018, motor_z - 0.182), (0.120, 0.034, 0.008), mat_idx=6)
+    for dx_adj in (-0.085, +0.085):
+        bm_cyl(bm, (dx_adj, motor_y - 0.025, motor_z - 0.182), 0.010, 0.010, 0.008, axis="Z", segs=12, mat_idx=7)
+
+    # 2. Punched Galvanized Steel Angle-Iron Ceiling Hanger Kit anchored cleanly to joists (y=2.765)
+    for sx in (-1, 1):
+        hx = sx * 0.182
+        # Vertical L-angle drop straps at rear joist (z=-0.105) & front brace to joist (z=+0.3012)
+        bm_box(bm, (hx, (motor_y + joist_y) * 0.5, motor_z - 0.015), (0.004, joist_y - motor_y + 0.02, 0.032), mat_idx=0)
+        bm_box(bm, (hx - sx * 0.014, (motor_y + joist_y) * 0.5, motor_z - 0.030), (0.030, joist_y - motor_y + 0.02, 0.004), mat_idx=0)
+        # Top lag-bolt flange flat against joist bottom
+        bm_box(bm, (hx, joist_y - 0.003, motor_z - 0.015), (0.044, 0.006, 0.044), mat_idx=0)
+        # Diagonal 45-deg sway brace up to joist at x = sx * 0.44
+        sway_pts = [(hx, motor_y + 0.055, motor_z - 0.015), (sx * 0.44, joist_y - 0.004, motor_z - 0.015)]
+        bm_tube_gltf(bm, sway_pts, 0.0065, segs=6, mat_idx=0)
+        # Front angled hanger strap from front motor corner up to next joist (+0.3012)
+        f_pts = [(hx, motor_y + 0.065, motor_z + 0.150), (hx, joist_y - 0.004, +0.3012)]
+        bm_tube_gltf(bm, f_pts, 0.0065, segs=6, mat_idx=0)
+    # Cross-spreader bar across top of motor housing
+    bm_box(bm, (0.0, motor_y + 0.088, motor_z - 0.015), (0.388, 0.005, 0.032), mat_idx=0)
+
+    # Ceiling duplex power outlet box on joist + black 3-prong power cord looping smoothly from opener motor!
+    out_x, out_y, out_z = +0.28, joist_y - 0.032, -0.105
+    bm_beveled_box(bm, (out_x, out_y, out_z), (0.072, 0.064, 0.048), bevel_w=0.003, segs=1, mat_idx=0)
+    bm_box(bm, (out_x, out_y - 0.033, out_z), (0.064, 0.004, 0.042), mat_idx=6)  # ivory outlet faceplate
+    bm_cyl(bm, (out_x - 0.014, out_y - 0.046, out_z), 0.012, 0.011, 0.022, axis="Y", segs=10, mat_idx=5)  # molded plug
+    cord_pts = [
+        (+0.095, motor_y + 0.085, motor_z - 0.06),
+        (+0.165, motor_y + 0.145, motor_z - 0.08),
+        (+0.225, motor_y + 0.115, motor_z - 0.11),
+        (out_x - 0.014, out_y - 0.056, out_z),
+    ]
+    bm_tube_gltf(bm, cord_pts, 0.0048, segs=8, mat_idx=5)
+
+    # 3. Galvanized Steel Inverted-T Rail (x=0.0, y=2.548, z=+0.06..+3.105), Header Wall Bracket, Roller Chain,
+    #    Front Idler Pulley, Trolley Carriage, Curved J-Arm & Red Emergency Release Pull-Cord!
+    rail_y = 2.548
+    rail_z0, rail_z1 = motor_z + 0.14, 3.106
+    rail_len = rail_z1 - rail_z0
+    rail_zc = (rail_z0 + rail_z1) * 0.5
+    # Inverted-T cross section: wide bottom flange + tall center web + rolled top rib
+    bm_box(bm, (0.0, rail_y - 0.020, rail_zc), (0.046, 0.005, rail_len), mat_idx=0)
+    bm_box(bm, (0.0, rail_y, rail_zc), (0.007, 0.040, rail_len), mat_idx=0)
+    bm_box(bm, (0.0, rail_y + 0.020, rail_zc), (0.018, 0.005, rail_len), mat_idx=0)
+    # Mid-span rail stiffening hanger clip up to joist at z = +1.5204
+    bm_box(bm, (0.0, (rail_y + joist_y) * 0.5, +1.5204), (0.026, joist_y - rail_y, 0.004), mat_idx=0)
+
+    # Heavy galvanized steel Header Wall Bracket bolted flush onto wood header pad above torsion springs (z=3.110)
+    bm_beveled_box(bm, (0.0, rail_y, 3.108), (0.145, 0.125, 0.008), bevel_w=0.002, segs=1, mat_idx=0)
+    for sx in (-1, 1):
+        bm_box(bm, (sx * 0.032, rail_y, 3.076), (0.005, 0.062, 0.064), mat_idx=0)
+        for dy_b in (-0.042, +0.042):
+            bm_cyl(bm, (sx * 0.052, rail_y + dy_b, 3.102), 0.0065, 0.0065, 0.008, axis="Z", segs=6, mat_idx=3)
+    bm_cyl(bm, (0.0, rail_y, 3.062), 0.0055, 0.0055, 0.078, axis="X", segs=10, mat_idx=3)  # clevis pin
+
+    # Front Idler Pulley Wheel + Twin Roller-Chain Return Strands along T-rail
+    bm_cyl(bm, (0.0, rail_y, 3.038), 0.029, 0.029, 0.012, axis="Y", segs=20, mat_idx=3)
+    bm_cyl(bm, (0.0, rail_y, 3.038), 0.008, 0.008, 0.024, axis="Y", segs=10, mat_idx=0)
+    for sx_c in (-0.026, +0.026):
+        bm_tube_gltf(bm, [(sx_c, rail_y + 0.002, motor_z + 0.12), (sx_c, rail_y + 0.002, 3.038)], 0.0036, segs=6, mat_idx=3)
+
+    # Cast-Iron & Galvanized Trolley Carriage + Brass Chain Turnbuckle + Curved J-Arm (clear above y=2.28!)
+    tr_z = 2.76
+    bm_beveled_box(bm, (0.0, rail_y - 0.024, tr_z), (0.072, 0.044, 0.155), bevel_w=0.004, segs=1, mat_idx=3)
+    bm_box(bm, (0.0, rail_y - 0.006, tr_z), (0.064, 0.024, 0.120), mat_idx=0)
+    bm_cyl(bm, (+0.026, rail_y + 0.002, tr_z - 0.12), 0.0065, 0.0065, 0.055, axis="Z", segs=8, mat_idx=7)  # brass turnbuckle
+    # Curved steel drawbar J-arm curving cleanly from trolley down toward top door reinforcement bracket (stops at y=2.295!)
+    j_arm_pts = [
+        (0.0, rail_y - 0.044, tr_z + 0.03),
+        (0.0, rail_y - 0.110, tr_z + 0.11),
+        (0.0, rail_y - 0.190, tr_z + 0.21),
+        (0.0, 2.295, 3.015),
+    ]
+    bm_tube_gltf(bm, j_arm_pts, 0.0085, segs=8, mat_idx=0)
+    # Emergency Release Lever + Red Nylon Pull-Cord + Iconic Molded Red Plastic T-Handle (y=1.99, strictly > BAND_MAX_Y=1.90!)
+    bm_box(bm, (0.0, rail_y - 0.052, tr_z - 0.02), (0.012, 0.046, 0.016), rot_euler_gltf=(0.25, 0.0, 0.0), mat_idx=0)
+    pull_pts = [
+        (0.0, rail_y - 0.072, tr_z - 0.025),
+        (0.006, 2.34, tr_z - 0.020),
+        (-0.004, 2.18, tr_z - 0.028),
+        (0.0, 2.005, tr_z - 0.024),
+    ]
+    bm_tube_gltf(bm, pull_pts, 0.0024, segs=6, mat_idx=4)
+    bm_beveled_box(bm, (0.0, 1.992, tr_z - 0.024), (0.078, 0.020, 0.015), bevel_w=0.004, segs=1, mat_idx=4)
+    bm_cyl(bm, (0.0, 2.006, tr_z - 0.024), 0.007, 0.009, 0.018, axis="Y", segs=10, mat_idx=4)
+
+    # 4. Lower-Track Safety Photo-Eye Infrared Sensors (y=0.155 < BAND_MIN_Y=0.22!) + Stapled Bell-Wire to Motor
+    for sx in (-1, 1):
+        px = sx * 2.470
+        bm_box(bm, (px + sx * 0.022, 0.155, 3.020), (0.044, 0.024, 0.004), mat_idx=0)  # L-bracket clamped to track
+        bm_beveled_box(bm, (px, 0.155, 3.005), (0.026, 0.036, 0.044), bevel_w=0.003, segs=1, mat_idx=5)  # sensor body
+        bm_cyl(bm, (px - sx * 0.014, 0.155, 3.005), 0.0085, 0.0085, 0.006, axis="X", segs=12, mat_idx=3)  # IR lens
+        bm_cyl(bm, (px, 0.175, 3.005), 0.0035, 0.0035, 0.004, axis="Y", segs=8, mat_idx=8 if sx > 0 else 7)  # green/amber LED
+        # Thin white twisted bell-wire stapled cleanly up wood jamb to header & across to T-rail
+        bw_pts = [
+            (px, 0.175, 3.025),
+            (sx * 2.535, 0.22, 3.098),
+            (sx * 2.535, 2.54, 3.098),
+            (sx * 0.04, 2.56, 3.098),
+        ]
+        bm_tube_gltf(bm, bw_pts, 0.0018, segs=5, mat_idx=6)
+
+    # 5. Wall-Mounted Garage Door Opener Push-Button on East Wall beside House Door Switch + Bell-Wire
+    sw_x, sw_y, sw_z = 3.388, 1.44, +0.18
+    bm_beveled_box(bm, (sw_x, sw_y, sw_z), (0.020, 0.095, 0.052), bevel_w=0.003, segs=1, mat_idx=6)
+    bm_beveled_box(bm, (sw_x - 0.011, sw_y + 0.014, sw_z), (0.008, 0.034, 0.028), bevel_w=0.002, segs=1, mat_idx=2)  # lit button
+    bm_box(bm, (sw_x - 0.010, sw_y - 0.024, sw_z), (0.006, 0.014, 0.018), mat_idx=3)  # light/lock slide button
+    sw_wire = [
+        (sw_x, sw_y + 0.048, sw_z),
+        (3.392, joist_y - 0.006, sw_z),
+        (3.392, joist_y - 0.006, +0.3012),
+        (0.18, joist_y - 0.006, +0.3012),
+        (0.06, motor_y + 0.04, motor_z - 0.16),
+    ]
+    bm_tube_gltf(bm, sw_wire, 0.0020, segs=5, mat_idx=6)
+
+    opener_mats = [
+        mats["brushed_stainless"], mats["opener_housing"], mats["opener_lens"], mats["dark_iron"],
+        mats["tool_red"], mats["rubber_black"], mats["romex_white"], mats["aged_brass"], mats["coolant_bottle"],
+    ]
+    return finish_obj("garage_door_opener", bm, opener_mats, uv_scale=2.5, smooth_angle=35.0)
+
+
+def _build_garage_floor_jack_and_stands(mats):
+    """Build a heavy red 3-ton hydraulic floor jack + pair of 3-ton cast-iron/red steel jack stands parked neatly
+    against the North brick wall between the car nose and workbench (x=-1.68..-0.52, z=-3.09..-2.80), strictly clear
+    of the sedan bumper (z=-2.226), under_car_front camera eye (-2.20, -2.74), workbench (-0.20), and all walk paths."""
+    # Mat indices: 0=tool_red, 1=dark_iron, 2=chrome, 3=rubber_black, 4=galv_steel, 5=tig_weld
+    bm = bmesh.new()
+
+    # 1. Heavy Red Hydraulic Floor Jack at (-0.96, 0.0, -2.93), aligned along X (front saddle -X, handle leaning near North wall!)
+    jx0, jz0 = -0.96, -2.93
+    # Twin flanged stamped crimson side chassis plates (front low nose -> tall rear cylinder bay)
+    for sz_s in (-0.102, +0.102):
+        bm_beveled_box(bm, (jx0 - 0.14, 0.056, jz0 + sz_s), (0.32, 0.072, 0.014), bevel_w=0.003, segs=1, mat_idx=0)
+        bm_beveled_box(bm, (jx0 + 0.13, 0.088, jz0 + sz_s), (0.30, 0.128, 0.016), bevel_w=0.003, segs=1, mat_idx=0)
+        # Rolled top flange lip along side plates
+        bm_box(bm, (jx0 + 0.13, 0.153, jz0 + sz_s), (0.29, 0.006, 0.026), mat_idx=0)
+        bm_box(bm, (jx0 - 0.14, 0.094, jz0 + sz_s), (0.31, 0.006, 0.024), mat_idx=0)
+        # Exposed steel cross-tie hex bolt heads along outer side plates
+        for bx_f, by_f in ((-0.26, 0.040), (-0.08, 0.068), (+0.10, 0.122), (+0.23, 0.072)):
+            bm_cyl(bm, (jx0 + bx_f, by_f, jz0 + sz_s + (0.010 if sz_s > 0 else -0.010)), 0.009, 0.009, 0.008, axis="Z", segs=6, mat_idx=4)
+    # Heavy solid steel front wide load wheels (r=0.036) on full-width front axle
+    bm_cyl(bm, (jx0 - 0.24, 0.036, jz0), 0.010, 0.010, 0.305, axis="Z", segs=12, mat_idx=4)
+    for sz_w in (-0.130, +0.130):
+        bm_cyl(bm, (jx0 - 0.24, 0.036, jz0 + sz_w), 0.036, 0.036, 0.034, axis="Z", segs=20, mat_idx=1)
+        bm_cyl(bm, (jx0 - 0.24, 0.036, jz0 + sz_w + (0.018 if sz_w > 0 else -0.018)), 0.015, 0.015, 0.004, axis="Z", segs=14, mat_idx=2)
+    # Rear 360-deg swivel caster brackets + cast-iron caster wheels (r=0.024)
+    for sz_c in (-0.098, +0.098):
+        bm_box(bm, (jx0 + 0.25, 0.056, jz0 + sz_c), (0.036, 0.036, 0.034), mat_idx=4)
+        bm_cyl(bm, (jx0 + 0.27, 0.024, jz0 + sz_c), 0.024, 0.024, 0.022, axis="Z", segs=16, mat_idx=1)
+    # Cross-tie steel rods bracing the frame
+    for bx_t, by_t in ((-0.08, 0.068), (+0.18, 0.058)):
+        bm_cyl(bm, (jx0 + bx_t, by_t, jz0), 0.011, 0.011, 0.215, axis="Z", segs=10, mat_idx=4)
+    # Dark cast-iron hydraulic pump power-unit cylinder + chrome ram piston + dual return springs
+    bm_cyl(bm, (jx0 + 0.14, 0.072, jz0), 0.034, 0.034, 0.195, axis="X", segs=18, mat_idx=1)
+    bm_cyl(bm, (jx0 + 0.01, 0.072, jz0), 0.016, 0.016, 0.115, axis="X", segs=14, mat_idx=2)
+    for sz_sp in (-0.056, +0.056):
+        bm_cyl(bm, (jx0 + 0.04, 0.095, jz0 + sz_sp), 0.009, 0.009, 0.145, axis="X", segs=10, mat_idx=4)
+    # Articulated crimson steel lifting arm + twin parallel leveling linkage rods + cast-iron notched circular saddle!
+    bm_beveled_box(bm, (jx0 - 0.05, 0.112, jz0), (0.34, 0.042, 0.072), rot_euler_gltf=(0.0, 0.0, -0.10), bevel_w=0.005, segs=1, mat_idx=0)
+    for sz_lk in (-0.052, +0.052):
+        bm_box(bm, (jx0 - 0.08, 0.082, jz0 + sz_lk), (0.30, 0.014, 0.006), rot_euler_gltf=(0.0, 0.0, -0.06), mat_idx=4)
+    # Circular cast-iron notched lifting saddle (r=0.056) with ribbed black rubber pad
+    sad_x, sad_y = jx0 - 0.21, 0.136
+    bm_cyl(bm, (sad_x, sad_y - 0.014, jz0), 0.022, 0.022, 0.026, axis="Y", segs=14, mat_idx=1)
+    bm_cyl(bm, (sad_x, sad_y, jz0), 0.056, 0.058, 0.016, axis="Y", segs=22, mat_idx=1)
+    bm_cyl(bm, (sad_x, sad_y + 0.009, jz0), 0.048, 0.048, 0.006, axis="Y", segs=20, mat_idx=3)
+    for k_n in range(4):
+        na = k_n * math.pi * 0.5 + 0.4
+        bm_box(bm, (sad_x + 0.052 * math.cos(na), sad_y + 0.011, jz0 + 0.052 * math.sin(na)),
+               (0.014, 0.010, 0.018), rot_euler_gltf=(0.0, na, 0.0), mat_idx=1)
+    # Rear pump yoke socket + 2-piece tubular steel handle leaning steeply upright near the North brick wall!
+    bm_cyl(bm, (jx0 + 0.26, 0.138, jz0 - 0.015), 0.021, 0.019, 0.105, axis="Y", segs=14, rot_euler_gltf=(-0.12, 0.0, -0.18), mat_idx=1)
+    # Lower crimson handle tube + upper chrome tube + black knurled rubber grip (resting cleanly near North wall z=-3.07)
+    h_base = (jx0 + 0.27, 0.165, jz0 - 0.022)
+    h_mid = (jx0 + 0.36, 0.640, jz0 - 0.088)
+    h_grip0 = (jx0 + 0.415, 0.940, jz0 - 0.128)
+    h_top = (jx0 + 0.445, 1.120, jz0 - 0.150)
+    bm_tube_gltf(bm, [h_base, h_mid], 0.0145, segs=12, mat_idx=0)
+    bm_tube_gltf(bm, [h_mid, h_grip0], 0.0135, segs=12, mat_idx=2)
+    bm_tube_gltf(bm, [h_grip0, h_top], 0.0165, segs=12, mat_idx=3)
+    # Chrome handle collar coupler at mid-joint
+    bm_cyl(bm, h_mid, 0.0175, 0.0175, 0.036, axis="Y", segs=12, rot_euler_gltf=(-0.14, 0.0, -0.18), mat_idx=4)
+
+    # 2. Pair of Heavy 3-Ton Cast-Iron/Red Steel Ratchet Jack Stands parked neatly beside the floor jack on North wall!
+    for jx, jz, jyaw in ((-1.74, -2.96, 0.32), (-1.50, -2.98, -0.42)):
+        js_bm = bmesh.new()
+        for sx_l in (-1.0, +1.0):
+            for sz_l in (-1.0, +1.0):
+                fx_b, fz_b = sx_l * 0.088, sz_l * 0.088
+                fx_t, fz_t = sx_l * 0.035, sz_l * 0.035
+                bm_beveled_box(js_bm, (fx_b, 0.0045, fz_b), (0.042, 0.009, 0.042), bevel_w=0.002, segs=1, mat_idx=0)
+                bm_box(js_bm, (fx_b, 0.0012, fz_b), (0.044, 0.0024, 0.044), mat_idx=1)
+                bm_tube_gltf(js_bm, [(fx_b, 0.009, fz_b), (fx_t, 0.258, fz_t)], 0.0130, segs=6, mat_idx=0)
+                bm_tube_gltf(js_bm, [(fx_b * 0.97, 0.024, fz_b * 0.97), (fx_t * 0.99, 0.252, fz_t * 0.99)], 0.0028, segs=5, mat_idx=5)
+        side_defs = (
+            ((-0.086, -0.086), (+0.086, -0.086), (+0.034, -0.034), (-0.034, -0.034)),
+            ((+0.086, -0.086), (+0.086, +0.086), (+0.034, +0.034), (+0.034, -0.034)),
+            ((+0.086, +0.086), (-0.086, +0.086), (-0.034, +0.034), (+0.034, +0.034)),
+            ((-0.086, +0.086), (-0.086, -0.086), (-0.034, -0.034), (-0.034, +0.034)),
+        )
+        for (bx0, bz0), (bx1, bz1), (tx1, tz1), (tx0, tz0) in side_defs:
+            t_lo = 0.24
+            lx0, lz0 = bx0 + (tx0 - bx0) * t_lo, bz0 + (tz0 - bz0) * t_lo
+            lx1, lz1 = bx1 + (tx1 - bx1) * t_lo, bz1 + (tz1 - bz1) * t_lo
+            v_out = [js_bm.verts.new(g2b(lx0, 0.068, lz0)), js_bm.verts.new(g2b(lx1, 0.068, lz1)),
+                     js_bm.verts.new(g2b(tx1, 0.258, tz1)), js_bm.verts.new(g2b(tx0, 0.258, tz0))]
+            v_in = [js_bm.verts.new(g2b(lx0 * 0.90, 0.068, lz0 * 0.90)), js_bm.verts.new(g2b(lx1 * 0.90, 0.068, lz1 * 0.90)),
+                    js_bm.verts.new(g2b(tx1 * 0.86, 0.258, tz1 * 0.86)), js_bm.verts.new(g2b(tx0 * 0.86, 0.258, tz0 * 0.86))]
+            try:
+                js_bm.faces.new(v_out).material_index = 0
+                js_bm.faces.new(list(reversed(v_in))).material_index = 0
+                js_bm.faces.new((v_out[0], v_in[0], v_in[1], v_out[1])).material_index = 0
+            except ValueError:
+                pass
+        bm_beveled_box(js_bm, (0.0, 0.266, 0.0), (0.066, 0.028, 0.066), bevel_w=0.003, segs=1, mat_idx=0)
+        bm_box(js_bm, (-0.004, 0.300, 0.0), (0.025, 0.156, 0.030), mat_idx=1)  # cast-iron ratchet post
+        for ti in range(7):
+            bm_box(js_bm, (+0.012, 0.266 + ti * 0.014, 0.0), (0.012, 0.007, 0.026), mat_idx=1)
+        bm_box(js_bm, (+0.072, 0.262, 0.0), (0.068, 0.011, 0.013), rot_euler_gltf=(0.0, 0.0, -0.14), mat_idx=0)  # pawl lever
+        bm_beveled_box(js_bm, (+0.106, 0.254, 0.0), (0.024, 0.020, 0.020), rot_euler_gltf=(0.0, 0.0, -0.14), bevel_w=0.003, segs=1, mat_idx=1)
+        # Curved U-shaped cast-iron load saddle with bare-steel contact crests
+        bm_beveled_box(js_bm, (0.0, 0.380, 0.0), (0.092, 0.014, 0.044), bevel_w=0.003, segs=1, mat_idx=1)
+        for sx_j in (-0.039, +0.039):
+            bm_beveled_box(js_bm, (sx_j, 0.392, 0.0), (0.014, 0.018, 0.044), rot_euler_gltf=(0.0, 0.0, -sx_j * 3.8), bevel_w=0.002, segs=1, mat_idx=1)
+            bm_box(js_bm, (sx_j * 1.03, 0.401, 0.0), (0.008, 0.0025, 0.040), rot_euler_gltf=(0.0, 0.0, -sx_j * 3.8), mat_idx=5)
+        m_js = Matrix.Translation(g2b(jx, 0.0, jz)) @ Matrix.Rotation(jyaw, 4, "Z")
+        bmesh.ops.transform(js_bm, matrix=m_js, verts=js_bm.verts)
+        me_js = bpy.data.meshes.new("_tmp_north_jack_stand")
+        js_bm.to_mesh(me_js)
+        js_bm.free()
+        bm.from_mesh(me_js)
+        bpy.data.meshes.remove(me_js)
+
+    jack_mats = [mats["tool_red"], mats["dark_iron"], mats["chrome"], mats["rubber_black"], mats["galv_steel"], mats["tig_weld"]]
+    return finish_obj("garage_floor_jack", bm, jack_mats, uv_scale=3.0, smooth_angle=35.0)
+
+
+def _build_garage_wall_props(mats):
+    """Build wall-mounted galvanized shop paper-towel holder + textured embossed blue Scott shop-towel roll
+    right beside the pegboard edge (x=+2.03, y=1.48, z=-3.148, clear of phone, torque chart & shelving!),
+    AND a coiled orange heavy-duty 12-gauge extension cord hanging on a galvanized J-hook on the bare brick wall
+    between the breaker panel and wall calendar (x=-1.68, y=1.62, z=-3.145)."""
+    # Mat indices: 0=galv_steel, 1=shop_towel_blue, 2=cardboard, 3=dark_iron,
+    #              4=ext_cord_orange, 5=rubber_black, 6=tool_red, 7=aged_brass
+    bm = bmesh.new()
+    uv_l = bm.loops.layers.uv.verify()
+    custom_uv = set()
+
+    # 1. Wall-Mounted Galvanized Shop Paper-Towel Holder + Blue Scott Shop-Towel Roll (+2.03, 1.48, -3.148)
+    tx, ty, tz = +2.03, 1.48, -3.146
+    roll_w = 0.275
+    roll_r = 0.064
+    roll_z = tz + 0.090
+    # Galvanized steel wall backplate + 2 hex masonry mounting bolts
+    bm_beveled_box(bm, (tx, ty, tz + 0.003), (0.312, 0.056, 0.005), bevel_w=0.0015, segs=1, mat_idx=0)
+    for sx in (-0.132, +0.132):
+        bm_cyl(bm, (tx + sx, ty, tz + 0.008), 0.0055, 0.0055, 0.006, axis="Z", segs=6, mat_idx=3)
+    # Twin stamped galvanized L-arms holding the spring-loaded steel spindle rod + top serrated tear bar
+    for sx in (-1, 1):
+        ax = tx + sx * (roll_w * 0.5 + 0.010)
+        bm_beveled_box(bm, (ax, ty, tz + 0.048), (0.005, 0.038, 0.096), bevel_w=0.001, segs=1, mat_idx=0)
+        bm_cyl(bm, (ax, ty, roll_z), 0.011, 0.011, 0.010, axis="X", segs=12, mat_idx=3)  # end spindle cap
+    bm_cyl(bm, (tx, ty, roll_z), 0.0065, 0.0065, roll_w + 0.022, axis="X", segs=12, mat_idx=0)
+    # Angled galvanized tear-off lip across top-front of dispenser
+    bm_box(bm, (tx, ty + roll_r + 0.010, roll_z + 0.012), (roll_w + 0.018, 0.003, 0.026), rot_euler_gltf=(0.45, 0.0, 0.0), mat_idx=0)
+
+    # Textured Embossed Blue Scott Shop-Towel Roll (cylindrical UV wrap along X so diamond quilting wraps cleanly!)
+    n_seg = 28
+    ring_l, ring_r = [], []
+    for s in range(n_seg):
+        th = 2.0 * math.pi * s / float(n_seg)
+        py = ty + roll_r * math.sin(th)
+        pz = roll_z + roll_r * math.cos(th)
+        ring_l.append(bm.verts.new(g2b(tx - roll_w * 0.5, py, pz)))
+        ring_r.append(bm.verts.new(g2b(tx + roll_w * 0.5, py, pz)))
+    for s in range(n_seg):
+        s2 = (s + 1) % n_seg
+        f = bm.faces.new((ring_l[s], ring_r[s], ring_r[s2], ring_l[s2]))
+        f.material_index = 1
+        v0, v1 = s / float(n_seg) * 2.0, (s + 1) / float(n_seg) * 2.0
+        for lp, uv in zip(f.loops, ((0.0, v0), (1.0, v0), (1.0, v1), (0.0, v1))):
+            lp[uv_l].uv = uv
+        custom_uv.add(f)
+    # Roll end-caps showing concentric paper spiral + hollow kraft cardboard inner core!
+    for sx_e, r_verts, rev in ((-1, ring_l, True), (+1, ring_r, False)):
+        ex = tx + sx_e * (roll_w * 0.5)
+        inner_core = [bm.verts.new(g2b(ex, ty + 0.022 * math.sin(2.0 * math.pi * s / n_seg), roll_z + 0.022 * math.cos(2.0 * math.pi * s / n_seg))) for s in range(n_seg)]
+        for s in range(n_seg):
+            s2 = (s + 1) % n_seg
+            quad = (r_verts[s], r_verts[s2], inner_core[s2], inner_core[s]) if not rev else (inner_core[s], inner_core[s2], r_verts[s2], r_verts[s])
+            f = bm.faces.new(quad)
+            f.material_index = 1
+            for lp in f.loops:
+                lp[uv_l].uv = (0.5, 0.5)
+            custom_uv.add(f)
+        # Exposed cardboard tube core rim + dark recessed core interior
+        bm_cyl(bm, (ex + sx_e * 0.001, ty, roll_z), 0.022, 0.022, 0.005, axis="X", segs=16, mat_idx=2)
+        bm_cyl(bm, (ex + sx_e * 0.0025, ty, roll_z), 0.017, 0.017, 0.004, axis="X", segs=14, mat_idx=3)
+
+    # Draped loose blue Scott towel sheet hanging naturally off the front of the roll (with slight curled bottom edge!)
+    n_u, n_v = 10, 10
+    sheet_grid_f, sheet_grid_b = [], []
+    for iv in range(n_v):
+        tv = iv / float(n_v - 1)
+        row_f, row_b = [], []
+        # Starts tangent on front of roll (ty, roll_z + roll_r) and drapes 15.5cm downward with gentle S-curl
+        sy = ty - 0.005 - tv * 0.160
+        sz_base = roll_z + roll_r + 0.001 - 0.010 * math.sin(tv * math.pi) + 0.012 * (tv ** 2.2)
+        for iu in range(n_u):
+            tu = iu / float(n_u - 1)
+            sx_s = tx + (tu - 0.5) * (roll_w - 0.004)
+            curl_z = 0.0045 * math.sin(tu * math.pi * 2.2 + 0.4) * (tv ** 1.4)
+            row_f.append((bm.verts.new(g2b(sx_s, sy, sz_base + curl_z + 0.0010)), (tu, 1.0 - tv * 0.72)))
+            row_b.append((bm.verts.new(g2b(sx_s, sy, sz_base + curl_z - 0.0010)), (tu, 1.0 - tv * 0.72)))
+        sheet_grid_f.append(row_f)
+        sheet_grid_b.append(row_b)
+    for iv in range(n_v - 1):
+        for iu in range(n_u - 1):
+            a0, uv0 = sheet_grid_f[iv][iu]
+            a1, uv1 = sheet_grid_f[iv][iu + 1]
+            a2, uv2 = sheet_grid_f[iv + 1][iu + 1]
+            a3, uv3 = sheet_grid_f[iv + 1][iu]
+            ff = bm.faces.new((a0, a3, a2, a1))
+            ff.material_index = 1
+            for lp, uv in zip(ff.loops, (uv0, uv3, uv2, uv1)):
+                lp[uv_l].uv = uv
+            custom_uv.add(ff)
+            b0, _ = sheet_grid_b[iv][iu]
+            b1, _ = sheet_grid_b[iv][iu + 1]
+            b2, _ = sheet_grid_b[iv + 1][iu + 1]
+            b3, _ = sheet_grid_b[iv + 1][iu]
+            fb = bm.faces.new((b0, b1, b2, b3))
+            fb.material_index = 1
+            for lp, uv in zip(fb.loops, (uv0, uv1, uv2, uv3)):
+                lp[uv_l].uv = uv
+            custom_uv.add(fb)
+
+    # 2. Coiled Orange Heavy-Duty 12-Gauge Extension Cord on Galvanized Wall J-Hook (-1.68, 1.62, -3.145)
+    hx, hy, hz = -1.68, 1.62, -3.145
+    # Galvanized wall-mount J-hook backplate + 2 hex lag screws + curved hook arm with red vinyl safety cap!
+    bm_beveled_box(bm, (hx, hy + 0.015, hz + 0.003), (0.036, 0.095, 0.005), bevel_w=0.001, segs=1, mat_idx=0)
+    for dy_s in (-0.014, +0.044):
+        bm_cyl(bm, (hx, hy + dy_s, hz + 0.008), 0.005, 0.005, 0.006, axis="Z", segs=6, mat_idx=3)
+    hook_pts = [
+        (hx, hy - 0.006, hz + 0.004),
+        (hx, hy - 0.006, hz + 0.082),
+        (hx, hy + 0.010, hz + 0.096),
+        (hx, hy + 0.034, hz + 0.098),
+    ]
+    bm_tube_gltf(bm, hook_pts, 0.0055, segs=10, mat_idx=0)
+    bm_cyl(bm, (hx, hy + 0.040, hz + 0.098), 0.0072, 0.0072, 0.022, axis="Y", segs=10, mat_idx=6)  # red dipped vinyl tip
+
+    # 5 overlapping gravity-draped teardrop loops of heavy-duty orange extension cord hanging cleanly off the hook!
+    cord_r = 0.0068
+    loop_specs = (
+        # (z_off, rx, ry, x_tilt, phase)
+        (0.022, 0.132, 0.215, -0.012, 0.1),
+        (0.036, 0.145, 0.232, +0.008, 0.6),
+        (0.050, 0.138, 0.224, -0.005, 1.2),
+        (0.064, 0.150, 0.238, +0.014, 1.9),
+        (0.077, 0.136, 0.218, -0.006, 2.5),
+    )
+    for z_off, rx_l, ry_l, x_off, ph in loop_specs:
+        pts_l = []
+        n_lp = 36
+        for i in range(n_lp + 1):
+            t = 2.0 * math.pi * i / float(n_lp)
+            # Teardrop gravity-hung shape: pinched gently over the hook at top (sin(t)=+1), fuller weighted belly at bottom
+            pinch = 0.72 + 0.28 * (1.0 - 0.5 * (1.0 + math.sin(t)))
+            px = hx + x_off + rx_l * pinch * math.cos(t) + 0.005 * math.sin(2.0 * t + ph)
+            py = (hy - 0.012 - ry_l) + ry_l * math.sin(t)
+            pz = hz + z_off + 0.006 * math.cos(t + ph) * (0.5 - 0.5 * math.sin(t))
+            pts_l.append((px, py, pz))
+        bm_tube_gltf(bm, pts_l, cord_r, segs=10, mat_idx=4)
+    # Dangling male 3-prong plug & molded female triple-tap receptacle hanging near the bottom of the coil
+    tail_m = [(hx - 0.115, hy - 0.36, hz + 0.068), (hx - 0.142, hy - 0.44, hz + 0.072), (hx - 0.148, hy - 0.51, hz + 0.074)]
+    bm_tube_gltf(bm, tail_m, cord_r, segs=8, mat_idx=4)
+    bm_cyl(bm, (hx - 0.148, hy - 0.535, hz + 0.074), 0.013, 0.011, 0.046, axis="Y", segs=12, mat_idx=5)  # black male plug
+    for dx_p in (-0.004, +0.004):
+        bm_box(bm, (hx - 0.148 + dx_p, hy - 0.566, hz + 0.074), (0.002, 0.016, 0.005), mat_idx=7)  # brass prongs
+    tail_f = [(hx + 0.125, hy - 0.38, hz + 0.056), (hx + 0.148, hy - 0.45, hz + 0.064), (hx + 0.144, hy - 0.51, hz + 0.068)]
+    bm_tube_gltf(bm, tail_f, cord_r, segs=8, mat_idx=4)
+    bm_beveled_box(bm, (hx + 0.144, hy - 0.542, hz + 0.068), (0.044, 0.064, 0.026), bevel_w=0.005, segs=1, mat_idx=4)  # triple-tap
+    bm_box(bm, (hx + 0.144, hy - 0.542, hz + 0.082), (0.032, 0.046, 0.003), mat_idx=5)  # outlet face
+
+    for f in bm.faces:
+        if f not in custom_uv:
+            n = f.normal
+            ax, ay, az = abs(n.x), abs(n.y), abs(n.z)
+            for lp in f.loops:
+                v = lp.vert.co
+                if ax >= ay and ax >= az:
+                    lp[uv_l].uv = (v.y * 3.0, v.z * 3.0)
+                elif ay >= ax and ay >= az:
+                    lp[uv_l].uv = (v.x * 3.0, v.z * 3.0)
+                else:
+                    lp[uv_l].uv = (v.x * 3.0, v.y * 3.0)
+    wall_mats = [
+        mats["galv_steel"], mats["shop_towel_blue"], mats["cardboard"], mats["dark_iron"],
+        mats["ext_cord_orange"], mats["rubber_black"], mats["tool_red"], mats["aged_brass"],
+    ]
+    return finish_obj("garage_wall_props", bm, wall_mats, uv_scale=3.0, smooth_angle=35.0, custom_uv=True)
+
+
+def _build_garage_ceiling_wiring(mats):
+    """Build clean stapled 12/2 yellow & 14/2 white Romex NM-B electrical cable runs along the timber joists
+    feeding the three fluorescent shop lights and opener ceiling receptacle, PLUS a rubberized hanging retractable
+    drop-light cord reel bolted to the ceiling joist at (+0.92, 2.765, -0.918) with caged trouble-light at y>=2.02."""
+    # Mat indices: 0=romex_yellow, 1=romex_white, 2=galv_steel, 3=rubber_black, 4=tool_red, 5=oil_yellow, 6=opener_lens
+    bm = bmesh.new()
+    joist_y = 2.765
+    ry = joist_y - 0.007  # flush along underside edge of timber joists
+
+    def _add_romex_run(waypoints, mat_idx, radius=0.0052):
+        full_pts = []
+        for a, b in zip(waypoints[:-1], waypoints[1:]):
+            dist = math.dist(a, b)
+            steps = max(4, int(dist / 0.14))
+            sag = min(0.018, dist * 0.022)
+            for k in range(steps + 1):
+                if full_pts and k == 0:
+                    continue
+                t = k / float(steps)
+                px = a[0] + (b[0] - a[0]) * t
+                py = a[1] + (b[1] - a[1]) * t - sag * 4.0 * t * (1.0 - t)
+                pz = a[2] + (b[2] - a[2]) * t
+                full_pts.append((px, py, pz))
+            # Galvanized Romex cable staple at each joist anchor point
+            bm_box(bm, (b[0], b[1] + 0.003, b[2]), (0.015, 0.003, 0.008), mat_idx=2)
+        bm_tube_gltf(bm, full_pts, radius, segs=7, mat_idx=mat_idx)
+
+    # Run 1: Yellow 12/2 Romex from above breaker panel (-3.02, -2.95) across joists to car shop light & opener outlet
+    _add_romex_run([
+        (-3.02, ry, -2.95),
+        (-2.35, ry, -2.95),
+        (-1.65, ry, -2.95),
+        (-1.65, ry, -2.1372),
+        (-1.65, ry, -1.3244),
+        (-1.65, ry, -0.5116),
+        (-0.83, ry, -0.5116),
+        (+0.28, ry, -0.5116),
+        (+0.28, ry, -0.1052),
+    ], mat_idx=0)
+    # Run 2: White 14/2 Romex from above breaker panel (-2.96, -2.95) to main bench shop light & right-bay shop light
+    _add_romex_run([
+        (-2.96, ry, -2.95),
+        (-1.80, ry, -2.95),
+        (-0.42, ry, -2.95),
+        (-0.42, ry, -2.1372),
+        (-0.42, ry, -1.3244),
+        (0.00, ry, -1.3244),
+        (+0.92, ry, -1.3244),
+        (+1.75, ry, -1.3244),
+        (+1.75, ry, -0.5116),
+        (+1.75, ry, +0.3012),
+    ], mat_idx=1)
+
+    # Galvanized octagonal ceiling junction boxes feeding the bench & car shop lights
+    for jx, jz in ((0.00, -1.3244), (-0.83, -0.5116), (+1.75, +0.3012)):
+        bm_cyl(bm, (jx, joist_y - 0.022, jz), 0.048, 0.048, 0.040, axis="Y", segs=8, mat_idx=2)
+    # Short rubber drop-cord pigtail from center junction box down to main bench fluorescent light
+    bm_tube_gltf(bm, [(0.04, joist_y - 0.042, -1.3244), (0.12, 2.66, -1.34), (0.24, 2.585, -1.35)], 0.0042, segs=7, mat_idx=3)
+
+    # Rubberized Hanging Drop-Light Retractable Cord Reel mounted cleanly on ceiling joist (+0.92, 2.765, -0.918)!
+    rx, rz = +0.92, -0.918
+    # Feed Romex spur from (-1.3244) joist to reel ceiling receptacle
+    _add_romex_run([(+0.92, ry, -1.3244), (+0.92, ry, rz)], mat_idx=1)
+    # Galvanized swivel ceiling bracket bolted to joist bottom
+    bm_beveled_box(bm, (rx, joist_y - 0.005, rz), (0.110, 0.008, 0.056), bevel_w=0.002, segs=1, mat_idx=2)
+    for sz_b in (-0.048, +0.048):
+        bm_box(bm, (rx, joist_y - 0.080, rz + sz_b), (0.024, 0.145, 0.005), mat_idx=2)
+    bm_cyl(bm, (rx, joist_y - 0.148, rz), 0.008, 0.008, 0.106, axis="Z", segs=10, mat_idx=2)  # center reel axle
+    # Classic red stamped-steel retractable cord-reel drum housing (r=0.120, w=0.078) + coiled black SJOOW cord inside!
+    drum_y = joist_y - 0.148
+    for sz_d in (-0.036, +0.036):
+        bm_cyl(bm, (rx, drum_y, rz + sz_d), 0.120, 0.120, 0.008, axis="Z", segs=24, mat_idx=4)
+        bm_cyl(bm, (rx, drum_y, rz + sz_d + (0.005 if sz_d > 0 else -0.005)), 0.048, 0.048, 0.008, axis="Z", segs=16, mat_idx=3)
+    bm_cyl(bm, (rx, drum_y, rz), 0.102, 0.102, 0.064, axis="Z", segs=22, mat_idx=3)  # coiled black rubber cord bulk
+    # Yellow guide-roller fairlead frame at bottom of reel + black rubber cord-stop ball
+    bm_beveled_box(bm, (rx, drum_y - 0.124, rz), (0.048, 0.020, 0.044), bevel_w=0.003, segs=1, mat_idx=5)
+    bm_cyl(bm, (rx, drum_y - 0.165, rz), 0.017, 0.015, 0.028, axis="Y", segs=12, mat_idx=3)  # rubber cord-stop ball
+    # Hanging black rubber drop cord down to classic 1990s caged incandescent shop trouble-light (bottom y=2.03 > 1.90!)
+    drop_pts = [
+        (rx, drum_y - 0.130, rz),
+        (rx + 0.004, drum_y - 0.240, rz + 0.003),
+        (rx - 0.003, drum_y - 0.340, rz - 0.002),
+        (rx, 2.245, rz),
+    ]
+    bm_tube_gltf(bm, drop_pts, 0.0052, segs=8, mat_idx=3)
+    # Ergonomic black rubber trouble-light handle + side rocker switch + galvanized half-dome reflector & wire bulb cage!
+    bm_cyl(bm, (rx, 2.195, rz), 0.016, 0.020, 0.105, axis="Y", segs=14, mat_idx=3)  # rubberized handle
+    bm_box(bm, (rx + 0.019, 2.195, rz), (0.008, 0.022, 0.012), mat_idx=4)  # red rocker switch
+    bm_cyl(bm, (rx, 2.138, rz), 0.024, 0.020, 0.016, axis="Y", segs=14, mat_idx=2)  # cage collar ring
+    # Warm frosted incandescent shop bulb inside wire guard
+    bm_cyl(bm, (rx, 2.092, rz), 0.022, 0.014, 0.062, axis="Y", segs=14, mat_idx=6)
+    # Galvanized wire bulb cage (6 vertical curved ribs + bottom ring + side half-reflector + hanging hook)
+    for k_r in range(6):
+        ra = 2.0 * math.pi * k_r / 6.0
+        rib_pts = [
+            (rx + 0.024 * math.cos(ra), 2.136, rz + 0.024 * math.sin(ra)),
+            (rx + 0.044 * math.cos(ra), 2.096, rz + 0.044 * math.sin(ra)),
+            (rx + 0.036 * math.cos(ra), 2.044, rz + 0.036 * math.sin(ra)),
+            (rx + 0.008 * math.cos(ra), 2.028, rz + 0.008 * math.sin(ra)),
+        ]
+        bm_tube_gltf(bm, rib_pts, 0.0018, segs=5, mat_idx=2)
+    ring_pts = [(rx + 0.042 * math.cos(2.0 * math.pi * i / 18), 2.088, rz + 0.042 * math.sin(2.0 * math.pi * i / 18)) for i in range(19)]
+    bm_tube_gltf(bm, ring_pts, 0.0018, segs=5, mat_idx=2)
+
+    wire_mats = [
+        mats["romex_yellow"], mats["romex_white"], mats["galv_steel"],
+        mats["rubber_black"], mats["tool_red"], mats["oil_yellow"], mats["opener_lens"],
+    ]
+    return finish_obj("garage_ceiling_wiring", bm, wire_mats, uv_scale=3.0, smooth_angle=35.0)
+
+
 def build_garage_dressing(mats):
     objs = []
 
@@ -7863,6 +8875,16 @@ def build_garage_dressing(mats):
     if ph_corner_parts:
         objs.append(_join_objects_into("garage_bay_props", ph_corner_parts, loc_gltf=(0.0, 0.0, 0.0)))
 
+    # 3H. Blind-Photo Photorealism Tells Upgrades (non-superseded world-coord nodes aligned to garage_shell.glb):
+    #     - garage_door_opener: 1990s chain-drive opener motor, galvanized T-rail, chain, trolley, J-arm, emergency pull cord, photo-eyes & wall switch
+    #     - garage_floor_jack: heavy red hydraulic floor jack + pair of 3-ton jack stands parked along North brick wall
+    #     - garage_wall_props: wall-mounted galvanized shop paper-towel holder w/ embossed blue Scott roll + coiled orange cord on J-hook
+    #     - garage_ceiling_wiring: stapled yellow/white Romex runs along timber joists + hanging drop-light cord reel
+    objs.append(_build_garage_door_opener(mats))
+    objs.append(_build_garage_floor_jack_and_stands(mats))
+    objs.append(_build_garage_wall_props(mats))
+    objs.append(_build_garage_ceiling_wiring(mats))
+
     # 4. Cycles Ray-Traced Contact AO Receiver Mesh (garage_contact_ao: 1024x1024 RGBA atlas covering:
     #    - Bottom-left  (u: 0.0..0.5, v: 0.0..0.5): Concrete Garage Floor
     #    - Top half     (u: 0.0..1.0, v: 0.5..1.0): High-res 1024x512 Oak Workbench Top (calipers, dyno feet, vise, rag!)
@@ -8183,6 +9205,10 @@ def bake_cycles_ao_maps_and_vcols(all_objs, mats):
         ("prop_phone_handset", 0.05, 24, 0.38, 1.02),
         ("jack_stands", 0.18, 20, 0.38, 1.02),
         ("drain_pan", 0.18, 20, 0.38, 1.02),
+        ("garage_door_opener", 0.22, 16, 0.44, 1.02),
+        ("garage_floor_jack", 0.20, 20, 0.38, 1.02),
+        ("garage_wall_props", 0.16, 18, 0.40, 1.02),
+        ("garage_ceiling_wiring", 0.18, 14, 0.46, 1.02),
     ]
     exempt_mat_substrings = ("borosilicate", "gauge_glass", "dyno_gauge_dial", "headlight", "amber_lens", "taillight", "car_glass", "edison", "shop_tube", "moonlight")
     # Localized oil/threadlock crevice grime hotspots in prop_dyno_rig local glTF coords (upright base welds, bracket bolts, manifold bolt collars)

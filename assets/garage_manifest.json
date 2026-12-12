@@ -229,8 +229,8 @@
     "displaced3dBackWall": true,
     "displaced3dReliefMm": 10.0
   },
-  "totalTriangles": 302585,
-  "objectCount": 61,
+  "totalTriangles": 319321,
+  "objectCount": 65,
   "objects": {
     "garage_floor": {
       "positionGltf": [
@@ -535,8 +535,8 @@
         0.0,
         0.0
       ],
-      "triangles": 14807,
-      "materials": 14
+      "triangles": 16911,
+      "materials": 22
     },
     "bench_blueprints": {
       "positionGltf": [
@@ -562,8 +562,8 @@
         0.0,
         0.0
       ],
-      "triangles": 12446,
-      "materials": 5
+      "triangles": 12622,
+      "materials": 7
     },
     "prop_phone": {
       "positionGltf": [
@@ -607,8 +607,8 @@
         0.0,
         -2.52
       ],
-      "triangles": 13720,
-      "materials": 22
+      "triangles": 14636,
+      "materials": 27
     },
     "prop_family_photo": {
       "positionGltf": [
@@ -634,8 +634,8 @@
         0.0,
         -1.16
       ],
-      "triangles": 24469,
-      "materials": 26
+      "triangles": 24881,
+      "materials": 31
     },
     "red_tool_chest": {
       "positionGltf": [
@@ -726,6 +726,42 @@
       ],
       "triangles": 6811,
       "materials": 2
+    },
+    "garage_door_opener": {
+      "positionGltf": [
+        0.0,
+        0.0,
+        -0.0
+      ],
+      "triangles": 1950,
+      "materials": 9
+    },
+    "garage_floor_jack": {
+      "positionGltf": [
+        0.0,
+        0.0,
+        -0.0
+      ],
+      "triangles": 3136,
+      "materials": 6
+    },
+    "garage_wall_props": {
+      "positionGltf": [
+        0.0,
+        0.0,
+        -0.0
+      ],
+      "triangles": 5120,
+      "materials": 8
+    },
+    "garage_ceiling_wiring": {
+      "positionGltf": [
+        0.0,
+        0.0,
+        -0.0
+      ],
+      "triangles": 2922,
+      "materials": 7
     },
     "garage_contact_ao": {
       "positionGltf": [
