@@ -29,9 +29,9 @@
 
   // Layer specs: 0 = curling hood-gap wisps (active early), 1 = mid radiator plumes, 2 = tall upper billowing clouds.
   const LAYERS = Object.freeze([
-    Object.freeze({ share: 0.42, minI: 0.02, fullI: 0.32, size: 0.58, rise: 0.62, life: 0.85, density: 0.78 }),
-    Object.freeze({ share: 0.36, minI: 0.22, fullI: 0.72, size: 1.02, rise: 1.24, life: 1.05, density: 1.08 }),
-    Object.freeze({ share: 0.22, minI: 0.44, fullI: 0.96, size: 1.48, rise: 1.72, life: 1.22, density: 0.86 })
+    Object.freeze({ share: 0.42, minI: 0.02, fullI: 0.26, size: 0.66, rise: 0.86, life: 0.92, density: 1.08 }),
+    Object.freeze({ share: 0.36, minI: 0.22, fullI: 0.72, size: 1.04, rise: 1.28, life: 1.05, density: 1.08 }),
+    Object.freeze({ share: 0.22, minI: 0.44, fullI: 0.96, size: 1.56, rise: 1.82, life: 1.24, density: 0.88 })
   ]);
 
   function smoothstep(edge0, edge1, x) {
@@ -78,7 +78,7 @@
     const layer = new Uint8Array(n);
     const scaleJitter = new Float32Array(n);
     let intensity = 1;
-    const frame = { origin: [0, 0, 0], axisX: [1, 0, 0], axisY: [0, 1, 0], axisZ: [0, 0, 1] };
+    const frame = { origin: [0, 0, 0], axisX: [1, 0, 0], axisY: [0, 1, 0], axisZ: [0, 0, 1], emitterVel: [0, 0, 0] };
 
     for (let i = 0; i < n; i++) {
       const f = i / n;
@@ -107,9 +107,25 @@
         lp = [o.seamCenterX + side * o.hoodHalfWidth, o.hoodRise * s, o.hoodLength * s];
         lv = [side * 0.85, 0.62 + 0.2 * layer[i], 0.18];
       }
+      const ev = frame.emitterVel || [0, 0, 0];
+      const eSpeed = Math.hypot(ev[0], ev[1], ev[2]);
+      const moveK = eSpeed > 0.5 ? Math.min(1, eSpeed / 14.0) : 0;
+      if (moveK > 0) {
+        // On a moving car, hood-seam steam rides the aerodynamic slipstream up and over the windshield wipers
+        // rather than getting left behind below the hood line in a tenth of a second.
+        if (layer[i] === 0 && r < o.sources[0] + o.sources[1] && rand() < 0.42) {
+          const u = ventU(rand, 0);
+          lp = [o.seamCenterX + u * (o.hoodHalfWidth * 0.88), o.hoodRise * (0.78 + 0.22 * rand()), o.hoodLength * (0.74 + 0.24 * rand())];
+          lv = [u * 0.14, 0.85 + 0.45 * moveK, 0.55 + 0.35 * moveK];
+        } else {
+          lv[1] += 0.52 * moveK;
+          lv[2] += 0.42 * moveK;
+        }
+      }
+      const carry = moveK > 0 ? (0.94 - 0.05 * rand()) : 0;
       for (let k = 0; k < 3; k++) {
         pos[i * 3 + k] = frame.origin[k] + frame.axisX[k] * lp[0] + frame.axisY[k] * lp[1] + frame.axisZ[k] * lp[2];
-        vel[i * 3 + k] = sp * (frame.axisX[k] * lv[0] + frame.axisY[k] * lv[1] + frame.axisZ[k] * lv[2]) + (rand() - 0.5) * 0.16;
+        vel[i * 3 + k] = ev[k] * carry + sp * (frame.axisX[k] * lv[0] + frame.axisY[k] * lv[1] + frame.axisZ[k] * lv[2]) + (rand() - 0.5) * 0.16;
       }
       age[i] = 0;
       life[i] = (o.life[0] + (o.life[1] - o.life[0]) * rand()) * spec.life;
@@ -126,11 +142,17 @@
 
     function step(dt) {
       const damp = Math.exp(-o.drag * dt);
-      const heatLift = 0.48 + 0.82 * intensity;
+      const heatLift = 0.56 + 0.82 * intensity;
+      const ev = frame.emitterVel || [0, 0, 0];
+      const eSpeed = Math.hypot(ev[0], ev[1], ev[2]);
+      const moveK = eSpeed > 0.5 ? Math.min(1, eSpeed / 14.0) : 0;
+      const slipTargetX = ev[0] * 0.86;
+      const slipTargetZ = ev[2] * 0.86;
       for (let i = 0; i < n; i++) {
+        const prevAge = age[i];
         age[i] += dt;
         if (age[i] < 0) continue;
-        if (age[i] >= life[i]) { spawn(i); continue; }
+        if (prevAge < 0 || age[i] >= life[i]) { spawn(i); continue; }
         const t = age[i];
         const spec = LAYERS[layer[i]];
         const x = Math.min(1, t / Math.max(1e-4, life[i]));
@@ -138,11 +160,11 @@
         const sw1 = 0.28 * Math.sin(t * 1.85 + seed[i] * 42.0);
         const sw2 = 0.16 * Math.cos(t * 3.7 + seed[i] * 91.0);
         const shear = 0.45 + 1.15 * x;
-        vel[i * 3] = vel[i * 3] * damp + (o.wind[0] * shear + sw1 + sw2) * (1 - damp);
+        vel[i * 3] = vel[i * 3] * damp + (slipTargetX + o.wind[0] * shear + sw1 + sw2) * (1 - damp);
         // Buoyancy accelerates shortly after leaving the hood gap so steam rolls briefly then billows upward.
-        const lift = smoothstep(0.06, 0.42, t);
-        vel[i * 3 + 1] = vel[i * 3 + 1] * damp + o.rise * spec.rise * heatLift * lift * dt;
-        vel[i * 3 + 2] = vel[i * 3 + 2] * damp + (o.wind[2] * shear + 0.55 * sw1 - 0.35 * sw2) * (1 - damp);
+        const lift = smoothstep(moveK > 0 ? 0.02 : 0.06, moveK > 0 ? 0.22 : 0.42, t);
+        vel[i * 3 + 1] = vel[i * 3 + 1] * damp + o.rise * spec.rise * heatLift * lift * (1 + 0.45 * moveK) * dt;
+        vel[i * 3 + 2] = vel[i * 3 + 2] * damp + (slipTargetZ + o.wind[2] * shear + 0.55 * sw1 - 0.35 * sw2) * (1 - damp);
         for (let k = 0; k < 3; k++) pos[i * 3 + k] += vel[i * 3 + k] * dt;
       }
     }
@@ -154,10 +176,10 @@
       const gate = layerGate(layer[i], intensity);
       if (gate <= 0) return 0;
       const x = Math.min(1, age[i] / Math.max(1e-4, life[i]));
-      const fadeIn = smoothstep(0, 0.08, x);
-      const fadeOut = Math.pow(1 - x, 2.25);
-      // Low intensity keeps wisps delicate; higher intensity layers build thick radiator plumes.
-      const iCurve = 0.28 + 0.72 * Math.pow(intensity, 0.75);
+      const fadeIn = smoothstep(0, 0.05, x);
+      const fadeOut = Math.pow(1 - x, 2.15);
+      // Early wisps remain clearly legible above the wipers while high intensity builds dense radiator plumes.
+      const iCurve = 0.44 + 0.56 * Math.pow(intensity, 0.75);
       return o.density * spec.density * gate * iCurve * fadeIn * fadeOut;
     }
 
@@ -275,18 +297,33 @@
     mesh.userData.ptIgnore = true;
 
     const m = new THREE.Vector3(), ax = new THREE.Vector3(), ay = new THREE.Vector3(), az = new THREE.Vector3();
+    const prevOrigin = new THREE.Vector3();
+    let hasPrevOrigin = false;
     const camPos = new THREE.Vector3();
     const order = new Array(n).fill(0).map(function (_, i) { return i; });
     const dist = new Float32Array(n);
     let elapsed = 0;
 
-    function readFrame() {
+    function readFrame(dt) {
       if (!emitter) return;
       emitter.updateWorldMatrix(true, false);
       m.setFromMatrixPosition(emitter.matrixWorld);
       ax.set(1, 0, 0).transformDirection(emitter.matrixWorld);
       ay.set(0, 1, 0).transformDirection(emitter.matrixWorld);
       az.set(0, 0, 1).transformDirection(emitter.matrixWorld);
+      if (hasPrevOrigin && dt && dt > 1e-4) {
+        const dx = m.x - prevOrigin.x, dy = m.y - prevOrigin.y, dz = m.z - prevOrigin.z;
+        const stepDist = Math.hypot(dx, dy, dz);
+        if (stepDist < 4.0) {
+          sim.frame.emitterVel = [dx / dt, dy / dt, dz / dt];
+        } else {
+          sim.frame.emitterVel = [0, 0, 0];
+        }
+      } else {
+        sim.frame.emitterVel = [0, 0, 0];
+      }
+      prevOrigin.copy(m);
+      hasPrevOrigin = true;
       sim.frame.origin = [m.x, m.y, m.z];
       sim.frame.axisX = [ax.x, ax.y, ax.z];
       sim.frame.axisY = [ay.x, ay.y, ay.z];
@@ -319,20 +356,21 @@
       const d = Math.min(Math.max(dt || 0, 0), 0.1);
       elapsed += d;
       mat.uniforms.uTime.value = elapsed;
-      readFrame();
+      readFrame(d);
       sim.step(d);
       upload(camera);
     }
 
     // Runs the plume forward without rendering, so the first frame shows it fully developed.
     function prewarm(seconds, camera) {
-      readFrame();
+      hasPrevOrigin = false;
+      readFrame(0);
       sim.reset();
       for (let t = 0; t < seconds; t += 1 / 30) sim.step(1 / 30);
       upload(camera);
     }
 
-    readFrame();
+    readFrame(0);
     sim.reset();
     upload(null);
     return {

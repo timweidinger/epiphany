@@ -124,18 +124,18 @@ test("Break room all-hands packed 12-worker layout has zero adjacent clone twins
     ["glen", -6.85, -7.60, "plant_manager_m"],
     ["player", -3.20, -7.50, "player"],
     ["dale", -2.05, -6.30, "worker_machinist"],
-    ["extra_d", -6.30, -6.68, "worker_machinist_young"],
-    ["extra_e", -5.75, -6.10, "worker_machinist"],
-    ["extra_b", -5.15, -6.68, "worker_mechanic"],
-    ["marek", -4.78, -6.02, "worker_packer"],
-    ["extra_g", -4.25, -6.68, "worker_carpenter"],
-    ["extra_a", -6.25, -8.65, "worker_machinist"],
-    ["extra_f", -6.45, -9.60, "worker_machinist_young"],
-    ["hector", -5.40, -8.28, "worker_carpenter"],
-    ["extra_c", -4.45, -8.25, "worker_packer"],
-    ["stan", -3.35, -8.50, "worker_mechanic"],
-    ["devon", -2.40, -7.85, "worker_machinist_young"],
-    ["extra_h", -2.55, -8.95, "worker_carpenter"]
+    ["extra_d", -6.22, -6.58, "worker_machinist_young"],
+    ["extra_e", -5.62, -6.08, "worker_machinist"],
+    ["extra_b", -5.05, -6.80, "worker_mechanic"],
+    ["marek", -4.72, -6.02, "worker_packer"],
+    ["extra_g", -4.08, -6.72, "worker_carpenter"],
+    ["extra_a", -6.18, -8.56, "worker_machinist"],
+    ["extra_f", -6.40, -9.55, "worker_machinist_young"],
+    ["hector", -5.38, -8.28, "worker_carpenter"],
+    ["extra_c", -4.35, -8.22, "worker_packer"],
+    ["stan", -3.42, -8.62, "worker_mechanic"],
+    ["devon", -2.42, -7.88, "worker_machinist_young"],
+    ["extra_h", -2.62, -9.02, "worker_carpenter"]
   ];
   for (const [label, x, z] of spots) {
     const cl = clearanceIn(entCol, x, z);
@@ -196,9 +196,11 @@ test("Living floor upgrades: mezzanine rack patrol, walk-out coworkers, Press 4 
   assert.match(proSrc, /function ensureWalkoutCoworkers\(/);
   assert.match(proSrc, /walkoutWatcher/);
 
-  // Press 4 belt brackets have realistic yaw/lateral/spacing variance and Drive Home triggers early wisps + red temp warning.
+  // Press 4 belt brackets have realistic yaw/lateral/spacing variance and Drive Home triggers early wisps + red temp warning + engine vibration.
   assert.match(proSrc, /yaw:\s*r2\s*\*\s*0\.078/);
   assert.match(proSrc, /const hot = d\.temp >= 0\.76 \|\| d\.t >= 13\.2/);
+  assert.match(proSrc, /const earlyCue = smoothStep\(8\.2, 9\.4, d\.t\)/);
   assert.match(proSrc, /const earlyWisp = smoothStep\(0\.74, 0\.90, d\.temp\)/);
   assert.match(proSrc, /prologue_dash_temp_halo/);
+  assert.match(proSrc, /drive\.steerWheel = node\("steering_wheel"\)/);
 });

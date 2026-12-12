@@ -342,7 +342,7 @@
           elbowY = -sgn * (sd === "l" ? 0.36 : 0.32);
           elbowZ = -sgn * clamp(c.faRestOut * 0.4, 0, 0.03);
           wristX = 0.04;
-          wristY = sd === "l" ? 0.82 : -0.06;
+          wristY = sd === "l" ? 0.90 : -0.06;
           wristZ = sd === "l" ? 0.03 : 0.03;
           clavY = -sgn * 0.02 * a;
           clavZ = -sgn * 0.015;
@@ -540,18 +540,18 @@
         out.wristR = [0.02 * g1, -0.02 + 0.03 * c1, 0.02];
       } else if (who === "linda") {
         // Composed seated HR posture (investor_exec_f): hands remain gently clasped low on the desk blotter
-        // with relaxed curled fingers, opening subtly with her right hand when speaking or sliding the envelope.
+        // clear of her ceramic mug; right arm reaches LOW across the blotter to slide the severance envelope forward.
         const g1 = 0.5 + 0.5 * Math.sin(t * 2.4 + sd);
         const g2 = Math.sin(t * 1.7 + 1.2);
-        out.spineX = 0.022 * tb + 0.075 * pushK;
-        out.spineY = g2 * 0.022 * tb - 0.035 * pushK;
-        out.headPitch = (0.032 * c1 + 0.012) * tb + 0.09 * pushK;
-        out.armR = [-0.01 - 0.03 * tb - 0.24 * pushK, 0.03 - 0.03 * tb - 0.05 * pushK, -0.01 - 0.02 * tb - 0.03 * pushK];
-        out.elbR = [-0.01 - 0.04 * tb * g1 - 0.12 * pushK, 0.05 - 0.07 * tb - 0.18 * pushK, 0.015 * tb * g2];
-        out.wristR = [-0.07 - 0.02 * tb * g1 - 0.04 * pushK, 0.04 - 0.03 * tb, -0.02];
-        out.armL = [-0.01 - 0.01 * tb, -0.03, 0.01];
-        out.elbL = [0.01 - 0.02 * tb * (1 - g1 * 0.3), -0.05 + 0.02 * tb, -0.01 * tb * g2];
-        out.wristL = [-0.07, -0.04, 0.02];
+        out.spineX = 0.022 * tb + 0.12 * pushK;
+        out.spineY = g2 * 0.022 * tb - 0.06 * pushK;
+        out.headPitch = (0.032 * c1 + 0.012) * tb + 0.15 * pushK;
+        out.armR = [-0.02 - 0.03 * tb - 0.15 * pushK, 0.02 - 0.03 * tb - 0.14 * pushK, -0.02 - 0.02 * tb - 0.02 * pushK];
+        out.elbR = [0.0 - 0.04 * tb * g1 + 0.28 * pushK, 0.04 - 0.07 * tb - 0.22 * pushK, 0.015 * tb * g2];
+        out.wristR = [-0.08 - 0.02 * tb * g1 - 0.08 * pushK, 0.03 - 0.03 * tb, -0.02];
+        out.armL = [-0.02 - 0.01 * tb, -0.08, 0.05];
+        out.elbL = [0.02 - 0.02 * tb * (1 - g1 * 0.3), -0.14 + 0.02 * tb, 0.02 - 0.01 * tb * g2];
+        out.wristL = [-0.08, -0.08, 0.04];
       }
       return out;
     }
@@ -1297,6 +1297,9 @@
           later(waitSec, function () {
             if (!space || space.id !== "plant_lot" || phase !== "lot") return;
             g.position.copy(wayPts[0]);
+            if (wayPts.length > 1) {
+              g.rotation.y = Math.atan2(wayPts[1].x - wayPts[0].x, wayPts[1].z - wayPts[0].z);
+            }
             g.visible = true;
             const approach = wayPts.slice(1, wayPts.length - 1);
             const inside = wayPts[wayPts.length - 1];
@@ -1315,7 +1318,7 @@
                   threshold.z += 0.85;
                   walkPerson(g, [threshold, inside], speed * 0.95, function () {
                     g.visible = false;
-                    if (loopPts) runLeg(loopPts, 14);
+                    if (loopPts) runLeg(loopPts, 7.5);
                   });
                 });
               });
@@ -1325,16 +1328,17 @@
         runLeg(pts, delaySec);
       }
       if (space.real) {
-        // Stop cleanly at (0.42, 1.32) beside the badge reader, clear of the 0.96 m outward door swing arc.
+        // Pair of arriving shift coworkers walking cleanly across the well-lit open dawn asphalt lane & central
+        // crosswalk directly in Roger's sightline (clear of the silver sedan), stopping short of the 0.96 m door arc.
         launchLotWalker("lot_walker_1", [
-          toSpaceWorld(-5.8, 10.6), toSpaceWorld(-2.4, 5.6), toSpaceWorld(-0.15, 2.25), toSpaceWorld(0.42, 1.32), toSpaceWorld(0.0, -0.60)
-        ], 1.15, 0.2, [
-          toSpaceWorld(-11.8, 13.8), toSpaceWorld(-6.2, 8.8), toSpaceWorld(-2.0, 4.4), toSpaceWorld(-0.15, 2.25), toSpaceWorld(0.42, 1.32), toSpaceWorld(0.0, -0.60)
+          toSpaceWorld(-13.8, 13.6), toSpaceWorld(-8.8, 12.6), toSpaceWorld(-4.6, 10.2), toSpaceWorld(-2.0, 5.4), toSpaceWorld(-0.15, 2.25), toSpaceWorld(0.42, 1.32), toSpaceWorld(0.0, -0.60)
+        ], 1.16, 0.0, [
+          toSpaceWorld(-16.2, 14.0), toSpaceWorld(-12.8, 13.4), toSpaceWorld(-8.8, 12.6), toSpaceWorld(-4.6, 10.2), toSpaceWorld(-2.0, 5.4), toSpaceWorld(-0.15, 2.25), toSpaceWorld(0.42, 1.32), toSpaceWorld(0.0, -0.60)
         ]);
         launchLotWalker("lot_walker_2", [
-          toSpaceWorld(4.2, 9.6), toSpaceWorld(2.2, 4.8), toSpaceWorld(0.65, 2.20), toSpaceWorld(0.45, 1.35), toSpaceWorld(0.0, -0.60)
-        ], 1.06, 4.6, [
-          toSpaceWorld(6.4, 12.6), toSpaceWorld(3.8, 7.8), toSpaceWorld(1.6, 3.8), toSpaceWorld(0.65, 2.20), toSpaceWorld(0.45, 1.35), toSpaceWorld(0.0, -0.60)
+          toSpaceWorld(-15.0, 12.7), toSpaceWorld(-9.9, 11.8), toSpaceWorld(-5.6, 9.5), toSpaceWorld(-3.1, 4.9), toSpaceWorld(-0.75, 2.45), toSpaceWorld(0.45, 1.35), toSpaceWorld(0.0, -0.60)
+        ], 1.07, 0.15, [
+          toSpaceWorld(-17.4, 13.1), toSpaceWorld(-13.8, 12.5), toSpaceWorld(-9.9, 11.8), toSpaceWorld(-5.6, 9.5), toSpaceWorld(-3.1, 4.9), toSpaceWorld(-0.75, 2.45), toSpaceWorld(0.45, 1.35), toSpaceWorld(0.0, -0.60)
         ]);
       } else {
         const car = wp("plant_lot_car_spot");
@@ -1352,7 +1356,7 @@
       local.people = local.people || {};
       const doorR = node("plant_entrance_door_floor_r");
       const openDeg = (doorR && doorR.userData && isFinite(doorR.userData.openDeg)) ? doorR.userData.openDeg * 0.78 : -72;
-      function launchCorridorWalker(who, pts, speed, delaySec, punchText) {
+      function launchCorridorWalker(who, pts, speed, delaySec, punchText, afterPunchDest) {
         const g = figure(props, who, pts[0], 0);
         g.visible = false;
         local.people[who] = g;
@@ -1360,45 +1364,56 @@
           if (!space || space.id !== "plant_entrance") return;
           if (phase !== "locker_room" && phase !== "clock_in") return;
           g.position.copy(pts[0]);
+          if (pts.length > 1) {
+            g.rotation.y = Math.atan2(pts[1].x - pts[0].x, pts[1].z - pts[0].z);
+          }
           g.visible = true;
           walkPerson(g, pts.slice(1), speed, function () {
             if (!space || space.id !== "plant_entrance") return;
-            // Face the time clock (+x), swipe badge, flash display, then continue through the press-floor double doors.
+            // Face the Krellman time clock (+x), raise badge hand to punch in, flash display, then walk down the corridor.
             g.userData.faceYaw = Math.PI / 2;
-            g.userData.badgeSwipeUntil = runT + 1.05;
-            later(0.48, function () {
+            g.userData.badgeSwipeUntil = runT + 1.20;
+            later(0.52, function () {
               if (!space || space.id !== "plant_entrance") return;
               if (!local.clocking) {
                 flashClock(punchText);
                 const pose = FP() && FP().getPose();
                 const tc = wp("plant_entrance_time_clock");
-                if (pose && Math.hypot(pose.x - tc.x, pose.z - tc.z) < 15) sfx("sfx_order_chime");
+                if (pose && Math.hypot(pose.x - tc.x, pose.z - tc.z) < 16) sfx("sfx_order_chime");
               }
-              later(0.75, function () {
+              later(0.82, function () {
                 if (!space || space.id !== "plant_entrance") return;
-                walkPerson(g, [toSpaceWorld(0.05, -15.55)], speed, function () {
-                  if (!space || space.id !== "plant_entrance") return;
-                  swingDoor(doorR, openDeg, 0.45, 1.25);
-                  walkPerson(g, [toSpaceWorld(0.05, -17.35)], speed, function () {
+                if (afterPunchDest === "locker") {
+                  walkPerson(g, [toSpaceWorld(0.22, -11.5), toSpaceWorld(7.5, -11.5), toSpaceWorld(16.8, -11.5)], speed, function () {
                     g.visible = false;
                   });
-                });
+                } else {
+                  walkPerson(g, [toSpaceWorld(0.05, -15.55)], speed, function () {
+                    if (!space || space.id !== "plant_entrance") return;
+                    swingDoor(doorR, openDeg, 0.45, 1.25);
+                    walkPerson(g, [toSpaceWorld(0.05, -17.35)], speed, function () {
+                      g.visible = false;
+                    });
+                  });
+                }
               });
             });
           });
         });
       }
       if (phase === "locker_room") {
+        // Coworker walks through the vestibule just ahead of Roger, punches in at the Krellman clock, then heads down the locker corridor.
         launchCorridorWalker("corridor_1", [
-          toSpaceWorld(-0.08, -6.2), toSpaceWorld(0.18, -13.15)
-        ], 1.12, 0.35, "IN 05:44");
+          toSpaceWorld(-0.14, -8.8), toSpaceWorld(0.18, -13.15)
+        ], 1.12, 0.1, "IN 05:44", "locker");
         launchCorridorWalker("corridor_2", [
-          toSpaceWorld(4.6, -11.5), toSpaceWorld(0.25, -11.5), toSpaceWorld(0.20, -13.15)
-        ], 1.15, 5.2, "IN 05:45");
+          toSpaceWorld(-0.18, -6.2), toSpaceWorld(0.18, -13.15)
+        ], 1.15, 7.6, "IN 05:45", "floor");
       } else if (phase === "clock_in") {
+        // Coworker punches in at the Krellman time clock just ahead of Roger and steps through onto the press floor.
         launchCorridorWalker("corridor_1", [
-          toSpaceWorld(5.8, -11.5), toSpaceWorld(0.25, -11.5), toSpaceWorld(0.20, -13.15)
-        ], 1.18, 0.6, "IN 05:54");
+          toSpaceWorld(3.4, -11.5), toSpaceWorld(0.24, -11.5), toSpaceWorld(0.18, -13.15)
+        ], 1.16, 0.25, "IN 05:54", "floor");
       }
     }
 
@@ -1714,17 +1729,37 @@
         }
         // Standing up, Roger faces cleanly through the open doorway center (never into the hinge jamb or door slab).
         local.chairStand.lookAt(new THREE.Vector3(2 * local.chairStand.position.x - doorOpenCenter.x, 0, 2 * local.chairStand.position.z - doorOpenCenter.z));
-        // The envelope: epi-plant's separate mesh (moved into our props so it can be picked up), or one of ours.
+        // The severance envelope/folder: clearly legible 1995 manila HR severance packet resting visibly on top
+        // of the dark desk blotter (between the nameplate and Roger's side, clear of the gray inbox tray & mug).
         const envNode = node("plant_floor_envelope");
-        if (real && meshUnder(envNode)) { props.attach(envNode); local.envelope = envNode; }
-        else { const ev = wp("plant_floor_envelope"); local.envelope = box(0.24, 0.006, 0.11, 0xd9c79c, ev.x, ev.y, ev.z, props); }
-        // Prepare envelope slide endpoints from Linda's side of the desk toward Roger's side.
+        if (real && meshUnder(envNode)) {
+          props.attach(envNode);
+          envNode.scale.set(1.25, 1.8, 1.25);
+          // Add a crisp 1995 manila kraft severance folder + brass clasp detail so it reads unmistakably on the blotter.
+          const manila = mesh(new THREE.BoxGeometry(0.145, 0.009, 0.225), mat({ color: 0xd9b87a, roughness: 0.86 }), envNode);
+          manila.name = "prologue_severance_folder";
+          manila.position.set(0, 0.004, 0);
+          const band = mesh(new THREE.BoxGeometry(0.147, 0.002, 0.022), mat({ color: 0x3b4858, roughness: 0.8 }), envNode);
+          band.position.set(0, 0.009, 0.068);
+          const clasp = mesh(new THREE.CylinderGeometry(0.008, 0.008, 0.003, 12), mat({ color: 0xc8a44e, metalness: 0.8, roughness: 0.3 }), envNode);
+          clasp.position.set(0, 0.0095, -0.072);
+          local.envelope = envNode;
+        } else {
+          const ev = wp("plant_floor_envelope");
+          local.envelope = box(0.26, 0.010, 0.16, 0xd9b87a, ev.x, ev.y, ev.z, props);
+        }
+        // Slide endpoints cleanly ON TOP of the dark blotter (y = 0.799 m) to Roger's side of the nameplate,
+        // starting right in front of Linda's reaching right hand and gliding cleanly across the blotter to Roger.
         const toLinda = linda.clone().sub(chairAt).setY(0);
         if (toLinda.lengthSq() > 1e-4) toLinda.normalize(); else toLinda.set(1, 0, 0);
-        const envBase = local.envelope.position.clone();
-        local.envelopeStartPos = envBase.clone().addScaledVector(toLinda, 0.24);
-        local.envelopeEndPos = envBase.clone().addScaledVector(toLinda, -0.09);
-        local.envelopeBaseRotY = local.envelope.rotation.y;
+        const deskY = real ? 0.799 : local.envelope.position.y;
+        const envBase = real ? toSpaceWorld(24.18, -17.78, deskY) : local.envelope.position.clone();
+        local.envelopeStartPos = envBase.clone().addScaledVector(toLinda, 0.22);
+        local.envelopeEndPos = envBase.clone().addScaledVector(toLinda, -0.16);
+        local.envelopeStartPos.y = deskY;
+        local.envelopeEndPos.y = deskY;
+        local.envelopeBaseRotY = real ? 0.48 : local.envelope.rotation.y;
+        local.envelope.rotation.y = local.envelopeBaseRotY;
         local.envelopeSlid = false;
         local.envelope.position.copy(local.envelopeStartPos);
         const bd = wp("plant_floor_badge_drop");
@@ -1795,16 +1830,17 @@
     // Relaxed standing idle pose presets (glTF +Z forward, +Y up, +X left; all bones rest at identity).
     // Uses YXZ Euler order on arms so Rx swings a hanging limb forward (+Z), Ry sweeps across chest, and +sgn Rz gives outward hip clearance.
     const IDLE_POSES = {
-      // Arms hanging naturally at sides: MPFB2 rest poses already include outward hip clearance and elbow bend,
-      // so apply a slight inward tuck instead of extra abduction and preserve the baked natural finger curve.
+      // Arms hanging naturally at sides: forearms/wrists pronated gently so palms face inward toward thighs
+      // (zero palm-forward Frankenstein hands), soft relaxed finger curl and softly tucked thumbs.
       relaxed: {
         hips: [0, 0, 0.014], spine03: [0.02, 0.02, -0.014],
         clavicle_l: [0, 0, -0.02], clavicle_r: [0, 0, 0.02],
-        upperarm01_l: [-0.02, 0, -0.035], lowerarm01_l: [-0.06, -0.05, 0.01], wrist_l: [0, 0, -0.02],
-        upperarm01_r: [0.02, 0, 0.035], lowerarm01_r: [-0.04, 0.05, -0.01], wrist_r: [0, 0, 0.02],
+        upperarm01_l: [-0.03, 0, -0.035], lowerarm01_l: [-0.08, -0.14, 0.01], wrist_l: [0.02, -0.16, -0.02],
+        upperarm01_r: [0.02, 0, 0.035], lowerarm01_r: [-0.08, 0.14, -0.01], wrist_r: [0.02, 0.16, 0.02],
         upperleg01_l: [-0.02, 0, 0.012], lowerleg01_l: [0.04, 0, 0],
         upperleg01_r: [0.01, 0, -0.012], lowerleg01_r: [0.02, 0, 0],
-        fingerCurl: 0.0
+        fingerCurl: 0.14,
+        thumbTuck: 0.50
       },
       // Composed standing executive stance (Glen Whitlock on plant_manager_m): shoulders square, arms hanging
       // naturally at his sides with slight elbow ease and neutral wrists (zero hovering belly-claw posture).
@@ -1828,36 +1864,41 @@
         upperleg01_r: [-0.03, 0, -0.012], lowerleg01_r: [0.05, 0, 0],
         fingerCurl: 0.0
       },
-      // Right hand resting casually at the waist/overall pocket, left arm hanging relaxed close to the side.
+      // Relaxed asymmetrical mechanic stance: right forearm eased casually toward hip/overall pocket with palm
+      // facing inward and softly curled fingers; left arm hangs naturally with palm facing inward toward thigh.
       hip_rest: {
         hips: [0, 0.02, -0.014], spine03: [0.01, -0.025, 0.014],
         clavicle_l: [0, 0, -0.02], clavicle_r: [0, 0.02, 0.015],
-        upperarm01_l: [-0.02, 0, -0.03], lowerarm01_l: [-0.06, -0.04, 0.01], wrist_l: [0, 0, -0.02],
-        upperarm01_r: [0.08, -0.03, -0.09], lowerarm01_r: [-0.68, 0.50, 0.10], wrist_r: [0.02, -0.06, -0.04],
+        upperarm01_l: [-0.02, 0, -0.03], lowerarm01_l: [-0.10, -0.24, 0.01], wrist_l: [0.02, -0.26, -0.02],
+        upperarm01_r: [0.03, -0.02, 0.02], lowerarm01_r: [-0.40, 0.34, 0.02], wrist_r: [0.02, 0.24, 0.02],
         upperleg01_l: [0.01, 0, 0.012], lowerleg01_l: [0.02, 0, 0],
         upperleg01_r: [-0.03, -0.02, -0.014], lowerleg01_r: [0.05, 0, 0],
-        fingerCurl: 0.0
+        fingerCurl: 0.14,
+        thumbTuck: 0.65
       },
-      // Hands resting naturally clasped at belt level (elbows tucked near ribs, right hand resting lightly over left).
+      // Hands resting naturally clasped at belt level: ~2.5 cm forward/vertical separation so right palm rests
+      // cleanly OVER the back of the left hand/wrist with zero finger-through-finger interpenetration.
       clasped: {
         hips: [0, 0.015, -0.012], spine03: [0.02, -0.015, 0.012],
         clavicle_l: [0, 0.02, -0.015], clavicle_r: [0, -0.02, 0.015],
-        upperarm01_l: [-0.10, -0.04, -0.05], lowerarm01_l: [-0.54, -0.84, 0.02], wrist_l: [0.02, -0.04, -0.02],
-        upperarm01_r: [-0.12, 0.04, 0.05], lowerarm01_r: [-0.74, 0.88, -0.02], wrist_r: [0.02, 0.04, 0.02],
+        upperarm01_l: [-0.05, -0.04, -0.04], lowerarm01_l: [-0.48, -0.78, 0.02], wrist_l: [0.02, -0.20, -0.04],
+        upperarm01_r: [-0.23, 0.04, 0.04], lowerarm01_r: [-0.74, 0.78, -0.02], wrist_r: [0.05, 0.24, 0.04],
         upperleg01_l: [0.01, 0, 0.012], lowerleg01_l: [0.02, 0, 0],
         upperleg01_r: [-0.02, -0.02, -0.012], lowerleg01_r: [0.04, 0, 0],
-        fingerCurl: 0.05
+        fingerCurl: 0.18,
+        thumbTuck: 0.75
       },
       // Uneasy supervisor HR office stance (Dale): left forearm bent and supinated cleanly at midsection so his
-      // clipboard rests flush against his left palm and forearm with paper facing up/forward; right arm relaxed at side.
+      // portrait clipboard rests flush against his left palm and forearm with paper facing up/forward; right arm relaxed.
       dale_office: {
         hips: [0, -0.02, 0.015], spine03: [0.03, 0.02, -0.015],
         clavicle_l: [0, 0.03, -0.018], clavicle_r: [0, -0.02, 0.018],
-        upperarm01_l: [-0.20, -0.05, -0.04], lowerarm01_l: [-0.96, -0.42, 0.04], wrist_l: [0.04, 1.12, 0.04],
-        upperarm01_r: [0.02, 0.0, 0.035], lowerarm01_r: [-0.18, 0.12, -0.01], wrist_r: [0.02, -0.04, 0.02],
+        upperarm01_l: [-0.20, -0.05, -0.04], lowerarm01_l: [-0.96, -0.42, 0.04], wrist_l: [0.06, 1.06, 0.04],
+        upperarm01_r: [0.02, 0.0, 0.035], lowerarm01_r: [-0.16, 0.22, -0.01], wrist_r: [0.02, 0.24, 0.02],
         upperleg01_l: [-0.02, 0.02, 0.010], lowerleg01_l: [0.04, 0, 0],
         upperleg01_r: [0.01, -0.02, -0.010], lowerleg01_r: [0.02, 0, 0],
-        fingerCurl: 0.16
+        fingerCurl: 0.12,
+        thumbTuck: 0.55
       }
     };
     const ARM_YXZ = { upperarm01_l: true, lowerarm01_l: true, upperarm01_r: true, lowerarm01_r: true };
@@ -1869,7 +1910,15 @@
       "upperleg01_l", "lowerleg01_l", "foot_l", "toe1_1_l",
       "upperleg01_r", "lowerleg01_r", "foot_r", "toe1_1_r"
     ];
-    function curlSideFingers(b, sd, amt) {
+    function tuckSideThumb(b, sd, amt) {
+      const sgn = sd === "l" ? -1 : 1;
+      const t = amt || 0;
+      const t1 = b["finger1_1_" + sd], t2 = b["finger1_2_" + sd], t3 = b["finger1_3_" + sd];
+      if (t1) t1.rotation.set(0.24 * t, -sgn * 0.14 * t, sgn * 0.12 * t);
+      if (t2) t2.rotation.set(0.10 * t, 0, sgn * 0.18 * t);
+      if (t3) t3.rotation.set(0.06 * t, 0, sgn * 0.14 * t);
+    }
+    function curlSideFingers(b, sd, amt, thumbAmt) {
       const sgn = sd === "l" ? -1 : 1;
       for (let f = 2; f <= 5; f++) {
         const w = 0.8 + (f - 2) * 0.12;
@@ -1877,10 +1926,11 @@
         if (b1) b1.rotation.z = sgn * amt * w;
         if (b2) b2.rotation.z = sgn * amt * w * 0.85;
       }
+      if (thumbAmt !== undefined) tuckSideThumb(b, sd, thumbAmt);
     }
-    function curlFingers(b, amt) {
-      curlSideFingers(b, "l", amt);
-      curlSideFingers(b, "r", amt);
+    function curlFingers(b, amt, thumbAmt) {
+      curlSideFingers(b, "l", amt, thumbAmt);
+      curlSideFingers(b, "r", amt, thumbAmt);
     }
     function applyIdlePose(g) {
       const b = g.userData.bones;
@@ -1897,7 +1947,7 @@
         else bn.rotation.set(0, 0, 0);
       }
       if (b.hips && g.userData.hipsRestPos) b.hips.position.copy(g.userData.hipsRestPos);
-      curlFingers(b, preset.fingerCurl !== undefined ? preset.fingerCurl : 0.0);
+      curlFingers(b, preset.fingerCurl !== undefined ? preset.fingerCurl : 0.0, preset.thumbTuck || 0.0);
       g.userData.idleBase = preset;
     }
     // Printed 1995 Halvorsen Stamping shift roster sheet for supervisor & material-handler clipboards.
@@ -1928,29 +1978,29 @@
     function attachClipboard(wrist, opts) {
       const cb = new THREE.Group();
       cb.name = "prologue_clipboard";
-      // Board lies parallel to the palm (YZ plane, thin along X) strictly on the palm side (-X = -0.042 m)
-      // shifted distally along -Y onto his palm/fingers so his hand cradles the board instead of his wrist.
+      // Portrait orientation cradled neatly against Dale's left palm and forearm (YZ plane, thin along X,
+      // strictly on the palm-outward -X side at -0.058 m so zero thumb or finger pierces the white roster sheet).
       if (opts && opts.cradled) {
-        cb.position.set(-0.042, -0.046, 0.036);
-        cb.rotation.set(0.06, -0.08, 0.04);
+        cb.position.set(-0.066, 0.020, 0.010);
+        cb.rotation.set(0.04, -0.06, 0.02);
       } else {
-        cb.position.set(-0.040, -0.035, 0.028);
+        cb.position.set(-0.064, 0.016, 0.010);
         cb.rotation.set(0.04, -0.05, 0.02);
       }
-      // Masonite clipboard backing (0.007 m thick along X, 0.22 m wide along Y, 0.30 m tall along Z).
-      mesh(new THREE.BoxGeometry(0.007, 0.22, 0.30), mat({ color: 0x6e4e30, roughness: 0.84 }), cb);
-      // Crisp off-white printed paper roster sheet resting cleanly on the outward palm-facing (-X) side.
-      const sheet = mesh(new THREE.BoxGeometry(0.003, 0.194, 0.264), mat({ color: 0xffffff, map: clipboardPaperTex, roughness: 0.90 }), cb);
-      sheet.position.set(-0.0052, 0, -0.006);
-      // Brushed steel top spring clip (mounting plate + raised clamp bar + angled lever bail) at top edge (+Z).
+      // Portrait masonite clipboard backing (0.007 m thick along X, 0.30 m tall along +Y, 0.22 m wide along Z).
+      mesh(new THREE.BoxGeometry(0.007, 0.30, 0.22), mat({ color: 0x6e4e30, roughness: 0.84 }), cb);
+      // Crisp portrait off-white printed paper roster sheet resting cleanly on the outward palm-facing (-X) side.
+      const sheet = mesh(new THREE.BoxGeometry(0.003, 0.264, 0.194), mat({ color: 0xffffff, map: clipboardPaperTex, roughness: 0.90 }), cb);
+      sheet.position.set(-0.0052, -0.008, 0);
+      // Brushed steel spring clip centered cleanly at the TOP edge (+Y).
       const clipSteel = mat({ color: 0xc4ccd4, metalness: 0.86, roughness: 0.24 });
-      const clipBase = mesh(new THREE.BoxGeometry(0.006, 0.082, 0.026), clipSteel, cb);
-      clipBase.position.set(-0.0085, 0, 0.132);
-      const clipBar = mesh(new THREE.BoxGeometry(0.011, 0.064, 0.012), clipSteel, cb);
-      clipBar.position.set(-0.0135, 0, 0.123);
-      const clipBail = mesh(new THREE.BoxGeometry(0.005, 0.042, 0.022), clipSteel, cb);
-      clipBail.position.set(-0.0165, 0, 0.138);
-      clipBail.rotation.y = 0.28;
+      const clipBase = mesh(new THREE.BoxGeometry(0.006, 0.026, 0.082), clipSteel, cb);
+      clipBase.position.set(-0.0085, 0.132, 0);
+      const clipBar = mesh(new THREE.BoxGeometry(0.011, 0.012, 0.064), clipSteel, cb);
+      clipBar.position.set(-0.0135, 0.123, 0);
+      const clipBail = mesh(new THREE.BoxGeometry(0.005, 0.022, 0.042), clipSteel, cb);
+      clipBail.position.set(-0.0165, 0.138, 0);
+      clipBail.rotation.z = -0.28;
       wrist.add(cb);
       return cb;
     }
@@ -2103,11 +2153,11 @@
       if (def.stand) standUp(g);
       else if (g.userData.seatY !== undefined) sitDown(g);
       else if (g.userData.who === "linda") {
-        // Linda Marsh office desk rest pose: forearms converged slightly into composed gently clasped hands
-        // resting softly on the desk blotter, with natural downward palmar finger curl (zero splayed spider fingers).
+        // Linda Marsh office desk rest pose: forearms converged slightly toward her center-right so her clasped
+        // hands rest composed on the desk blotter comfortably clear of her ceramic coffee mug.
         const lindaDeskBase = {
-          upperarm01_l: [-0.01, -0.03, 0.01], lowerarm01_l: [0.01, -0.05, 0], wrist_l: [-0.07, -0.04, 0.02],
-          upperarm01_r: [-0.01, 0.03, -0.01], lowerarm01_r: [0.0, 0.05, 0], wrist_r: [-0.07, 0.04, -0.02]
+          upperarm01_l: [-0.02, -0.08, 0.05], lowerarm01_l: [0.02, -0.14, 0.02], wrist_l: [-0.08, -0.08, 0.04],
+          upperarm01_r: [-0.02, 0.02, -0.02], lowerarm01_r: [0.0, 0.04, 0], wrist_r: [-0.08, 0.03, -0.02]
         };
         ["l", "r"].forEach(function (sd) {
           const ua = bones["upperarm01_" + sd], la = bones["lowerarm01_" + sd], wr = bones["wrist_" + sd];
@@ -2189,8 +2239,10 @@
       if (b.hips && g.userData.hipsRestPos) b.hips.position.copy(g.userData.hipsRestPos);
       const seatBase = {
         spine03: [0.10, 0, 0],
-        upperarm01_l: [-0.28, -0.06, 0.02], lowerarm01_l: [-0.76, -0.26, 0.02], wrist_l: [0.06, 0.04, -0.02],
-        upperarm01_r: [-0.28, 0.06, -0.02], lowerarm01_r: [-0.62, 0.26, -0.02], wrist_r: [0.06, -0.04, 0.02]
+        // Both seated forearms/wrists raised slightly above thighs and pronated cleanly so hands rest palm-down
+        // softly ON TOP of his thighs (zero thigh clipping, zero stiff horizontal thumb twig).
+        upperarm01_l: [-0.36, -0.08, 0.02], lowerarm01_l: [-0.74, -0.32, 0.02], wrist_l: [-0.04, -0.58, -0.04],
+        upperarm01_r: [-0.36, 0.08, -0.02], lowerarm01_r: [-0.72, 0.32, -0.02], wrist_r: [-0.04, 0.58, 0.04]
       };
       ["l", "r"].forEach(function (sd) {
         const sgn = sd === "l" ? 1 : -1;
@@ -2204,7 +2256,7 @@
         if (wr) wr.rotation.set.apply(wr.rotation, seatBase["wrist_" + sd]);
       });
       if (b.spine03) b.spine03.rotation.set(seatBase.spine03[0], 0, 0);
-      curlFingers(b, 0.08);
+      curlFingers(b, 0.15, 0.70);
       g.updateMatrixWorld(true);
       const hip = b.upperleg01_l.getWorldPosition(new THREE.Vector3()), o = g.getWorldPosition(new THREE.Vector3());
       g.userData.body.position.y = o.y + g.userData.seatY + 0.095 - hip.y;
@@ -2691,25 +2743,31 @@
             }
           }
 
-          // 3d. Walk-out emotional beats: coworkers stationed quietly along Press 3 / main aisle turn their heads
-          // briefly as Roger passes with his box, then respectfully look back down.
+          // 3d. Walk-out emotional beats: coworkers stationed quietly along Press 3 / main aisle subtly turn their
+          // shoulders and heads toward Roger as he walks past with his locker box, then respectfully look back down.
           if (g.userData.walkoutWatcher && phase === "walk_out" && space && space.id === "plant_floor") {
             const pPos = camPos();
             g.getWorldPosition(tmpSelfPos);
             const distToRoger = Math.hypot(pPos.x - tmpSelfPos.x, pPos.z - tmpSelfPos.z);
-            if (distToRoger < 11.5 && g.userData.glancedAt < 0) {
+            const baseYaw = isFinite(g.userData.baseYaw) ? g.userData.baseYaw : g.rotation.y;
+            if (distToRoger < 13.8 && g.userData.glancedAt < 0) {
               g.userData.glancedAt = runT;
             }
             if (g.userData.glancedAt >= 0) {
               const dtG = runT - g.userData.glancedAt;
-              if (dtG < 3.4 && distToRoger < 12.5) {
+              if (dtG < 3.8 && distToRoger < 14.5) {
+                const yawToRoger = Math.atan2(pPos.x - tmpSelfPos.x, pPos.z - tmpSelfPos.z);
+                const turnDelta = BIOMECH.clamp(wrapA(yawToRoger - baseYaw), -0.78, 0.78);
+                g.userData.faceYaw = baseYaw + turnDelta * 0.58;
                 g.userData.lookAt = "player";
                 headPitch += 0.04;
               } else {
+                g.userData.faceYaw = baseYaw;
                 g.userData.lookAt = null;
-                headPitch += 0.14;
+                headPitch += 0.18;
               }
             } else {
+              g.userData.faceYaw = baseYaw;
               headPitch += 0.08;
             }
           }
@@ -2717,7 +2775,7 @@
           // 4. Expressive speaking choreography for ALL story speakers (Stan, Devon, Marek, Hector, Glen, Dale, Linda).
           const isStorySpeaker = who === "stan" || who === "devon" || who === "marek" || who === "hector" || who === "glen" || who === "dale" || who === "linda";
           const pushK = who === "linda" && local.lindaPushUntil && runT < local.lindaPushUntil
-            ? Math.sin(Math.min(1, (local.lindaPushUntil - runT) / 0.95) * Math.PI) : 0;
+            ? Math.sin(Math.min(1, (local.lindaPushUntil - runT) / 1.15) * Math.PI) : 0;
           if (isStorySpeaker && !g.userData.pressTend && !g.userData.rackCheck && !g.userData.walkoutWatcher) {
             const gest = BIOMECH.computeSpeakerGesture(who, runT, sd, tb, { seated: g.userData.seatY !== undefined, pushK: pushK });
             if (b.jaw) b.jaw.rotation.x = gest.jaw;
@@ -2758,18 +2816,17 @@
             } else if (!g.userData.badgeSwipeUntil || runT >= g.userData.badgeSwipeUntil) {
               // Smoothly relax arms back to character's natural idle/seated/executive base when done speaking.
               const restRef = who === "linda"
-                ? (g.userData.lindaDeskBase || { upperarm01_l: [-0.01, -0.03, 0.01], lowerarm01_l: [0.01, -0.05, 0], wrist_l: [-0.07, -0.04, 0.02], upperarm01_r: [-0.01, 0.03, -0.01], lowerarm01_r: [0.0, 0.05, 0], wrist_r: [-0.07, 0.04, -0.02] })
+                ? (g.userData.lindaDeskBase || { upperarm01_l: [-0.02, -0.08, 0.05], lowerarm01_l: [0.02, -0.14, 0.02], wrist_l: [-0.08, -0.08, 0.04], upperarm01_r: [-0.02, 0.02, -0.02], lowerarm01_r: [0.0, 0.04, 0], wrist_r: [-0.08, 0.03, -0.02] })
                 : (g.userData.seatedBase || g.userData.execBase || base);
               if (restRef) {
                 const relaxAlpha = Math.min(1, stepDt * 4.2);
-                // Break Room All-Hands tension: coworkers fold/clasp arms more defensively when layoff news hits.
                 const tDef = g.userData.isAllHandsCrowd ? (local.allHandsTension || 0) : 0;
-                const defPose = tDef > 0.15 && who !== "glen" && who !== "dale" && !g.userData.holdsCoffee ? IDLE_POSES.crossed : null;
+                const defPose = tDef > 0.15 && who !== "glen" && who !== "dale" && !g.userData.holdsCoffee ? IDLE_POSES.clasped : null;
                 const targetOf = function (k) {
                   const r0 = restRef[k] || [0, 0, 0];
-                  if (!defPose || !defPose[k] || g.userData.idlePose === "crossed" || (def && def.idle === "crossed")) return r0;
+                  if (!defPose || !defPose[k] || g.userData.idlePose === "crossed" || g.userData.idlePose === "clasped") return r0;
                   const rd = defPose[k];
-                  const m = tDef * 0.55;
+                  const m = smoothStep(0.25, 0.90, tDef);
                   return [r0[0] + (rd[0] - r0[0]) * m, r0[1] + (rd[1] - r0[1]) * m, r0[2] + (rd[2] - r0[2]) * m];
                 };
                 blendBoneRot(b.upperarm01_l, targetOf("upperarm01_l"), relaxAlpha, true);
@@ -2779,6 +2836,25 @@
                 blendBoneRot(b.lowerarm01_r, targetOf("lowerarm01_r"), relaxAlpha, true);
                 blendBoneRot(b.wrist_r, targetOf("wrist_r"), relaxAlpha, false);
               }
+            }
+          } else if (g.userData.isAllHandsCrowd && base && !g.userData.holdsCoffee && (!g.userData.badgeSwipeUntil || runT >= g.userData.badgeSwipeUntil)) {
+            // Non-speaker Break Room crowd coworkers draw hands cleanly into an anxious clasp when Glen announces Line 4 cuts.
+            const tDef = local.allHandsTension || 0;
+            if (tDef > 0.15 && g.userData.idlePose !== "crossed" && g.userData.idlePose !== "clasped") {
+              const defPose = IDLE_POSES.clasped;
+              const relaxAlpha = Math.min(1, stepDt * 3.8);
+              const m = smoothStep(0.25, 0.90, tDef);
+              const targetOf = function (k) {
+                const r0 = base[k] || [0, 0, 0];
+                const rd = defPose[k] || r0;
+                return [r0[0] + (rd[0] - r0[0]) * m, r0[1] + (rd[1] - r0[1]) * m, r0[2] + (rd[2] - r0[2]) * m];
+              };
+              blendBoneRot(b.upperarm01_l, targetOf("upperarm01_l"), relaxAlpha, true);
+              blendBoneRot(b.lowerarm01_l, targetOf("lowerarm01_l"), relaxAlpha, true);
+              blendBoneRot(b.wrist_l, targetOf("wrist_l"), relaxAlpha, false);
+              blendBoneRot(b.upperarm01_r, targetOf("upperarm01_r"), relaxAlpha, true);
+              blendBoneRot(b.lowerarm01_r, targetOf("lowerarm01_r"), relaxAlpha, true);
+              blendBoneRot(b.wrist_r, targetOf("wrist_r"), relaxAlpha, false);
             }
           }
 
@@ -2833,22 +2909,23 @@
             const tens = local.allHandsTension;
             const freezeSince = local.allHandsFreezeAt !== undefined ? Math.max(0, runT - local.allHandsFreezeAt) : -1;
             const lag = (sd % 1.0) * 0.55;
-            // Lower chin slightly in heavy silence; exchange staggered uneasy side-glances right after bad news hits.
-            headPitch += 0.10 * tens;
+            // Lower gaze/shoulders in heavy silence; exchange staggered uneasy side-glances right when Line 4 cuts hit.
+            headPitch += 0.16 * tens;
+            if (b.spine03) b.spine03.rotation.x += 0.036 * tens;
             let gk = 0;
             if (freezeSince >= 0 && g.userData.glancePeer) {
-              // Immediate staggered uneasy side-glance wave (0.6..2.8 s after staffing announcement) + repeating glances.
-              const firstStart = 0.55 + lag;
-              const firstGlance = smoothStep(firstStart, firstStart + 0.45, freezeSince) * (1 - smoothStep(firstStart + 1.55, firstStart + 2.15, freezeSince));
-              const glCy = (freezeSince + sd * 1.7) % (5.4 + (sd % 2.0));
-              const repeatGlance = glCy > 3.2 && glCy < 4.7 ? Math.sin(((glCy - 3.2) / 1.5) * Math.PI) : 0;
+              // Immediate staggered uneasy side-glance wave (0.35..3.2 s after staffing announcement) + repeating glances.
+              const firstStart = 0.35 + lag;
+              const firstGlance = smoothStep(firstStart, firstStart + 0.40, freezeSince) * (1 - smoothStep(firstStart + 2.10, firstStart + 2.75, freezeSince));
+              const glCy = (freezeSince + sd * 1.7) % (4.8 + (sd % 1.8));
+              const repeatGlance = glCy > 2.4 && glCy < 4.3 ? Math.sin(((glCy - 2.4) / 1.9) * Math.PI) : 0;
               gk = Math.max(firstGlance, repeatGlance);
             }
             if (gk > 0.01 && g.userData.glancePeer) {
               g.getWorldPosition(tmpSelfPos);
               g.userData.glancePeer.getWorldPosition(tmpPeer);
               const peerYaw = wrapA(Math.atan2(tmpPeer.x - tmpSelfPos.x, tmpPeer.z - tmpSelfPos.z) - g.rotation.y);
-              headYawBias += BIOMECH.clamp(peerYaw, -0.72, 0.72) * 0.74 * gk * tens;
+              headYawBias += BIOMECH.clamp(peerYaw, -0.82, 0.82) * 0.86 * gk * tens;
             }
           }
         } else if (b && g.userData.walking && b.jaw) {
@@ -3033,22 +3110,23 @@
       stage: [-6.85, -7.60],
       player: [-3.20, -7.50],
       dale: [-2.05, -6.30],
+      // [who, x, z, holdsCoffee, idlePose, yawOffset] -- staggered organic cluster, varied stances, zero rigid bowling-pin rows.
       crowd: [
-        // Left flank (all 5 archetypes distinct, extra_e shifted +0.45 m clear of red soda vending machine)
-        ["extra_d", -6.30, -6.68, false],
-        ["extra_e", -5.75, -6.10, true],
-        ["extra_b", -5.15, -6.68, false],
-        ["marek",   -4.78, -6.02, true],
-        ["extra_g", -4.25, -6.68, false],
-        // Right flank (distinct neighbors, filling the right wall & standing fan corner)
-        ["extra_a", -6.25, -8.65, false],
-        ["extra_f", -6.45, -9.60, true],
-        ["hector",  -5.40, -8.28, false],
-        ["extra_c", -4.45, -8.25, false],
-        // Peripheral & doorway coworkers so the whole shift fills the room around Roger
-        ["stan",    -3.35, -8.50, false],
-        ["devon",   -2.40, -7.85, false],
-        ["extra_h", -2.55, -8.95, false]
+        // Left flank (staggered depths + varied postures: folded arms, coffee sipper, hand-on-hip, clasped, relaxed)
+        ["extra_d", -6.22, -6.58, false, "crossed",   0.14],
+        ["extra_e", -5.62, -6.08, true,  "relaxed",  -0.12],
+        ["extra_b", -5.05, -6.80, false, "hip_rest",  0.16],
+        ["marek",   -4.72, -6.02, true,  "relaxed",  -0.10],
+        ["extra_g", -4.08, -6.72, false, "crossed",   0.18],
+        // Right flank (distinct silhouettes and natural casual body angles)
+        ["extra_a", -6.18, -8.56, false, "crossed",  -0.16],
+        ["extra_f", -6.40, -9.55, true,  "relaxed",   0.12],
+        ["hector",  -5.38, -8.28, false, "clasped",  -0.14],
+        ["extra_c", -4.35, -8.22, false, "hip_rest",  0.15],
+        // Peripheral & doorway coworkers filling the break room naturally around Roger
+        ["stan",    -3.42, -8.62, false, "crossed",  -0.18],
+        ["devon",   -2.42, -7.88, false, "hip_rest",  0.10],
+        ["extra_h", -2.62, -9.02, false, "clasped",  -0.12]
       ]
     };
     function breakRoomStageSpot() {
@@ -3079,7 +3157,7 @@
           const mk = "plant_entrance_allhands_crowd_" + idx;
           at = node(mk) ? wp(mk).setY(0) : S.clone().add(new THREE.Vector3(1.2 + (idx % 5) * 0.65, 0, (idx < 6 ? -0.9 - (idx % 2) * 0.6 : 0.9 + (idx % 2) * 0.6))).setY(0);
         }
-        spots.push({ who: c[0], at: at, coffee: !!c[3] });
+        spots.push({ who: c[0], at: at, coffee: !!c[3], idlePose: c[4] || null, yawOffset: c[5] || 0 });
       });
       const mid = new THREE.Vector3();
       spots.forEach(function (s) { mid.add(s.at); });
@@ -3089,12 +3167,13 @@
       glen.userData.center = mid.clone().setY(1.6);
       local.people.glen = glen;
       spots.forEach(function (s) {
-        const yaw = Math.atan2(S.x - s.at.x, S.z - s.at.z);
+        const yaw = Math.atan2(S.x - s.at.x, S.z - s.at.z) + (s.yawOffset || 0);
         const g = figure(props, s.who, s.at, yaw, {
           faceYaw: yaw,
           lookAt: glen,
           isAllHandsCrowd: true,
-          holdsCoffee: !!s.coffee
+          holdsCoffee: !!s.coffee,
+          idlePose: s.idlePose || undefined
         });
         local.people[s.who] = g;
       });
@@ -3795,16 +3874,16 @@
     function slideEnvelope() {
       if (!local.envelope || local.envelopeSlid || !local.envelopeStartPos || !local.envelopeEndPos) return;
       local.envelopeSlid = true;
-      local.lindaPushUntil = runT + 0.95;
+      local.lindaPushUntil = runT + 1.15;
       sfx("sfx_box_pack");
       const env = local.envelope;
       const from = local.envelopeStartPos.clone();
       const to = local.envelopeEndPos.clone();
       const rot0 = local.envelopeBaseRotY || env.rotation.y;
-      tween(0.85, function (k) {
+      tween(0.95, function (k) {
         const e = ease(k);
         env.position.lerpVectors(from, to, e);
-        env.rotation.y = rot0 + 0.055 * e;
+        env.rotation.y = rot0 + 0.085 * e;
         if (hits.plant_floor_envelope) hits.plant_floor_envelope.position.copy(env.position);
       });
     }
@@ -4044,18 +4123,19 @@
       // emotionally instead of walking through an empty warehouse (all spots verified >= 0.55 m open concrete).
       const spots = space.real
         ? [
-            ["marek", toSpaceWorld(10.2, -24.6, 0), -2.35, "relaxed"],
-            ["hector", toSpaceWorld(4.8, -28.5, 0), 2.65, "clasped"],
-            ["stan", toSpaceWorld(2.6, -21.8, 0), -2.05, "hip_rest"]
+            ["marek", toSpaceWorld(10.2, -24.6, 0), -1.85, "relaxed"],
+            ["hector", toSpaceWorld(4.8, -28.5, 0), 2.35, "clasped"],
+            ["stan", toSpaceWorld(2.6, -21.8, 0), -1.68, "hip_rest"]
           ]
         : [
-            ["marek", wp("plant_floor_door_entrance").add(new THREE.Vector3(4.5, 0, -4.5)).setY(0), -2.2, "relaxed"],
-            ["hector", wp("plant_floor_door_entrance").add(new THREE.Vector3(2.2, 0, -6.0)).setY(0), 2.5, "clasped"]
+            ["marek", wp("plant_floor_door_entrance").add(new THREE.Vector3(4.5, 0, -4.5)).setY(0), -1.9, "relaxed"],
+            ["hector", wp("plant_floor_door_entrance").add(new THREE.Vector3(2.2, 0, -6.0)).setY(0), 2.35, "clasped"]
           ];
       spots.forEach(function (s) {
         if (local.people[s[0]]) return;
         const g = figure(space.props, s[0], s[1], s[2], {
           idlePose: s[3],
+          baseYaw: s[2],
           faceYaw: s[2],
           walkoutWatcher: true,
           glancedAt: -1
@@ -4679,31 +4759,39 @@
         placeCar(0);
         drive.needles = {};
         Object.keys(GAUGES).forEach(function (k) { drive.needles[k] = node("car_gauge_" + k + "_needle"); });
-        // Mount the punchy glowing red overheat warning lamp & red-zone gauge glow directly on the instrument cluster.
-        // Kept opaque (not transparent) so it renders crisply behind the transmissive cluster lens glass.
+        drive.steerWheel = node("steering_wheel");
+        drive.steerBaseRotZ = drive.steerWheel ? drive.steerWheel.rotation.z : 0;
+        drive.steerBasePosY = drive.steerWheel ? drive.steerWheel.position.y : 0;
+        // Mount the unmistakable glowing red TEMP warning lamp in the unobstructed upper telltale strip above
+        // the speedometer (clear of the steering-wheel rim and Roger's right thumb), plus a vibrant red-zone halo
+        // directly over the coolant temperature gauge dial.
         const tempHost = drive.needles.temp && drive.needles.temp.parent;
-        if (tempHost) {
+        const speedHost = (drive.needles.speed && drive.needles.speed.parent) || tempHost;
+        if (speedHost) {
           const lampMat = own(new THREE.MeshBasicMaterial({ map: tempLampTex, toneMapped: false, side: THREE.DoubleSide }));
-          const lamp = new THREE.Mesh(own(new THREE.PlaneGeometry(0.032, 0.016)), lampMat);
+          const lamp = new THREE.Mesh(own(new THREE.PlaneGeometry(0.044, 0.022)), lampMat);
           lamp.name = "prologue_dash_temp_lamp";
-          lamp.position.set(-0.042, 0.015, 0.008);
+          lamp.position.set(0.056, 0.042, 0.011);
+          lamp.renderOrder = 6;
           lamp.visible = false;
-          tempHost.add(lamp);
+          speedHost.add(lamp);
           drive.tempLamp = lamp;
-          const haloMat = own(new THREE.MeshBasicMaterial({ color: 0xff2412, transparent: true, opacity: 0, depthWrite: false, toneMapped: false, side: THREE.DoubleSide }));
-          const halo = new THREE.Mesh(own(new THREE.RingGeometry(0.014, 0.024, 20, 1, -Math.PI * 0.35, Math.PI * 0.55)), haloMat);
+        }
+        if (tempHost) {
+          const haloMat = own(new THREE.MeshBasicMaterial({ color: 0xff2210, transparent: true, opacity: 0, depthWrite: false, toneMapped: false, side: THREE.DoubleSide }));
+          const halo = new THREE.Mesh(own(new THREE.RingGeometry(0.012, 0.026, 24, 1, -Math.PI * 0.42, Math.PI * 0.72)), haloMat);
           halo.name = "prologue_dash_temp_halo";
-          halo.position.set(0.002, 0.0, 0.005);
+          halo.position.set(0.002, 0.0, 0.009);
+          halo.renderOrder = 6;
           halo.visible = false;
           tempHost.add(halo);
           drive.tempHalo = halo;
-          const lampLight = new THREE.PointLight(0xff1e10, 0, 0.32, 2);
-          lampLight.position.set(-0.022, 0.014, 0.028);
+          const lampLight = new THREE.PointLight(0xff1e10, 0, 0.42, 2);
+          lampLight.position.set(-0.04, 0.03, 0.042);
           tempHost.add(lampLight);
           drive.tempLampLight = lampLight;
         }
         // Mount dual pulsing amber dash hazard triangles clearly inside the cluster window above the speedometer.
-        const speedHost = (drive.needles.speed && drive.needles.speed.parent) || tempHost;
         if (speedHost) {
           const hazMat = own(new THREE.MeshBasicMaterial({ map: hazardArrowTex, toneMapped: false, side: THREE.DoubleSide }));
           const hazGeo = own(new THREE.PlaneGeometry(0.017, 0.017));
@@ -4745,7 +4833,9 @@
     function placeCar(s) {
       const d = drive, p = d.from.clone().addScaledVector(d.dir, s);
       d.car.parent.worldToLocal(p);
-      d.car.position.set(p.x, d.baseY + (d.v > 0 ? Math.sin(d.t * 17) * 0.004 * (d.v / CRUISE) : Math.sin(d.t * 31) * 0.0015), p.z);
+      const strain = smoothStep(0.68, 0.96, d.temp || 0.5);
+      const roughTremor = strain * (Math.sin(d.t * 43) * 0.0018 + Math.sin(d.t * 67) * 0.0011);
+      d.car.position.set(p.x, d.baseY + (d.v > 0 ? Math.sin(d.t * 17) * 0.004 * (d.v / CRUISE) : Math.sin(d.t * 31) * 0.0015) + roughTremor, p.z);
     }
     function needle(k, t) { const n = drive.needles[k]; if (n) n.rotation.z = -THREE.MathUtils.degToRad(GAUGES[k]) * t; }
     function tickDrive(dt) {
@@ -4753,31 +4843,38 @@
       d.t += dt;
       d.v = d.t < CRUISE_SEC ? CRUISE : Math.max(0, CRUISE * (1 - (d.t - CRUISE_SEC) / BRAKE_SEC));
       d.s = Math.min(d.dist, d.s + d.v * dt);
+      if (d.t > 8) d.temp = Math.min(0.97, 0.5 + (d.t - 8) * 0.068);
       placeCar(d.s);
       if (space.mount.setSignal) {
         const sig = d.t < 12 ? "green" : d.t < 14.5 ? "yellow" : "red";
         if (sig !== d.signal) { d.signal = sig; space.mount.setSignal(sig); }
       }
-      if (d.t > 8) d.temp = Math.min(0.97, 0.5 + (d.t - 8) * 0.05);
+      // Subtle steering-wheel and dash vibration as engine overheat strain climbs.
+      const strain = smoothStep(0.68, 0.96, d.temp);
+      if (d.steerWheel) {
+        const vib = strain * (Math.sin(d.t * 37) * 0.011 + Math.sin(d.t * 59) * 0.007);
+        d.steerWheel.rotation.z = d.steerBaseRotZ + vib;
+        d.steerWheel.position.y = d.steerBasePosY + strain * Math.sin(d.t * 47) * 0.0014;
+      }
       needle("temp", Math.max(0.05, Math.min(0.99, d.temp - (d.tempTwitch || 0))));
       needle("speed", d.v * 2.237 / 120); // mph on a 120 mph dial
-      needle("tach", (d.v > 0 ? 0.12 + 0.18 * d.v / CRUISE : 0.1) + Math.sin(d.t * 23) * 0.004);
+      needle("tach", (d.v > 0 ? 0.12 + 0.18 * d.v / CRUISE : 0.1) + Math.sin(d.t * 23) * (0.004 + 0.010 * strain));
       needle("fuel", 0.22);
-      // Punchy glowing red temperature gauge warning as soon as the temp needle enters the red zone (~0.76 / 13.2 s).
+      // Punchy glowing red temperature gauge warning as soon as the temp needle enters the red zone (~0.76).
       const hot = d.temp >= 0.76 || d.t >= 13.2;
       const redHeat = smoothStep(0.74, 0.94, d.temp);
       const pulse = 0.5 + 0.5 * Math.sin(d.t * 8.5);
       if (d.tempLamp) {
         d.tempLamp.visible = hot;
         if (hot) {
-          d.tempLamp.material.color.setRGB(1.35 + 0.45 * pulse, 0.85 + 0.25 * pulse, 0.82 + 0.20 * pulse);
+          d.tempLamp.material.color.setRGB(1.55 + 0.45 * pulse, 0.90 + 0.25 * pulse, 0.85 + 0.20 * pulse);
         }
       }
       if (d.tempHalo) {
         d.tempHalo.visible = hot;
-        if (hot) d.tempHalo.material.opacity = (0.45 + 0.40 * pulse) * Math.max(0.55, redHeat);
+        if (hot) d.tempHalo.material.opacity = (0.60 + 0.35 * pulse) * Math.max(0.70, redHeat);
       }
-      if (d.tempLampLight) d.tempLampLight.intensity = hot ? (0.16 + 0.12 * pulse) * Math.max(0.65, redHeat) : 0;
+      if (d.tempLampLight) d.tempLampLight.intensity = hot ? (0.24 + 0.16 * pulse) * Math.max(0.72, redHeat) : 0;
       // Pulsing amber dash hazard triangles + thermal relay click when hazards are active.
       if (d.hazards) {
         d.hazardPhase = (d.hazardPhase + dt) % 0.72;
@@ -4801,12 +4898,13 @@
       } else {
         setDriveHint("");
       }
-      // Subtle early hood-seam steam wisps as soon as temp enters the red zone (Layer 0 in car_steam.js: 0.02..0.32),
-      // building smoothly into dense billowing radiator plumes once braking to the red light at 17 s.
+      // Visible early hood-seam steam wisps the moment E Tap temp gauge appears, climbing with red-zone heat
+      // and erupting into dense billowing radiator plumes as the car brakes to the red light at 17 s.
       if (steam) {
-        const earlyWisp = smoothStep(0.74, 0.90, d.temp) * 0.30;
-        const fullPlume = Math.max(0, Math.min(1, (d.t - 17) / 2.8));
-        steam.setIntensity(Math.max(earlyWisp, fullPlume));
+        const earlyCue = smoothStep(8.2, 9.4, d.t) * 0.34;
+        const earlyWisp = smoothStep(0.74, 0.90, d.temp) * 0.44;
+        const fullPlume = Math.max(0, Math.min(1, (d.t - 17) / 2.6));
+        steam.setIntensity(Math.max(earlyCue, earlyWisp, fullPlume));
         steam.update(dt, ctx.camera);
       }
     }

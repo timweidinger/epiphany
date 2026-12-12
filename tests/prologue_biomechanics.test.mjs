@@ -261,9 +261,10 @@ test("Locker room idle and speaking poses keep elbows tucked, avoid forearm clip
   const marekG = B.computeSpeakerGesture("marek", 3.1, B.hashSeed("marek", 2), 1.0, {});
   assert.ok(marekG.armR[2] > 0 && marekG.elbR[0] < -0.85, "Marek speaking keeps elbow tucked and forearm raised");
 
-  // Standing idle presets do not over-curl baked MPFB2 fingers into rigid claws, and Stan is not on overlapping crossed arms.
+  // Standing idle presets keep soft natural finger curl (<= 0.20, zero rigid claws) + tucked thumbs, and Stan uses hip_rest.
   assert.match(proSrc, /stan:\s*\{\s*node:\s*"worker_mechanic"[^}]*idle:\s*"hip_rest"/);
-  assert.match(proSrc, /relaxed:\s*\{[\s\S]*?fingerCurl:\s*0\.0/);
+  assert.match(proSrc, /relaxed:\s*\{[\s\S]*?fingerCurl:\s*0\.14/);
+  assert.match(proSrc, /function tuckSideThumb\(/);
 });
 
 test("Pallet jack haul clearance solver keeps carried parts box clear of static full_tubs across turning arcs", () => {
@@ -300,11 +301,12 @@ test("Pallet jack haul clearance solver keeps carried parts box clear of static 
   }
 });
 
-test("Dale clipboard palm-side grip, QC pinch/caliper, seated bench 90 deg rotation, Linda clasp, and Glen asymmetry are wired", () => {
-  // Dale clipboard is palm-aligned (thin along X, strictly on -X palm side, distally seated in palm) with printed roster & spring clip.
+test("Dale portrait clipboard palm-side grip, QC pinch/caliper, seated bench 90 deg rotation, Linda clasp, and Glen asymmetry are wired", () => {
+  // Dale clipboard is portrait-oriented (0.30 m tall along +Y, 0.22 m wide along Z) with brushed steel clip at TOP (+Y) edge.
   assert.match(proSrc, /clipboardPaperTex/);
-  assert.match(proSrc, /BoxGeometry\(0\.007, 0\.22, 0\.30\)/);
-  assert.match(proSrc, /cb\.position\.set\(-0\.042, -0\.046, 0\.036\)/);
+  assert.match(proSrc, /BoxGeometry\(0\.007, 0\.30, 0\.22\)/);
+  assert.match(proSrc, /clipBase\.position\.set\(-0\.0085, 0\.132, 0\)/);
+  assert.match(proSrc, /cb\.position\.set\(-0\.066, 0\.020, 0\.010\)/);
   // QC bracket mounted cleanly on -X thumb/fingertip pinch side with curled grip.
   assert.match(proSrc, /qcB\.position\.set\(-0\.038, -0\.106, 0\.044\)/);
   // Seated locker bench worker rotated 90 degrees (yaw = 0) across X-aligned oak slats.
@@ -313,4 +315,7 @@ test("Dale clipboard palm-side grip, QC pinch/caliper, seated bench 90 deg rotat
   const glenG = B.computeSpeakerGesture("glen", 2.4, 1.5, 1.0, {});
   assert.ok(glenG.armR[0] < glenG.armL[0] - 0.12, "Glen right arm leads higher than steadier left arm");
   assert.ok(Math.abs(glenG.armR[1]) > Math.abs(glenG.armL[1]) + 0.05, "Glen gestures asymmetrically in yaw");
+  // Linda's envelope push reaches LOW forward across desk blotter (extending right elbow) to slide the severance envelope.
+  const lindaPush = B.computeSpeakerGesture("linda", 2.4, 2.0, 0.4, { pushK: 1.0 });
+  assert.ok(lindaPush.armR[0] < -0.15 && lindaPush.elbR[0] > 0.20, "Linda reaches low forward across desk blotter to slide the severance envelope");
 });
