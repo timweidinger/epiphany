@@ -186,7 +186,7 @@ test("sunlit dust motes, window exterior backplate, and clean dispose teardown w
   const fakeCtx = {
     createLinearGradient: () => ({ addColorStop() {} }),
     createRadialGradient: () => ({ addColorStop() {} }),
-    fillRect() {}, beginPath() {}, moveTo() {}, lineTo() {}, ellipse() {}, fill() {}
+    fillRect() {}, beginPath() {}, closePath() {}, moveTo() {}, lineTo() {}, ellipse() {}, fill() {}
   };
   const fakeDoc = {
     createElement: (tag) => (tag === "canvas" ? { width: 0, height: 0, getContext: () => fakeCtx } : { addEventListener() {}, removeEventListener() {} }),
@@ -248,12 +248,15 @@ test("sunlit dust motes, window exterior backplate, and clean dispose teardown w
   const winGroup = new T.Group();
   winGroup.name = "garage_window";
   winGroup.position.set(-3.4, 1.65, 0.45);
+  const frameMat = new T.MeshStandardMaterial({ name: "gw_house_door_paint", roughness: 0.36 });
+  const winFrame = new T.Mesh(new T.BoxGeometry(0.24, 0.78, 1.62), frameMat);
+  winFrame.name = "garage_window_frame";
   const glassMat = new T.MeshPhysicalMaterial({ name: "gw_window_glass", opacity: 0.3, transparent: true });
   const glass = new T.Mesh(new T.BoxGeometry(0.01, 0.7, 1.54), glassMat);
   glass.name = "window_glass";
   const backdrop = new T.Mesh(new T.PlaneGeometry(2, 2), new T.MeshStandardMaterial({ name: "gw_night_backdrop" }));
   backdrop.name = "window_backdrop";
-  winGroup.add(glass, backdrop);
+  winGroup.add(winFrame, glass, backdrop);
   shell.add(winGroup);
   scene.add(shell);
 
@@ -266,10 +269,14 @@ test("sunlit dust motes, window exterior backplate, and clean dispose teardown w
     assert.equal(backdrop.visible, false, "window_backdrop hidden so exterior backplate is unobstructed");
     const ext = shell.getObjectByName("garage_window_exterior");
     assert.ok(ext, "garage_window_exterior mesh created");
+    assert.ok(ext.geometry.parameters.width >= 10 && ext.geometry.parameters.height >= 5, "exterior backplate has generous bleed so zero void border ever appears");
     assert.equal(ext.material.side, T.DoubleSide, "exterior backplate is DoubleSide");
     assert.equal(ext.material.userData.act1NoDim, true, "exterior backplate opts out of room light dimming");
     assert.equal(ext.userData.skipLightmap, true, "exterior backplate opts out of shell lightmap");
     assert.equal(ext.material.lightMap, null, "exterior backplate never samples shell lightmap");
+    assert.equal(winFrame.userData.skipLightmap, true, "garage_window frame skips noisy exterior lightmap texels");
+    assert.notEqual(winFrame.material, frameMat, "garage_window trim material is cloned cleanly");
+    assert.ok(winFrame.material.roughness >= 0.75, "garage_window trim uses matte eggshell roughness to prevent mullion glare streak");
     const dawnR = ext.material.color.r;
     rig.apply(true);
     assert.ok(rig.sunDapple, "window_sun_dapple mesh created");
@@ -324,6 +331,18 @@ test("sunlit dust motes, window exterior backplate, and clean dispose teardown w
     av.add(handle);
     scene.add(av);
 
+    // Discovery upright white towel roll sitting on top of bench foam gets relocated onto the blue wall roll as hit proxy.
+    const towelRollGrp = new T.Group();
+    towelRollGrp.position.set(1.90, 0.90, -2.78);
+    const towelMat = new T.MeshStandardMaterial({ name: "act1_paper_towel" });
+    const towelBody = new T.Mesh(new T.CylinderGeometry(0.062, 0.062, 0.28, 16, 1, true), towelMat);
+    const towelEnd = new T.Mesh(new T.RingGeometry(0.02, 0.062, 16), new T.MeshStandardMaterial({ name: "act1_paper_towel" }));
+    const towelCore = new T.Mesh(new T.CylinderGeometry(0.02, 0.02, 0.281, 12, 1, true), new T.MeshStandardMaterial({ name: "core" }));
+    towelRollGrp.add(towelBody, towelEnd, towelCore);
+    const towelSheet = new T.Mesh(new T.PlaneGeometry(0.26, 0.28, 4, 4), new T.MeshStandardMaterial({ name: "act1_paper_towel" }));
+    towelSheet.position.set(1.967, 1.04, -2.755);
+    scene.add(towelRollGrp, towelSheet);
+
     rig.update(0.05);
     assert.equal(lockerGrp.userData.lockerRestenciled, "LOCKER 1147", "locker box is restenciled to LOCKER 1147");
     assert.ok(drawnTexts.includes("LOCKER 1147"), "canvas text updated to LOCKER 1147");
@@ -333,6 +352,10 @@ test("sunlit dust motes, window exterior backplate, and clean dispose teardown w
     assert.equal(av.children[6], handle, "handle group identity preserved for setViseClamp");
     assert.equal(screw.geometry.type, "LatheGeometry", "lead-screw upgraded to threaded LatheGeometry");
     assert.ok(av.children.length > 10, "hex socket bolts, rails, and brass thrust bushing added to assembly_vise");
+    assert.equal(towelRollGrp.userData.relocatedToWallShopRoll, true, "redundant upright white towel roll relocated off bench foam");
+    assert.equal(towelBody.material.opacity, 0, "towel roll body becomes invisible hit proxy on blue wall roll");
+    assert.equal(towelEnd.visible, false, "towel roll end cap hidden");
+    assert.equal(towelCore.visible, false, "towel roll core hidden");
 
     // Verify clean disposal removes owned objects and leaves zero dangling motes/exterior/caps/dapple.
     const prevBeforeRender = scene.onBeforeRender;

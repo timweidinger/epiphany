@@ -179,13 +179,13 @@ def paint_texels(P, N, cov, ts, rng):
     up = N[..., 1]
     col = np.broadcast_to(PAINT_BASE, P.shape).astype(np.float32).copy()
     col *= (1 + 0.05 * (fbm3(P, 0.6, 3) - 0.5))[..., None]
-    # Sun fade on the tops: a little lighter and grayer
-    fade = np.clip((up - 0.4) / 0.5, 0, 1) * 0.16
-    gray = col.mean(axis=-1, keepdims=True) * 1.25
+    # Sun fade on the tops: keep deep metallic forest-green rich without chalking out at grazing windshield angles
+    fade = np.clip((up - 0.4) / 0.5, 0, 1) * 0.075
+    gray = col.mean(axis=-1, keepdims=True) * 1.12
     col = col * (1 - fade[..., None]) + gray * fade[..., None]
     rough = np.full(x.shape, 0.36, np.float32)
     metal = np.full(x.shape, 0.55, np.float32)
-    coat = np.full(x.shape, 0.75, np.float32)
+    coat = np.where(up > 0.45, 0.52, 0.75).astype(np.float32)
 
     # Road film: low on the body, heaviest behind each wheel, streaked by the spray
     import car_frame as cf
@@ -210,7 +210,7 @@ def paint_texels(P, N, cov, ts, rng):
         e = ((x - wx) / rx) ** 2 + ((z - wz) / rz) ** 2
         wipes = np.maximum(wipes, np.clip(1.6 - e, 0, 1) * k * (0.7 + 0.3 * vnoise3(P * 300, 19)))
     d = d * (1 - wipes)
-    dust_col = np.array([0.120, 0.112, 0.098], np.float32)
+    dust_col = np.array([0.064, 0.062, 0.054], np.float32)
     col = col * (1 - d[..., None]) + dust_col * d[..., None]
     rough = rough + 0.9 * d
     metal = metal * (1 - 1.2 * d)
@@ -226,7 +226,7 @@ def paint_texels(P, N, cov, ts, rng):
         _, inner = _stamp(scratch, cy, cx, max(r - 1.0, 0.3), rng, 0.15, R)
         ring = np.clip(c - 0.8 * inner, 0, 1)
         spots[win] = np.maximum(spots[win], ring * rng.uniform(0.35, 0.8))
-    col = col * (1 - 0.35 * spots[..., None]) + np.array([0.16, 0.155, 0.145], np.float32) * 0.35 * spots[..., None]
+    col = col * (1 - 0.28 * spots[..., None]) + np.array([0.10, 0.098, 0.092], np.float32) * 0.28 * spots[..., None]
     rough = rough + 0.15 * spots
 
     # Stone chips: the nose, the hood's leading edge, the mirror faces and the rockers ahead of the rear wheels

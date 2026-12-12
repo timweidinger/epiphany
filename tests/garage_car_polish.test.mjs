@@ -195,4 +195,25 @@ test("headlamp lenses avoid high-frequency moire, antenna clears open hood, glas
   assert.ok(matByName.has("gw_car_latch_steel"), "gw_car_latch_steel material must exist for steel hood striker loop");
   const mc = mirrorMat.pbrMetallicRoughness.baseColorFactor;
   assert.ok(mc[2] >= mc[1] && mc[1] >= mc[0], `mirror glass baseColor should carry cool silver-blue tint, got ${JSON.stringify(mc)}`);
+  assert.ok(mirrorMat.pbrMetallicRoughness.baseColorTexture, "mirror glass carries crisp automotive reflection tint map");
+
+  // 7. Hood insulation carries matted charcoal fiberglass PBR maps, tail lamps use fluted BLEND lenses, and tires touch y=0
+  const feltMat = matByName.get("gw_car_hood_insulation");
+  assert.ok(feltMat && feltMat.pbrMetallicRoughness.baseColorTexture && feltMat.normalTexture && feltMat.pbrMetallicRoughness.metallicRoughnessTexture,
+    "gw_car_hood_insulation must carry color, normal, and ORM maps for matted charcoal fiberglass grain");
+  for (const tailName of ["gw_car_taillamp_lens", "gw_car_tail_amber_lens"]) {
+    const tm = matByName.get(tailName);
+    assert.ok(tm, `${tailName} must exist`);
+    assert.equal(tm.alphaMode, "BLEND", `${tailName} must use alpha BLEND so recessed parabolic reflectors read cleanly`);
+    assert.ok(tm.normalTexture, `${tailName} must carry fluted prism normalTexture`);
+  }
+  for (const tag of ["fl", "fr", "rl", "rr"]) {
+    const wheelNode = nodeByName.get(`car_wheel_${tag}`);
+    const tireNode = nodeByName.get(`car_tire_${tag}`);
+    assert.ok(wheelNode && tireNode, `wheel and tire nodes for ${tag} must exist`);
+    const wy = (wheelNode.translation || [0, 0, 0])[1];
+    const tb = meshBoundsLocal(gltf, tireNode);
+    const worldMinY = wy + tb.min[1];
+    assert.ok(worldMinY <= 0.0005 && worldMinY >= -0.005, `car_tire_${tag} worldMinY=${worldMinY.toFixed(4)} must touch y=0 with zero hover gap`);
+  }
 });

@@ -783,22 +783,27 @@ def _build_branded_label_materials(mats):
         "Mat_Red_Shop_Rag", rag_red_base, rag_red_orm, _sobel_normal(h_rag, 3.8), normal_strength=0.95
     )
 
-    # G2. Clean Folded Off-White Cotton Shop Witness Towel (placed under dyno bypass barb; zero stains, warm matte weave)
-    wt_weave = 0.45 * warp + 0.45 * weft + 0.10 * twill_diag
-    wt_v = 0.82 + 0.06 * (wt_weave - 0.5) + 0.03 * (fiber_n - 0.5) - 0.04 * crease_dark
+    # G2. Softly Rumpled Cream Terry Shop Rag (placed beside dyno bypass barb; warm unbleached terry weave + subtle grease smudges)
+    terry_loop = _fbm(S, [32, 64, 128], 223)
+    wt_weave = 0.34 * warp + 0.34 * weft + 0.12 * twill_diag + 0.20 * terry_loop
+    # Subtle workshop grease/oil wipe smudges near one corner and along a fold crease (authentic used rag, never sterile white!)
+    rag_smudge_a = np.exp(-(((x - 0.76) / 0.20) ** 2 + ((y - 0.28) / 0.16) ** 2)) * (0.45 + 0.55 * stain)
+    rag_smudge_b = np.exp(-(((x - 0.24) / 0.16) ** 2 + ((y - 0.74) / 0.18) ** 2)) * (0.40 + 0.60 * fiber_n)
+    rag_grease = np.clip(0.52 * rag_smudge_a + 0.34 * rag_smudge_b + 0.16 * np.clip((0.42 - stain) * 2.2, 0.0, 1.0), 0.0, 0.65)
+    wt_v = (0.64 + 0.08 * (wt_weave - 0.5) + 0.05 * (fiber_n - 0.5)) * (1.0 - 0.26 * crease_dark)
     wt_base = np.stack([
-        np.clip(wt_v * 1.00 - 0.025 * stitch_tick, 0.66, 0.90),
-        np.clip(wt_v * 0.98 - 0.025 * stitch_tick, 0.64, 0.88),
-        np.clip(wt_v * 0.93 - 0.020 * stitch_tick, 0.60, 0.84),
+        np.clip(wt_v * 0.98 * (1.0 - 0.56 * rag_grease) + 0.16 * rag_grease - 0.03 * stitch_tick, 0.16, 0.72),
+        np.clip(wt_v * 0.90 * (1.0 - 0.58 * rag_grease) + 0.13 * rag_grease - 0.03 * stitch_tick, 0.14, 0.66),
+        np.clip(wt_v * 0.76 * (1.0 - 0.60 * rag_grease) + 0.09 * rag_grease - 0.025 * stitch_tick, 0.11, 0.56),
     ], axis=-1)
     wt_orm = np.stack([
-        np.clip(0.84 + 0.12 * wt_weave - 0.14 * crease_dark, 0.58, 1.0),
-        np.clip(0.91 + 0.06 * (1.0 - wt_weave), 0.84, 0.98),
+        np.clip(0.76 + 0.16 * wt_weave - 0.24 * crease_dark - 0.16 * rag_grease, 0.42, 0.96),
+        np.clip(0.94 + 0.05 * (1.0 - wt_weave) - 0.06 * rag_grease, 0.86, 0.99),
         np.zeros((S, S), dtype=np.float32),
     ], axis=-1)
-    h_wt = 0.52 * wt_weave + 0.18 * wrinkle_ridge + 0.14 * fiber_n + 0.24 * stitch_tick
+    h_wt = 0.44 * wt_weave + 0.26 * terry_loop + 0.24 * wrinkle_ridge + 0.16 * fiber_n + 0.22 * stitch_tick
     mats["witness_towel"] = make_pbr_mat(
-        "Mat_Witness_Towel", wt_base, wt_orm, _sobel_normal(h_wt, 3.2), normal_strength=0.78
+        "Mat_Witness_Towel", wt_base, wt_orm, _sobel_normal(h_wt, 4.2), normal_strength=0.95
     )
 
 
@@ -4613,17 +4618,23 @@ def build_workbench_zone(mats):
     obj_dyno = finish_obj("prop_dyno_rig", bm, dyno_mats, loc_gltf=dyno_origin, smooth_angle=52.0, custom_uv=True, weighted_normals=True)
     objs.append(obj_dyno)
 
-    # Clean Folded Off-White Cotton Shop Witness Towel resting on oak bench directly beneath ThermoLock-82's open brass bypass barb
+    # Softly Rumpled Cream Terry Shop Rag resting on oak bench beside ThermoLock-82's open brass bypass barb
     # Child of prop_dyno_rig (local coords relative to dyno_origin) so it moves automatically with the bench layout shift!
     wt_bm = bmesh.new()
     wt_uv = wt_bm.loops.layers.uv.verify()
-    wt_cx, wt_cz = +0.200, +0.024  # world (-0.560, 0.900, -2.336), centered under bypass barb mouth (-0.566, 0.963, -2.310) & valve belly
-    wt_rx, wt_rz = 0.055, 0.045
-    wt_yaw = math.radians(-6.0)
+    wt_cx, wt_cz = +0.200, +0.026  # world (-0.560, 0.900, -2.334), resting organically beside dyno bypass barb
+    wt_rx, wt_rz = 0.058, 0.047
+    wt_yaw = math.radians(-11.0)
     wt_cy, wt_sy = math.cos(wt_yaw), math.sin(wt_yaw)
-    wt_nx, wt_nz = 16, 14
-    wt_thick = 0.0034
-    for layer_idx, (lx_sc, lz_sc, ox, oz) in enumerate(((1.0, 1.0, 0.0, 0.0), (0.94, 0.94, -0.0025, -0.0015))):
+    wt_nx, wt_nz = 18, 16
+    wt_thick = 0.0036
+    # Asymmetric loosely-folded 2-layer shop rag: bottom layer slightly askew, top layer softly bunched with natural corner lift
+    layer_specs = (
+        (1.02, 1.00, 0.0, 0.0, math.radians(0.0)),
+        (0.92, 0.90, -0.0045, +0.0030, math.radians(9.5)),
+    )
+    for layer_idx, (lx_sc, lz_sc, ox, oz, l_rot) in enumerate(layer_specs):
+        l_cr, l_sr = math.cos(l_rot), math.sin(l_rot)
         top_g, bot_g, uv_g = [], [], []
         for iz in range(wt_nz):
             t_r, b_r, u_r = [], [], []
@@ -4633,22 +4644,32 @@ def build_workbench_zone(mats):
                 ux = ix / float(wt_nx - 1)
                 vx = (ux - 0.5) * 2.0
                 r_sq = math.sqrt(vx * vx + vz * vz)
-                pull = 1.0 / (0.92 + 0.08 * r_sq) if r_sq > 1.05 else 1.0
+                pull = 1.0 / (0.86 + 0.14 * r_sq) if r_sq > 0.92 else 1.0
                 vx_p, vz_p = vx * pull, vz * pull
-                lx = ox + vx_p * wt_rx * lx_sc + 0.0014 * math.sin(vz_p * 4.5 + 1.3) * (abs(vx_p) ** 2)
-                lz = oz + vz_p * wt_rz * lz_sc + 0.0012 * math.cos(vx_p * 4.2 + 0.7) * (abs(vz_p) ** 2)
+                # Organic wavy rag perimeter + loose cloth sag (breaks any rigid napkin rectangle!)
+                lx0 = vx_p * wt_rx * lx_sc + 0.0045 * math.sin(vz_p * 3.1 + 0.8 + layer_idx) * (0.4 + 0.6 * abs(vx_p))
+                lz0 = vz_p * wt_rz * lz_sc + 0.0038 * math.cos(vx_p * 2.9 - 0.5 + layer_idx) * (0.4 + 0.6 * abs(vz_p))
+                lx = ox + lx0 * l_cr - lz0 * l_sr
+                lz = oz + lx0 * l_sr + lz0 * l_cr
                 wx = wt_cx + lx * wt_cy - lz * wt_sy
                 wz = wt_cz + lx * wt_sy + lz * wt_cy
                 r_edge = max(abs(vx_p), abs(vz_p))
-                droop = 0.0014 * max(0.0, 1.0 - (r_edge ** 2.4))
-                ripple = 0.0009 * math.sin(vx_p * 5.2 + vz_p * 3.8 + 0.9) + 0.0006 * math.cos(vx_p * 7.6 - vz_p * 6.1)
+                droop = 0.0022 * max(0.0, 1.0 - (r_edge ** 2.0))
+                # Soft organic rumpled cloth folds across the terry fabric
+                rumple = (
+                    0.0032 * (0.5 + 0.5 * math.sin(vx_p * 3.4 - vz_p * 2.6 + 0.7 + layer_idx * 1.4))
+                    + 0.0018 * math.cos(vx_p * 5.8 + vz_p * 4.4 - 0.4)
+                    + 0.0011 * math.sin(vx_p * 8.2 - vz_p * 6.5)
+                )
+                # Subtle curled corner lift on the top layer's front-right corner
+                corner_curl = 0.0042 * math.exp(-(((vx_p - 0.82) / 0.34) ** 2 + ((vz_p - 0.76) / 0.34) ** 2)) if layer_idx == 1 else 0.0
                 if layer_idx == 1:
-                    spine = 0.0020 * math.exp(-(((vx_p + 0.86) / 0.30) ** 2))
-                    h_bot = max(wt_thick * 1.02, wt_thick * 1.15 + droop + spine + ripple)
+                    spine = 0.0034 * math.exp(-(((vx_p + 0.80) / 0.34) ** 2))
+                    h_bot = max(wt_thick * 0.98, wt_thick * 1.15 + droop + spine + rumple + corner_curl)
                 else:
-                    h_bot = max(0.0, droop * 0.6 + ripple * 0.5)
+                    h_bot = max(0.0, droop * 0.55 + rumple * 0.45)
                 is_hem = 1.0 if (ix in (0, wt_nx - 1) or iz in (0, wt_nz - 1)) else 0.0
-                h_top = h_bot + wt_thick * (1.12 if is_hem else 0.92)
+                h_top = h_bot + wt_thick * (1.16 if is_hem else 0.92)
                 b_r.append(wt_bm.verts.new(g2b(wx, 0.0004 + h_bot, wz)))
                 t_r.append(wt_bm.verts.new(g2b(wx, 0.0004 + h_top, wz)))
                 u_r.append((ux, uz))
@@ -7141,6 +7162,30 @@ def _moved(bm, start, rot=None, offset=(0.0, 0.0, 0.0)):
         v.co = (rot @ v.co if rot is not None else v.co) + off
 
 
+def _bills_paper_mat(name="Mat_Bench_Bills"):
+    """Warm off-white cotton-bond paper material for the PAST DUE utility envelopes (toned paper grain, matte finish)."""
+    raw = _load_label_art("bench_bills")  # loaded without embed_as so toned paper texture exports cleanly
+    bh, bw = raw.shape[0], raw.shape[1]
+    # Procedural paper fiber grain + gentle age-yellowing edge patina while keeping red PAST DUE ink crisp
+    g_lo = _fbm(128, [6, 18, 48], 313)
+    # Resize 128x128 fiber noise cleanly to match bill atlas aspect
+    yy = np.linspace(0, 127, bh).astype(np.int32)
+    xx = np.linspace(0, 127, bw).astype(np.int32)
+    grain = g_lo[yy[:, None], xx[None, :]]
+    # Detect bright paper background vs printed ink so red stamp & dark text stay sharp while paper warms to cream-ivory
+    paper_mask = np.clip((raw.min(axis=-1) - 0.55) / 0.35, 0.0, 1.0)
+    warm_paper = np.array([0.84, 0.79, 0.70], dtype=np.float32) * (0.94 + 0.11 * grain[..., None])
+    tinted = raw * (1.0 - 0.85 * paper_mask[..., None]) + (raw * warm_paper) * (0.85 * paper_mask[..., None])
+    # Subtle warm overall ink-on-bond attenuation so envelopes never glow bright white under the bench lamp
+    tinted = np.clip(tinted * np.array([0.96, 0.93, 0.87], dtype=np.float32), 0.02, 0.88)
+    orm = np.stack([
+        np.clip(0.88 + 0.10 * g_lo, 0.76, 1.0),
+        np.clip(0.87 + 0.07 * (1.0 - g_lo), 0.82, 0.95),
+        np.zeros((128, 128), dtype=np.float32),
+    ], axis=-1).astype(np.float32)
+    return make_pbr_mat(name, tinted, orm, _height_to_normal(g_lo, 0.65), normal_strength=0.22)
+
+
 def build_story_props(mats):
     """Look-at props for epi-story: unopened bills on the bench's right end and the October calendar near the phone.
     Both are top-level nodes that move with the bench group in garage_world.js."""
@@ -7152,7 +7197,7 @@ def build_story_props(mats):
         start = len(bm.verts)
         _sheet_slab(bm, uvl, 0.241, 0.105, 0.0011, rect=(0.0, 1.0 - (k + 1) / 3.0, 1.0, 1.0 - k / 3.0))
         _moved(bm, start, _gltf_rot("Y", yaw), (dx, 0.0012 * (2 - k), dz))
-    bills = finish_obj("bench_bills", bm, [_sheet_mat("Mat_Bench_Bills", "bench_bills", 0.7)],
+    bills = finish_obj("bench_bills", bm, [_bills_paper_mat("Mat_Bench_Bills")],
                        loc_gltf=(1.135, 0.9002, -2.445), custom_uv=True, smooth_angle=None)
     bills.rotation_euler = (0.0, 0.0, math.radians(-92.0))  # the stamped end toward the bench front
     out.append(bills)
@@ -7340,23 +7385,27 @@ def build_ship_box(mats):
     RUB, CHR, RED, TAPE, KRA = range(5)
     pz = -0.029
     bm_cyl(bm, (0.0, 0.011, 0.0), 0.011, 0.011, 0.052, axis="Z", segs=24, mat_idx=RUB)          # pressure roller
-    bm_cyl(bm, (0.0, 0.011, -0.012), 0.003, 0.003, 0.036, axis="Z", segs=10, mat_idx=CHR)       # its axle
-    bm_box(bm, (-0.017, 0.009, 0.0), (0.0016, 0.013, 0.056), rot_euler_gltf=(0, 0, math.radians(-28)), mat_idx=CHR)  # blade
-    for k in range(14):  # the blade's teeth
-        bm_box(bm, (-0.0205, 0.0026, -0.026 + k * 0.004), (0.0016, 0.0022, 0.0014), rot_euler_gltf=(0, 0, math.radians(-28)), mat_idx=CHR)
-    bm_box(bm, (0.0175, 0.053, pz), (0.091, 0.022, 0.003), rot_euler_gltf=(0, 0, math.radians(67.4)), mat_idx=RED)  # frame arm
-    bm_box(bm, (0.070, 0.0835, pz), (0.074, 0.020, 0.003), rot_euler_gltf=(0, 0, math.radians(-18.2)), mat_idx=RED)
-    bm_box(bm, (-0.009, 0.010, pz), (0.022, 0.012, 0.003), mat_idx=RED)
-    bm_box(bm, (0.104, 0.073, -0.015), (0.020, 0.012, 0.030), mat_idx=RED)                       # handle bracket
-    bm_cyl(bm, (0.035, 0.095, pz), 0.032, 0.032, 0.003, axis="Z", segs=32, mat_idx=RED)          # hub plate
-    bm_cyl(bm, (0.035, 0.095, -0.036), 0.014, 0.012, 0.011, axis="Z", segs=20, mat_idx=RUB)      # tension knob
-    bm_cyl(bm, (0.035, 0.095, 0.0), 0.058, 0.058, 0.048, axis="Z", segs=48, mat_idx=TAPE)        # the roll
-    bm_cyl(bm, (0.035, 0.095, 0.0), 0.0385, 0.0385, 0.0494, axis="Z", segs=36, mat_idx=KRA)      # its core
-    bm_cyl(bm, (0.035, 0.095, 0.0), 0.030, 0.030, 0.052, axis="Z", segs=24, mat_idx=RED)         # hub
-    bm_box(bm, (-0.011, 0.034, 0.0), (0.0006, 0.044, 0.048), rot_euler_gltf=(0, 0, math.radians(4)), mat_idx=TAPE)  # web to the roller
+    bm_cyl(bm, (0.0, 0.011, 0.0), 0.0032, 0.0032, 0.060, axis="Z", segs=12, mat_idx=CHR)        # full-width axle pin
+    # Smooth beveled brushed-steel cutter shield + fine chamfered serrated cutter bar cleanly aligned with roller
+    bm_beveled_box(bm, (-0.0155, 0.0155, 0.0), (0.0024, 0.014, 0.054), rot_euler_gltf=(0, 0, math.radians(-22)), bevel_w=0.0006, segs=2, mat_idx=CHR)
+    bm_beveled_box(bm, (-0.0185, 0.0095, 0.0), (0.0016, 0.0032, 0.052), rot_euler_gltf=(0, 0, math.radians(-22)), bevel_w=0.0004, segs=1, mat_idx=CHR)
+    # Smooth flexible spring-steel tape wiper flap resting neatly behind the cutter shield
+    bm_beveled_box(bm, (-0.0095, 0.024, 0.0), (0.0018, 0.018, 0.050), rot_euler_gltf=(0, 0, math.radians(-10)), bevel_w=0.0005, segs=1, mat_idx=RUB)
+    # Smooth beveled stamped-steel side cheeks framing both ends of the roller & cutter cleanly
+    for side_z in (-0.0285, +0.0285):
+        bm_beveled_box(bm, (-0.006, 0.014, side_z), (0.024, 0.016, 0.0032), bevel_w=0.0010, segs=2, mat_idx=RED)
+    bm_beveled_box(bm, (0.0175, 0.053, pz), (0.090, 0.022, 0.0036), rot_euler_gltf=(0, 0, math.radians(67.4)), bevel_w=0.0010, segs=2, mat_idx=RED)  # frame arm
+    bm_beveled_box(bm, (0.070, 0.0835, pz), (0.074, 0.020, 0.0036), rot_euler_gltf=(0, 0, math.radians(-18.2)), bevel_w=0.0010, segs=2, mat_idx=RED)
+    bm_beveled_box(bm, (0.104, 0.073, -0.015), (0.020, 0.013, 0.032), bevel_w=0.0012, segs=2, mat_idx=RED)  # handle bracket
+    bm_cyl(bm, (0.035, 0.095, pz), 0.032, 0.032, 0.0035, axis="Z", segs=32, mat_idx=RED)        # hub plate
+    bm_cyl(bm, (0.035, 0.095, -0.036), 0.014, 0.012, 0.011, axis="Z", segs=20, mat_idx=RUB)     # tension knob
+    bm_cyl(bm, (0.035, 0.095, 0.0), 0.058, 0.058, 0.048, axis="Z", segs=48, mat_idx=TAPE)       # the roll
+    bm_cyl(bm, (0.035, 0.095, 0.0), 0.0385, 0.0385, 0.0494, axis="Z", segs=36, mat_idx=KRA)     # its core
+    bm_cyl(bm, (0.035, 0.095, 0.0), 0.030, 0.030, 0.052, axis="Z", segs=24, mat_idx=RED)        # hub
+    bm_box(bm, (-0.010, 0.036, 0.0), (0.0006, 0.042, 0.048), rot_euler_gltf=(0, 0, math.radians(6)), mat_idx=TAPE)  # web to the roller
     bm_cyl(bm, (0.135, 0.040, 0.0), 0.015, 0.016, 0.081, axis="Y", segs=20, rot_euler_gltf=(0, 0, math.radians(48)), mat_idx=RUB)  # grip
     gun = finish_obj("tape_gun", bm, [mats["rubber_black"], mats["chrome"], mats["tool_red"], mats["packing_tape"], mats["kraft"]],
-                     loc_gltf=rests["tape_gun"][0], uv_scale=8.0, smooth_angle=40.0)
+                     loc_gltf=rests["tape_gun"][0], uv_scale=8.0, smooth_angle=45.0)
     out.append(gun)
 
     for name, (loc, yaw) in rests.items():
@@ -8860,45 +8909,45 @@ def build_garage_dressing(mats):
     bm_cyl(pan_bm, (-1.52, 0.055, -0.78), 0.21, 0.24, 0.11, axis="Y", segs=24, mat_idx=6)
     bm_cyl(pan_bm, (-1.52, 0.092, -0.78), 0.205, 0.205, 0.012, axis="Y", segs=24, mat_idx=4)
 
-    # 3E. Heavy-Duty Yellow Rubber Extension Cord Coiled Naturally on Concrete Floor (+0.72, 0.008, -1.42)
-    # Placed cleanly > 60 cm from the red shop stool at (+1.30, -1.62) and clear of the antifreeze jug at (+0.58, -1.96).
+    # 3E. Heavy-Duty Yellow Rubber Extension Cord Coiled Flat on Concrete Floor (+0.72, 0.0072, -1.42)
+    # Placed cleanly clear of the red shop stool (+1.30, -1.62) and antifreeze jug (+0.58, -1.96); tail sweeps
+    # lazily laterally along the floor (never straight along -Z where foreshortening mimics a vertical wire!).
     cord_r = 0.0072
     cx_c, cz_c = 0.72, -1.42
-    n_turns = 4.35
+    n_turns = 4.15
     n_pts = 220
     coil_pts = []
     for i in range(n_pts + 1):
         t = i / n_pts
         ang = t * n_turns * 2.0 * math.pi
-        r_base = 0.138 + 0.098 * t + 0.009 * math.sin(ang * 2.0 + 0.6)
+        r_base = 0.135 + 0.096 * t + 0.008 * math.sin(ang * 2.0 + 0.6)
         rx = r_base * (1.03 + 0.04 * math.cos(ang + 1.1))
         rz = r_base * (0.88 + 0.04 * math.sin(ang - 0.5))
-        # Subtle natural cable height: outer turns rest on floor, inner turns gently ride over neighboring loops
-        lift = 0.006 * max(0.0, math.sin(ang * 1.5 + t * 5.0)) * (1.0 - 0.55 * t)
+        # Subtle natural cable overlap strictly resting flat on concrete (max +3.5 mm over neighboring loop)
+        lift = 0.0035 * max(0.0, math.sin(ang * 1.5 + t * 5.0)) * (1.0 - 0.70 * t)
         coil_pts.append((cx_c + rx * math.cos(ang), cord_r + lift, cz_c + rz * math.sin(ang)))
-    # Smooth floor-resting S-curve tail continuing along the exact tangent of the outer coil loop toward bench leg
+    # Lazy horizontal floor-resting S-curve tail curving outward to the right (+X) across the concrete slab
     end_x, end_y, end_z = coil_pts[-1]
     prev_x, _, prev_z = coil_pts[-2]
     t_len = max(1e-6, math.hypot(end_x - prev_x, end_z - prev_z))
     tx_d, tz_d = (end_x - prev_x) / t_len, (end_z - prev_z) / t_len
-    p0 = (end_x, end_y, end_z)
-    p1 = (end_x + tx_d * 0.14, cord_r, end_z + tz_d * 0.14)
-    p2 = (0.86, cord_r, -1.92)
-    p3 = (0.94, cord_r, -2.22)
+    p0 = (end_x, cord_r, end_z)
+    p1 = (end_x + tx_d * 0.12, cord_r, end_z + tz_d * 0.12)
+    p2 = (0.96, cord_r, -1.24)
+    p3 = (1.16, cord_r, -1.36)
     for s_idx in range(1, 29):
         u = s_idx / 28.0
         om = 1.0 - u
         tx = om**3 * p0[0] + 3 * om**2 * u * p1[0] + 3 * om * u**2 * p2[0] + u**3 * p3[0]
-        ty = cord_r + (p0[1] - cord_r) * om**2
         tz = om**3 * p0[2] + 3 * om**2 * u * p1[2] + 3 * om * u**2 * p2[2] + u**3 * p3[2]
-        coil_pts.append((tx, ty, tz))
+        coil_pts.append((tx, cord_r, tz))
     bm_tube_gltf(bm, coil_pts, cord_r, segs=14, mat_idx=2)
-    # Molded rubber female receptacle & male plug housings resting flat on the floor at both cable ends
+    # Molded rubber female receptacle & male plug housings resting dead-flat on concrete at both cable ends
     for p_end, p_prev in ((coil_pts[0], coil_pts[2]), (coil_pts[-1], coil_pts[-3])):
         dx_p, dz_p = p_end[0] - p_prev[0], p_end[2] - p_prev[2]
         yaw_p = math.atan2(-dz_p, dx_p)
         ux_p, uz_p = math.cos(yaw_p), -math.sin(yaw_p)
-        bm_cyl(bm, (p_end[0] + ux_p * 0.018, 0.012, p_end[2] + uz_p * 0.018), 0.0125, 0.011, 0.044,
+        bm_cyl(bm, (p_end[0] + ux_p * 0.018, 0.011, p_end[2] + uz_p * 0.018), 0.0115, 0.010, 0.044,
                axis="X", segs=14, rot_euler_gltf=(0.0, yaw_p, 0.0), mat_idx=6)
 
     extras_mats = [mats["tool_red"], mats["dark_iron"], mats["ext_cord"], mats["oil_yellow"], mats["used_oil"], mats["brushed_stainless"], mats["rubber_black"], mats["tig_weld"]]

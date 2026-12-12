@@ -260,6 +260,99 @@ def _rotor_maps(size=256):
             gw.np_image("gw_car_rotor_orm", orm, "Non-Color"))
 
 
+def _mirror_reflection_map(w=512, h=256):
+    """Crisp automotive silver-tinted sky/horizon/asphalt wing-mirror reflection map (sRGB)."""
+    yy, xx = np.mgrid[0:h, 0:w].astype(np.float32)
+    u = (xx + 0.5) / w
+    v = (yy + 0.5) / h  # v=0 bottom (asphalt), v=1 top (overcast silver sky)
+    cloud = gw.fbm((h, w), 6, 311, 4, periodic=True)
+    fine = gw.fbm((h, w), 22, 317, 3, periodic=True)
+
+    # Upper sky band (v > 0.45): crisp bright silver-blue October overcast sky with natural cloud striations
+    t_sky = np.clip((v - 0.45) / 0.55, 0.0, 1.0)
+    sky_r = 0.84 + 0.12 * t_sky + 0.08 * (cloud - 0.5)
+    sky_g = 0.89 + 0.10 * t_sky + 0.08 * (cloud - 0.5)
+    sky_b = 0.95 + 0.05 * t_sky + 0.06 * (cloud - 0.5)
+    sky = np.stack([sky_r, sky_g, sky_b], axis=-1)
+
+    # Lower receding road band (v < 0.45): cool medium-light Michigan asphalt + crisp receding shoulder lane line
+    t_road = np.clip((0.45 - v) / 0.45, 0.0, 1.0)
+    road_v = 0.56 - 0.12 * t_road + 0.06 * (fine - 0.5)
+    road = np.stack([road_v * 0.92, road_v * 0.96, road_v * 1.04], axis=-1)
+    # Perspective white shoulder stripe receding toward horizon
+    line_u = 0.54 + 0.30 * t_road
+    stripe = np.exp(-((u - line_u) / (0.011 + 0.016 * t_road)) ** 2) * np.clip(1.0 - t_road * 0.25, 0.3, 1.0)
+    road = road * (1.0 - 0.58 * stripe[..., None]) + np.array([0.88, 0.91, 0.95], dtype=np.float32) * (0.58 * stripe[..., None])
+
+    # Crisp distant October treeline horizon right around v = 0.43..0.49
+    ridge_h = 0.465 + 0.026 * np.sin(u * 13.0 + 0.6) + 0.015 * (cloud - 0.5)
+    above_horizon = np.clip((v - ridge_h) / 0.022, 0.0, 1.0)
+    tree_band = np.exp(-((v - (ridge_h - 0.014)) / 0.030) ** 2)
+    col = road * (1.0 - above_horizon[..., None]) + sky * above_horizon[..., None]
+    tree_col = np.array([0.36, 0.39, 0.40], dtype=np.float32) * (0.85 + 0.3 * fine[..., None])
+    col = col * (1.0 - 0.48 * tree_band[..., None]) + tree_col * (0.48 * tree_band[..., None])
+
+    # Subtle polished mirror glass perimeter bevel vignette
+    edge = np.minimum(np.minimum(u, 1.0 - u), np.minimum(v, 1.0 - v))
+    bevel = np.clip(edge / 0.045, 0.0, 1.0)
+    col *= (0.78 + 0.22 * bevel)[..., None]
+    return gw.np_image("gw_car_mirror_refl", np.clip(col, 0.08, 0.99))
+
+
+def _hood_insulation_maps(size=512):
+    """Matted charcoal woven/pressed under-hood fiberglass insulation pad maps (color, fibrous normal, matte ORM)."""
+    yy, xx = np.mgrid[0:size, 0:size].astype(np.float32)
+    u = xx / size
+    v = yy / size
+    coarse = gw.fbm((size, size), 14, 401, 4, periodic=True)
+    mid = gw.fbm((size, size), 48, 409, 3, periodic=True)
+    fine = gw.fbm((size, size), 140, 419, 2, periodic=True)
+    # Pressed directional glass-fiber mat + subtle molded acoustic dimple grid
+    strand_a = np.sin((u * 95.0 + v * 42.0 + coarse * 5.0) * math.pi) * 0.5 + 0.5
+    strand_b = np.sin((u * 38.0 - v * 88.0 + mid * 4.5) * math.pi) * 0.5 + 0.5
+    fiber = 0.42 * strand_a + 0.36 * strand_b + 0.22 * fine
+    dimple = (np.sin(u * 26.0 * math.pi) * np.sin(v * 26.0 * math.pi)) ** 2
+    h = 0.45 * fiber + 0.30 * coarse + 0.15 * mid - 0.12 * dimple
+    nrm = gw.height_to_normal(h * 0.0022, 1.0)
+    # Rich dark charcoal fiber tonal variation (multiplied by pad vertex colors for heat/oil/dust mottling)
+    val = np.clip(0.46 + 0.24 * (fiber - 0.5) + 0.16 * (coarse - 0.5) - 0.08 * dimple, 0.24, 0.72)
+    col = np.stack([val * 1.00, val * 0.99, val * 0.98], axis=-1)
+    orm = np.zeros((size, size, 3), dtype=np.float32)
+    orm[:, :, 0] = np.clip(0.56 + 0.34 * h, 0.45, 0.94)  # deep fiber crevice AO
+    orm[:, :, 1] = np.clip(0.95 + 0.04 * (1.0 - fiber), 0.94, 0.99)  # dead-matte pressed fiberglass
+    orm[:, :, 2] = 0.0
+    return (gw.np_image("gw_car_hood_insul_color", col),
+            gw.np_image("gw_car_hood_insul_normal", nrm, "Non-Color"),
+            gw.np_image("gw_car_hood_insul_orm", orm, "Non-Color"))
+
+
+def _tail_prism_maps(name, base_rgb, alpha_val, horiz_ribs=16, vert_ribs=24, size=256):
+    """Fluted 1990s SAE automotive Fresnel prism tail-lamp lens maps (RGBA translucent color, normal, glossy ORM)."""
+    yy, xx = np.mgrid[0:size, 0:size].astype(np.float32)
+    u = xx / size
+    v = yy / size
+    # Horizontal optical flutes + subtle vertical Fresnel pillowing inside each flute
+    h_rib = np.abs(np.sin(v * horiz_ribs * math.pi))
+    v_pill = 0.5 + 0.5 * np.cos(u * vert_ribs * 2.0 * math.pi)
+    groove = np.clip((1.0 - h_rib) ** 2.4, 0.0, 1.0)
+    h = 0.68 * h_rib + 0.22 * v_pill * h_rib
+    nrm = gw.height_to_normal(h * 0.0020, 1.0)
+    # Deepen ruby/amber color inside flute grooves and lift prism crests slightly for jewel-like depth
+    br = np.asarray(base_rgb, dtype=np.float32)
+    shade = (0.58 + 0.52 * h_rib + 0.12 * v_pill - 0.28 * groove)[..., None]
+    rgb = np.clip(br * shade, 0.0, 1.0)
+    # Slightly more opaque in flute grooves, clearer in prism centers so recessed chrome bowls shine through
+    alp = np.clip(alpha_val + 0.14 * groove - 0.04 * v_pill, 0.28, 0.78)[..., None]
+    rgba = np.concatenate([rgb, alp], axis=-1)
+    orm = np.zeros((size, size, 3), dtype=np.float32)
+    orm[:, :, 0] = np.clip(0.76 + 0.24 * h_rib, 0.68, 1.0)
+    orm[:, :, 1] = np.clip(0.07 + 0.09 * groove, 0.06, 0.18)
+    orm[:, :, 2] = 0.04
+    return (gw.np_image(name + "_color", rgba),
+            gw.np_image(name + "_normal", nrm, "Non-Color"),
+            gw.np_image(name + "_orm", orm, "Non-Color"))
+
+
 def _mi_plate_maps(w=512, h=256):
     """Embossed 1997 Michigan 'Great Lakes' blue-and-white license plate: albedo, stamped normal, and ORM."""
     yy, xx = np.mgrid[0:h, 0:w].astype(np.float32)
@@ -398,14 +491,38 @@ def build_materials():
     m["reflector"] = gw.pbr_material("gw_car_chrome_reflector", base=(0.95, 0.96, 0.98), roughness=0.07, metallic=1.0)
     m["amber"] = gw.pbr_material("gw_car_lamp_amber", base=(0.76, 0.26, 0.018), roughness=0.14, metallic=0.85)
     m["housing"] = gw.pbr_material("gw_car_lamp_housing", base=(0.010, 0.011, 0.013), roughness=0.52, double_sided=True)
-    m["tail_red"] = gw.pbr_material("gw_car_taillamp_lens", normal=_rib_normal("gw_car_tail_prisms", 256, 10, 0.18, False),
-                                    base=(0.42, 0.008, 0.012), roughness=0.07, metallic=0.05, coat=0.55, transmission=0.85, ior=1.49,
-                                    double_sided=True)
-    m["tail_back"] = gw.pbr_material("gw_car_taillamp_reflector", base=(0.52, 0.035, 0.035), roughness=0.12, metallic=0.90)
+    trc, trn, tro = _tail_prism_maps("gw_car_tail_red_prism", (0.46, 0.010, 0.012), 0.44, horiz_ribs=14, vert_ribs=22)
+    m["tail_red"] = gw.pbr_material("gw_car_taillamp_lens", color=trc, normal=trn, orm=tro,
+                                    base=(0.46, 0.010, 0.012), roughness=0.08, metallic=0.04, coat=0.65,
+                                    transmission=0.0, ior=1.49, double_sided=True, alpha=True)
+    m["tail_red"].node_tree.nodes["Principled BSDF"].inputs["Coat Roughness"].default_value = 0.10
+    tac, tan, tao = _tail_prism_maps("gw_car_tail_amber_prism", (0.64, 0.20, 0.010), 0.46, horiz_ribs=14, vert_ribs=22)
+    m["tail_amber"] = gw.pbr_material("gw_car_tail_amber_lens", color=tac, normal=tan, orm=tao,
+                                      base=(0.64, 0.20, 0.010), roughness=0.08, metallic=0.04, coat=0.65,
+                                      transmission=0.0, ior=1.49, double_sided=True, alpha=True)
+    m["tail_amber"].node_tree.nodes["Principled BSDF"].inputs["Coat Roughness"].default_value = 0.10
+    m["tail_back"] = gw.pbr_material("gw_car_taillamp_reflector", base=(0.78, 0.14, 0.12), roughness=0.09, metallic=0.95)
     m["bulb"] = gw.pbr_material("gw_car_bulb_glass", base=(0.95, 0.95, 0.9), roughness=0.05, transmission=0.9)
     m["chrome"] = gw.pbr_material("gw_car_chrome", base=(0.90, 0.90, 0.92), roughness=0.10, metallic=1.0)
     m["exhaust_tip"] = gw.pbr_material("gw_car_exhaust_tip", base=(0.78, 0.75, 0.71), roughness=0.22, metallic=0.94)
-    m["mirror"] = gw.pbr_material("gw_car_mirror_glass", base=(0.82, 0.88, 0.94), roughness=0.045, metallic=0.95)
+    # Automotive silvered mirror glass: cool silver-blue baseColorFactor * crisp horizon/sky reflection map
+    # Subtle silver-sky optical emissive lift keeps outdoor mirror reflections crisp behind the tinted side window
+    # (dimmed automatically inside the garage by createCarReflections so night garage mirrors reflect the room probe).
+    _m_img = _mirror_reflection_map()
+    m["mirror"] = gw.pbr_material("gw_car_mirror_glass", color=_m_img,
+                                  base=(0.84, 0.90, 0.96), roughness=0.045, metallic=0.95)
+    _mnt = m["mirror"].node_tree
+    _mbsdf = _mnt.nodes["Principled BSDF"]
+    _mtex = next(n for n in _mnt.nodes if n.type == "TEX_IMAGE")
+    _mmix = _mnt.nodes.new("ShaderNodeMix")
+    _mmix.data_type = "RGBA"
+    _mmix.blend_type = "MULTIPLY"
+    _mmix.inputs[0].default_value = 1.0
+    _mmix.inputs[7].default_value = (0.84, 0.90, 0.96, 1.0)
+    _mnt.links.new(_mtex.outputs["Color"], _mmix.inputs[6])
+    _mnt.links.new(_mmix.outputs[2], _mbsdf.inputs["Base Color"])
+    _mnt.links.new(_mmix.outputs[2], _mbsdf.inputs["Emission Color"])
+    _mbsdf.inputs["Emission Strength"].default_value = 0.36
     tc, tn, to = _tread_maps()
     m["tire"] = gw.pbr_material("gw_car_tire", color=tc, normal=tn, orm=to, base=(0.035, 0.035, 0.036), roughness=0.84)
     ac, an, ao = _alloy_maps()
@@ -428,8 +545,10 @@ def build_materials():
     m["under"] = gw.pbr_material("gw_car_underbody", base=(0.06, 0.055, 0.05), roughness=0.85, double_sided=True)
     m["liner"] = gw.pbr_material("gw_car_wheelhouse_liner", normal=_grain_normal(256, 30, 11, 0.0008),
                                  base=(0.035, 0.033, 0.031), roughness=0.8, double_sided=True)
-    m["felt"] = gw.pbr_material("gw_car_hood_insulation", normal=_grain_normal(512, 140, 13, 0.0015),
-                                base=(1, 1, 1), roughness=0.95, vertex_color=True)
+    fc, fn, fo = _hood_insulation_maps()
+    m["felt"] = gw.pbr_material("gw_car_hood_insulation", color=fc, normal=fn, orm=fo,
+                                base=(1, 1, 1), roughness=0.97, vertex_color=True, normal_strength=0.95)
+    m["felt"].node_tree.nodes["Principled BSDF"].inputs["Specular IOR Level"].default_value = 0.08
     pc_, pn_, po_ = _mi_plate_maps()
     m["plate"] = gw.pbr_material("gw_car_plate", color=pc_, normal=pn_, orm=po_, base=(0.9, 0.9, 0.9), roughness=0.34)
     m["plate_ink"] = gw.pbr_material("gw_car_plate_ink", base=(0.03, 0.06, 0.22), roughness=0.4)
@@ -894,11 +1013,15 @@ def build_lamp(bm, name, mats, root, kind):
     # 2. Middle-inboard clear reverse lamp bowl + clear chrome bulb tip
     rev_c = Vector((sx * 0.465, rear_y_b, 0.5 * (z_rev_lo + z_amber))) - n * 0.022
     _build_parabolic_bowl(housing, b2g(rev_c), aim_tail, min(0.030, z_span * 0.13), 0.028, mat_refl=3, mat_bezel=2, segs=16)
-    # 3. Outboard middle + lower main ruby brake/tail dual bowls
+    # 3. Outboard middle + lower main ruby brake/tail dual bright-chrome parabolic bowls with ruby jewel bulb caps
     brake_hi_c = Vector((sx * 0.625, rear_y_b, 0.5 * (z_rev_lo + z_amber))) - n * 0.022
-    _build_parabolic_bowl(housing, b2g(brake_hi_c), aim_tail, min(0.034, z_span * 0.14), 0.030, mat_refl=0, mat_bezel=2, segs=16)
+    _build_parabolic_bowl(housing, b2g(brake_hi_c), aim_tail, min(0.035, z_span * 0.145), 0.032, mat_refl=3, mat_bezel=2, segs=18)
+    gw.bm_lathe(housing, b2g(brake_hi_c - n * 0.016), aim_tail,
+                [(0.0, -0.008), (0.009, -0.004), (0.010, 0.008), (0.006, 0.016), (0.0, 0.018)], mat=0, segs=12)
     brake_lo_c = Vector((sx * 0.555, rear_y_b, z_min + 0.18 * z_span)) - n * 0.022
-    _build_parabolic_bowl(housing, b2g(brake_lo_c), aim_tail, min(0.034, z_span * 0.14), 0.030, mat_refl=0, mat_bezel=2, segs=16)
+    _build_parabolic_bowl(housing, b2g(brake_lo_c), aim_tail, min(0.036, z_span * 0.145), 0.032, mat_refl=3, mat_bezel=2, segs=18)
+    gw.bm_lathe(housing, b2g(brake_lo_c - n * 0.016), aim_tail,
+                [(0.0, -0.008), (0.009, -0.004), (0.010, 0.008), (0.006, 0.016), (0.0, 0.018)], mat=0, segs=12)
     # Internal dark ABS chamber divider fins tucked inside housing
     div_z_gl = -rear_y_b - 0.032
     gw.bm_box(housing, (sx * 0.56, z_amber, div_z_gl), (0.28, 0.007, 0.044), mat=2)
@@ -908,7 +1031,7 @@ def build_lamp(bm, name, mats, root, kind):
     hmats = [mats["tail_back"], mats["amber"], mats["housing"], mats["reflector"]]
     gw.obj_from_bm(name + "_housing", housing, hmats, parent=root, smooth_angle=45.0, recalc=False)
 
-    # Outer curved multi-element lens with dark rubber perimeter bezel & chamber divider lines
+    # Outer curved multi-element fluted Fresnel prism lens with dark rubber perimeter bezel & chamber divider lines
     inset_sheet(bm, 0.0035, 0.0035)
     boundary_vs = {v for v in bm.verts if v.is_boundary}
     for f in bm.faces:
@@ -920,13 +1043,13 @@ def build_lamp(bm, name, mats, root, kind):
                 or (z_rev_lo <= c.z <= z_amber and abs(ax - rev_x_split) < 0.0065)):
             f.material_index = 3  # crisp dark molded bezel gasket & chamber divider mullions
         elif c.z > z_amber:
-            f.material_index = 2  # fluted SAE amber upper turn-signal lens
+            f.material_index = 2  # fluted SAE amber upper turn-signal prism lens
         elif c.z > z_rev_lo and ax < rev_x_split:
             f.material_index = 1  # fluted clear reverse-lamp lens
         else:
-            f.material_index = 0  # deep ruby-red brake/tail prism lens
-    _front_uv(bm, 0.055)
-    lmats = [mats["tail_red"], mats["lens"], mats["amber_lens"], mats["housing"]]
+            f.material_index = 0  # deep ruby-red brake/tail fluted prism lens
+    _front_uv(bm, 0.14)
+    lmats = [mats["tail_red"], mats["lens"], mats["tail_amber"], mats["housing"]]
     gw.obj_from_bm(name + "_lens", bm, lmats, parent=root, smooth_angle=48.0, recalc=False)
 
 
@@ -998,35 +1121,73 @@ def build_grille(bm, mats, root):
 # Small exterior parts
 # ---------------------------------------------------------------------------
 def build_mirror(mats, parent, side):
-    """Door mirror: rounded housing with recessed cup and aimed, subtly convex reflective silver-mirror glass."""
+    """Door mirror: sculpted aerodynamic housing with deep recessed shroud cup and optically pure silvered mirror glass."""
     sx = -1 if side == "l" else 1
     door = bpy.data.objects["car_door_skin_f" + side]
     xs = surface_hit([door], (sx * 2.0, 0.945, -0.76), (-sx, 0, 0))[0]
     cx, cy = xs + sx * 0.140, 1.050
     bm = gw.new_bm()
-    # Main aerodynamic shell shifted slightly forward so the recessed mirror cup cleanly houses the aimed glass
-    car_interior.rbox(bm, (cx, cy, -0.744), (0.090, 0.056, 0.038), 0.018, mat=0, flat=(4, 3, 2))
-    # Outer molded bezel shroud framing the recessed glass on all 4 sides (zero corner clipping)
-    for dy in (-0.047, 0.047):
-        car_interior.rbox(bm, (cx, cy + dy, -0.694), (0.082, 0.009, 0.015), 0.005, mat=0, flat=(3, 1, 1))
-    for dx in (-0.077, 0.077):
-        car_interior.rbox(bm, (cx + dx, cy, -0.694), (0.011, 0.052, 0.015), 0.005, mat=0, flat=(1, 2, 1))
-    # Dark inner shadow backing behind the mirror glass
-    car_interior.rbox(bm, (cx, cy, -0.706), (0.072, 0.040, 0.002), 0.006, mat=1, flat=(2, 2, 1))
-    car_interior.rbox(bm, (xs + sx * 0.040, 1.022, -0.748), (0.032, 0.020, 0.018), 0.012, mat=0, flat=(2, 1, 1))
+    # Sculpted aerodynamic outer shell tapering gently toward outboard tip, with deep recessed mirror cup
+    car_interior.rbox(bm, (cx, cy, -0.748), (0.092, 0.057, 0.040), 0.020, mat=0, flat=(5, 3, 2))
+    # Sculpted stepped bezel shroud lip framing the recessed glass deeply on all 4 sides
+    for dy in (-0.048, 0.048):
+        car_interior.rbox(bm, (cx, cy + dy, -0.692), (0.085, 0.0095, 0.019), 0.0045, mat=0, flat=(4, 1, 1))
+    for dx in (-0.079, 0.079):
+        car_interior.rbox(bm, (cx + dx, cy, -0.692), (0.0115, 0.054, 0.019), 0.0045, mat=0, flat=(1, 3, 1))
+    # Recessed dark inner cup cavity & perimeter shadow ring behind the glass for crisp housing depth
+    car_interior.rbox(bm, (cx, cy, -0.708), (0.074, 0.042, 0.0025), 0.005, mat=1, flat=(2, 2, 1))
+    for dy in (-0.041, 0.041):
+        car_interior.rbox(bm, (cx, cy + dy, -0.696), (0.074, 0.0025, 0.009), 0.001, mat=1, flat=(2, 1, 1))
+    for dx in (-0.072, 0.072):
+        car_interior.rbox(bm, (cx + dx, cy, -0.696), (0.0025, 0.042, 0.009), 0.001, mat=1, flat=(1, 2, 1))
+    # Sculpted mounting stalk & triangular A-pillar sail mount
+    car_interior.rbox(bm, (xs + sx * 0.042, 1.022, -0.750), (0.035, 0.020, 0.020), 0.011, mat=0, flat=(2, 1, 1))
     sail = [(xs + sx * 0.004, 0.982, -0.835), (xs + sx * 0.004, 0.982, -0.690), (xs - sx * 0.010, 1.085, -0.805)]
     car_interior.flat_poly(bm, sail, 0, toward=(sx, 0.2, 0.0))
-    # Aim the silver-mirror glass UP (+16 deg) and INWARD (+6 deg toward cabin) as a crisp, near-flat automotive
-    # optical pane (0.5 mm micro-crown, sharp 18 deg rim split so edge bevels never pull center normals down into
-    # the brown lower ground hemisphere; reflected rays from seated driver eye land squarely in +14..+22 deg sky).
+
+    # Optically pure detached front mirror glass sheet (zero shared bevel vertices so NO edge bevel can ever pull
+    # optical normals down into the brown ground hemisphere; aimed +15 deg UP and +6 deg INWARD so every front vertex
+    # reflects bright overcast sky/horizon from the seated driver eye).
     gl = gw.new_bm()
-    aim_rot = car_interior.rot_y(-sx * 6.0) @ car_interior.rot_x(-16.0)
-    car_interior.rbox(
-        gl, (cx, cy, -0.691), (0.065, 0.034, 0.0014), 0.0012, mat=0, rot=aim_rot, flat=(4, 3, 1), band=1,
-        disp=lambda p, n: 0.0005 * max(0.0, n[2]) * (1.0 - 0.5 * (p[0] / 0.065) ** 2 - 0.5 * (p[1] / 0.034) ** 2),
-    )
+    uvl = gl.loops.layers.uv.verify()
+    aim_rot = car_interior.rot_y(-sx * 16.0) @ car_interior.rot_x(-14.0)
+    center_g = Vector((cx, cy, -0.691))
+    hw_m, hh_m = 0.066, 0.035
+    nx_m, ny_m = 10, 6
+    grid_v = []
+    for iy in range(ny_m + 1):
+        v_t = iy / float(ny_m)
+        ly = (v_t - 0.5) * 2.0 * hh_m
+        row = []
+        for ix in range(nx_m + 1):
+            u_t = ix / float(nx_m)
+            lx = (u_t - 0.5) * 2.0 * hw_m
+            # Gentle true automotive micro-convexity (0.6 mm crown) for subtle natural reflection curvature
+            rn2 = (lx / hw_m) ** 2 + (ly / hh_m) ** 2
+            lz = 0.0006 * max(0.0, 1.0 - 0.45 * rn2)
+            # Round outer corners slightly to nest cleanly inside the recessed shroud
+            r_corner = max(abs(lx) / hw_m, abs(ly) / hh_m)
+            if r_corner > 0.92:
+                lx_c = math.copysign(min(abs(lx), hw_m * 0.96), lx) if abs(ly) / hh_m > 0.88 else lx
+                ly_c = math.copysign(min(abs(ly), hh_m * 0.94), ly) if abs(lx) / hw_m > 0.88 else ly
+            else:
+                lx_c, ly_c = lx, ly
+            w_pt = center_g + aim_rot @ Vector((lx_c, ly_c, lz))
+            row.append((gl.verts.new(V(tuple(w_pt))), u_t, v_t))
+        grid_v.append(row)
+    for iy in range(ny_m):
+        for ix in range(nx_m):
+            (v00, u00, t00) = grid_v[iy][ix]
+            (v10, u10, t10) = grid_v[iy][ix + 1]
+            (v11, u11, t11) = grid_v[iy + 1][ix + 1]
+            (v01, u01, t01) = grid_v[iy + 1][ix]
+            f = gl.faces.new((v00, v10, v11, v01))
+            f.material_index = 0
+            for lp, (uu, vv) in zip(f.loops, ((u00, t00), (u10, t10), (u11, t11), (u01, t01))):
+                lp[uvl].uv = (uu if sx < 0 else 1.0 - uu, vv)
+    gl.normal_update()
     o1 = gw.obj_from_bm("car_mirror_" + side, bm, [mats["trim"], mats["gap"]], parent=parent)
-    o2 = gw.obj_from_bm("car_mirror_glass_" + side, gl, [mats["mirror"]], parent=parent, smooth_angle=18.0)
+    o2 = gw.obj_from_bm("car_mirror_glass_" + side, gl, [mats["mirror"]], parent=parent, smooth_angle=35.0, recalc=False)
     return [o1, o2]
 
 
@@ -1384,7 +1545,7 @@ def build_wheels(mats, root):
         ]
         prof_tread = []
         for gx in (-0.060, -0.020, 0.020, 0.060):  # tread with four circumferential rain grooves
-            prof_tread += [(R, gx - 0.011), (R - 0.0075, gx - 0.0055), (R - 0.0075, gx + 0.0055), (R, gx + 0.011)]
+            prof_tread += [(R, gx - 0.011), (R - 0.0052, gx - 0.0055), (R - 0.0052, gx + 0.0055), (R, gx + 0.011)]
         prof_out_sw = [
             (R - 0.005, hw - 0.015),
             (R - 0.020, hw + 0.002),
@@ -1418,9 +1579,9 @@ def build_wheels(mats, root):
         for idx_v, vert in enumerate(all_verts):
             ring_i = min(len(v_ordered) - 1, idx_v // segs_t)
             vert[v_layer] = v_ordered[ring_i]
-        for v in tb.verts:  # loaded tire: flat contact patch resting flush on y = 0
-            if v.co.z < -y + 0.0012:
-                v.co.z = -y + 0.0012
+        for v in tb.verts:  # loaded tire: weighted contact patch firmly grounded at exact y = 0 (zero hover gap!)
+            if v.co.z < -y + 0.0055:
+                v.co.z = -y - 0.0006
         uvl = tb.loops.layers.uv.verify()
         for f in tb.faces:
             angs = [math.atan2(lp.vert.co.z, -lp.vert.co.y) for lp in f.loops]
@@ -1845,19 +2006,24 @@ def build_hood(objs, src, mats, root):
     for v in cb.verts:
         v.co -= piv_b
     gw.obj_from_bm("car_hood_clips", cb, [mats["trim"]], parent=pivot)
+    puv = pad.loops.layers.uv.verify()
+    for f in pad.faces:
+        for lp in f.loops:
+            g_pt = b2g(lp.vert.co)
+            lp[puv].uv = (g_pt[0] * 1.45 + 0.5, g_pt[2] * 1.45 + 0.5)
     for v in pad.verts:
         v.co -= piv_b
     po = gw.obj_from_bm("car_hood_insulation", pad, [mats["felt"]], parent=pivot, smooth_angle=60.0)
-    # Stains: dark charcoal woven fiberglass pad with heat/oil mottling over exhaust, dusty front edge, lighter torn fiber.
+    # Stains: deep matted charcoal fiberglass pad with heat/oil mottling over exhaust, dusty front edge, subtle torn fiber.
     pco = np.array([b2g(v.co + piv_b) for v in po.data.vertices])
     heat = np.exp(-((pco[:, 0] - 0.10) / 0.30) ** 2 - ((pco[:, 2] + 1.50) / 0.22) ** 2)
     dusty = np.clip((-1.80 - pco[:, 2]) / 0.12, 0, 1)
     fiber = np.exp(-((np.hypot(pco[:, 0] - 0.44, pco[:, 2] + 1.08) - 0.06) / 0.015) ** 2)
     mott = car_paint.fbm3(pco, 0.06, 41)
-    felt = np.array([0.036, 0.035, 0.034]) * (0.82 + 0.36 * mott[:, None])
-    col = felt * (1 - 0.50 * heat[:, None]) + np.array([0.016, 0.014, 0.012]) * 0.50 * heat[:, None]
-    col = col * (1 - 0.55 * dusty[:, None]) + np.array([0.095, 0.090, 0.082]) * 0.55 * dusty[:, None]
-    col = col * (1 - fiber[:, None]) + np.array([0.125, 0.118, 0.105]) * fiber[:, None]
+    felt = np.array([0.024, 0.023, 0.022]) * (0.80 + 0.38 * mott[:, None])
+    col = felt * (1 - 0.50 * heat[:, None]) + np.array([0.011, 0.010, 0.009]) * 0.50 * heat[:, None]
+    col = col * (1 - 0.42 * dusty[:, None]) + np.array([0.055, 0.052, 0.047]) * 0.42 * dusty[:, None]
+    col = col * (1 - fiber[:, None]) + np.array([0.082, 0.078, 0.070]) * fiber[:, None]
     gw.set_vertex_colors(po.data, col)
 
     # The prop rod's seat: a rubber grommet in a hole of the prop-rod rib

@@ -229,7 +229,7 @@
     "displaced3dBackWall": true,
     "displaced3dReliefMm": 10.0
   },
-  "totalTriangles": 319731,
+  "totalTriangles": 320471,
   "objectCount": 66,
   "objects": {
     "garage_floor": {
@@ -391,7 +391,7 @@
         0.0,
         -0.0
       ],
-      "triangles": 1784,
+      "triangles": 2296,
       "materials": 1
     },
     "prop_dyno_gauge": {
@@ -517,7 +517,7 @@
         0.9,
         -2.86
       ],
-      "triangles": 1064,
+      "triangles": 1292,
       "materials": 5
     },
     "bench_calipers": {

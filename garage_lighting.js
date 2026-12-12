@@ -21,7 +21,6 @@
   const SHOP_LIGHT = { kind: "tube", lumens: 5200, kelvin: 4000, size: [1.17, 0.13], axis: [1, 0, 0], aim: [0, -1, 0], upFraction: 0.15, states: ["night", "dawn"], baked: true };
   // The west window (x -3.49, y 1.18 to 2.11, z -0.46 to 1.36). The low morning sun comes through it.
   const WINDOW_CENTER = [-3.49, 1.65, 0.45];
-  const DAWN_BACKPLATE = "assets/backplates/garage_window_dawn.jpg";
 
   // Entry format, shared with epi-clarity's bake: { id, kind: "tube" | "bulb" | "sun", states, lumens (total flux)
   // or lux (sun), kelvin, position (world meters), size [length, width] and axis (tubes), aim (facing direction),
@@ -188,7 +187,7 @@
     }
 
     const DAWN_BEAM_COLOR = 0xffc670;
-    const DAWN_BEAM_OPACITY = 0.058;
+    const DAWN_BEAM_OPACITY = 0.046;
     let beam = null, nightBeam = null, beamDawnApplied = false;
     function aimBeam(isMorning) {
       if (!beam) return;
@@ -206,11 +205,11 @@
         beamDawnApplied = false;
       } else {
         // The golden dawn dust shaft runs from the upper west window along the low morning sun direction, clearing
-        // the car roof so it creates a gentle volumetric light-shaft sheen without cutting a hard oval into the car.
+        // the car roof and window sill so it creates a gentle volumetric sheen without a hard bright oval on the sill.
         const d = FIXTURE_LIST.filter(function (f) { return f.kind === "sun"; })[0].aim;
-        beam.position.set(WINDOW_CENTER[0] + 0.04, WINDOW_CENTER[1] + 0.22, WINDOW_CENTER[2]);
+        beam.position.set(WINDOW_CENTER[0] + 0.14, WINDOW_CENTER[1] + 0.28, WINDOW_CENTER[2]);
         beam.quaternion.setFromUnitVectors(beam.up.clone().set(0, -1, 0), beam.up.clone().set(d[0], d[1], d[2]).normalize());
-        beam.scale.set(0.42, 0.46, 0.96);
+        beam.scale.set(0.38, 0.42, 0.88);
         if (uniforms) {
           if (uniforms.uColor && uniforms.uColor.value && typeof uniforms.uColor.value.setHex === "function") {
             uniforms.uColor.value.setHex(DAWN_BEAM_COLOR);
@@ -283,12 +282,14 @@
     let animElapsed = 0;
     let lastRenderMs = 0;
     const doorPanelMats = [];
+    const windowTrimMats = [];
     const ownedMaterials = [];
     const ownedGeometries = [];
     let shadowCapGroup = null;
     let shadowCapMat = null;
     let lockerBoxRestenciled = false;
     let assemblyVisePolished = false;
+    let redundantTowelCleared = false;
 
     const sunFixture = FIXTURE_LIST.filter(function (f) { return f.kind === "sun"; })[0];
     const dustMotes = createWindowDustMotes(THREE, sunFixture ? sunFixture.aim : [0.942, -0.334, 0.020]);
@@ -352,6 +353,66 @@
           assemblyVisePolished = true;
         }
       }
+      if (!redundantTowelCleared) {
+        // Relocate the discovery white paper towel roll off the bench foam onto the wall-mounted blue shop towel roll
+        // as an invisible hit proxy, keeping the blue wall roll and shipping foam visually clean and unblocked while
+        // preserving full click interaction for the coolant-dab discovery step.
+        let foundRoll = null;
+        let foundSheet = null;
+        targetScene.traverse(function (o) {
+          if (!o || !o.children || o.children.length !== 3) return;
+          if (!foundRoll && o.position && Math.abs(o.position.y - 0.9) < 0.05 && o.position.x > 1.5 && o.position.z < -2.4) {
+            let hasBody = false, hasEnd = false, hasCore = false;
+            for (let i = 0; i < o.children.length; i++) {
+              const c = o.children[i];
+              if (!c || !c.isMesh || !c.geometry) continue;
+              const gt = c.geometry.type || "";
+              const mn = (c.material && c.material.name) || "";
+              if (gt === "CylinderGeometry" && mn === "act1_paper_towel") hasBody = true;
+              else if (gt === "RingGeometry" && mn === "act1_paper_towel") hasEnd = true;
+              else if (gt === "CylinderGeometry" && mn !== "act1_paper_towel") hasCore = true;
+            }
+            if (hasBody && hasEnd && hasCore) foundRoll = o;
+          }
+        });
+        if (foundRoll) {
+          const rollParent = foundRoll.parent;
+          if (rollParent && rollParent.children) {
+            for (let i = 0; i < rollParent.children.length; i++) {
+              const sib = rollParent.children[i];
+              if (sib && sib.isMesh && sib.geometry && sib.geometry.type === "PlaneGeometry" &&
+                  sib.material && sib.material.name === "act1_paper_towel" &&
+                  sib.position && sib.position.x > 1.6 && sib.position.z < -2.5 && sib.position.y > 0.92) {
+                foundSheet = sib;
+                break;
+              }
+            }
+          }
+          foundRoll.position.set(2.03, 1.48, -3.05);
+          foundRoll.rotation.set(0, 0, Math.PI / 2);
+          foundRoll.children.forEach(function (c) {
+            if (!c || !c.isMesh) return;
+            const gt = c.geometry && c.geometry.type;
+            const mn = (c.material && c.material.name) || "";
+            if (gt === "CylinderGeometry" && mn === "act1_paper_towel") {
+              c.castShadow = false;
+              c.receiveShadow = false;
+              c.material.transparent = true;
+              c.material.opacity = 0.0;
+              c.material.depthWrite = false;
+              c.material.needsUpdate = true;
+            } else {
+              c.visible = false;
+            }
+          });
+          if (foundSheet) {
+            foundSheet.position.set(2.03, 1.36, -3.08);
+            foundSheet.scale.set(0.001, 0.001, 0.001);
+          }
+          foundRoll.userData.relocatedToWallShopRoll = true;
+          redundantTowelCleared = true;
+        }
+      }
     }
 
     function syncBenchLampVisuals() {
@@ -396,7 +457,7 @@
     function update(dt) {
       const step = typeof dt === "number" && isFinite(dt) && dt >= 0 ? Math.min(dt, 0.25) : 0;
       animElapsed += step;
-      if (!lockerBoxRestenciled || !assemblyVisePolished) polishGarageProps(scene);
+      if (!lockerBoxRestenciled || !assemblyVisePolished || !redundantTowelCleared) polishGarageProps(scene);
       if (dustMotes) dustMotes.update(animElapsed, lastMorning);
       if (sunDapple) sunDapple.update(animElapsed, lastMorning);
       if (exterior && typeof exterior.update === "function") exterior.update(animElapsed, lastMorning);
@@ -446,6 +507,11 @@
       doorPanelMats.forEach(function (m) {
         if (scene && scene.environment) m.envMap = scene.environment;
         m.envMapIntensity = lastMorning ? 0.34 : 0.24;
+        m.needsUpdate = true;
+      });
+      windowTrimMats.forEach(function (m) {
+        if (scene && scene.environment) m.envMap = scene.environment;
+        m.envMapIntensity = lastMorning ? 0.24 : 0.16;
         m.needsUpdate = true;
       });
       polishDynoScene(scene);
@@ -568,11 +634,11 @@
       return { prepare: prepare, apply: apply, dispose: dispose, isActive: function () { return !!materials; } };
     }
     // Dynamic garage door panels move on their tracks and have uneven static bake seams on panels 0-1, so they use
-    // clean live lighting and environment bounce instead of the static shell lightmap. Window glass and the unlit
-    // exterior backplate are also excluded so they never sample black texels from the shell lightmap.
+    // clean live lighting and environment bounce instead of the static shell lightmap. The west window frame, glass
+    // and unlit exterior backplate are also excluded so exterior jambs never sample noisy lightmap fireflies.
     const SHELL_BAKE_EXCLUDES = [
       "garage_door_panel_0", "garage_door_panel_1", "garage_door_panel_2", "garage_door_panel_3",
-      "window_glass", "window_backdrop", "garage_window_exterior"
+      "garage_window", "window_glass", "window_backdrop", "garage_window_exterior"
     ];
     const shellBake = createBakedSet("assets/garage_shell_lightmap.json", false, SHELL_BAKE_EXCLUDES);
     const propsBake = createBakedSet("assets/garage_props_lightmap.json", true);
@@ -604,6 +670,40 @@
           o.material = doorClones.get(orig);
         });
       });
+      const winNode = shellRoot.getObjectByName("garage_window");
+      if (winNode) {
+        const winClones = new Map();
+        winNode.traverse(function (o) {
+          if (!o.isMesh || !o.material || o.name === "window_glass" || o.name === "window_backdrop" || o.name === "garage_window_exterior") return;
+          o.userData.skipLightmap = true;
+          o.userData.keepFrontShadowSide = true;
+          // Keep casting crisp mullion shadows into the room, but disable self-shadow receiving on the thin +/-Z jambs
+          // and center meeting stile where the nearly-parallel morning sun (aim.z = 0.02) otherwise produces shadow acne.
+          o.receiveShadow = false;
+          const applyWinMat = function (orig) {
+            if (!orig) return orig;
+            const mn = (orig.name || "").toLowerCase();
+            if (mn.indexOf("brass") !== -1) return orig;
+            if (!winClones.has(orig)) {
+              const c = orig.clone();
+              c.lightMap = null;
+              c.roughness = Math.max(typeof c.roughness === "number" ? c.roughness : 0.78, 0.78);
+              if (c.roughnessMap) c.roughnessMap = null;
+              if (c.normalScale && typeof c.normalScale.set === "function") c.normalScale.set(0.28, 0.28);
+              c.shadowSide = THREE.FrontSide;
+              if (scene && scene.environment) c.envMap = scene.environment;
+              c.envMapIntensity = lastMorning ? 0.24 : 0.16;
+              c.needsUpdate = true;
+              winClones.set(orig, c);
+              windowTrimMats.push(c);
+              ownedMaterials.push(c);
+            }
+            return winClones.get(orig);
+          };
+          if (Array.isArray(o.material)) o.material = o.material.map(applyWinMat);
+          else o.material = applyWinMat(o.material);
+        });
+      }
       const rbNode = shellRoot.getObjectByName("garage_shop_light_right_bay");
       if (rbNode && !rightBayTubeMat) {
         rbNode.traverse(function (o) {
@@ -638,7 +738,7 @@
     // flush joist tops and thin upper wall seams cannot peter-pan into sunlight.
     function sealShellShadowMaps(T, shellRoot) {
       shellRoot.traverse(function (o) {
-        if (!o.isMesh || !o.castShadow || !o.material) return;
+        if (!o.isMesh || !o.castShadow || !o.material || (o.userData && o.userData.keepFrontShadowSide)) return;
         (Array.isArray(o.material) ? o.material : [o.material]).forEach(function (m) {
           if (!m || m.transparent || m.transmission > 0) return;
           m.shadowSide = T.DoubleSide;
@@ -779,6 +879,7 @@
         if (m && typeof m.dispose === "function") m.dispose();
       }
       doorPanelMats.length = 0;
+      windowTrimMats.length = 0;
       rightBayTubeMat = null;
       if (underHoodBounce && underHoodBounce.parent) underHoodBounce.parent.remove(underHoodBounce);
       if (dawnFloorBounce) {
@@ -1016,11 +1117,11 @@
     };
   }
 
-  // The view out of the shell's window: a backplate outside the glass, so it shifts with the player's head as
-  // a real view does. At dawn it is a CC0 photo of a backyard fence and trees under a morning sky (see
-  // assets/backplates/README.md), framed so sky, trees and fence read naturally through all 4 panes. At night
-  // it is a deep moonlit sky with subtle backyard silhouettes. The shell's own window_backdrop, a flat dark card
-  // 0.33 m behind the glass, is hidden so it does not block the view.
+  // The view out of the shell's window: a generous backplate outside the glass, sized with wide bleed so zero
+  // border or sky void can ever appear from any walkable camera angle in the garage. At dawn it depicts an authentic
+  // October 1995 Michigan suburban sunrise backyard (crisp dawn sky gradient, backlit clouds, golden-amber maple and
+  // oak trees, neighboring vinyl-siding gable roof with brick chimney, weathered cedar privacy fence, and dewy lawn
+  // with fallen leaves). At night it depicts a deep moonlit Michigan autumn backyard with one distant porch light.
   function createWindowExterior(THREE, shellRoot) {
     let glass = null, backdrop = null;
     shellRoot.traverse(function (o) {
@@ -1034,11 +1135,11 @@
     glass.receiveShadow = false;
     if (glass.material && !Array.isArray(glass.material)) {
       glass.material.transparent = true;
-      glass.material.opacity = 0.16;
+      glass.material.opacity = 0.14;
       glass.material.transmission = 0.0;
       glass.material.roughness = 0.08;
       glass.material.depthWrite = false;
-      glass.material.envMapIntensity = 0.55;
+      glass.material.envMapIntensity = 0.42;
       glass.material.lightMap = null;
       glass.material.userData.act1NoDim = true;
       glass.material.needsUpdate = true;
@@ -1049,7 +1150,386 @@
     const axis = s.x <= s.y && s.x <= s.z ? "x" : s.z <= s.y ? "z" : "y";
     const outward = new THREE.Vector3(); outward[axis] = c[axis] >= 0 ? 1 : -1;
     const span = axis === "x" ? s.z : s.x;
-    const w = span * 3.1, h = s.y * 3.2;
+    const w = span * 8.5, h = s.y * 8.5;
+
+    function paintDawn() {
+      const cv = document.createElement("canvas");
+      const W = 2048, H = 1024;
+      cv.width = W; cv.height = H;
+      const g = cv.getContext("2d");
+      let seed = 199510;
+      function rnd() { seed = (seed * 16807) % 2147483647; return (seed - 1) / 2147483646; }
+      const setBlur = function (px) {
+        if ("filter" in g) g.filter = px > 0 ? "blur(" + px + "px)" : "none";
+      };
+
+      // 1. Atmospheric October 1995 Michigan dawn sky: crisp steel-blue upper sky grading softly into golden-apricot sunrise haze.
+      const sky = g.createLinearGradient(0, 0, 0, H * 0.62);
+      sky.addColorStop(0.00, "#3b5675");
+      sky.addColorStop(0.28, "#5c7a98");
+      sky.addColorStop(0.52, "#87a0b6");
+      sky.addColorStop(0.72, "#bcc4c7");
+      sky.addColorStop(0.86, "#dfbe95");
+      sky.addColorStop(0.95, "#e6a76c");
+      sky.addColorStop(1.00, "#d48d56");
+      g.fillStyle = sky; g.fillRect(0, 0, W, H);
+
+      // Low sunrise atmospheric scatter behind the misty backyard treeline.
+      const sunGlow = g.createRadialGradient(W * 0.44, H * 0.515, 18, W * 0.44, H * 0.515, W * 0.30);
+      sunGlow.addColorStop(0.00, "rgba(255,228,176,0.62)");
+      sunGlow.addColorStop(0.28, "rgba(246,192,130,0.30)");
+      sunGlow.addColorStop(0.65, "rgba(222,162,106,0.10)");
+      sunGlow.addColorStop(1.00, "rgba(222,162,106,0)");
+      g.fillStyle = sunGlow; g.fillRect(0, 0, W, H * 0.65);
+
+      // Soft multi-layered October morning cloud deck (photographic misty wisps, zero hard ovals).
+      setBlur(5);
+      for (let ci = 0; ci < 58; ci++) {
+        const cx = rnd() * W;
+        const cy = H * (0.12 + rnd() * 0.38);
+        const rx = 70 + rnd() * 175;
+        const ry = 8 + rnd() * 24;
+        const warm = cy > H * 0.36;
+        const cloud = g.createRadialGradient(cx, cy, 4, cx, cy, rx);
+        cloud.addColorStop(0.0, warm ? "rgba(248,208,162,0.28)" : "rgba(176,190,206,0.24)");
+        cloud.addColorStop(0.5, warm ? "rgba(232,182,134,0.12)" : "rgba(148,164,182,0.10)");
+        cloud.addColorStop(1.0, "rgba(148,164,182,0)");
+        g.fillStyle = cloud;
+        g.beginPath(); g.ellipse(cx, cy, rx, ry, (rnd() - 0.5) * 0.06, 0, Math.PI * 2); g.fill();
+      }
+      // Cooler cloud undersides high in the sky for realistic autumn overcast texture.
+      for (let ci = 0; ci < 28; ci++) {
+        const cx = rnd() * W;
+        const cy = H * (0.18 + rnd() * 0.26);
+        const rx = 85 + rnd() * 140;
+        const ry = 6 + rnd() * 14;
+        g.fillStyle = "rgba(104,122,142,0.13)";
+        g.beginPath(); g.ellipse(cx, cy, rx, ry, (rnd() - 0.5) * 0.05, 0, Math.PI * 2); g.fill();
+      }
+
+      // Helper: photographic dappled micro-leaf foliage cluster (hundreds of tiny irregular leaves + shaded core + sunlit rim).
+      function drawLeafCanopy(cx, cy, spanX, spanY, darkPal, midPal, litPal, count, leafSz) {
+        const sz = leafSz || 1.0;
+        // 1. Soft shaded interior foliage volume
+        for (let k = 0; k < Math.floor(count * 0.35); k++) {
+          const ang = rnd() * Math.PI * 2;
+          const dist = Math.pow(rnd(), 0.65);
+          const bx = cx + Math.cos(ang) * spanX * dist * 0.88;
+          const by = cy + Math.sin(ang) * spanY * dist * 0.84 + spanY * 0.08;
+          const rx = (3.5 + rnd() * 7.0) * sz;
+          const ry = (2.6 + rnd() * 5.2) * sz;
+          g.fillStyle = darkPal[Math.floor(rnd() * darkPal.length)];
+          g.beginPath(); g.ellipse(bx, by, rx, ry, rnd() * 3.14, 0, Math.PI * 2); g.fill();
+        }
+        // 2. Dense mid-tone autumn leaf stipple
+        for (let k = 0; k < Math.floor(count * 0.55); k++) {
+          const ang = rnd() * Math.PI * 2;
+          const dist = Math.pow(rnd(), 0.72);
+          const bx = cx + Math.cos(ang) * spanX * dist;
+          const by = cy + Math.sin(ang) * spanY * dist * 0.88;
+          const rx = (2.2 + rnd() * 5.4) * sz;
+          const ry = (1.6 + rnd() * 3.8) * sz;
+          g.fillStyle = midPal[Math.floor(rnd() * midPal.length)];
+          g.beginPath(); g.ellipse(bx, by, rx, ry, rnd() * 3.14, 0, Math.PI * 2); g.fill();
+        }
+        // 3. Backlit golden sunrise leaf tips along upper & sunrise-facing crown edges
+        for (let k = 0; k < Math.floor(count * 0.32); k++) {
+          const ang = rnd() * Math.PI * 2;
+          const dist = 0.25 + 0.75 * Math.pow(rnd(), 0.65);
+          const bx = cx + Math.cos(ang) * spanX * dist - spanX * 0.08;
+          const by = cy + Math.sin(ang) * spanY * dist * 0.82 - spanY * 0.14;
+          const rx = (1.8 + rnd() * 4.0) * sz;
+          const ry = (1.3 + rnd() * 3.0) * sz;
+          g.fillStyle = litPal[Math.floor(rnd() * litPal.length)];
+          g.beginPath(); g.ellipse(bx, by, rx, ry, rnd() * 3.14, 0, Math.PI * 2); g.fill();
+        }
+      }
+
+      // Helper: soft feathered Michigan white-pine / spruce silhouette (irregular needle boughs, zero cartoon triangles).
+      function drawFeatheredPine(cx, topY, baseY, halfW, darkCol, midCol, litCol) {
+        g.fillStyle = "#2b241e";
+        g.fillRect(cx - 3, topY + 24, 6, baseY - topY - 24);
+        const rows = 26;
+        for (let r = 0; r < rows; r++) {
+          const t = r / rows;
+          const py = topY + (baseY - topY) * t;
+          const spread = halfW * (0.14 + 0.88 * Math.pow(t, 0.78));
+          const tufts = 5 + Math.floor(t * 10);
+          for (let j = 0; j < tufts; j++) {
+            const u = (j / Math.max(1, tufts - 1)) * 2 - 1;
+            const bx = cx + u * spread + (rnd() - 0.5) * 8;
+            const by = py + Math.abs(u) * 5 + (rnd() - 0.5) * 6;
+            const rx = 4 + rnd() * 9;
+            const ry = 2.5 + rnd() * 4.5;
+            g.fillStyle = u < -0.15 && rnd() < 0.4 ? litCol : (rnd() < 0.55 ? darkCol : midCol);
+            g.beginPath(); g.ellipse(bx, by, rx, ry, u * 0.25, 0, Math.PI * 2); g.fill();
+          }
+        }
+      }
+
+      // Helper: weathered realistic Michigan suburban gable-roof house tucked naturally in morning haze behind the fence.
+      function drawMichiganHouse(x0, wHouse, eaveY, peakY, wallCol, sidingDark, roofCol, trimCol, chimneyFrac) {
+        const x1 = x0 + wHouse;
+        const midX = x0 + wHouse * 0.5;
+        const baseY = H * 0.62;
+        // Aged red-brown Michigan brick chimney with subtle mortar variation & concrete cap
+        const chW = Math.max(11, Math.round(wHouse * 0.082));
+        const chX = x0 + Math.round(wHouse * chimneyFrac);
+        const chTop = peakY - Math.round((eaveY - peakY) * 0.14);
+        g.fillStyle = "#5f3c31";
+        g.fillRect(chX, chTop, chW, eaveY - chTop + 14);
+        for (let by = chTop + 2; by < eaveY; by += 4) {
+          g.fillStyle = by % 8 === 0 ? "rgba(148,98,78,0.28)" : "rgba(44,28,22,0.22)";
+          g.fillRect(chX, by, chW, 2);
+        }
+        g.fillStyle = "#a39d94";
+        g.fillRect(chX - 2, chTop - 4, chW + 4, 4);
+
+        // Weathered horizontal vinyl clapboard siding wall with subtle vertical moisture shading & lap shadows
+        const wallGrad = g.createLinearGradient(x0, eaveY, x0, baseY);
+        wallGrad.addColorStop(0.0, wallCol);
+        wallGrad.addColorStop(1.0, sidingDark);
+        g.fillStyle = wallGrad;
+        g.fillRect(x0, eaveY, wHouse, baseY - eaveY);
+        g.fillStyle = "rgba(46,48,50,0.20)";
+        for (let sy = eaveY + 5; sy < baseY; sy += 5) {
+          g.fillRect(x0, sy, wHouse, 1.2);
+        }
+        // Deep soffit/eave shadow under roof overhang
+        const eaveSh = g.createLinearGradient(x0, eaveY, x0, eaveY + 18);
+        eaveSh.addColorStop(0.0, "rgba(22,26,30,0.52)");
+        eaveSh.addColorStop(1.0, "rgba(22,26,30,0)");
+        g.fillStyle = eaveSh;
+        g.fillRect(x0, eaveY, wHouse, 18);
+        // Corner trim boards
+        g.fillStyle = trimCol;
+        g.fillRect(x0, eaveY, 4, baseY - eaveY);
+        g.fillRect(x1 - 4, eaveY, 4, baseY - eaveY);
+
+        // Shingled charcoal asphalt gable roof with horizontal tab courses & subtle morning sky sheen
+        g.fillStyle = roofCol;
+        g.beginPath();
+        g.moveTo(x0 - 10, eaveY + 3);
+        g.lineTo(midX, peakY - 3);
+        g.lineTo(x1 + 10, eaveY + 3);
+        g.closePath();
+        g.fill();
+        // Horizontal asphalt shingle tab texture lines clipped cleanly inside roof slope
+        for (let ry = peakY + 4; ry < eaveY; ry += 5) {
+          const frac = (ry - peakY) / Math.max(1, eaveY - peakY);
+          const halfSpan = (wHouse * 0.5 + 8) * frac;
+          g.fillStyle = ry % 10 === 0 ? "rgba(22,24,28,0.26)" : "rgba(140,145,152,0.10)";
+          g.fillRect(midX - halfSpan, ry, halfSpan * 2, 1.4);
+        }
+        g.fillStyle = "rgba(224,196,162,0.12)";
+        g.beginPath();
+        g.moveTo(x0 - 8, eaveY + 2);
+        g.lineTo(midX, peakY - 1);
+        g.lineTo(midX, eaveY + 2);
+        g.closePath();
+        g.fill();
+        g.fillStyle = trimCol;
+        g.fillRect(x0 - 10, eaveY + 1, wHouse + 20, 3.5);
+
+        // Realistic recessed Michigan double-hung windows with dark glass reflections & weathered shutters
+        const winW = Math.round(wHouse * 0.145);
+        const winH = Math.round((baseY - eaveY) * 0.34);
+        const winY = eaveY + Math.round((baseY - eaveY) * 0.17);
+        const shutW = Math.max(4, Math.round(winW * 0.28));
+        [0.20, 0.64].forEach(function (wf) {
+          const wx = x0 + Math.round(wHouse * wf);
+          g.fillStyle = "#36403b";
+          g.fillRect(wx - shutW - 2, winY, shutW, winH);
+          g.fillRect(wx + winW + 2, winY, shutW, winH);
+          g.fillStyle = trimCol;
+          g.fillRect(wx - 2, winY - 2, winW + 4, winH + 4);
+          g.fillStyle = "#1f2933";
+          g.fillRect(wx, winY, winW, winH);
+          g.fillStyle = "rgba(182,196,210,0.22)";
+          g.fillRect(wx + 1, winY + 1, winW - 2, Math.round(winH * 0.44));
+          g.fillStyle = trimCol;
+          g.fillRect(wx, winY + Math.round(winH * 0.48), winW, 2);
+          g.fillRect(wx + Math.round(winW * 0.48), winY, 1.6, winH);
+        });
+      }
+
+      // 2. Distant misty October autumn tree ridge & feathered pines (soft photographic optical depth blur).
+      setBlur(2.6);
+      g.fillStyle = "#5c6468";
+      g.beginPath(); g.moveTo(0, H); g.lineTo(0, H * 0.545);
+      for (let x = 0; x <= W; x += 22) {
+        const ry = H * 0.525 + Math.sin(x * 0.009) * 12 + Math.cos(x * 0.023) * 8 + (rnd() - 0.5) * 9;
+        g.lineTo(x, ry);
+      }
+      g.lineTo(W, H); g.fill();
+      for (let fi = 0; fi < 22; fi++) {
+        const fx = 40 + fi * 94 + (rnd() - 0.5) * 38;
+        const fy = H * (0.492 + (rnd() - 0.5) * 0.032);
+        drawLeafCanopy(fx, fy, 46 + rnd() * 24, 24 + rnd() * 14,
+          ["#5a4a3f", "#4f4b44", "#5d4439"],
+          ["#846246", "#8c6d4a", "#6e6856", "#7a533e"],
+          ["#b48a5c", "#bfa06c"], 64, 0.85);
+      }
+      drawFeatheredPine(W * 0.355, H * 0.382, H * 0.585, 28, "#26332c", "#334339", "#4b5a46");
+      drawFeatheredPine(W * 0.498, H * 0.408, H * 0.585, 24, "#293730", "#38483d", "#51614c");
+      drawFeatheredPine(W * 0.665, H * 0.378, H * 0.585, 30, "#26332c", "#334339", "#4b5a46");
+
+      // 3. Neighboring suburban Michigan houses tucked softly behind the backyard fence (subtle camera DoF).
+      setBlur(1.5);
+      drawMichiganHouse(W * 0.17, 170, H * 0.506, H * 0.452, "#a8a398", "#8d887e", "#36393f", "#c9c6be", 0.24);
+      drawMichiganHouse(W * 0.402, 162, H * 0.510, H * 0.456, "#b2aca1", "#969085", "#34373c", "#d0cdc5", 0.72);
+      drawMichiganHouse(W * 0.71, 174, H * 0.508, H * 0.452, "#9ea49e", "#858b85", "#383a40", "#c8c6be", 0.28);
+
+      // Atmospheric October morning mist band separating neighbor houses from near backyard foliage.
+      setBlur(0);
+      const mist = g.createLinearGradient(0, H * 0.41, 0, H * 0.60);
+      mist.addColorStop(0.0, "rgba(222,202,178,0)");
+      mist.addColorStop(0.62, "rgba(228,198,166,0.28)");
+      mist.addColorStop(1.0, "rgba(226,196,164,0.08)");
+      g.fillStyle = mist; g.fillRect(0, H * 0.41, W, H * 0.19);
+
+      // 4. Midground Michigan October sugar maples & golden oaks with organic dark-bark limbs & thousands of tiny leaves.
+      setBlur(0.8);
+      const mapleDark = ["#562d1b", "#643a1f", "#4c3220", "#493b25"];
+      const mapleMid = ["#985224", "#ad6a2a", "#843f20", "#a6752f", "#6c552b"];
+      const mapleLit = ["#d49842", "#e2b258", "#c87b34", "#d9a94e"];
+      const oakDark = ["#4a3c22", "#3e4228", "#583721"];
+      const oakMid = ["#8a692c", "#74632c", "#9d7b34", "#605d30"];
+      const oakLit = ["#c7a24a", "#d6b45c", "#b8883c"];
+
+      function drawYardTree(tx, trunkTopY, trunkBaseY, trunkW, limbs, crowns) {
+        // Organic tapered dark furrowed bark trunk + sunrise rim edge
+        g.fillStyle = "#2d241d";
+        g.beginPath();
+        g.moveTo(tx - trunkW * 0.58, trunkBaseY);
+        g.lineTo(tx - trunkW * 0.36, trunkTopY);
+        g.lineTo(tx + trunkW * 0.36, trunkTopY);
+        g.lineTo(tx + trunkW * 0.58, trunkBaseY);
+        g.closePath();
+        g.fill();
+        g.fillStyle = "rgba(148,116,84,0.34)";
+        g.fillRect(tx - trunkW * 0.42, trunkTopY + 4, Math.max(2, trunkW * 0.22), trunkBaseY - trunkTopY - 8);
+        // Natural crooked primary & secondary branches
+        limbs.forEach(function (b) {
+          g.fillStyle = "#2f251e";
+          g.beginPath();
+          g.moveTo(tx + b[0], b[1]);
+          g.lineTo(tx + b[2], b[3]);
+          g.lineTo(tx + b[2], b[3] + b[4]);
+          g.lineTo(tx + b[0], b[1] + b[4] * 1.55);
+          g.closePath();
+          g.fill();
+        });
+        crowns.forEach(function (cs) {
+          drawLeafCanopy(cs[0], cs[1], cs[2], cs[3], cs[4], cs[5], cs[6], cs[7], cs[8]);
+        });
+      }
+
+      // Hero right-pane sugar maple: layered fine golden-amber/russet leaf clusters with natural sky openings.
+      drawYardTree(W * 0.580, H * 0.448, H * 0.588, 16,
+        [
+          [-2, H * 0.502, -68, H * 0.448, 4.5], [2, H * 0.492, 62, H * 0.436, 4.5],
+          [-4, H * 0.470, -44, H * 0.410, 3.5], [3, H * 0.464, 46, H * 0.402, 3.5],
+          [-28, H * 0.468, -82, H * 0.465, 2.5], [26, H * 0.460, 80, H * 0.456, 2.5],
+        ],
+        [
+          [W * 0.578, H * 0.440, 110, 62, mapleDark, mapleMid, mapleLit, 460, 0.92],
+          [W * 0.526, H * 0.470, 68, 42, oakDark, oakMid, oakLit, 280, 0.84],
+          [W * 0.622, H * 0.462, 78, 48, mapleDark, mapleMid, mapleLit, 320, 0.88],
+        ]);
+      // Left backyard russet-gold oak framing the left pane cleanly while keeping neighbor gable & sunrise sky visible.
+      drawYardTree(W * 0.338, H * 0.444, H * 0.588, 15,
+        [
+          [2, H * 0.496, 62, H * 0.440, 4.2], [-2, H * 0.476, -58, H * 0.422, 4.2],
+          [18, H * 0.466, 74, H * 0.458, 2.4],
+        ],
+        [
+          [W * 0.334, H * 0.438, 102, 58, mapleDark, mapleMid, mapleLit, 410, 0.88],
+          [W * 0.378, H * 0.468, 52, 34, oakDark, oakMid, oakLit, 210, 0.80],
+        ]);
+      // Continuous bleed-margin autumn trees left & right for zero edge cutoff at steep angles.
+      drawYardTree(W * 0.115, H * 0.442, H * 0.588, 16, [],
+        [[W * 0.115, H * 0.440, 145, 76, mapleDark, mapleMid, mapleLit, 320, 1.05]]);
+      drawYardTree(W * 0.855, H * 0.442, H * 0.588, 16, [],
+        [[W * 0.855, H * 0.440, 148, 78, oakDark, oakMid, oakLit, 320, 1.05]]);
+
+      // 5. Weathered silver-cedar Michigan backyard privacy fence spanning the full width along the lower panes.
+      setBlur(0.5);
+      const fenceTop = Math.round(H * 0.556);
+      const fenceBot = Math.round(H * 0.616);
+      const fenceH = fenceBot - fenceTop;
+      g.fillStyle = "#221c17";
+      g.fillRect(0, fenceTop + 2, W, fenceH);
+      const picketW = 14;
+      for (let fx = 0; fx < W; fx += picketW + 2) {
+        const dh = Math.round((rnd() - 0.5) * 4);
+        const tone = 0.76 + rnd() * 0.30;
+        const warmShift = (rnd() - 0.4) * 14;
+        const rC = Math.min(200, Math.round(108 * tone + warmShift));
+        const gC = Math.min(188, Math.round(96 * tone + warmShift * 0.6));
+        const bC = Math.min(176, Math.round(83 * tone));
+        // Vertical weathered patina gradient: silvered sunlit top -> damp darker moss-tinted bottom
+        const pGrad = g.createLinearGradient(fx, fenceTop + dh, fx, fenceBot);
+        pGrad.addColorStop(0.0, "rgb(" + rC + "," + gC + "," + bC + ")");
+        pGrad.addColorStop(0.75, "rgb(" + Math.round(rC * 0.86) + "," + Math.round(gC * 0.85) + "," + Math.round(bC * 0.82) + ")");
+        pGrad.addColorStop(1.0, "rgb(" + Math.round(rC * 0.62) + "," + Math.round(gC * 0.64) + "," + Math.round(bC * 0.56) + ")");
+        g.fillStyle = pGrad;
+        g.fillRect(fx, fenceTop + dh, picketW, fenceH - dh);
+        // Fine vertical wood grain streaks & sunlit left rim
+        g.fillStyle = "rgba(235,204,158,0.18)";
+        g.fillRect(fx, fenceTop + dh, 1.8, fenceH - dh);
+        for (let gs = 0; gs < 3; gs++) {
+          g.fillStyle = gs % 2 === 0 ? "rgba(42,34,26,0.16)" : "rgba(186,174,158,0.10)";
+          g.fillRect(fx + 3 + gs * 3.5, fenceTop + dh + 2, 1.2, fenceH - dh - 4);
+        }
+      }
+      g.fillStyle = "rgba(56,46,36,0.58)";
+      g.fillRect(0, fenceTop + Math.round(fenceH * 0.22), W, 4.5);
+      g.fillRect(0, fenceTop + Math.round(fenceH * 0.76), W, 4.5);
+      for (let postX = 92; postX < W; postX += 210) {
+        g.fillStyle = "#4d4136";
+        g.fillRect(postX, fenceTop - 6, 15, fenceH + 6);
+        g.fillStyle = "#766554";
+        g.fillRect(postX - 2, fenceTop - 10, 19, 4.5);
+      }
+
+      // 6. Dewy October Michigan backyard lawn & fallen autumn leaves along bottom margin.
+      const lawn = g.createLinearGradient(0, fenceBot - 2, 0, H);
+      lawn.addColorStop(0.00, "#3b4728");
+      lawn.addColorStop(0.14, "#485631");
+      lawn.addColorStop(0.48, "#394526");
+      lawn.addColorStop(1.00, "#262f1b");
+      g.fillStyle = lawn; g.fillRect(0, fenceBot - 2, W, H - fenceBot + 2);
+      const fShadow = g.createLinearGradient(0, fenceBot - 3, 0, fenceBot + 22);
+      fShadow.addColorStop(0.0, "rgba(22,26,16,0.52)");
+      fShadow.addColorStop(1.0, "rgba(22,26,16,0)");
+      g.fillStyle = fShadow; g.fillRect(0, fenceBot - 3, W, 24);
+      for (let gi = 0; gi < 110; gi++) {
+        const gx = rnd() * W;
+        const gy = fenceBot + 4 + rnd() * (H - fenceBot - 14);
+        g.fillStyle = rnd() < 0.5 ? "rgba(168,182,126,0.10)" : "rgba(32,40,20,0.16)";
+        g.beginPath(); g.ellipse(gx, gy, 28 + rnd() * 75, 3 + rnd() * 9, 0, 0, Math.PI * 2); g.fill();
+      }
+      const fallenCols = ["#a46424", "#8a3e20", "#b68534", "#6b4c26", "#965424"];
+      for (let li = 0; li < 480; li++) {
+        const lx = rnd() * W;
+        const ly = fenceBot + 2 + Math.pow(rnd(), 1.35) * (H - fenceBot - 10);
+        g.fillStyle = fallenCols[Math.floor(rnd() * fallenCols.length)];
+        g.beginPath(); g.ellipse(lx, ly, 2.2 + rnd() * 3.4, 1.0 + rnd() * 1.6, (rnd() - 0.5) * 0.9, 0, Math.PI * 2); g.fill();
+      }
+
+      // Soft warm sunrise atmospheric glow across the entire exterior to unify color temperature like 35mm film.
+      setBlur(0);
+      const filmGlow = g.createRadialGradient(W * 0.45, H * 0.50, 20, W * 0.45, H * 0.50, W * 0.36);
+      filmGlow.addColorStop(0.0, "rgba(255,216,158,0.14)");
+      filmGlow.addColorStop(0.6, "rgba(244,196,138,0.05)");
+      filmGlow.addColorStop(1.0, "rgba(244,196,138,0)");
+      g.fillStyle = filmGlow; g.fillRect(0, 0, W, H);
+
+      const t = new THREE.CanvasTexture(cv);
+      if (THREE.SRGBColorSpace) t.colorSpace = THREE.SRGBColorSpace;
+      return t;
+    }
 
     function paintNight() {
       const cv = document.createElement("canvas");
@@ -1063,24 +1543,24 @@
       const sky = g.createLinearGradient(0, 0, 0, H);
       sky.addColorStop(0.00, "#050a15");
       sky.addColorStop(0.32, "#0a1527");
-      sky.addColorStop(0.64, "#132238");
-      sky.addColorStop(0.84, "#1b293b");
-      sky.addColorStop(1.00, "#0b1119");
+      sky.addColorStop(0.56, "#132238");
+      sky.addColorStop(0.72, "#1b293b");
+      sky.addColorStop(1.00, "#090e14");
       g.fillStyle = sky; g.fillRect(0, 0, W, H);
 
       // Subtle atmospheric moonlight diffusion + thin autumn stratus wisps across the upper sky.
-      const moon = g.createRadialGradient(265, 112, 10, 265, 112, 320);
+      const moon = g.createRadialGradient(W * 0.42, H * 0.34, 8, W * 0.42, H * 0.34, 260);
       moon.addColorStop(0.00, "rgba(150,182,220,0.22)");
       moon.addColorStop(0.45, "rgba(88,122,168,0.10)");
       moon.addColorStop(1.00, "rgba(88,122,168,0)");
-      g.fillStyle = moon; g.fillRect(0, 0, W, H * 0.78);
+      g.fillStyle = moon; g.fillRect(0, 0, W, H * 0.72);
 
-      for (let ci = 0; ci < 9; ci++) {
-        const cx = 80 + ci * 110 + (rnd() - 0.5) * 60;
-        const cy = 75 + rnd() * 145;
-        const rx = 95 + rnd() * 110;
-        const ry = 10 + rnd() * 18;
-        const cloud = g.createRadialGradient(cx, cy, 4, cx, cy, rx);
+      for (let ci = 0; ci < 12; ci++) {
+        const cx = 60 + ci * 86 + (rnd() - 0.5) * 50;
+        const cy = 95 + rnd() * 145;
+        const rx = 80 + rnd() * 95;
+        const ry = 8 + rnd() * 15;
+        const cloud = g.createRadialGradient(cx, cy, 3, cx, cy, rx);
         cloud.addColorStop(0.0, "rgba(62,88,124,0.11)");
         cloud.addColorStop(0.6, "rgba(42,64,96,0.05)");
         cloud.addColorStop(1.0, "rgba(42,64,96,0)");
@@ -1089,15 +1569,14 @@
       }
 
       // Faint autumn stars scattered in the upper deep-indigo sky.
-      for (let si = 0; si < 42; si++) {
-        const sx = 24 + rnd() * (W - 48);
-        const sy = 16 + rnd() * 195;
-        const sr = 0.7 + rnd() * 1.1;
+      for (let si = 0; si < 52; si++) {
+        const sx = 20 + rnd() * (W - 40);
+        const sy = 16 + rnd() * 220;
+        const sr = 0.6 + rnd() * 1.0;
         g.fillStyle = "rgba(205,222,245," + (0.14 + rnd() * 0.30).toFixed(2) + ")";
         g.beginPath(); g.ellipse(sx, sy, sr, sr, 0, 0, Math.PI * 2); g.fill();
       }
 
-      // Helper: irregular multi-cluster tree canopy silhouette (natural foliage crown, never a geometric oval blob).
       function drawTreeCrown(cx, cy, spanX, spanY, color, clusters) {
         g.fillStyle = color;
         for (let k = 0; k < clusters; k++) {
@@ -1105,8 +1584,8 @@
           const dist = Math.pow(rnd(), 0.72);
           const bx = cx + Math.cos(ang) * spanX * dist;
           const by = cy + Math.sin(ang) * spanY * dist * 0.85;
-          const rx = (10 + rnd() * 24) * (1.15 - 0.45 * dist);
-          const ry = (8 + rnd() * 18) * (1.15 - 0.45 * dist);
+          const rx = (7 + rnd() * 16) * (1.15 - 0.45 * dist);
+          const ry = (6 + rnd() * 13) * (1.15 - 0.45 * dist);
           g.beginPath(); g.ellipse(bx, by, rx, ry, (rnd() - 0.5) * 0.6, 0, Math.PI * 2); g.fill();
         }
       }
@@ -1120,79 +1599,62 @@
           const w1 = halfW * (0.28 + 0.72 * t1) * (0.90 + rnd() * 0.20);
           g.beginPath(); g.moveTo(cx, y0); g.lineTo(cx - w1, y1); g.lineTo(cx + w1, y1); g.fill();
         }
-        g.fillRect(cx - 4, baseY - 26, 8, 42);
       }
 
-      // Far misty autumn treeline ridge positioned cleanly across the visible center panes of the garage window.
+      // Far misty autumn treeline ridge matching the dawn horizon band.
       g.fillStyle = "#0b1320";
-      g.beginPath(); g.moveTo(0, H); g.lineTo(0, 272);
+      g.beginPath(); g.moveTo(0, H); g.lineTo(0, H * 0.53);
       for (let x = 0; x <= W; x += 24) {
-        const ridge = 266 + Math.sin(x * 0.014) * 14 + Math.cos(x * 0.032) * 10 + (rnd() - 0.5) * 12;
+        const ridge = H * 0.525 + Math.sin(x * 0.016) * 8 + Math.cos(x * 0.036) * 6 + (rnd() - 0.5) * 7;
         g.lineTo(x, ridge);
       }
       g.lineTo(W, H); g.fill();
-      drawPine(330, 178, 305, 28, "#0a121f");
-      drawPine(380, 196, 308, 24, "#0b1320");
-      drawPine(648, 174, 306, 30, "#0a121f");
-      drawPine(702, 198, 310, 24, "#0b1320");
-      drawTreeCrown(458, 244, 62, 34, "#0b1320", 26);
-      drawTreeCrown(522, 248, 52, 30, "#0a121f", 22);
+      drawPine(W * 0.355, H * 0.375, H * 0.585, 18, "#0a121f");
+      drawPine(W * 0.495, H * 0.405, H * 0.585, 15, "#0b1320");
+      drawPine(W * 0.655, H * 0.370, H * 0.585, 19, "#0a121f");
 
-      // Distant neighbor house silhouette tucked beyond the backyard trees + ONE tiny warm amber porch light
-      // framed naturally in the visible right-center pane of the garage window.
+      // Distant neighbor house silhouette matching dawn position + ONE tiny warm amber porch light.
+      const hx0 = W * 0.405, hw = 84, he = H * 0.508, hp = H * 0.452;
       g.fillStyle = "#070c14";
       g.beginPath();
-      g.moveTo(518, 266); g.lineTo(568, 238); g.lineTo(618, 266);
-      g.lineTo(618, 336); g.lineTo(518, 336); g.fill();
-      g.fillRect(596, 240, 9, 22); // distant chimney
-      // Subtle warm glow on the porch eave and one tiny distant warm amber porch light (the sole warm note outdoors).
-      const px = 574, py = 282;
-      const porchHalo = g.createRadialGradient(px, py, 2, px, py, 44);
+      g.moveTo(hx0 - 5, he); g.lineTo(hx0 + hw * 0.5, hp); g.lineTo(hx0 + hw + 5, he);
+      g.lineTo(hx0 + hw, H * 0.62); g.lineTo(hx0, H * 0.62); g.fill();
+      g.fillRect(hx0 + hw * 0.72, hp - 6, 7, 22);
+      const px = hx0 + hw * 0.34, py = he + 18;
+      const porchHalo = g.createRadialGradient(px, py, 1, px, py, 28);
       porchHalo.addColorStop(0.00, "rgba(255,188,92,0.72)");
-      porchHalo.addColorStop(0.24, "rgba(246,152,56,0.34)");
-      porchHalo.addColorStop(0.60, "rgba(205,112,38,0.10)");
+      porchHalo.addColorStop(0.28, "rgba(246,152,56,0.30)");
+      porchHalo.addColorStop(0.65, "rgba(205,112,38,0.08)");
       porchHalo.addColorStop(1.00, "rgba(205,112,38,0)");
-      g.fillStyle = porchHalo; g.fillRect(px - 48, py - 48, 96, 96);
-      g.fillStyle = "rgba(226,148,66,0.18)";
-      g.fillRect(px - 14, py + 2, 28, 24);
+      g.fillStyle = porchHalo; g.fillRect(px - 30, py - 30, 60, 60);
       g.fillStyle = "#ffebb8";
-      g.beginPath(); g.ellipse(px, py, 3.2, 3.6, 0, 0, Math.PI * 2); g.fill();
+      g.beginPath(); g.ellipse(px, py, 2.2, 2.5, 0, 0, Math.PI * 2); g.fill();
 
-      // Nearer Michigan backyard autumn maple/oak silhouettes framing left and right panes with organic branching.
+      // Nearer Michigan backyard autumn maple/oak silhouettes matching dawn layout.
       g.fillStyle = "#05080f";
-      g.fillRect(364, 212, 12, 165);
-      g.fillRect(674, 206, 13, 175);
-      g.beginPath(); g.moveTo(370, 250); g.lineTo(432, 204); g.lineTo(437, 210); g.lineTo(376, 258); g.fill();
-      g.beginPath(); g.moveTo(680, 244); g.lineTo(620, 198); g.lineTo(615, 204); g.lineTo(674, 254); g.fill();
-      drawTreeCrown(382, 194, 72, 48, "#05080f", 38);
-      drawTreeCrown(442, 216, 48, 32, "#060a12", 24);
-      drawTreeCrown(678, 188, 76, 52, "#05080f", 40);
-      drawTreeCrown(622, 212, 46, 30, "#060a12", 24);
-      drawTreeCrown(260, 214, 86, 58, "#05080f", 34);
-      drawTreeCrown(790, 214, 86, 58, "#05080f", 34);
+      g.fillRect(W * 0.578 - 4, H * 0.445, 9, H * 0.15);
+      g.fillRect(W * 0.342 - 4, H * 0.440, 8, H * 0.15);
+      drawTreeCrown(W * 0.575, H * 0.442, 62, 36, "#05080f", 34);
+      drawTreeCrown(W * 0.525, H * 0.472, 38, 24, "#060a12", 22);
+      drawTreeCrown(W * 0.335, H * 0.438, 56, 34, "#05080f", 30);
+      drawTreeCrown(W * 0.115, H * 0.440, 74, 42, "#05080f", 26);
+      drawTreeCrown(W * 0.855, H * 0.440, 74, 42, "#05080f", 26);
 
-      // Low backyard wood privacy fence along the lower window sill with natural plank seams.
+      // Low backyard wood privacy fence + dark lawn across full width.
+      const fTop = Math.round(H * 0.556);
       g.fillStyle = "#05070c";
-      for (let fx = 0; fx < W; fx += 16) {
-        const fh = 186 + Math.floor((rnd() - 0.5) * 6);
-        g.fillRect(fx, H - fh, 13, fh);
+      for (let fx = 0; fx < W; fx += 8) {
+        const fh = H - fTop + Math.floor((rnd() - 0.5) * 3);
+        g.fillRect(fx, H - fh, 7, fh);
       }
-      g.fillRect(0, H - 166, W, 5);
-      g.fillRect(0, H - 118, W, 6);
 
       const t = new THREE.CanvasTexture(cv);
       if (THREE.SRGBColorSpace) t.colorSpace = THREE.SRGBColorSpace;
       return t;
     }
     const nightTex = paintNight();
-    let mat = null;
-    const dayTex = new THREE.TextureLoader().load(DAWN_BACKPLATE, function (tex) {
-      if (THREE.SRGBColorSpace) tex.colorSpace = THREE.SRGBColorSpace;
-      tex.needsUpdate = true;
-      if (mat) mat.needsUpdate = true;
-    });
-    if (THREE.SRGBColorSpace) dayTex.colorSpace = THREE.SRGBColorSpace;
-    mat = new THREE.MeshBasicMaterial({ name: "garage_window_exterior", map: dayTex, fog: false, side: THREE.DoubleSide });
+    const dayTex = paintDawn();
+    const mat = new THREE.MeshBasicMaterial({ name: "garage_window_exterior", map: dayTex, fog: false, side: THREE.DoubleSide });
     mat.userData.act1NoDim = true;
     if (backdrop) {
       backdrop.visible = false;
@@ -1201,14 +1663,13 @@
     const geo = new THREE.PlaneGeometry(w, h);
     const mesh = new THREE.Mesh(geo, mat);
     mesh.name = "garage_window_exterior";
-    mesh.position.copy(c).addScaledVector(outward, 2.4);
-    // Shift slightly down so bright morning sky, tree canopy and backyard fence all frame naturally through the 4 panes.
-    mesh.position.y = c.y - 0.06;
+    // Place 1.45 m outside the glass with 8.5x width/height bleed so zero edge or sky void can ever show at any angle.
+    mesh.position.copy(c).addScaledVector(outward, 1.45);
+    mesh.position.y = c.y + 0.14;
     mesh.lookAt(c.x, mesh.position.y, c.z);
     mesh.castShadow = false;
     mesh.receiveShadow = false;
     mesh.userData.skipLightmap = true;
-    const basePos = mesh.position.clone();
     glass.parent.attach(mesh);
     const localBasePos = mesh.position.clone();
     let isDawnState = false;
@@ -1217,9 +1678,9 @@
       setTime: function (isMorning) {
         isDawnState = !!isMorning;
         mat.map = isDawnState ? dayTex : nightTex;
-        // Calibrated for GARAGE_EXPOSURE.morning (2.8) so morning sky, trees and fence glow with low-angle sunrise
-        // warmth without blowing white, while night reads as a subtle moonlit dark sky rather than flat black.
-        if (isDawnState) mat.color.setRGB(1.34, 1.00, 0.62);
+        // Calibrated for GARAGE_EXPOSURE.morning (2.8) so the October Michigan dawn backyard reads crisp, sunlit,
+        // and natural without blowing out to white, while night reads as a subtle moonlit sky.
+        if (isDawnState) mat.color.setRGB(1.06, 0.98, 0.88);
         else mat.color.setRGB(0.46, 0.44, 0.48);
         if (!isDawnState) mesh.position.copy(localBasePos);
         mat.needsUpdate = true;
@@ -1228,11 +1689,11 @@
         if (!isMorning) return;
         // Gentle cold-morning leaf-breeze sway & soft foliage-filtered sunlight shimmer outside the west window.
         const t = elapsed || 0;
-        const swayZ = Math.sin(t * 0.72) * 0.018 + Math.sin(t * 1.63 + 1.1) * 0.007;
-        const swayY = Math.sin(t * 0.54 + 0.6) * 0.006;
+        const swayZ = Math.sin(t * 0.72) * 0.016 + Math.sin(t * 1.63 + 1.1) * 0.006;
+        const swayY = Math.sin(t * 0.54 + 0.6) * 0.005;
         mesh.position.set(localBasePos.x, localBasePos.y + swayY, localBasePos.z + swayZ);
-        const shimmer = 1.0 + 0.028 * Math.sin(t * 1.18) + 0.014 * Math.sin(t * 2.41 + 0.9);
-        mat.color.setRGB(1.34 * shimmer, 1.00 * shimmer, 0.62 * shimmer);
+        const shimmer = 1.0 + 0.022 * Math.sin(t * 1.18) + 0.011 * Math.sin(t * 2.41 + 0.9);
+        mat.color.setRGB(1.06 * shimmer, 0.98 * shimmer, 0.88 * shimmer);
       },
       dispose: function () {
         if (mesh.parent) mesh.parent.remove(mesh);
@@ -1679,8 +2140,8 @@
   function weatherCarPaint(THREE, m) {
     if (!m || m.userData.weathered) return;
     m.userData.weathered = true;
-    m.envMapIntensity = 0.38;
-    if (typeof m.clearcoatRoughness === "number") m.clearcoatRoughness = Math.max(m.clearcoatRoughness, 0.20);
+    m.envMapIntensity = 0.36;
+    if (typeof m.clearcoatRoughness === "number") m.clearcoatRoughness = Math.max(m.clearcoatRoughness, 0.24);
     m.onBeforeCompile = function (shader) {
       shader.vertexShader = shader.vertexShader
         .replace("#include <common>", "#include <common>\nvarying vec3 vPaintUp;\nvarying vec3 vPaintPos;")
@@ -1690,7 +2151,7 @@
         .replace("#include <map_fragment>", [
           "#include <map_fragment>",
           "float paintUp = smoothstep(0.35, 0.78, normalize(vPaintUp).y);",
-          "diffuseColor.rgb *= mix(vec3(1.0), vec3(0.36, 0.48, 0.42), paintUp);"
+          "diffuseColor.rgb *= mix(vec3(1.0), vec3(0.32, 0.46, 0.39), paintUp);"
         ].join("\n"))
         .replace("#include <roughnessmap_fragment>", blurredChunk(THREE, "roughnessmap_fragment", "texture2D( roughnessMap, vRoughnessMapUv"))
         .replace("#include <metalnessmap_fragment>", blurredChunk(THREE, "metalnessmap_fragment", "texture2D( metalnessMap, vMetalnessMapUv"))
@@ -1698,12 +2159,22 @@
           blurredChunk(THREE, "lights_physical_fragment", "texture2D( clearcoatMap, vClearcoatMapUv"),
           "float paintBlotch = brickFbm(vPaintPos.xz * 3.0 + vPaintPos.y * 1.7);",
           "float paintSun = paintUp * smoothstep(0.25, 0.7, paintBlotch);",
-          "material.clearcoatRoughness = mix(material.clearcoatRoughness, 0.42, paintSun);",
-          "material.clearcoat *= 1.0 - 0.60 * paintUp;",
-          "material.roughness = mix(material.roughness, min(0.68, material.roughness + 0.10), paintSun);"
+          "material.clearcoatRoughness = mix(max(material.clearcoatRoughness, 0.30), 0.58, max(paintSun, paintUp * 0.75));",
+          "material.clearcoat *= 1.0 - 0.88 * paintUp;",
+          "material.roughness = mix(max(material.roughness, mix(0.30, 0.50, paintUp)), min(0.72, material.roughness + 0.14), paintSun);"
+        ].join("\n"))
+        .replace("#include <lights_fragment_end>", [
+          "#include <lights_fragment_end>",
+          "float paintGrazing = paintUp * pow(1.0 - clamp(dot(geometryNormal, geometryViewDir), 0.0, 1.0), 1.45);",
+          "reflectedLight.indirectSpecular *= (1.0 - 0.86 * paintGrazing);",
+          "reflectedLight.directSpecular *= (1.0 - 0.76 * paintGrazing);",
+          "#ifdef USE_CLEARCOAT",
+          "  clearcoatSpecularIndirect *= (1.0 - 0.92 * paintGrazing);",
+          "  clearcoatSpecularDirect *= (1.0 - 0.85 * paintGrazing);",
+          "#endif"
         ].join("\n"));
     };
-    m.customProgramCacheKey = function () { return "gw_car_paint_weathered_v3"; };
+    m.customProgramCacheKey = function () { return "gw_car_paint_weathered_v5"; };
     m.needsUpdate = true;
   }
 
@@ -1791,6 +2262,10 @@
           if (!m || !CAR_REFLECTIVE.test(m.name || "")) return m;
           const own = cloneForGarageCar(m);
           if (own.envMap !== tex) { own.envMap = tex; own.needsUpdate = true; }
+          if (/^gw_car_mirror_glass$/i.test(own.name || "") && typeof own.emissiveIntensity === "number") {
+            own.emissiveIntensity = 0.03;
+            own.needsUpdate = true;
+          }
           return own;
         };
         if (Array.isArray(o.material)) o.material = o.material.map(applyMat);
