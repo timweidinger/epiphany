@@ -453,14 +453,19 @@ def generate_raw_clip(clip, manifest, raw_dir, force, key):
             f.write(data)
     elif kind == "voice":
         vcfg = manifest["voices"][clip["voice"]]
+        model_id = clip.get("model", vcfg.get("model", models["tts"]))
+        direction = clip["direction"] if "direction" in clip else vcfg.get("direction", "")
+        settings = dict(vcfg["settings"])
+        if clip.get("settings"):
+            settings.update(clip["settings"])
         body = {
-            "text": vcfg.get("direction", "") + clip.get("say", clip["text"]),
-            "model_id": vcfg.get("model", models["tts"]),
-            "voice_settings": vcfg["settings"],
+            "text": direction + clip.get("say", clip["text"]),
+            "model_id": model_id,
+            "voice_settings": settings,
             "seed": int(clip.get("seed", 42)),
             "apply_text_normalization": "auto",
         }
-        if clip.get("next_text"):
+        if clip.get("next_text") and model_id != "eleven_v3":
             body["next_text"] = clip["next_text"]
         data = api_post(
             f"/text-to-speech/{vcfg['voice_id']}?output_format=pcm_44100",
@@ -626,7 +631,11 @@ def num_to_words(n):
 
 
 def norm_words(t):
+    t = re.sub(r"\[[^\]]+\]", " ", t)
+    t = re.sub(r"\b(\d+):00\b", r"\1", t)
     t = re.sub(r"(\d),(\d)", r"\1\2", t.lower())
+    t = t.replace("donuts", "doughnuts").replace("back order", "backorder")
+    t = re.sub(r"\bax\b", "axe", t)
     t = re.sub(r"\d+", lambda m: num_to_words(int(m.group())), t)
     t = re.sub(r"[^a-z' ]+", " ", t.replace("-", " ")).replace("'", "")
     return [w for w in t.split() if w]
@@ -723,12 +732,14 @@ def cmd_verify(args):
     manifest = load_manifest()
     raw_dir = args.raw_dir or manifest["raw_dir_default"]
     key = get_api_key() if args.stt else None
+    only = set(args.only.split(",")) if args.only else None
+    clips = [c for c in manifest["clips"] if not only or c["id"] in only]
     problems = []
     no_raw = []
     total_bytes = 0
     count = 0
 
-    for clip in manifest["clips"]:
+    for clip in clips:
         cid = clip["id"]
         kind = clip["kind"]
         mp3_path = os.path.join(OUT_DIR, f"{cid}.mp3")
@@ -802,7 +813,7 @@ def cmd_verify(args):
         print(f"\nChunk-join check skipped for {len(no_raw)} voice clips without a raw take in {raw_dir}")
     total_mb = total_bytes / (1024.0 * 1024.0)
     # 14 MB: voices are 128 kbps mono (transparent for speech) and load on demand, not at first load
-    print(f"\nSUMMARY: {count}/{len(manifest['clips'])} files, {total_mb:.2f} MB total (limit 14.00 MB)")
+    print(f"\nSUMMARY: {count}/{len(clips)} files, {total_mb:.2f} MB total (limit 14.00 MB)")
     if total_mb > 14.0:
         problems.append(f"total_size_exceeds_14MB({total_mb:.2f}MB)")
     if not os.path.exists(INDEX_PATH):
@@ -830,6 +841,7 @@ def main():
     r.add_argument("--raw-dir", default="")
 
     v = sub.add_parser("verify")
+    v.add_argument("--only", default="")
     v.add_argument("--stt", action="store_true")
     v.add_argument("--raw-dir", default="")
 

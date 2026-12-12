@@ -54,6 +54,11 @@
       "name": "Arthur Vance",
       "brief": "Male, 50s, Director of Powertrain Procurement at Meridian Auto, Detroit. Firm, exact, generous when you deliver. Heard on the phone.",
       "phone": true,
+      "model": "eleven_v3",
+      "settings": {
+        "stability": 0.5,
+        "similarity_boost": 0.8
+      },
       "line": "Arthur Vance here. Before I ask Meridian's CFO to wire $120,000 in non-dilutive tooling advance, prove your Pilot build quality hit at least 96% First-Pass Yield.",
       "candidates": [
         {
@@ -77,12 +82,17 @@
           "source": "stock"
         }
       ],
-      "chosen": "Adam - Dominant, Firm"
+      "chosen": "Ben - Resonant, Steady & Authoritative"
     },
     "parts_counter": {
       "name": "Dealer parts counter",
       "brief": "Male, 30s to 40s, behind a dealership parts counter. Bored, flat, has said this a hundred times. Heard on the phone.",
       "phone": true,
+      "model": "eleven_v3",
+      "settings": {
+        "stability": 0.0,
+        "similarity_boost": 0.8
+      },
       "line": "That valve? Three eighty-nine. Six weeks. National backorder.",
       "candidates": [
         {
@@ -112,6 +122,11 @@
       "name": "Walt",
       "brief": "Male, 70s, old job-shop machinist. Gruff, few words, fair. Heard on the phone.",
       "phone": true,
+      "model": "eleven_v3",
+      "settings": {
+        "stability": 0.0,
+        "similarity_boost": 0.8
+      },
       "line": "Two sets. Nine forty. Thursday. Cash.",
       "candidates": [
         {
@@ -141,6 +156,11 @@
       "name": "Parts chain buyer",
       "brief": "Female, 40s, buyer at a national parts chain. Brisk, polite, final. Heard on the phone.",
       "phone": true,
+      "model": "eleven_v3",
+      "settings": {
+        "stability": 0.0,
+        "similarity_boost": 0.8
+      },
       "line": "We don't buy from individuals.",
       "candidates": [
         {
@@ -170,6 +190,11 @@
       "name": "Tier-1 supplier receptionist",
       "brief": "Female, 20s to 30s, front desk at a large supplier. Pleasant, automatic, already moving to the next call. Heard on the phone.",
       "phone": true,
+      "model": "eleven_v3",
+      "settings": {
+        "stability": 0.0,
+        "similarity_boost": 0.8
+      },
       "line": "Send a spec sheet. We'll call you.",
       "candidates": [
         {
@@ -315,6 +340,11 @@
       "name": "Dale Pruitt",
       "brief": "Male, 50s, line supervisor at Halvorsen Stamping. Plain, tired, decent, gruff Midwestern; hates delivering a layoff. Heard in person on a stopped press floor and in a small office.",
       "phone": false,
+      "model": "eleven_v3",
+      "settings": {
+        "stability": 0.0,
+        "similarity_boost": 0.8
+      },
       "line": "Roger. Need you in the office a minute. It's not about your work.",
       "candidates": [
         {
@@ -342,8 +372,13 @@
     },
     "linda": {
       "name": "Linda Marsh",
-      "brief": "Female, 40s, HR representative at Halvorsen Stamping. Polite, practiced, flat; reads from a script. Heard in person in a small office.",
+      "brief": "Female, 40s, HR representative at Halvorsen Stamping. Carefully composed, tense, politely restrained human delivery behind corporate HR poise. Heard in person in a small office.",
       "phone": false,
+      "model": "eleven_v3",
+      "settings": {
+        "stability": 0.5,
+        "similarity_boost": 0.8
+      },
       "line": "Due to lost volume, Halvorsen is eliminating twelve positions on the press lines, effective today.",
       "candidates": [
         {
@@ -382,12 +417,17 @@
           "source": "Voice Library"
         }
       ],
-      "chosen": "Claire - E-Learning & Corporate Training"
+      "chosen": "Katherine - Professional, Clear, Warm"
     },
     "stan": {
       "name": "Stan Dombrowski",
       "brief": "Male, about 50, packer at Halvorsen Stamping. Big, loud, the joker of the locker room. Heard in person.",
       "phone": false,
+      "model": "eleven_v3",
+      "settings": {
+        "stability": 0.0,
+        "similarity_boost": 0.8
+      },
       "line": "I'm telling you, it's doughnuts. Nobody calls an all-hands at nine in the morning without doughnuts.",
       "candidates": [
         {
@@ -407,6 +447,11 @@
       "name": "Devon Price",
       "brief": "Male, 24, helper at Halvorsen Stamping. Young, quick, eager. Heard in person.",
       "phone": false,
+      "model": "eleven_v3",
+      "settings": {
+        "stability": 0.0,
+        "similarity_boost": 0.8
+      },
       "line": "Or it's the Meridian contract. My cousin in shipping says they had suits walking press three all week.",
       "candidates": [
         {
@@ -425,12 +470,17 @@
           "source": "Voice Library"
         }
       ],
-      "chosen": "Joey Patel - Friendly Customer Support"
+      "chosen": "James - Conversational, Energetic, Punchy"
     },
     "marek": {
       "name": "Marek Nowak",
       "brief": "Male, 61, machinist at Halvorsen Stamping. Dry, slow, flat; must not sound like Walt or the narrator. Heard in person.",
       "phone": false,
+      "model": "eleven_v3",
+      "settings": {
+        "stability": 0.5,
+        "similarity_boost": 0.8
+      },
       "line": "Suits walk the floor when they're buying. Or when they're selling. Never when they're handing out raises.",
       "candidates": [
         {
@@ -454,12 +504,17 @@
           "source": "Voice Library"
         }
       ],
-      "chosen": "Hansi - Kind Swedish grandpa"
+      "chosen": "Tomasz Z - Expressive and Deep"
     },
     "hector": {
       "name": "Hector Ruiz",
       "brief": "Male, 42, setup man at Halvorsen Stamping. Quiet and worried. Heard in person.",
       "phone": false,
+      "model": "eleven_v3",
+      "settings": {
+        "stability": 0.0,
+        "similarity_boost": 0.8
+      },
       "line": "Don't say selling. Rosa just put the deposit down on the bigger house.",
       "candidates": [
         {
@@ -483,12 +538,17 @@
           "source": "Voice Library"
         }
       ],
-      "chosen": "Alejandro - Corporate and Elegant"
+      "chosen": "Juan - Baritone, Clear"
     },
     "glen": {
       "name": "Glen Whitlock",
       "brief": "Male, 50s, plant manager at Halvorsen Stamping. Practiced warmth, uneasy underneath; distinct from Arthur Vance, Cliff and Reid. Heard in person at the all-hands.",
       "phone": false,
+      "model": "eleven_v3",
+      "settings": {
+        "stability": 0.5,
+        "similarity_boost": 0.8
+      },
       "line": "It's been a hard year for this whole industry. Orders are down, steel is up. You've all seen it.",
       "candidates": [
         {
@@ -502,7 +562,7 @@
           "source": "Voice Library"
         }
       ],
-      "chosen": "Christian - Friendly American Instructor"
+      "chosen": "Curtis - Warm, Friendly, Confident"
     }
   }
 }

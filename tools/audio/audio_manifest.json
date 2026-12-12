@@ -48,22 +48,20 @@
       "name": "Mike - Multi Trade Expert (Dale Pruitt, line supervisor, Halvorsen Stamping)",
       "voice_id": "kSSJYNGo5Kev6qgwVloV",
       "phone_eq": false,
+      "model": "eleven_v3",
       "settings": {
-        "stability": 0.50,
-        "similarity_boost": 0.80,
-        "style": 0.20,
-        "use_speaker_boost": true
+        "stability": 0.0,
+        "similarity_boost": 0.8
       }
     },
     "linda": {
-      "name": "Claire - E-Learning & Corporate Training (Linda Marsh, HR, Halvorsen Stamping)",
-      "voice_id": "umwdC76NumBsGtudno3p",
+      "name": "Katherine - Professional, Clear, Warm (Linda Marsh, HR, Halvorsen Stamping)",
+      "voice_id": "CaJGGnGTRWSly2yoC75U",
       "phone_eq": false,
+      "model": "eleven_v3",
       "settings": {
-        "stability": 0.65,
-        "similarity_boost": 0.80,
-        "style": 0.05,
-        "use_speaker_boost": true
+        "stability": 0.5,
+        "similarity_boost": 0.8
       }
     },
     "dale_pa": {
@@ -71,78 +69,70 @@
       "voice_id": "kSSJYNGo5Kev6qgwVloV",
       "phone_eq": false,
       "pa_eq": true,
+      "model": "eleven_v3",
       "settings": {
-        "stability": 0.50,
-        "similarity_boost": 0.80,
-        "style": 0.20,
-        "use_speaker_boost": true
+        "stability": 0.5,
+        "similarity_boost": 0.8
       }
     },
     "stan": {
       "name": "Joe - Confident Idiot (Stan Dombrowski, packer, Halvorsen Stamping)",
       "voice_id": "qA5SHJ9UjGlW2QwXWR7w",
       "phone_eq": false,
+      "model": "eleven_v3",
       "settings": {
-        "stability": 0.40,
-        "similarity_boost": 0.80,
-        "style": 0.35,
-        "use_speaker_boost": true
+        "stability": 0.0,
+        "similarity_boost": 0.8
       }
     },
     "devon": {
-      "name": "Joey Patel - Friendly Customer Support (Devon Price, helper, Halvorsen Stamping)",
-      "voice_id": "h2I5OFX58E5TL5AitYwR",
+      "name": "James - Conversational, Energetic, Punchy (Devon Price, helper, Halvorsen Stamping)",
+      "voice_id": "QhpsGjDKZmM9qRYdMhBD",
       "phone_eq": false,
+      "model": "eleven_v3",
       "settings": {
-        "stability": 0.40,
-        "similarity_boost": 0.80,
-        "style": 0.30,
-        "use_speaker_boost": true,
-        "speed": 1.12
+        "stability": 0.0,
+        "similarity_boost": 0.8
       }
     },
     "marek": {
-      "name": "Hansi - Kind Swedish grandpa (Marek Nowak, machinist, Halvorsen Stamping)",
-      "voice_id": "RcEmXcISaHUgHOU4uNTz",
+      "name": "Tomasz Z - Expressive and Deep (Marek Nowak, machinist, Halvorsen Stamping)",
+      "voice_id": "xsSg7GkDPDhaGZpbKOLn",
       "phone_eq": false,
+      "model": "eleven_v3",
       "settings": {
-        "stability": 0.60,
-        "similarity_boost": 0.80,
-        "style": 0.10,
-        "use_speaker_boost": true
+        "stability": 0.5,
+        "similarity_boost": 0.8
       }
     },
     "hector": {
-      "name": "Alejandro - Corporate and Elegant (Hector Ruiz, setup man, Halvorsen Stamping)",
-      "voice_id": "sDh3eviBhiuHKi0MjTNq",
+      "name": "Juan - Baritone, Clear (Hector Ruiz, setup man, Halvorsen Stamping)",
+      "voice_id": "eqsD9RWsdCgHoRsbXS5q",
       "phone_eq": false,
+      "model": "eleven_v3",
       "settings": {
-        "stability": 0.55,
-        "similarity_boost": 0.80,
-        "style": 0.15,
-        "use_speaker_boost": true
+        "stability": 0.0,
+        "similarity_boost": 0.8
       }
     },
     "glen": {
-      "name": "Christian - Friendly American Instructor (Glen Whitlock, plant manager, Halvorsen Stamping)",
-      "voice_id": "x5jKBpAQmZ4pPWHh3xl6",
+      "name": "Curtis - Warm, Friendly, Confident (Glen Whitlock, plant manager, Halvorsen Stamping)",
+      "voice_id": "l7mlSJVCAXDwFX44amqm",
       "phone_eq": false,
+      "model": "eleven_v3",
       "settings": {
-        "stability": 0.45,
-        "similarity_boost": 0.80,
-        "style": 0.25,
-        "use_speaker_boost": true
+        "stability": 0.5,
+        "similarity_boost": 0.8
       }
     },
     "meridian": {
-      "name": "Adam - Dominant, Firm (Arthur Vance, Meridian Auto)",
-      "voice_id": "pNInz6obpgDQGcFmaJgB",
+      "name": "Ben - Resonant, Steady & Authoritative (Arthur Vance, Meridian Auto)",
+      "voice_id": "gbG7jOLRw62v3JQ8cFWq",
       "phone_eq": true,
+      "model": "eleven_v3",
       "settings": {
-        "stability": 0.52,
-        "similarity_boost": 0.8,
-        "style": 0.25,
-        "use_speaker_boost": true
+        "stability": 0.5,
+        "similarity_boost": 0.8
       }
     },
     "player": {
@@ -161,44 +151,40 @@
       "name": "Drew - Deadpan Narrator (dealer parts counter)",
       "voice_id": "lCfIptVKzlPoj4vLmTLz",
       "phone_eq": true,
+      "model": "eleven_v3",
       "settings": {
-        "stability": 0.5,
-        "similarity_boost": 0.8,
-        "style": 0.2,
-        "use_speaker_boost": true
+        "stability": 0.0,
+        "similarity_boost": 0.8
       }
     },
     "walt": {
       "name": "Rusty Malone (Walt, job-shop machinist)",
       "voice_id": "507tTFX0IPtqFzGd1CAL",
       "phone_eq": true,
+      "model": "eleven_v3",
       "settings": {
-        "stability": 0.5,
-        "similarity_boost": 0.8,
-        "style": 0.2,
-        "use_speaker_boost": true
+        "stability": 0.0,
+        "similarity_boost": 0.8
       }
     },
     "chain_buyer": {
       "name": "Matilda - Knowledgable, Professional (parts chain buyer)",
       "voice_id": "XrExE9yKIg1WjnnlVkGX",
       "phone_eq": true,
+      "model": "eleven_v3",
       "settings": {
-        "stability": 0.5,
-        "similarity_boost": 0.8,
-        "style": 0.2,
-        "use_speaker_boost": true
+        "stability": 0.0,
+        "similarity_boost": 0.8
       }
     },
     "tier1_reception": {
       "name": "Clara - Reassuring Care Coordinator (Tier-1 receptionist)",
       "voice_id": "cuTixVvCOWFxeH3oGE9m",
       "phone_eq": true,
+      "model": "eleven_v3",
       "settings": {
-        "stability": 0.5,
-        "similarity_boost": 0.8,
-        "style": 0.2,
-        "use_speaker_boost": true
+        "stability": 0.0,
+        "similarity_boost": 0.8
       }
     }
   },
@@ -871,7 +857,7 @@
       "kind": "voice",
       "voice": "dale",
       "seed": 1,
-      "next_text": " he said quietly, tired, not unkind.",
+      "direction": "[heavy sigh, reluctant, quiet] ",
       "text": "Roger. Need you in the office a minute."
     },
     {
@@ -879,6 +865,7 @@
       "kind": "voice",
       "voice": "dale",
       "seed": 2,
+      "direction": "[sincere, pained, apologetic] ",
       "text": "It's not about your work."
     },
     {
@@ -886,6 +873,7 @@
       "kind": "voice",
       "voice": "dale",
       "seed": 2,
+      "direction": "[quiet, heavy-hearted, genuinely sorry] ",
       "text": "I'm sorry, Roger."
     },
     {
@@ -893,7 +881,7 @@
       "kind": "voice",
       "voice": "linda",
       "seed": 1,
-      "next_text": " she said evenly, reading from a script.",
+      "direction": "[polite, tense, quietly uncomfortable] ",
       "text": "Have a seat, Roger. This won't take long."
     },
     {
@@ -901,6 +889,7 @@
       "kind": "voice",
       "voice": "linda",
       "seed": 1,
+      "direction": "[carefully composed, solemn, restrained] ",
       "text": "Due to lost volume, Halvorsen is eliminating twelve positions on the press lines, effective today."
     },
     {
@@ -908,13 +897,15 @@
       "kind": "voice",
       "voice": "linda",
       "seed": 2,
+      "direction": "[soft, polite, gently formal] ",
       "text": "Your final check and severance details are in the envelope."
     },
     {
       "id": "v_pro_linda_badge",
       "kind": "voice",
       "voice": "linda",
-      "seed": 1,
+      "seed": 3,
+      "direction": "[quiet, polite, restrained] ",
       "text": "I'll need your badge."
     },
     {
@@ -1009,6 +1000,14 @@
       "voice": "player",
       "seed": 2,
       "text": "You've got to be kidding me."
+    },
+    {
+      "id": "p_pro_nine_oclock",
+      "kind": "voice",
+      "voice": "player",
+      "seed": 1,
+      "direction": "[quiet sigh, glancing up, muttering to himself] ",
+      "text": "Well... time for that all hands meeting. Let's see what this is all about."
     },
     {
       "id": "p_look_stub",
@@ -1339,7 +1338,7 @@
       "kind": "voice",
       "voice": "stan",
       "seed": 1,
-      "next_text": " he said loudly, grinning, leaning on the lockers.",
+      "direction": "[chuckling warmly, loud and upbeat] ",
       "text": "I'm telling you, it's doughnuts. Nobody calls an all-hands at nine in the morning without doughnuts."
     },
     {
@@ -1347,7 +1346,7 @@
       "kind": "voice",
       "voice": "devon",
       "seed": 1,
-      "next_text": " he said quickly, eager, believing it.",
+      "direction": "[excited, talking fast, leaning in] ",
       "text": "Or it's the Meridian contract. My cousin in shipping says they had suits walking press three all week."
     },
     {
@@ -1355,14 +1354,15 @@
       "kind": "voice",
       "voice": "marek",
       "seed": 1,
+      "direction": "[dry, weary, cynical] ",
       "text": "Suits walk the floor when they're buying. Or when they're selling. Never when they're handing out raises."
     },
     {
       "id": "v_lk_hector_house",
       "kind": "voice",
       "voice": "hector",
-      "seed": 1,
-      "next_text": " he said quietly, worried, half to himself.",
+      "seed": 2,
+      "direction": "[tense, worried, voice dropping] ",
       "text": "Don't say selling. Rosa just put the deposit down on the bigger house."
     },
     {
@@ -1370,7 +1370,7 @@
       "kind": "voice",
       "voice": "stan",
       "seed": 1,
-      "next_text": " he said, trying to lighten the room.",
+      "direction": "[reassuring, warm chuckle, joking] ",
       "text": "Relax. Whoever buys us still needs somebody who knows where the bathrooms are."
     },
     {
@@ -1378,7 +1378,7 @@
       "kind": "voice",
       "voice": "devon",
       "seed": 1,
-      "next_text": " he said hopefully, a little too fast.",
+      "direction": "[hopeful, upbeat, talking quickly] ",
       "text": "Could be bonuses. We beat the quarter. It said so right on the board."
     },
     {
@@ -1386,6 +1386,7 @@
       "kind": "voice",
       "voice": "marek",
       "seed": 1,
+      "direction": "[sighs softly, dry, world-weary] ",
       "text": "Kid, I've sat through four of these. Good news, they put in your check. Bad news, they call a meeting."
     },
     {
@@ -1400,7 +1401,7 @@
       "kind": "voice",
       "voice": "hector",
       "seed": 1,
-      "next_text": " he asked, grasping for a reason.",
+      "direction": "[anxious, pleading, grasping for hope] ",
       "text": "Then why nine o'clock? Bad news they do on a Friday afternoon."
     },
     {
@@ -1408,6 +1409,7 @@
       "kind": "voice",
       "voice": "marek",
       "seed": 1,
+      "direction": "[deadpan, flat, quiet] ",
       "text": "It's Friday, Hector."
     },
     {
@@ -1415,6 +1417,7 @@
       "kind": "voice",
       "voice": "stan",
       "seed": 1,
+      "direction": "[teasing, loud, amused] ",
       "text": "Rog. You settle it. Doughnuts or the axe?"
     },
     {
@@ -1422,6 +1425,7 @@
       "kind": "voice",
       "voice": "marek",
       "seed": 1,
+      "direction": "[dry, mildly protective, amused] ",
       "text": "Leave him be. Man hasn't had his coffee."
     },
     {
@@ -1436,20 +1440,23 @@
       "kind": "voice",
       "voice": "dale_pa",
       "seed": 1,
+      "direction": "[tired, flat, authoritative into microphone] ",
       "text": "Line four, shut it down. All hands to the break area. Five minutes."
     },
     {
       "id": "v_ah_mgr_morning",
       "kind": "voice",
       "voice": "glen",
-      "seed": 1,
+      "seed": 2,
+      "direction": "[clears throat softly, forced warmth, uneasy] ",
       "text": "Morning, everybody. I'll keep this short. I know the line doesn't run itself."
     },
     {
       "id": "v_ah_mgr_year",
       "kind": "voice",
       "voice": "glen",
-      "seed": 1,
+      "seed": 3,
+      "direction": "[heavy, solemn, grounded] ",
       "text": "It's been a hard year for this whole industry. Orders are down, steel is up. You've all seen it."
     },
     {
@@ -1457,14 +1464,16 @@
       "kind": "voice",
       "voice": "glen",
       "seed": 1,
-      "next_text": " he said, a little too brightly.",
+      "direction": "[tense, stiff corporate optimism] ",
       "text": "Corporate has asked every plant to find a leaner way forward. And Halvorsen is going to come out of this stronger."
     },
     {
       "id": "v_ah_mgr_staffing",
       "kind": "voice",
       "voice": "glen",
-      "seed": 1,
+      "seed": 2,
+      "direction": "[hesitant, heavy, apologetic gravity] ",
+      "say": "Part of that means some adjustments to staffing. Your supervisors will be speaking with some of you today. [quieter] Individually.",
       "text": "Part of that means some adjustments to staffing. Your supervisors will be speaking with some of you today. Individually."
     },
     {
@@ -1472,7 +1481,7 @@
       "kind": "voice",
       "voice": "glen",
       "seed": 1,
-      "next_text": " he said quickly, relieved to be done.",
+      "direction": "[rushed, guilty, relieved to finish] ",
       "text": "I want to thank every one of you for what you give this place. That's all. Have a safe day."
     },
     {
@@ -1480,6 +1489,7 @@
       "kind": "voice",
       "voice": "marek",
       "seed": 1,
+      "direction": "[bitter, quiet, resigned] ",
       "text": "There it is."
     },
     {
@@ -1487,7 +1497,7 @@
       "kind": "voice",
       "voice": "hector",
       "seed": 1,
-      "next_text": " he whispered under his breath, scared.",
+      "direction": "[whispering, panicked, stunned] ",
       "text": "Individually. What's individually mean?"
     },
     {
@@ -1495,7 +1505,7 @@
       "kind": "voice",
       "voice": "stan",
       "seed": 1,
-      "next_text": " he said quietly, no joke left in him.",
+      "direction": "[quiet, deflated, hollow] ",
       "text": "Means no doughnuts."
     },
     {
@@ -1682,13 +1692,15 @@
       "kind": "voice",
       "voice": "meridian",
       "seed": 201,
+      "direction": "[crisp, energetic, intrigued] ",
       "text": "Hello? Is this the engineer who overnighted the ThermoLock-82 valve to Meridian Auto in Detroit? This is Arthur Vance, Director of Powertrain Procurement."
     },
     {
       "id": "v_call_meridian_2",
       "kind": "voice",
       "voice": "meridian",
-      "seed": 202,
+      "seed": 204,
+      "direction": "[genuinely impressed, energized, sharp] ",
       "text": "Our cold-chamber test engineers ran your sample twice because they didn't believe the first printout. Zero bypass leak below eighty-two degrees, and thirty-six percent faster warm-up. No wiring harness, no ECU reflash."
     },
     {
@@ -1696,6 +1708,8 @@
       "kind": "voice",
       "voice": "meridian",
       "seed": 203,
+      "direction": "[authoritative, decisive, urgent] ",
+      "say": "I want twelve hand-built pilot units on my test fleet in five days. One hundred forty-five dollars a unit, Net-30 terms, one thousand seven hundred forty dollars total. Pass our pilot run, and we talk about a three-hundred-unit monthly contract. [direct, leaning in] Can you build them?",
       "text": "I want twelve hand-built pilot units on my test fleet in five days. One hundred forty-five dollars a unit, Net-30 terms, one thousand seven hundred forty dollars total. Pass our pilot run, and we talk about a three-hundred-unit monthly contract. Can you build them?"
     },
     {
@@ -2073,7 +2087,8 @@
       "id": "v_counter_1",
       "kind": "voice",
       "voice": "parts_counter",
-      "seed": 1,
+      "seed": 2,
+      "direction": "[sighs softly, bored, flat] ",
       "text": "That valve? Three eighty-nine. Six weeks. National backorder."
     },
     {
@@ -2081,6 +2096,7 @@
       "kind": "voice",
       "voice": "walt",
       "seed": 3,
+      "direction": "[gruff, blunt, plain-spoken] ",
       "text": "Two sets. Nine forty. Thursday. Cash."
     },
     {
@@ -2088,6 +2104,7 @@
       "kind": "voice",
       "voice": "chain_buyer",
       "seed": 2,
+      "direction": "[brisk, dismissive, polite but final] ",
       "text": "We don't buy from individuals."
     },
     {
@@ -2095,24 +2112,25 @@
       "kind": "voice",
       "voice": "tier1_reception",
       "seed": 3,
-      "text": "Send a spec sheet. We'll call you.",
-      "next_text": " the receptionist said pleasantly, on autopilot."
+      "direction": "[overly bright, breezy, rehearsed] ",
+      "text": "Send a spec sheet. We'll call you."
     },
     {
       "id": "v_vance_0",
       "kind": "voice",
       "voice": "meridian",
       "seed": 1,
-      "text": "We've got a pallet of those. Yours won't pass either. Ship it to my attention.",
-      "next_text": " he said, flat and unimpressed."
+      "direction": "[skeptical, clipped, dismissive] ",
+      "text": "We've got a pallet of those. Yours won't pass either. Ship it to my attention."
     },
     {
       "id": "v_vance_1",
       "kind": "voice",
       "voice": "meridian",
-      "seed": 1,
-      "text": "It's Vance. We ran it twice. I owe you an apology.",
-      "next_text": " he said, quieter than before, and meaning it."
+      "seed": 2,
+      "direction": "[quiet, humbled, genuine respect] ",
+      "say": "It's Vance. We ran it twice. [sincerely] I owe you an apology.",
+      "text": "It's Vance. We ran it twice. I owe you an apology."
     }
   ]
 }
