@@ -847,12 +847,12 @@ def build_face_textures(cw, spec, body, shared, head_mask):
         hp = lum - cw._box_blur_2d(lum, 5)
         strength = {"smooth": 2.2, "standard": 3.6, "weathered": 5.2}[age]
         shared[nkey] = pack_image("tex_face_norm_" + age, cw._height_to_normal(hp, strength), "Non-Color", quality=60)
-        # The runtime clamps skin roughness to >= 0.76 on untextured skin; keep the face in step.
-        rough = np.clip(0.74 - hp * 1.6, 0.54, 0.90)
+        # Keep face roughness naturally satin-matte under overhead fluorescent lights (no plastic cheek shine).
+        rough = np.clip(0.80 - hp * 1.1, 0.66, 0.92)
         orm = np.stack([np.ones_like(rough), rough, np.zeros_like(rough)], axis=-1)
         shared["face_orm_" + age] = pack_image("tex_face_orm_" + age, orm, "Non-Color", quality=50)
     return _fresh_material(cw, "mat_face_" + spec["key"], albedo_img=albedo, normal_img=shared[nkey],
-                           orm_img=shared["face_orm_" + age], normal_strength=0.55, specular=0.42)
+                           orm_img=shared["face_orm_" + age], normal_strength=0.48, specular=0.30)
 
 
 def build_skin_atlas(cw, spec, body, skin_mask, shared, layout_only=False):
@@ -1168,10 +1168,11 @@ def bake_ao(parts):
                         hits += 1.0 - 0.6 * (h[3] / 0.22)
                 ao[i] = 1.0 - hits / len(_AO_DIRS)
         if p["kind"] in SKIN_KINDS:
-            a = np.maximum(0.45, ao)
+            # Lift skin AO floor so recessed orbital eye sockets never bake into dark hollow rings indoors.
+            a = np.maximum(0.62, ao)
             mid = a * (1 - a) * 4.0
-            col = np.stack([np.minimum(1, 0.78 + 0.22 * a + 0.036 * mid), np.minimum(1, 0.67 + 0.33 * a + 0.008 * mid),
-                            np.minimum(1, 0.61 + 0.39 * a)], axis=1)
+            col = np.stack([np.minimum(1, 0.86 + 0.14 * a + 0.028 * mid), np.minimum(1, 0.78 + 0.22 * a + 0.008 * mid),
+                            np.minimum(1, 0.73 + 0.27 * a)], axis=1)
         elif p["kind"] in ALPHA_KINDS or p["kind"] == "eye":
             col = np.ones((nv, 3), np.float32)
         else:
@@ -1393,14 +1394,27 @@ def _closed_solid_scalp_cap(fit, mesh, hl, pal, *, offset=0.0022, d_theta=6.5, d
 
 def _groom_buzz_clean(fit, mesh, rng, pal, hl):
     """worker_packer: smooth close-cropped buzz cut without shiny dome smear or speckled patches."""
-    _closed_solid_scalp_cap(fit, mesh, hl, pal, offset=0.0018, d_theta=5.0, d_psi=7.5, shade=0.62, alpha=1.0)
+    _closed_solid_scalp_cap(fit, mesh, hl, pal, offset=0.0024, d_theta=4.5, d_psi=6.5, shade=0.82, alpha=1.0)
     roots = human_hair.scalp_roots(fit, rng, hl)
     human_hair.card_layer(
         fit, mesh, rng, roots, pal, human_hair.flow_whorl(fit, swirl=0.22, down=0.65),
-        radius=0.010, length=(0.012, 0.018), width=(0.018, 0.024),
-        tiles=(("dense", 1.0),), jitter=10.0, nseg=2, lift=0.04,
-        off=(0.0019, 0.0030), hug=0.99, stiff=0.80, len_rho=0.40, taper=0.06,
-        ao=(0.82, 0.96), normal_bend=0.96, root_alpha=0.76,
+        radius=0.0095, length=(0.014, 0.020), width=(0.020, 0.026),
+        tiles=(("dense", 1.0),), jitter=8.0, nseg=2, lift=0.04,
+        off=(0.0028, 0.0044), hug=0.99, stiff=0.85, len_rho=0.35, taper=0.05,
+        ao=(0.88, 0.98), normal_bend=0.96, root_alpha=0.88,
+    )
+
+
+def _groom_fade_coils_clean(fit, mesh, rng, pal, hl):
+    """worker_mechanic: smooth clean buzz fade without speckled dither patches or crown hole."""
+    _closed_solid_scalp_cap(fit, mesh, hl, pal, offset=0.0024, d_theta=4.5, d_psi=6.5, shade=0.80, alpha=1.0, ear_grow=1.06)
+    roots = human_hair.scalp_roots(fit, rng, hl)
+    human_hair.card_layer(
+        fit, mesh, rng, roots, pal, human_hair.flow_whorl(fit, swirl=0.20, down=0.45),
+        radius=0.0095, where=lambda r: r["zn"] > 0.28, length=(0.009, 0.013), width=(0.015, 0.019),
+        tiles=(("dense", 0.65), ("coil", 0.35)), jitter=24.0, nseg=2, lift=0.14,
+        off=(0.0026, 0.0062), hug=0.92, stiff=0.85, len_rho=0.25, taper=0.04,
+        ao=(0.86, 0.98), normal_bend=0.95, root_alpha=0.90, v_span=0.55,
     )
 
 
@@ -1500,8 +1514,12 @@ def _configure_groom_fixes():
         lashes=dict(length=0.8, density=0.8),
         stubble=dict(parts=("mustache", "chin", "jaw"), density=0.55, sb=-0.14),
     )
+    human_hair.GROOMS["worker_mechanic"]["groom"] = _groom_fade_coils_clean
+    human_hair.GROOMS["worker_mechanic"]["hl"] = dict(f0=0.57, rec=0.03, sb=-0.12, nape=-0.52, soft=0.04, rough=0.18)
+    human_hair.GROOMS["worker_mechanic"]["hair"] = dict(base_srgb=(0.075, 0.068, 0.065), tip_srgb=(0.095, 0.088, 0.084), var=0.02)
     human_hair.GROOMS["worker_packer"]["groom"] = _groom_buzz_clean
-    human_hair.GROOMS["worker_packer"]["hl"] = dict(f0=0.56, rec=0.08, sb=-0.20, nape=-0.58, soft=0.045, rough=0.30)
+    human_hair.GROOMS["worker_packer"]["hl"] = dict(f0=0.56, rec=0.08, sb=-0.20, nape=-0.58, soft=0.045, rough=0.24)
+    human_hair.GROOMS["worker_packer"]["hair"] = dict(base_srgb=(0.24, 0.18, 0.13), tip_srgb=(0.29, 0.22, 0.16), gray=0.02, var=0.025)
     human_hair.GROOMS["investor_exec_f"]["groom"] = _groom_bob_clean
     human_hair.GROOMS["investor_exec_f"]["hl"] = dict(f0=0.51, rec=0.0, tp=0.22, sb=-0.20, nape=-0.56, soft=0.035, rough=0.25)
 
@@ -1621,6 +1639,44 @@ def _clean_seated_jacket_leg_weights(gp, rig_bones, hip_z):
         cleaned += len(hverts)
     if cleaned:
         print(f"[mpfb2_humans]   cleaned seated jacket leg weights on {cleaned} verts of {gp['name']}")
+
+
+def _unify_suit_cuff_weights(gp, rig_bones, joints):
+    """
+    Keep tailored suit jacket cuffs and inner white shirt cuffs bound cleanly to the forearm bone
+    (never split across wrist/hand bones), so forearm/wrist gestures never clip the shirt cuff through the sleeve.
+    """
+    order = rig_bones["order"]
+    pos, mw = gp["pos"], gp["mw"]
+    cleaned = 0
+    for sd, jkey in (("L", "l_wr"), ("R", "r_wr")):
+        fore = f"lowerarm02.{sd}" if f"lowerarm02.{sd}" in order else (f"lowerarm01.{sd}" if f"lowerarm01.{sd}" in order else None)
+        if fore is None or jkey not in joints:
+            continue
+        fore_col = order.index(fore)
+        hand_cols = [
+            i for i, nm in enumerate(order)
+            if nm.endswith("." + sd) and nm.startswith(("wrist", "metacarpal", "finger"))
+        ]
+        if not hand_cols:
+            continue
+        wr_b = np.array((joints[jkey][0], -joints[jkey][2], joints[jkey][1]), np.float32)
+        near = np.linalg.norm(pos - wr_b[None, :], axis=1) < 0.12
+        if not np.any(near):
+            continue
+        verts = np.nonzero(near)[0]
+        hand_sum = mw[verts][:, hand_cols].sum(axis=1)
+        hit = hand_sum > 1e-4
+        if not np.any(hit):
+            continue
+        hv = verts[hit]
+        mw[np.ix_(hv, hand_cols)] = 0.0
+        mw[hv, fore_col] += hand_sum[hit]
+        tot = mw[hv].sum(axis=1, keepdims=True)
+        mw[hv] /= np.maximum(tot, 1e-6)
+        cleaned += len(hv)
+    if cleaned:
+        print(f"[mpfb2_humans]   unified suit cuff weights on {cleaned} verts of {gp['name']}")
 
 
 def _enforce_hair_skull_clearance(hair_obj, head_obj, min_clearance=0.0036):
@@ -1809,6 +1865,8 @@ def build_character(spec, cw, shared):
         if gp["g"].get("clean_jacket_leg_weights"):
             hip_bone = (rig.matrix_world @ rig.pose.bones["upperleg01.L"].head) * k
             _clean_seated_jacket_leg_weights(gp, rig_bones, float(hip_bone.z - gz0 * k))
+        if gp["g"].get("unify_cuff_weights"):
+            _unify_suit_cuff_weights(gp, rig_bones, joints)
 
     # --- hidden geometry removal -------------------------------------------------------------
     cover = [gp for gp in gparts if gp["g"].get("cover", gp["kind"] in ("cloth", "shoes"))]
@@ -1934,7 +1992,7 @@ def build_character(spec, cw, shared):
         hair_obj = human_hair.build_hair(spec["name"], head_obj, arm_obj, "head")
         if spec["name"] == "investor_exec_f" and hair_obj is not None:
             _enforce_hair_skull_clearance(hair_obj, head_obj, min_clearance=0.0032)
-        elif spec["name"] == "worker_carpenter" and hair_obj is not None:
+        elif spec["name"] in ("worker_carpenter", "worker_packer", "worker_mechanic") and hair_obj is not None:
             _enforce_hair_skull_clearance(hair_obj, head_obj, min_clearance=0.0024)
     body_obj, n_body = assemble(cw, spec["name"] + "_body", [p for p in parts if p["kind"] not in head_kinds], mats, arm_obj, bone_names)
 
@@ -2062,7 +2120,7 @@ SPECS = [
         "brows": "eyebrow001", "brow_gain": 0.95, "hair": {"asset": "short04", "color": "saltpepper", "scalp": 0.95, "recede": 0, "gain": 1.0},
         "garments": [
             {"asset": "toigo_male_suit_3", "mat": "suit_charcoal", "subdiv": 1, "cull": False, "res": 1024, "normal_res": 512,
-             "clean_jacket_leg_weights": True,
+             "clean_jacket_leg_weights": True, "unify_cuff_weights": True,
              "recolor": [{"sel": "blue", "to": CHARCOAL, "vmax": 0.5}, {"sel": "light", "to": (0.90, 0.91, 0.92), "v": 0.5, "s": 0.4},
                          {"sel": "red", "to": (0.07, 0.11, 0.26)}]},
             {"asset": "shoes04", "mat": "dress_shoe_black", "kind": "shoes", "res": 256},
@@ -2097,8 +2155,9 @@ SPECS = [
         "macro": {"gender": 0.0, "age": 0.64, "muscle": 0.45, "weight": 0.45, "proportions": 0.6, "cupsize": 0.45,
                   "race": _race(c=0.85, a=0.15)},
         "details": {"head-oval": 0.4, "lr-cheek-bones-incr": 0.3, "chin-width-decr": 0.2},
-        "skin": "middleage_caucasian_female", "skin_relief": "smooth", "eyes": "brown",
-        "brows": "eyebrow002", "brow_gain": 1.25, "hair": {"asset": "toigo_curled_under_bob", "color": "chestnut", "scalp": 0.8},
+        "skin": "middleage_caucasian_female", "skin_tint": (0.98, 0.91, 0.85), "skin_gamma": 1.15, "skin_sat": 1.06,
+        "skin_relief": "smooth", "eyes": "brown",
+        "brows": "eyebrow002", "brow_gain": 0.95, "hair": {"asset": "toigo_curled_under_bob", "color": "chestnut", "scalp": 0.8},
         "garments": [
             {"asset": "toigo_female_suit", "mat": "suit_navy", "subdiv": 1, "cull": False, "res": 1024, "normal_res": 512,
              "recolor": [{"sel": "dark", "v": 0.55, "to": NAVY}, {"sel": "light", "v": 0.60, "s": 0.25, "to": (0.93, 0.91, 0.87)}]},

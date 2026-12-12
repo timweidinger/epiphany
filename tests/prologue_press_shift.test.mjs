@@ -113,7 +113,7 @@ test("Pallet jack park spot, Staging bay, and east-aisle haul route are 100% col
   }
 });
 
-test("Break room all-hands packed 12-worker layout, sightline, and Dale's walk aisle are collision-free", () => {
+test("Break room all-hands packed 12-worker layout has zero adjacent clone twins, vending clearance, and clear sightline", () => {
   assert.match(proSrc, /function buildBreakRoomAllHands\(/);
   assert.match(proSrc, /plant_entrance_allhands_stage/);
   assert.match(proSrc, /plant_entrance_allhands_player/);
@@ -121,25 +121,28 @@ test("Break room all-hands packed 12-worker layout, sightline, and Dale's walk a
   const stage = [-6.85, -7.60];
   const player = [-3.20, -7.50];
   const spots = [
-    ["glen", -6.85, -7.60],
-    ["player", -3.20, -7.50],
-    ["dale", -2.05, -6.30],
-    ["extra_d", -6.10, -6.45],
-    ["extra_e", -5.85, -5.65],
-    ["extra_b", -5.15, -6.65],
-    ["marek", -4.95, -5.95],
-    ["extra_g", -4.35, -6.65],
-    ["extra_a", -6.25, -8.65],
-    ["extra_f", -6.45, -9.60],
-    ["hector", -5.40, -8.28],
-    ["extra_c", -4.45, -8.25],
-    ["stan", -3.35, -8.50],
-    ["devon", -2.40, -7.85],
-    ["extra_h", -2.55, -8.95]
+    ["glen", -6.85, -7.60, "investor_exec_m"],
+    ["player", -3.20, -7.50, "player"],
+    ["dale", -2.05, -6.30, "worker_machinist"],
+    ["extra_d", -6.30, -6.68, "worker_machinist_young"],
+    ["extra_e", -5.75, -6.10, "worker_machinist"],
+    ["extra_b", -5.15, -6.68, "worker_mechanic"],
+    ["marek", -4.78, -6.02, "worker_packer"],
+    ["extra_g", -4.25, -6.68, "worker_carpenter"],
+    ["extra_a", -6.25, -8.65, "worker_machinist"],
+    ["extra_f", -6.45, -9.60, "worker_machinist_young"],
+    ["hector", -5.40, -8.28, "worker_carpenter"],
+    ["extra_c", -4.45, -8.25, "worker_packer"],
+    ["stan", -3.35, -8.50, "worker_mechanic"],
+    ["devon", -2.40, -7.85, "worker_machinist_young"],
+    ["extra_h", -2.55, -8.95, "worker_carpenter"]
   ];
   for (const [label, x, z] of spots) {
     const cl = clearanceIn(entCol, x, z);
     assert.ok(cl >= 0.35, `break room ${label} (${x}, ${z}) must be clear of tables/walls (clearance=${cl.toFixed(3)} m)`);
+    if (label === "extra_e") {
+      assert.ok(z <= -6.05, `back-left worker extra_e (${z}) must stay >= 0.95 m clear of soda vending machine front (-5.09)`);
+    }
     if (label !== "glen" && label !== "player" && x > stage[0] && x < player[0]) {
       const sx = stage[0] - player[0], sz = stage[1] - player[1];
       const t = Math.max(0, Math.min(1, ((x - player[0]) * sx + (z - player[1]) * sz) / (sx * sx + sz * sz)));
@@ -151,6 +154,9 @@ test("Break room all-hands packed 12-worker layout, sightline, and Dale's walk a
     for (let j = i + 1; j < spots.length; j++) {
       const d = Math.hypot(spots[i][1] - spots[j][1], spots[i][2] - spots[j][2]);
       assert.ok(d >= 0.70, `break room ${spots[i][0]} and ${spots[j][0]} pairwise spacing >= 0.70 m (got ${d.toFixed(2)} m)`);
+      if (spots[i][3] === spots[j][3]) {
+        assert.ok(d >= 1.80, `break room same-archetype workers ${spots[i][0]} and ${spots[j][0]} must not stand adjacent (dist=${d.toFixed(2)} m)`);
+      }
     }
   }
   assert.ok(clearanceAt(12.5, -18.8) >= 0.45, "follow phase plant_floor start must be open aisle");

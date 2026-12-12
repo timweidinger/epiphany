@@ -164,7 +164,7 @@
           "if(huPoreFade>0.0&&uHumanDetail>0.5){vec2 huC=huCell(vHuObj*1300.0);\n" +
           "huPoreH=smoothstep(0.0,0.24,huC.y-huC.x)*0.70-smoothstep(0.16,0.0,huC.x)*0.30+huN3(vHuObj*3100.0)*0.30;}\n" +
           "huPore=mix(1.0,0.40+0.85*huPoreH,huPoreFade);diffuseColor.rgb*=1.0-(0.62-huPoreH)*0.05*huPoreFade;" +
-          "roughnessFactor=clamp(roughnessFactor+(huM-0.5)*0.10+(0.5-huPoreH)*0.14*huPoreFade,0.24,0.92);}",
+          "roughnessFactor=clamp(roughnessFactor+(huM-0.5)*0.08+(0.5-huPoreH)*0.12*huPoreFade,0.48,0.94);}",
         lights_physical_pars_fragment:
           "void RE_Direct_HumanSkin(" + RE_ARGS + "){\n" +
           "vec3 huD0=reflectedLight.directDiffuse;vec3 huS0=reflectedLight.directSpecular;\n" +
@@ -178,10 +178,10 @@
           "vec3 F=F_Schlick(material.specularColor,material.specularF90,saturate(dot(geometryViewDir,normalize(L+geometryViewDir))));\n" +
           "vec3 huBase=directLight.color*BRDF_Lambert(material.diffuseContribution);\n" +
           "reflectedLight.directDiffuse=huD0+huBase*lut*(1.0-F);\n" +
-          // Second, sharper specular lobe for the oil film over the broad base lobe.
-          "PhysicalMaterial huM2=material;huM2.roughness=clamp(material.roughness*0.62,0.14,1.0);\n" +
+          // Second, restrained satin specular lobe so overhead fluorescent lights never produce waxy cheek/nose shine.
+          "PhysicalMaterial huM2=material;huM2.roughness=clamp(material.roughness*0.74,0.28,1.0);\n" +
           "vec3 huSp2=saturate(nl)*directLight.color*BRDF_GGX(L,geometryViewDir,geometryNormal,huM2)*material.multiScatteringCompensation;\n" +
-          "reflectedLight.directSpecular=huS0+(reflectedLight.directSpecular-huS0)*0.86+huSp2*0.13*huPore;\n" +
+          "reflectedLight.directSpecular=huS0+(reflectedLight.directSpecular-huS0)*0.72+huSp2*0.07*huPore;\n" +
           // Light entering the back of a thin feature leaves warm and saturated toward the viewer.
           "float huTr=pow(saturate(dot(geometryViewDir,-normalize(L+huNg*0.30))),3.0)*huThin;\n" +
           "reflectedLight.directDiffuse+=huBase*vec3(1.0,0.24,0.11)*huTr*1.4;\n" +
@@ -205,12 +205,12 @@
           "#if defined(USE_ENVMAP)&&defined(STANDARD)&&defined(ENVMAP_TYPE_CUBE_UV)\n" +
           "iblIrradiance.r+=(getIBLIrradiance(huNg).r-getIBLIrradiance(geometryNormal).r)*0.70;\n#endif",
         lights_fragment_end:
-          // Multiple scattering lifts and reddens ambient light, most at grazing angles.
+          // Multiple scattering lifts and reddens ambient light, softening dark orbital crevices under overhead light.
           "{float huNdv=saturate(dot(geometryNormal,geometryViewDir));\n" +
-          "reflectedLight.indirectDiffuse+=material.diffuseContribution*vec3(1.0,0.42,0.26)*" +
-          "(reflectedLight.indirectDiffuse+reflectedLight.directDiffuse*0.38)*(0.09*(1.0-huNdv)+0.035);\n" +
+          "reflectedLight.indirectDiffuse+=material.diffuseContribution*vec3(1.0,0.48,0.32)*" +
+          "(reflectedLight.indirectDiffuse+reflectedLight.directDiffuse*0.42)*(0.11*(1.0-huNdv)+0.055);\n" +
           // Creases and pores hide both specular lobes and the room reflection.
-          "float huCs=mix(HU_CAV_SPEC,1.0,huCav);reflectedLight.directSpecular*=huCs;reflectedLight.indirectSpecular*=huCs;}"
+          "float huCs=mix(HU_CAV_SPEC,1.0,huCav);reflectedLight.directSpecular*=huCs;reflectedLight.indirectSpecular*=huCs*0.78;}"
       }),
       defines: "#define HU_CURV_SCALE 5.0\n#define HU_CURV_MAX 0.62\n#define HU_PORE_BUMP 0.00006\n#define HU_BLOTCH 1.0\n#define HU_CT_CURV 2.236\n#define HU_CAV_SPEC 0.20\n"
     }),
@@ -233,7 +233,7 @@
           "#endif\n" +
           "diffuseColor*=sampledDiffuseColor;}\n#endif\n" +
           "#ifdef HU_GROOM\n{float huSid=0.5;float huRgh=0.6;\n#ifdef USE_ROUGHNESSMAP\nvec3 huData=texture2D(roughnessMap,vRoughnessMapUv).rgb;huSid=huData.r;huRgh=huData.g;\n#endif\n" +
-          "huStrand=huSid;huSpecMask=1.0-smoothstep(0.86,0.95,huRgh);}\n#endif"
+          "huStrand=huSid;huSpecMask=1.0-smoothstep(0.72,0.94,huRgh);}\n#endif"
       }),
       after: Object.freeze({
         lights_physical_pars_fragment:
@@ -264,7 +264,7 @@
           "vec3 huBt=cross(huNf,huPy)*huSa.x+cross(huPx,huNf)*huSa.y;if(uHumanStrandAxis<1.5&&dot(huBt,huBt)>1e-18)huT=normalize(huBt);}\n#endif\n" +
           "#ifndef HU_GROOM\nnormal=normalize(mix(normal,normalize(vHuDome),HU_DOME));\n#endif\n" +
           "huT=normalize(huT-normal*dot(normal,huT)+huT*0.02);\n" +
-          "huAo=huRoot*mix(0.62,1.0,smoothstep(0.20,0.60,huStrand));\n" +
+          "huAo=huRoot*mix(0.76,1.0,smoothstep(0.15,0.65,huStrand));\n" +
           // Generic cards have no baked occlusion: top layers are lit, under layers are shaded.
           "#ifndef HU_GROOM\nhuAo*=mix(0.50,1.0,smoothstep(-0.55,0.55,inverseTransformDirection(normal,viewMatrix).y));\n#endif\n}",
         lights_fragment_end:
@@ -279,7 +279,7 @@
           "reflectedLight.directDiffuse*=huAo;reflectedLight.indirectDiffuse*=huAo;reflectedLight.directSpecular*=huAo;" +
           "reflectedLight.indirectSpecular*=huAo*0.30;}"
       }),
-      defines: "#define HU_SPEC_R 0.034\n#define HU_SPEC_TRT 0.055\n#define HU_RIM 0.14\n#define HU_DOME 0.30\n#define HU_ENV_SPEC 1.45\n#define HU_ENV_RIM 0.35\n"
+      defines: "#define HU_SPEC_R 0.026\n#define HU_SPEC_TRT 0.045\n#define HU_RIM 0.11\n#define HU_DOME 0.30\n#define HU_ENV_SPEC 0.85\n#define HU_ENV_RIM 0.24\n"
     }),
     eye: Object.freeze({
       globals: "uniform vec3 uHumanIris;uniform vec3 uHumanIris2;uniform vec4 uHumanIrisColor;uniform float uHumanEyeBaked;\nvec3 huNg;vec3 huRadV=vec3(0.0);float huIris=0.0;float huRad=0.0;float huCatch=0.0;\n",

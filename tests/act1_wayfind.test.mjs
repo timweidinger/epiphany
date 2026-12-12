@@ -32,20 +32,22 @@ test("The edge arrow points at an off-screen destination from the screen's edge,
   assert.equal(behind.x, 30, "behind and slightly right: the arrow sits at the left edge");
 });
 
-test("Vehicle targets use Fresnel rim-only highlighting without flooding car paint or mutating shared materials", () => {
+test("Wayfinding uses refined 1995 warm amber-brass micro-markers and subtle Fresnel/perimeter rims", () => {
+  assert.equal(way.COLOR, 0xdca852, "wayfinder uses warm amber-brass tone instead of arcade neon cyan");
+  assert.ok(way.MARKER_SVG.includes("#dfb364") && !way.MARKER_SVG.includes("#2ee6ff"), "SVG micro-marker uses warm amber-brass");
   const carProfile = way.rimProfile({ key: "to_car:Your car", place: "Your car", rim: /^gw_car_paint$/ });
   assert.equal(carProfile.mode, "fresnel");
-  assert.equal(carProfile.fillOpacity, 0, "car hood and roof get zero flat cyan wash");
-  assert.ok(carProfile.rimPower >= 2.5, "tight grazing Fresnel rim power");
+  assert.equal(carProfile.fillOpacity, 0, "car hood and roof get zero flat wash");
+  assert.ok(carProfile.rimPower >= 3.0 && carProfile.rimBase <= 0.30, "restrained grazing Fresnel rim");
 
   const doorProfile = way.rimProfile({ key: "lot:Plant door", place: "Plant door", rim: null });
   assert.equal(doorProfile.mode, "perimeter");
-  assert.equal(doorProfile.fillOpacity, 0, "entrance door gets zero solid cyan wash over steel and vision glass");
-  assert.ok(doorProfile.lineBase > 0 && doorProfile.rimPower >= 3.0, "door uses crisp perimeter edges and subtle Fresnel rim");
+  assert.equal(doorProfile.fillOpacity, 0, "entrance door gets zero solid wash over steel and vision glass");
+  assert.ok(doorProfile.lineBase > 0 && doorProfile.lineBase <= 0.30 && doorProfile.rimPower >= 3.5, "door uses subtle perimeter edges and Fresnel rim");
 
   const propProfile = way.rimProfile({ key: "clock_in:Time clock", place: "Time clock", rim: null });
   assert.equal(propProfile.mode, "shell");
-  assert.ok(propProfile.fillOpacity > 0, "small non-door props keep shell highlight");
+  assert.ok(propProfile.fillOpacity > 0 && propProfile.fillOpacity <= 0.06, "small non-door props keep restrained shell highlight");
 
   // Minimal Three.js mock to verify create() leaves shared gw_car_paint untouched and emits only FrontSide Fresnel shells.
   class Vec3 {

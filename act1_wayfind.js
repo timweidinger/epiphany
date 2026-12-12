@@ -1,10 +1,9 @@
 /*
  * Wayfinding for Act 1's walking scenes (Tim: "Need it to be more obvious on how to get to places.").
- * The current destination gets a cyan rim and a faint cyan tint with a slow pulse (the bench cue's shell, in cyan;
- * the tint shows a door that sits flush in its wall, where a rim cannot).
- * The arrow is the main cue (Tim: "it should have an arrow pointing where to go."): until the player reaches the
- * destination, a cyan arrow floats above it pointing down, gently bobbing, or, while it is off screen, sits at the
- * screen edge pointing toward it. A line under the task word names the place. After 20 s without progress the
+ * The current destination gets a restrained 1995 warm amber-brass rim/perimeter highlight with a slow pulse
+ * (the tint stays ultra-subtle so doors, vehicles, brackets, and stations keep their real film materials).
+ * The micro-marker chevron floats above the destination pointing down, gently bobbing, or sits at the screen edge
+ * pointing toward it while off screen. A line under the task word names the place. After 20 s without progress the
  * step's hint shows once, as text. Once the player is within a few meters and looking at it, the outline fades.
  * The runtimes say where to go: act1_prologue.js and act1_discovery.js each return wayTarget() as
  * { key, obj (an object or a list of them), place, hint, rim (optional: a RegExp on material names; only those
@@ -12,7 +11,12 @@
  */
 (function () {
   "use strict";
-  const COLOR = 0x2ee6ff; // the bench cue's cyan (game.html CUE_COLOR)
+  const COLOR = 0xdca852; // refined 1995 film-look warm amber-brass micro-marker tone
+  const MARKER_SVG =
+    '<svg viewBox="0 0 48 48" width="42" height="42" style="display:block">' +
+    '<path d="M13 18.5 L35 24 L13 29.5 L18.5 24 Z" fill="#dfb364" fill-opacity="0.92" stroke="#1a130b" stroke-width="1.8" stroke-linejoin="round"/>' +
+    '<circle cx="13" cy="24" r="2.2" fill="#f2d99e" stroke="#1a130b" stroke-width="1.2"/>' +
+    "</svg>";
   const XRAY_M = 30, NEAR_M = 3.5, ARRIVE_M = 2.0, LOOK_COS = Math.cos(0.35), HINT_SEC = 20, PROGRESS_M = 1.5;
 
   // Pure. dist: meters to the destination; cos: how squarely the camera faces it. show: the outline, until the player
@@ -57,28 +61,41 @@
       /\bcar\b/i.test(place)
     ));
     if (isVehicle) {
-      return { mode: "fresnel", fillOpacity: 0, rimPower: 3.4, edgeMin: 0.22, edgeMax: 0.86, rimBase: 0.38, rimPulse: 0.24 };
+      return { mode: "fresnel", fillOpacity: 0, rimPower: 3.8, edgeMin: 0.28, edgeMax: 0.90, rimBase: 0.24, rimPulse: 0.14 };
     }
     const isDoor = !!(target && (/\bdoor\b/i.test(place) || /\bdoor\b/i.test(key)));
     if (isDoor) {
       return {
         mode: "perimeter",
         fillOpacity: 0,
-        rimPower: 3.6,
-        edgeMin: 0.28,
-        edgeMax: 0.90,
-        rimBase: 0.22,
-        rimPulse: 0.14,
-        lineBase: 0.38,
-        linePulse: 0.22
+        rimPower: 4.0,
+        edgeMin: 0.34,
+        edgeMax: 0.92,
+        rimBase: 0.14,
+        rimPulse: 0.08,
+        lineBase: 0.24,
+        linePulse: 0.12
       };
     }
-    return { mode: "shell", fillOpacity: 0.14, fillPulse: 0.14, rimBase: 0.6, rimPulse: 0.35 };
+    return { mode: "shell", fillOpacity: 0.04, fillPulse: 0.04, rimBase: 0.22, rimPulse: 0.14 };
   }
 
   // ctx: { THREE, scene, camera, arrow (element), place (element), notice(text) -> false when it cannot show yet }
   function create(ctx) {
     const THREE = ctx.THREE;
+    // Upgrade the DOM wayfinder marker & place subtitle from neon cyan into restrained warm amber-brass micro-markers.
+    if (ctx.arrow && typeof ctx.arrow.querySelector === "function") {
+      ctx.arrow.innerHTML = MARKER_SVG;
+      if (ctx.arrow.style) {
+        ctx.arrow.style.opacity = "0.88";
+        ctx.arrow.style.filter = "drop-shadow(0 1px 3px rgba(0, 0, 0, 0.78))";
+      }
+    }
+    if (ctx.place && ctx.place.style) {
+      ctx.place.style.color = "#e4c07a";
+      ctx.place.style.letterSpacing = "0.08em";
+      ctx.place.style.fontSize = "14px";
+    }
     // The rim: each mesh drawn again from the back, pushed out along its normals by a width that grows with distance,
     // so the outline keeps about the same screen size. Vehicles use a FrontSide Fresnel rim instead so thin sheet-metal
     // panels (hood, fenders, roof) keep their real paint across flat areas and glow only on silhouette edges.
@@ -108,8 +125,8 @@
     fresnelRimMat.polygonOffset = true;
     fresnelRimMat.polygonOffsetFactor = -1;
     fresnelRimMat.polygonOffsetUnits = -2;
-    // 0.009 of the distance: about 6 px at 720p, whatever the distance.
-    const rimMat = shellMat(THREE.BackSide, 0.009, false);
+    // 0.0055 of the distance: slim restrained filmic rim that stays legible without arcade outline bloat.
+    const rimMat = shellMat(THREE.BackSide, 0.0055, false);
     const tintMat = shellMat(THREE.FrontSide, 0, false);
     tintMat.polygonOffset = true; tintMat.polygonOffsetFactor = -1; tintMat.polygonOffsetUnits = -4;
     const ghostMat = shellMat(THREE.FrontSide, 0, true);
@@ -236,8 +253,8 @@
       if (e) { ax = e.x; ay = e.y; ang = e.angle; }
       else if (d.arrow) {
         tmp.set(center.x, box.max.y + 0.15, center.z).project(cam);
-        const bob = Math.sin(elapsed * Math.PI * 2 / 1.4) * 5;
-        ax = (tmp.x + 1) / 2 * W; ay = Math.max(30, (1 - tmp.y) / 2 * Hh - 26 + bob); ang = Math.PI / 2; // the tip just above it
+        const bob = Math.sin(elapsed * Math.PI * 2 / 1.8) * 3;
+        ax = (tmp.x + 1) / 2 * W; ay = Math.max(30, (1 - tmp.y) / 2 * Hh - 22 + bob); ang = Math.PI / 2; // subtle micro-marker above it
       }
       if (ax !== null) {
         ctx.arrow.style.display = "block";
@@ -255,7 +272,7 @@
     return { update: update, view: view };
   }
 
-  const api = { create: create, decide: decide, stall: stall, edge: edge, rimProfile: rimProfile, HINT_SEC: HINT_SEC, NEAR_M: NEAR_M, XRAY_M: XRAY_M };
+  const api = { create: create, decide: decide, stall: stall, edge: edge, rimProfile: rimProfile, COLOR: COLOR, MARKER_SVG: MARKER_SVG, HINT_SEC: HINT_SEC, NEAR_M: NEAR_M, XRAY_M: XRAY_M };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   if (typeof window !== "undefined") window.EPIPHANY_WAYFIND = api;
 })();

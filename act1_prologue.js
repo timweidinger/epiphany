@@ -256,30 +256,30 @@
         out.wristR = [0.02, -0.04 * rub, 0.03];
       } else if (who === "glen") {
         // Measured open-palm executive gestures: investor_exec_m rests with folded forearms along -X/+X.
-        // Split the outward Y swing smoothly across BOTH upperarm01 and lowerarm01 so the suit jacket
-        // sleeves and cuffs never twist or pinch while both palms stay cleanly separated and open!
+        // Put the majority of the outward Y swing on upperarm01 and keep wrist twist at zero so the
+        // suit jacket sleeve and inner white shirt cuff never clip or pinch at the left wrist.
         const sweep = Math.sin(t * 0.72 + 0.4);
         const emph = 0.5 + 0.5 * Math.sin(t * 2.3 + sd);
         out.spineX = (0.022 + 0.014 * emph) * tb;
         out.spineY = sweep * 0.09 * tb;
         out.headPitch = (0.038 * c1 + 0.012) * tb;
         out.headYaw = sweep * 0.18 * tb;
-        out.armL = [-0.04 - 0.04 * emph, 0.30 + 0.06 * emph, 0.07 + 0.03 * emph];
-        out.elbL = [0.0, 0.62 + 0.12 * emph, 0.10 - 0.08 * wave];
-        out.wristL = [0.0, 0.08 + 0.04 * emph, -0.02 * emph];
-        out.armR = [-0.04 - 0.05 * wave, -0.30 - 0.06 * emph, -0.07 - 0.03 * emph];
-        out.elbR = [0.0, -0.62 - 0.12 * emph, -0.10 + 0.08 * emph];
-        out.wristR = [0.0, -0.08 - 0.04 * emph, 0.02 * emph];
+        out.armL = [-0.05 - 0.04 * emph, 0.48 + 0.06 * emph, 0.04 + 0.02 * emph];
+        out.elbL = [0.0, 0.46 + 0.06 * emph, -0.02 - 0.04 * wave];
+        out.wristL = [0.0, 0.0, 0.0];
+        out.armR = [-0.05 - 0.05 * wave, -0.48 - 0.06 * emph, -0.04 - 0.02 * emph];
+        out.elbR = [0.0, -0.46 - 0.06 * emph, 0.02 + 0.04 * emph];
+        out.wristR = [0.0, 0.0, 0.0];
       } else if (who === "dale") {
-        // Uncomfortable supervisor: slight apologetic shoulder lift, understated low hand gesture.
+        // Uncomfortable supervisor: slight apologetic shoulder lift, understated low hand gesture from clipboard edge.
         const g1 = 0.5 + 0.5 * Math.sin(t * 2.5 + sd);
         out.spineX = 0.040 * tb;
         out.headPitch = (0.04 + 0.035 * c1) * tb;
         out.clavL = [0, 0, 0.035 * tb];
         out.clavR = [0, 0, -0.035 * tb];
-        out.armR = [-0.18 - 0.08 * g1, 0.05, -0.04];
-        out.elbR = [-0.52 - 0.10 * wave, 0.10 - 0.08 * g1, -0.03];
-        out.wristR = [0.02 * g1, 0.03 * c1, 0.02];
+        out.armR = [-0.16 - 0.08 * g1, 0.04, -0.03];
+        out.elbR = [-0.60 - 0.10 * wave, 0.34 - 0.12 * g1, -0.02];
+        out.wristR = [0.02 * g1, -0.02 + 0.03 * c1, 0.02];
       } else if (who === "linda") {
         // Composed seated HR posture (investor_exec_f): forearms stay poised low along the desk surface
         // with level wrists and relaxed fingers (never lifting into a high claw or sinking into the desktop),
@@ -608,23 +608,87 @@
       space = null;
     }
     // Mounts a space (asynchronously for epi-plant's real ones), builds its props, then calls then().
+    // Serializes PLANT().enter calls so an in-flight night mount can never race or clobber a morning mount.
     let loading = 0;
+    let plantEnterChain = Promise.resolve();
+    let morningSkyFixing = false;
+    function ensureMorningLotSky(mountHandle) {
+      if (!alive || !space || space.id !== "plant_lot" || (phase !== "to_car" && phase !== "drive")) return;
+      const sc = K.scene;
+      if (!sc) return;
+      const hasSkyTex = !!(sc.background && sc.background.isTexture);
+      const darkColor = !!(sc.background && sc.background.isColor && (sc.background.r + sc.background.g + sc.background.b) < 0.45);
+      if (hasSkyTex && (!sc.fog || sc.fog.color.r > 0.4)) return;
+      if (!hasSkyTex && (darkColor || !sc.background)) {
+        sc.background = new THREE.Color(0xc3c8cc);
+        sc.backgroundIntensity = 1.0;
+      }
+      if (!sc.fog || sc.fog.color.r < 0.4) {
+        sc.fog = new THREE.FogExp2(0xc3c8cc, 0.0019);
+      }
+      if (hasSkyTex || morningSkyFixing) return;
+      const LOOKDEV = typeof window !== "undefined" ? window.EPIPHANY_LOOKDEV : null;
+      const renderer = ctx.renderer || (window.__EPIPHANY__ && window.__EPIPHANY__.renderer) || null;
+      if (!LOOKDEV || !LOOKDEV.loadHdrEquirectTexture) return;
+      morningSkyFixing = true;
+      const expectTicket = loading;
+      LOOKDEV.loadHdrEquirectTexture({
+        THREE: THREE, renderer: renderer, url: "assets/ibl/ibl_plant_overcast.hdr", hdrExposure: 0.9, maxRadiance: 64
+      }).then(function (res) {
+        morningSkyFixing = false;
+        const tex = res && res.texture;
+        if (!tex) return;
+        if (!alive || ticketStale(expectTicket) || !space || space.id !== "plant_lot" || (phase !== "to_car" && phase !== "drive")) {
+          tex.dispose();
+          return;
+        }
+        own(tex);
+        sc.background = tex;
+        sc.backgroundIntensity = 1.0;
+        sc.fog = new THREE.FogExp2(0xc3c8cc, 0.0019);
+        if (renderer) {
+          const pm = new THREE.PMREMGenerator(renderer);
+          const rt = pm.fromEquirectangular(tex);
+          pm.dispose();
+          own(rt);
+          sc.environment = rt.texture;
+          sc.environmentIntensity = 0.75;
+        }
+      }, function () { morningSkyFixing = false; });
+    }
+    function ticketStale(t) { return t !== loading; }
     function enterSpace(id, then, opts) {
       leaveSpace();
       const ticket = ++loading, g = gen;
+      const tod = (opts && opts.timeOfDay) || "night";
       // plant: mounted through __EPIPHANY__.plant (exit through it); real: epi-plant's model, not epi-logic's stand-in.
       const ready = function (m, plant) {
-        if (ticket !== loading) { if (plant) PLANT().exit(); else m.dispose(); return; }
+        if (ticket !== loading) {
+          // Never call PLANT().exit() on a stale handle (that would destroy the newer active space).
+          if (plant) {
+            if (PLANT() && PLANT().space !== m && m && m.dispose) m.dispose();
+          } else if (m && m.dispose) {
+            m.dispose();
+          }
+          return;
+        }
         const props = new THREE.Group(); props.name = "prologue_props_" + id; K.scene.add(props);
-        space = { id: id, mount: m, props: props, plant: plant, real: plant && !m.standIn, at: runT };
+        space = { id: id, mount: m, props: props, plant: plant, real: plant && !m.standIn, timeOfDay: tod, at: runT };
         if (!plant) FP().setSpace({ collision: m.collision, spawn: m.spawn });
+        if (id === "plant_lot" && tod === "morning") ensureMorningLotSky(m);
         try { BUILD[id](props); } catch (e) { console.error("[prologue] building " + id + ": " + (e && e.stack || e)); }
         if (FP() && FP().setDynamicColliders) FP().setDynamicColliders(getPeopleColliders);
         if (then && g === gen) then();
       };
       // The game's space table mounts epi-plant's model where plant_3d.js has one, and the stand-in otherwise.
       if (PLANT()) {
-        PLANT().enter(id, { timeOfDay: (opts && opts.timeOfDay) || "night" }).then(function (h) { if (h) ready(h, true); }).catch(function (e) { console.error("[prologue] " + id + " failed to mount: " + (e && e.stack || e)); });
+        plantEnterChain = plantEnterChain.then(function () {
+          if (ticket !== loading || !alive) return null;
+          return PLANT().enter(id, { timeOfDay: tod }).then(function (h) {
+            if (h) ready(h, true);
+            return h;
+          });
+        }).catch(function (e) { console.error("[prologue] " + id + " failed to mount: " + (e && e.stack || e)); });
       } else ready(window.EPIPHANY_PROLOGUE_STANDINS.mount(id, { THREE: THREE, scene: K.scene }), false);
     }
     // An invisible E target covering a node's meshes (or several nodes') in world space, padded by pad meters; null
@@ -803,10 +867,7 @@
         const smAt = wp("plant_lot_coworker_smoker");
         const door = wp("plant_lot_entrance_door");
         const yaw = space.real ? -1.05 : Math.atan2(door.x - smAt.x, door.z - smAt.z);
-        const sm = figure(props, "smoker", smAt, yaw);
-        sm.userData.isSmoker = true;
-        sm.userData.smokePhase = 4.2;
-        sm.userData.baseYaw = yaw;
+        const sm = figure(props, "smoker", smAt, yaw, { isSmoker: true, smokePhase: 4.2, baseYaw: yaw });
         local.smoker = sm;
         local.people.smoker = sm;
       }
@@ -1090,12 +1151,20 @@
         local.stagingGroup = buildStagingBay(props, stagingPos, !glbStagingNode);
         local.dynamicNodes.plant_floor_staging_bay = local.stagingGroup;
 
-        // 9:00 wall clock: reuse GLB plant_floor_wall_clock mesh directly if present, else mount our crisp 9:00 clock.
+        // Wall clock: when GLB plant_floor_wall_clock exists, its bezel & baked hands are merged into static batches
+        // while the dial mesh stays at ck_x - 0.092 (baked cap nut extends to ck_x - 0.116). Place our crisp animated
+        // dial + sleeve + z-separated hands at cb.min.x - 0.026 (2 mm proud of the baked cap nut) so it cleanly
+        // occludes the static baked hands with zero Z-fighting at 12:00 and stays synced across press & follow.
         const glbClockNode = mountNodes.plant_floor_wall_clock || null;
+        const glbHandsNode = mountNodes.plant_floor_wall_clock_hands || null;
+        if (glbHandsNode) glbHandsNode.visible = false;
         if (glbClockNode && meshUnder(glbClockNode)) {
-          local.wallClockGroup = glbClockNode;
-          local.wallClockFace = glbClockNode;
-          local.wallClockSecPivot = null;
+          glbClockNode.updateWorldMatrix(true, true);
+          const cb = new THREE.Box3().setFromObject(glbClockNode);
+          const cc = cb.getCenter(new THREE.Vector3());
+          const facePos = new THREE.Vector3(cb.min.x - 0.026, cc.y, cc.z);
+          local.wallClockGroup = buildWallClock(props, facePos, -Math.PI / 2, { overlay: true, radius: 0.354 });
+          local.wallClockFace = local.wallClockFace || glbClockNode;
         } else {
           const clockPos = glbClockNode
             ? wp("plant_floor_wall_clock")
@@ -1104,6 +1173,7 @@
           local.wallClockGroup = buildWallClock(props, clockPos, clockYaw);
           local.dynamicNodes.plant_floor_wall_clock = local.wallClockFace || local.wallClockGroup;
         }
+        syncWallClock(0);
 
         // If entering after the press shift (e.g. jumpTo / resume on all_hands or later), show the box already staged.
         if (!isPress(phase)) {
@@ -1138,7 +1208,7 @@
           local.linda = figure(props, "linda", lp, Math.atan2(cp.x - lp.x, cp.z - lp.z));
           local.people.linda = local.linda;
         }
-        local.dale = figure(props, "dale", wp("plant_floor_dale_start").setY(0), 0);
+        local.dale = figure(props, "dale", wp("plant_floor_dale_start").setY(0), 0, { holdsClipboard: true, idlePose: "dale_office" });
         local.people.dale = local.dale;
         // During the shift, operators tend Presses 1, 2, 3 synced to their press rams, plus subtle QC & rack workers.
         if (isPress(phase)) {
@@ -1155,30 +1225,27 @@
               ];
           pressOps.forEach(function (c) {
             if (!c[1]) return;
-            const g = figure(props, c[0], c[1], Math.PI);
-            g.userData.pressTend = true;
-            g.userData.pressBaseYaw = Math.PI;
-            g.userData.pressRamNode = c[2];
-            g.userData.pressCycleU = c[3];
-            g.userData.pressStrokeParity = 0;
-            g.userData.ramPrevY = null;
-            g.userData.ramFalling = false;
-            g.userData.ramSynced = false;
-            g.userData.tubSide = c[4];
+            const g = figure(props, c[0], c[1], Math.PI, {
+              pressTend: true,
+              pressBaseYaw: Math.PI,
+              pressRamNode: c[2],
+              pressCycleU: c[3],
+              pressStrokeParity: 0,
+              ramPrevY: null,
+              ramFalling: false,
+              ramSynced: false,
+              tubSide: c[4]
+            });
             local.people[c[0]] = g;
           });
           if (real) {
-            // Subtle background QC inspector at the new QC inspection bench (collision-free front side, facing -Z).
+            // QC inspector at plant_floor_qc_bench holding a real stamped steel bracket + handheld Vernier caliper.
             const qcAt = toSpaceWorld(15.5, -44.85, 0);
-            const qc = figure(props, "qc_inspector", qcAt, Math.PI);
-            qc.userData.qcInspect = true;
-            qc.userData.baseYaw = Math.PI;
+            const qc = figure(props, "qc_inspector", qcAt, Math.PI, { qcInspect: true, baseYaw: Math.PI });
             local.people.qc_inspector = qc;
             // Subtle background material handler checking staged pallets along the east racks (clear of haul aisle).
             const mhAt = toSpaceWorld(24.0, -40.0, 0);
-            const mh = figure(props, "mat_handler", mhAt, Math.PI / 2);
-            mh.userData.rackCheck = true;
-            mh.userData.baseYaw = Math.PI / 2;
+            const mh = figure(props, "mat_handler", mhAt, Math.PI / 2, { rackCheck: true, baseYaw: Math.PI / 2 });
             local.people.mat_handler = mh;
           }
         } else { local.running = false; local.winding = 1; }
@@ -1198,11 +1265,19 @@
         // Looking at Linda: lookAt points an Object3D's +z at the target, so aim it at the point opposite her.
         local.chairSeat.lookAt(new THREE.Vector3(2 * chairAt.x - linda.x, local.chairSeat.position.y, 2 * chairAt.z - linda.z));
         const back = chairAt.clone().sub(linda).setY(0).normalize();
-        local.chairStand = new THREE.Object3D(); props.add(local.chairStand);
-        local.chairStand.position.set(chairAt.x + back.x * 0.6 + back.z * 0.4, 0, chairAt.z + back.z * 0.6 - back.x * 0.4);
-        // Standing up, he faces the office door (the way out).
         const door = wp("plant_floor_office_door");
-        local.chairStand.lookAt(new THREE.Vector3(2 * local.chairStand.position.x - door.x, 0, 2 * local.chairStand.position.z - door.z));
+        // Doorway clear opening center sits 0.50 m toward -Z from the hinge pivot at plant_floor_office_door.
+        const doorOpenCenter = real ? new THREE.Vector3(door.x, 0, door.z - 0.50) : door.clone().setY(0);
+        local.chairStand = new THREE.Object3D(); props.add(local.chairStand);
+        if (real) {
+          // Verified 0.635 m clearance inside the office, cleanly clear of player chair & lined up with the open doorway.
+          const stW = toSpaceWorld(22.85, -19.15, 0);
+          local.chairStand.position.copy(stW);
+        } else {
+          local.chairStand.position.set(chairAt.x + back.x * 0.65 + back.z * 0.35, 0, chairAt.z + back.z * 0.65 - back.x * 0.35);
+        }
+        // Standing up, Roger faces cleanly through the open doorway center (never into the hinge jamb or door slab).
+        local.chairStand.lookAt(new THREE.Vector3(2 * local.chairStand.position.x - doorOpenCenter.x, 0, 2 * local.chairStand.position.z - doorOpenCenter.z));
         // The envelope: epi-plant's separate mesh (moved into our props so it can be picked up), or one of ours.
         const envNode = node("plant_floor_envelope");
         if (real && meshUnder(envNode)) { props.attach(envNode); local.envelope = envNode; }
@@ -1249,14 +1324,14 @@
       dale: { node: "worker_machinist", scale: 1.03, idle: "relaxed" },
       glen: { node: "investor_exec_m", scale: 1.0, stand: true },
       linda: { node: "investor_exec_f", scale: 1.0 },
-      extra_a: { node: "worker_carpenter", scale: 1.04, tint: 0x4d6b7c, idle: "crossed" },
-      extra_b: { node: "worker_mechanic", scale: 0.95, tint: 0x988f72, idle: "hip_rest" },
-      extra_c: { node: "worker_packer", scale: 0.94, tint: 0xa47c62, idle: "relaxed" },
-      extra_d: { node: "worker_machinist_young", scale: 0.94, tint: 0x7e545e, idle: "clasped" },
+      extra_a: { node: "worker_machinist", scale: 1.02, tint: 0x4d6b7c, idle: "crossed" },
+      extra_b: { node: "worker_mechanic", scale: 0.96, tint: 0x988f72, idle: "hip_rest" },
+      extra_c: { node: "worker_packer", scale: 0.95, tint: 0xa47c62, idle: "relaxed" },
+      extra_d: { node: "worker_machinist_young", scale: 0.95, tint: 0x7e545e, idle: "clasped" },
       extra_e: { node: "worker_machinist", scale: 0.98, tint: 0x5c7268, idle: "crossed" },
-      extra_f: { node: "worker_carpenter", scale: 0.96, tint: 0x7c6e58, idle: "hip_rest" },
-      extra_g: { node: "worker_mechanic", scale: 1.01, tint: 0x566478, idle: "clasped" },
-      extra_h: { node: "worker_machinist_young", scale: 1.02, tint: 0x6d755e, idle: "relaxed" },
+      extra_f: { node: "worker_machinist_young", scale: 0.97, tint: 0x8c7056, idle: "hip_rest" },
+      extra_g: { node: "worker_carpenter", scale: 1.01, tint: 0x526274, idle: "clasped" },
+      extra_h: { node: "worker_carpenter", scale: 1.02, tint: 0x6d755e, idle: "relaxed" },
       smoker: { node: "worker_carpenter", scale: 1.02, tint: 0x3b4856, idle: "relaxed" },
       lot_walker_1: { node: "worker_mechanic", scale: 0.99, tint: 0x6b7766, idle: "relaxed" },
       lot_walker_2: { node: "worker_packer", scale: 0.96, tint: 0x8a6d56, idle: "relaxed" },
@@ -1323,6 +1398,17 @@
         upperleg01_l: [0.01, 0, 0.012], lowerleg01_l: [0.02, 0, 0],
         upperleg01_r: [-0.02, -0.02, -0.012], lowerleg01_r: [0.04, 0, 0],
         fingerCurl: 0.36
+      },
+      // Uneasy supervisor HR office stance (Dale): elbows tucked comfortably at midsection, left forearm cradling
+      // clipboard cleanly in front of his torso and right hand folded inward resting on the clipboard's right edge.
+      dale_office: {
+        hips: [0, -0.02, 0.015], spine03: [0.03, 0.02, -0.015],
+        clavicle_l: [0, 0.04, -0.020], clavicle_r: [0, -0.04, 0.020],
+        upperarm01_l: [-0.26, -0.08, 0.04], lowerarm01_l: [-1.14, -0.74, 0.06], wrist_l: [0.10, 0.10, -0.08],
+        upperarm01_r: [-0.28, 0.10, -0.04], lowerarm01_r: [-1.12, 0.84, -0.06], wrist_r: [0.08, -0.10, 0.08],
+        upperleg01_l: [-0.02, 0.02, 0.010], lowerleg01_l: [0.04, 0, 0],
+        upperleg01_r: [0.01, -0.02, -0.010], lowerleg01_r: [0.02, 0, 0],
+        fingerCurl: 0.40
       }
     };
     const ARM_YXZ = { upperarm01_l: true, lowerarm01_l: true, upperarm01_r: true, lowerarm01_r: true };
@@ -1363,11 +1449,17 @@
       curlFingers(b, preset.fingerCurl || 0.22);
       g.userData.idleBase = preset;
     }
-    function attachClipboard(wrist) {
+    function attachClipboard(wrist, opts) {
       const cb = new THREE.Group();
       cb.name = "prologue_clipboard";
-      cb.position.set(0.02, -0.09, 0.045);
-      cb.rotation.set(0.35, 0.15, -0.2);
+      if (opts && opts.cradled) {
+        // Held neatly across the midsection with paper facing up/inward and clip toward the top edge.
+        cb.position.set(-0.02, -0.085, 0.048);
+        cb.rotation.set(-0.18, 0.22, 0.22);
+      } else {
+        cb.position.set(0.02, -0.09, 0.045);
+        cb.rotation.set(0.35, 0.15, -0.2);
+      }
       mesh(new THREE.BoxGeometry(0.22, 0.008, 0.30), mat({ color: 0x6e4e30, roughness: 0.85 }), cb);
       const sheet = mesh(new THREE.BoxGeometry(0.19, 0.004, 0.26), mat({ color: 0xebe8dc, roughness: 0.9 }), cb);
       sheet.position.set(0, 0.005, 0.005);
@@ -1375,6 +1467,38 @@
       clip.position.set(0, 0.009, -0.13);
       wrist.add(cb);
       return cb;
+    }
+    function attachCaliper(wrist) {
+      const cal = new THREE.Group();
+      cal.name = "prologue_vernier_caliper";
+      cal.position.set(0.01, -0.088, 0.052);
+      cal.rotation.set(0.18, 0.22, -0.12);
+      const steelMat = mat({ color: 0xd4dbe2, metalness: 0.86, roughness: 0.22 });
+      const sliderMat = mat({ color: 0x8e98a4, metalness: 0.78, roughness: 0.30 });
+      const dialMat = mat({ color: 0xf4f1e6, roughness: 0.45, metalness: 0.1 });
+      // Main graduated scale beam (210 mm long).
+      mesh(new THREE.BoxGeometry(0.21, 0.016, 0.005), steelMat, cal);
+      // Fixed measuring jaw at left end (-X).
+      const jawL = mesh(new THREE.BoxGeometry(0.014, 0.058, 0.0055), steelMat, cal);
+      jawL.position.set(-0.098, -0.022, 0);
+      // Inside-measurement upper nib at left end.
+      const nibL = mesh(new THREE.BoxGeometry(0.010, 0.022, 0.0045), steelMat, cal);
+      nibL.position.set(-0.098, 0.018, 0);
+      // Sliding carriage + movable jaw positioned cleanly around a bracket flange width.
+      const carriage = mesh(new THREE.BoxGeometry(0.048, 0.026, 0.011), sliderMat, cal);
+      carriage.position.set(-0.016, 0, 0.001);
+      const jawR = mesh(new THREE.BoxGeometry(0.014, 0.058, 0.0055), steelMat, cal);
+      jawR.position.set(-0.034, -0.022, 0);
+      const nibR = mesh(new THREE.BoxGeometry(0.010, 0.022, 0.0045), steelMat, cal);
+      nibR.position.set(-0.034, 0.018, 0);
+      // Classic 1990s mechanical dial bezel on the Vernier carriage.
+      const dialRim = mesh(new THREE.CylinderGeometry(0.017, 0.017, 0.008, 16), sliderMat, cal);
+      dialRim.rotation.x = Math.PI / 2;
+      dialRim.position.set(-0.004, -0.002, 0.007);
+      const dialFace = mesh(new THREE.CircleGeometry(0.014, 16), dialMat, cal);
+      dialFace.position.set(-0.004, -0.002, 0.0115);
+      wrist.add(cal);
+      return cal;
     }
     function attachCoffeeCup(wrist) {
       const cup = new THREE.Group();
@@ -1419,11 +1543,12 @@
       return npcColliders;
     }
     const crewRoot = function () { return ctx.crew ? ctx.crew() : null; };
-    function figure(parent, who, at, yaw) {
+    function figure(parent, who, at, yaw, initData) {
       const g = new THREE.Group(); g.name = "prologue_" + who; parent.add(g);
       g.position.copy(at); g.rotation.y = yaw || 0;
       g.userData.who = who; g.userData.headYaw = 0; g.userData.headPitch = 0;
       g.userData.idleSeed = BIOMECH.hashSeed(who, people.length);
+      if (initData) Object.assign(g.userData, initData);
       // Grounded contact shadow disc for standing/walking workers (keeps boots visually planted on VCT floor tiles).
       if (who !== "linda") {
         const sb = new THREE.Mesh(shadowBlobGeo, shadowBlobMat);
@@ -1511,17 +1636,31 @@
         g.userData.cigEmberMat = emberMat;
         g.userData.cigLight = emberLight;
       }
-      if ((g.userData.pressTend || g.userData.qcInspect) && bones.wrist_r) {
+      if (g.userData.pressTend && bones.wrist_r) {
         const hb = mesh(bracketGeo.clone(), bracketMat, bones.wrist_r);
         hb.position.set(0, -0.09, 0.05);
         hb.rotation.set(0.4, 0.3, 0);
-        hb.visible = !!g.userData.qcInspect;
+        hb.visible = false;
         g.userData.handBracket = hb;
       }
-      if ((g.userData.qcInspect || g.userData.rackCheck) && bones.wrist_l) {
-        g.userData.clipboard = attachClipboard(bones.wrist_l);
+      if (g.userData.qcInspect) {
+        if (bones.wrist_l) {
+          const qcB = mesh(bracketGeo.clone(), bracketMat, bones.wrist_l);
+          qcB.name = "prologue_qc_bracket";
+          qcB.scale.setScalar(1.15);
+          qcB.position.set(0.015, -0.092, 0.055);
+          qcB.rotation.set(0.32, 0.42, 0.14);
+          qcB.visible = true;
+          g.userData.handBracket = qcB;
+        }
+        if (bones.wrist_r) {
+          g.userData.caliper = attachCaliper(bones.wrist_r);
+        }
       }
-      if (g.userData.holdsCoffee && bones.wrist_r) {
+      if ((g.userData.rackCheck || g.userData.holdsClipboard) && bones.wrist_l && !g.userData.clipboard) {
+        g.userData.clipboard = attachClipboard(bones.wrist_l, { cradled: g.userData.idlePose === "dale_office" });
+      }
+      if (g.userData.holdsCoffee && bones.wrist_r && !g.userData.coffeeCup) {
         g.userData.coffeeCup = attachCoffeeCup(bones.wrist_r);
       }
       return true;
@@ -1573,25 +1712,24 @@
       }
       g.userData.seatedBase = seatBase;
     }
-    // The seated executive body stood up (Glen): thighs swing down, shins under knees, feet flat on floor,
-    // and inward-resting executive forearms open gently into a natural standing executive base pose.
+    // The seated executive body stood up (Glen): thighs swing down and narrow inward into a natural shoulder-width
+    // stance (eliminating bow-legged A-pose), shins vertical, feet flat on floor, and forearms open gently with
+    // zero wrist twist so the white shirt cuff never clips through the suit jacket sleeve.
     function standUp(g) {
       const b = g.userData.bones;
       if (!b || !g.userData.body) return;
       g.userData.body.position.y = 0;
       ["l", "r"].forEach(function (sd) {
         const sgn = sd === "l" ? 1 : -1;
-        if (b["upperleg01_" + sd]) b["upperleg01_" + sd].rotation.set(1.34, 0, sgn * 0.02);
-        if (b["lowerleg01_" + sd]) b["lowerleg01_" + sd].rotation.set(-1.34, 0, 0);
-        if (b["foot_" + sd]) b["foot_" + sd].rotation.set(0, 0, 0);
+        if (b["upperleg01_" + sd]) b["upperleg01_" + sd].rotation.set(1.34, 0, -sgn * 0.145);
+        if (b["lowerleg01_" + sd]) b["lowerleg01_" + sd].rotation.set(-1.32, 0, sgn * 0.085);
+        if (b["foot_" + sd]) b["foot_" + sd].rotation.set(0.02, -sgn * 0.04, -sgn * 0.06);
       });
-      // Natural standing executive base pose: split the outward Y swing across upperarm01 and lowerarm01
-      // so the suit jacket sleeves and cuffs remain smooth with zero cuff pinch or crossed hands.
       const execBase = {
         spine03: [0.01, 0, 0],
         clavicle_l: [0, 0, -0.015], clavicle_r: [0, 0, 0.015],
-        upperarm01_l: [-0.03, 0.28, 0.06], lowerarm01_l: [0.0, 0.56, 0.14], wrist_l: [0.0, 0.08, 0.0],
-        upperarm01_r: [-0.03, -0.28, -0.06], lowerarm01_r: [0.0, -0.56, -0.14], wrist_r: [0.0, -0.08, 0.0]
+        upperarm01_l: [-0.05, 0.42, 0.04], lowerarm01_l: [0.0, 0.44, -0.02], wrist_l: [0.0, 0.0, 0.0],
+        upperarm01_r: [-0.05, -0.42, -0.04], lowerarm01_r: [0.0, -0.44, 0.02], wrist_r: [0.0, 0.0, 0.0]
       };
       ["l", "r"].forEach(function (sd) {
         const ua = b["upperarm01_" + sd], la = b["lowerarm01_" + sd], wr = b["wrist_" + sd];
@@ -1599,7 +1737,7 @@
         if (la) { la.rotation.order = "YXZ"; la.rotation.set.apply(la.rotation, execBase["lowerarm01_" + sd]); }
         if (wr) wr.rotation.set.apply(wr.rotation, execBase["wrist_" + sd]);
       });
-      curlFingers(b, -0.18);
+      curlFingers(b, -0.05);
       g.userData.execBase = execBase;
       if (!b.foot_l) return;
       g.updateMatrixWorld(true);
@@ -1812,7 +1950,13 @@
           if (b.spine01) b.spine01.rotation.x = breath * 0.010;
           if (base && !seated) {
             const tension = g.userData.isAllHandsCrowd ? (local.allHandsTension || 0) : 0;
-            const shiftAmp = 1 + tension * 0.35;
+            const freezeSince = local.allHandsFreezeAt !== undefined ? Math.max(0, runT - local.allHandsFreezeAt) : -1;
+            const lag = (sd % 1.0) * 0.55;
+            const freezeK = g.userData.isAllHandsCrowd && freezeSince >= 0
+              ? smoothStep(lag, lag + 0.65, freezeSince) * tension
+              : 0;
+            // Relaxed sway before bad news; freezes into tense heavy stillness once Glen announces staffing cuts.
+            const shiftAmp = Math.max(0.15, (1 - 0.85 * freezeK) * (1 - 0.25 * tension));
             if (b.hips) {
               b.hips.rotation.z = (base.hips ? base.hips[2] : 0) + weightShift * 0.020 * shiftAmp;
               if (g.userData.hipsRestPos) {
@@ -1824,16 +1968,16 @@
               }
             }
             if (b.spine03) {
-              b.spine03.rotation.x = (base.spine03 ? base.spine03[0] : 0) + tension * 0.025;
+              b.spine03.rotation.x = (base.spine03 ? base.spine03[0] : 0) + tension * 0.022 + freezeK * 0.024;
               b.spine03.rotation.z = (base.spine03 ? base.spine03[2] : 0) - weightShift * 0.016 * shiftAmp;
-              b.spine03.rotation.y = (base.spine03 ? base.spine03[1] : 0) + weightShift * 0.020;
+              b.spine03.rotation.y = (base.spine03 ? base.spine03[1] : 0) + weightShift * 0.020 * shiftAmp;
             }
             // Subtle knee softening on the unloaded leg during weight shift.
-            if (b.lowerleg01_l) b.lowerleg01_l.rotation.x = (base.lowerleg01_l ? base.lowerleg01_l[0] : 0.02) + Math.max(0, -weightShift) * 0.055;
-            if (b.lowerleg01_r) b.lowerleg01_r.rotation.x = (base.lowerleg01_r ? base.lowerleg01_r[0] : 0.02) + Math.max(0, weightShift) * 0.055;
-            // Clavicle rise on inhale: +Z raises left shoulder, -Z raises right shoulder.
-            if (b.clavicle_l) b.clavicle_l.rotation.z = (base.clavicle_l ? base.clavicle_l[2] : -0.02) + breath * 0.012;
-            if (b.clavicle_r) b.clavicle_r.rotation.z = (base.clavicle_r ? base.clavicle_r[2] : 0.02) - breath * 0.012;
+            if (b.lowerleg01_l) b.lowerleg01_l.rotation.x = (base.lowerleg01_l ? base.lowerleg01_l[0] : 0.02) + Math.max(0, -weightShift) * 0.055 * shiftAmp;
+            if (b.lowerleg01_r) b.lowerleg01_r.rotation.x = (base.lowerleg01_r ? base.lowerleg01_r[0] : 0.02) + Math.max(0, weightShift) * 0.055 * shiftAmp;
+            // Clavicle rise on inhale + slight uneasy shoulder drop when staffing cuts hit.
+            if (b.clavicle_l) b.clavicle_l.rotation.z = (base.clavicle_l ? base.clavicle_l[2] : -0.02) + breath * 0.012 - freezeK * 0.018;
+            if (b.clavicle_r) b.clavicle_r.rotation.z = (base.clavicle_r ? base.clavicle_r[2] : 0.02) - breath * 0.012 + freezeK * 0.018;
           } else if (def && def.stand) {
             if (b.hips && g.userData.hipsRestPos) {
               b.hips.position.set(g.userData.hipsRestPos.x + weightShift * 0.008 * scaleInv, g.userData.hipsRestPos.y, g.userData.hipsRestPos.z);
@@ -1953,26 +2097,26 @@
             }
           }
 
-          // 3b. Subtle QC inspector at plant_floor_qc_bench: inspect stamped bracket & jot measurements on clipboard
-          // with left hand/clipboard lifted cleanly above the granite surface plate and natural right wrist.
+          // 3b. QC inspector at plant_floor_qc_bench: hold stamped steel bracket in left hand cleanly above
+          // the granite surface plate while gauging its flange with the handheld Vernier caliper in right hand.
           if (g.userData.qcInspect && space && space.id === "plant_floor") {
             if (isPress(phase) && local.running) {
-              const cy = (runT + sd) % 8.4;
-              const inspectK = smoothStep(0.6, 1.5, cy) * (1 - smoothStep(4.0, 4.9, cy));
-              const jotK = smoothStep(4.6, 5.4, cy) * (1 - smoothStep(7.2, 7.9, cy));
-              const tilt = Math.sin(runT * 2.2) * inspectK;
-              if (b.upperarm01_l) { b.upperarm01_l.rotation.order = "YXZ"; b.upperarm01_l.rotation.set(-0.38 - 0.08 * jotK, -0.06, 0.06); }
-              if (b.lowerarm01_l) { b.lowerarm01_l.rotation.order = "YXZ"; b.lowerarm01_l.rotation.set(-1.24 - 0.08 * jotK, -0.30, 0.04); }
-              if (b.wrist_l) b.wrist_l.rotation.set(0.04, 0.08, -0.04);
-              if (b.upperarm01_r) { b.upperarm01_r.rotation.order = "YXZ"; b.upperarm01_r.rotation.set(-0.42 - 0.24 * inspectK - 0.06 * jotK, 0.08 + 0.10 * jotK, -0.06); }
-              if (b.lowerarm01_r) { b.lowerarm01_r.rotation.order = "YXZ"; b.lowerarm01_r.rotation.set(-0.88 - 0.20 * inspectK - 0.10 * jotK, 0.30 + 0.30 * jotK + 0.06 * Math.sin(runT * 6.5) * jotK, -0.03); }
-              if (b.wrist_r) b.wrist_r.rotation.set(0.02 * inspectK, 0.10 * tilt, 0.02);
+              const cy = (runT + sd) % 7.2;
+              const gaugeK = smoothStep(0.5, 1.4, cy) * (1 - smoothStep(4.2, 5.1, cy));
+              const readK = smoothStep(4.8, 5.5, cy) * (1 - smoothStep(6.4, 7.0, cy));
+              const tilt = Math.sin(runT * 1.9) * gaugeK;
+              if (b.upperarm01_l) { b.upperarm01_l.rotation.order = "YXZ"; b.upperarm01_l.rotation.set(-0.46 - 0.06 * gaugeK, -0.08, 0.06); }
+              if (b.lowerarm01_l) { b.lowerarm01_l.rotation.order = "YXZ"; b.lowerarm01_l.rotation.set(-1.18 - 0.08 * gaugeK, -0.34, 0.04); }
+              if (b.wrist_l) b.wrist_l.rotation.set(0.06, 0.14 + 0.10 * tilt, -0.05);
+              if (b.upperarm01_r) { b.upperarm01_r.rotation.order = "YXZ"; b.upperarm01_r.rotation.set(-0.48 - 0.12 * gaugeK + 0.04 * readK, 0.10 + 0.06 * gaugeK, -0.06); }
+              if (b.lowerarm01_r) { b.lowerarm01_r.rotation.order = "YXZ"; b.lowerarm01_r.rotation.set(-1.06 - 0.14 * gaugeK + 0.08 * readK, 0.42 + 0.16 * gaugeK + 0.04 * Math.sin(runT * 4.2) * gaugeK, -0.04); }
+              if (b.wrist_r) b.wrist_r.rotation.set(0.04 + 0.06 * readK, -0.08 + 0.08 * tilt, 0.04);
               if (b.spine03) {
-                b.spine03.rotation.x = 0.06 + 0.04 * jotK;
-                b.spine03.rotation.y = -0.06 * inspectK + 0.08 * jotK;
+                b.spine03.rotation.x = 0.07 + 0.03 * gaugeK;
+                b.spine03.rotation.y = -0.04 * gaugeK + 0.05 * readK;
               }
-              headPitch += 0.20 + 0.06 * jotK - 0.06 * inspectK;
-              headYawBias += -0.10 * inspectK + 0.14 * jotK;
+              headPitch += 0.22 + 0.05 * gaugeK - 0.04 * readK;
+              headYawBias += -0.06 * gaugeK + 0.08 * readK;
             }
           }
 
@@ -2063,13 +2207,15 @@
             }
           }
 
-          // 4a. Break Room coworkers holding a morning paper coffee cup keep their right forearm casually bent.
+          // 4a. Break Room coworkers holding a morning paper coffee cup sip casually before bad news, then freeze low.
           if (g.userData.holdsCoffee && !isTalking) {
-            const sipCy = (runT + sd * 1.7) % 14.0;
-            const sipK = (local.allHandsTension || 0) < 0.45 ? smoothStep(10.0, 11.0, sipCy) * (1 - smoothStep(11.6, 12.6, sipCy)) : 0;
-            blendBoneRot(b.upperarm01_r, [-0.14 - 0.34 * sipK, 0.06, -0.05], Math.min(1, stepDt * 5), true);
-            blendBoneRot(b.lowerarm01_r, [-1.18 - 0.36 * sipK, 0.24 + 0.16 * sipK, -0.03], Math.min(1, stepDt * 5), true);
-            blendBoneRot(b.wrist_r, [0.08 + 0.14 * sipK, 0.04, 0.04], Math.min(1, stepDt * 5), false);
+            const tens = local.allHandsTension || 0;
+            const sipCy = (runT + sd * 1.9) % 10.5;
+            const sipK = tens < 0.35 ? smoothStep(1.8, 2.7, sipCy) * (1 - smoothStep(3.3, 4.2, sipCy)) : 0;
+            const freezeDrop = smoothStep(0.35, 0.85, tens);
+            blendBoneRot(b.upperarm01_r, [-0.14 - 0.34 * sipK + 0.06 * freezeDrop, 0.06, -0.05], Math.min(1, stepDt * 5), true);
+            blendBoneRot(b.lowerarm01_r, [-1.18 - 0.36 * sipK + 0.22 * freezeDrop, 0.24 + 0.16 * sipK, -0.03], Math.min(1, stepDt * 5), true);
+            blendBoneRot(b.wrist_r, [0.08 + 0.14 * sipK - 0.04 * freezeDrop, 0.04, 0.04], Math.min(1, stepDt * 5), false);
           }
 
           // 4b. Linda Marsh calm folder glance when quiet, direct steady eye contact when speaking or pushing envelope.
@@ -2110,15 +2256,24 @@
           }
           if (g.userData.isAllHandsCrowd && local.allHandsTension > 0.25 && !isTalking) {
             const tens = local.allHandsTension;
-            // Lower chin slightly in heavy silence; exchange brief sideways glances with neighbor coworker.
-            headPitch += 0.11 * tens;
-            const glCy = (runT + sd * 1.9) % (6.8 + (sd % 2.4));
-            if (glCy > 4.6 && glCy < 6.1 && g.userData.glancePeer) {
-              const gk = Math.sin(((glCy - 4.6) / 1.5) * Math.PI);
+            const freezeSince = local.allHandsFreezeAt !== undefined ? Math.max(0, runT - local.allHandsFreezeAt) : -1;
+            const lag = (sd % 1.0) * 0.55;
+            // Lower chin slightly in heavy silence; exchange staggered uneasy side-glances right after bad news hits.
+            headPitch += 0.10 * tens;
+            let gk = 0;
+            if (freezeSince >= 0 && g.userData.glancePeer) {
+              // Immediate staggered uneasy side-glance wave (0.6..2.8 s after staffing announcement) + repeating glances.
+              const firstStart = 0.55 + lag;
+              const firstGlance = smoothStep(firstStart, firstStart + 0.45, freezeSince) * (1 - smoothStep(firstStart + 1.55, firstStart + 2.15, freezeSince));
+              const glCy = (freezeSince + sd * 1.7) % (5.4 + (sd % 2.0));
+              const repeatGlance = glCy > 3.2 && glCy < 4.7 ? Math.sin(((glCy - 3.2) / 1.5) * Math.PI) : 0;
+              gk = Math.max(firstGlance, repeatGlance);
+            }
+            if (gk > 0.01 && g.userData.glancePeer) {
               g.getWorldPosition(tmpSelfPos);
               g.userData.glancePeer.getWorldPosition(tmpPeer);
               const peerYaw = wrapA(Math.atan2(tmpPeer.x - tmpSelfPos.x, tmpPeer.z - tmpSelfPos.z) - g.rotation.y);
-              headYawBias += BIOMECH.clamp(peerYaw, -0.65, 0.65) * 0.65 * gk * tens;
+              headYawBias += BIOMECH.clamp(peerYaw, -0.72, 0.72) * 0.74 * gk * tens;
             }
           }
         } else if (b && g.userData.walking && b.jaw) {
@@ -2300,13 +2455,13 @@
       player: [-3.20, -7.50],
       dale: [-2.05, -6.30],
       crowd: [
-        // Left flank (ahead of Roger, along vending machines & left tables)
-        ["extra_d", -6.10, -6.45, false],
-        ["extra_e", -5.85, -5.65, true],
-        ["extra_b", -5.15, -6.65, false],
-        ["marek",   -4.95, -5.95, true],
-        ["extra_g", -4.35, -6.65, false],
-        // Right flank (ahead of Roger, filling the bare right wall & standing fan corner)
+        // Left flank (all 5 archetypes distinct, extra_e shifted +0.45 m clear of red soda vending machine)
+        ["extra_d", -6.30, -6.68, false],
+        ["extra_e", -5.75, -6.10, true],
+        ["extra_b", -5.15, -6.68, false],
+        ["marek",   -4.78, -6.02, true],
+        ["extra_g", -4.25, -6.68, false],
+        // Right flank (distinct neighbors, filling the right wall & standing fan corner)
         ["extra_a", -6.25, -8.65, false],
         ["extra_f", -6.45, -9.60, true],
         ["hector",  -5.40, -8.28, false],
@@ -2356,25 +2511,22 @@
       local.people.glen = glen;
       spots.forEach(function (s) {
         const yaw = Math.atan2(S.x - s.at.x, S.z - s.at.z);
-        const g = figure(props, s.who, s.at, yaw);
-        g.userData.faceYaw = yaw;
-        g.userData.lookAt = glen;
-        g.userData.isAllHandsCrowd = true;
-        if (s.coffee) {
-          g.userData.holdsCoffee = true;
-          if (g.userData.bones && g.userData.bones.wrist_r && !g.userData.coffeeCup) {
-            g.userData.coffeeCup = attachCoffeeCup(g.userData.bones.wrist_r);
-          }
-        }
+        const g = figure(props, s.who, s.at, yaw, {
+          faceYaw: yaw,
+          lookAt: glen,
+          isAllHandsCrowd: true,
+          holdsCoffee: !!s.coffee
+        });
         local.people[s.who] = g;
       });
-      // Pair adjacent coworkers for subtle uncomfortable sideways glances when Glen announces the eliminations.
-      [["stan", "devon"], ["hector", "extra_c"], ["extra_d", "extra_e"], ["extra_b", "marek"], ["extra_a", "extra_f"], ["extra_g", "extra_h"]].forEach(function (pair) {
+      // Choreograph uneasy side-glances specifically between Hector, Stan, Marek, and adjacent flank coworkers.
+      [["hector", "stan"], ["stan", "hector"], ["marek", "hector"], ["extra_d", "extra_e"], ["extra_e", "extra_b"], ["extra_b", "marek"], ["extra_g", "extra_b"], ["extra_a", "extra_f"], ["extra_f", "hector"], ["extra_c", "stan"], ["devon", "stan"], ["extra_h", "devon"]].forEach(function (pair) {
         const a = local.people[pair[0]], b2 = local.people[pair[1]];
-        if (a && b2) { a.userData.glancePeer = b2; b2.userData.glancePeer = a; }
+        if (a && b2) a.userData.glancePeer = b2;
       });
       local.allHandsTension = 0;
       local.allHandsTensionTarget = 0;
+      local.allHandsFreezeAt = undefined;
       const daleAt = breakRoomDaleSpot(S);
       const daleYaw = Math.atan2(S.x - daleAt.x, S.z - daleAt.z);
       const dale = figure(props, "dale", daleAt, daleYaw);
@@ -2406,14 +2558,15 @@
         if (seq === clockFlashSeq && !local.clocking) drawClock();
       });
     }
-    // Drawn at twice its size so it stays sharp in the close-up (PR20).
-    const flyerTex = K.canvasTex(512, 680, function (g) {
-      const w = 256, h = 340; g.scale(2, 2);
+    // Drawn at 4x native print size with anisotropic filtering so it stays tack-sharp in the close-up (PR20).
+    const flyerTex = K.canvasTex(1024, 1360, function (g) {
+      const w = 256, h = 340; g.scale(4, 4);
       g.fillStyle = "#f4f1e6"; g.fillRect(0, 0, w, h); g.fillStyle = "#222"; g.textAlign = "center";
       g.font = "bold 28px sans-serif"; g.fillText("ALL-HANDS", w / 2, 60); g.fillText("MEETING", w / 2, 94);
       g.font = "20px sans-serif"; g.fillText("Friday, 9:00 AM", w / 2, 150); g.fillText("Break room", w / 2, 180);
       g.font = "16px sans-serif"; g.fillText("Attendance required", w / 2, 250); g.fillText("Management", w / 2, 300);
     });
+    flyerTex.anisotropy = 8;
     // Stamped cold-rolled steel L-bracket (150 x 86 x 72 mm, 4 mm sheet) with punched bolt holes, return lip, and side gussets.
     const bracketGeo = (function () {
       const parts = [];
@@ -2785,7 +2938,10 @@
       return grp;
     }
 
-    function buildWallClock(props, clockPos, clockYaw) {
+    function buildWallClock(props, clockPos, clockYaw, opts) {
+      const overlay = !!(opts && opts.overlay);
+      const rDial = (opts && opts.radius) || 0.405;
+      const scaleK = rDial / 0.405;
       const grp = new THREE.Group();
       grp.name = "prologue_wall_clock";
       grp.position.copy(clockPos);
@@ -2800,9 +2956,9 @@
       const dialTex = K.canvasTex(512, 512, function (g, w, h) {
         const cx = w / 2, cy = h / 2, r = w * 0.48;
         const bg = g.createRadialGradient(cx, cy, r * 0.15, cx, cy, r);
-        bg.addColorStop(0, "#faf8f0");
-        bg.addColorStop(0.84, "#eeeadc");
-        bg.addColorStop(1, "#cfd0c8");
+        bg.addColorStop(0, "#f6f4ec");
+        bg.addColorStop(0.84, "#eae6da");
+        bg.addColorStop(1, "#cbccc4");
         g.fillStyle = bg;
         g.beginPath(); g.arc(cx, cy, r, 0, Math.PI * 2); g.fill();
 
@@ -2832,49 +2988,106 @@
         // Plant brand stamps.
         g.fillStyle = "#3a4048";
         g.font = "bold 18px sans-serif";
-        g.fillText("SIMPLEX", cx, cy - r * 0.34);
+        g.fillText("HALVORSEN", cx, cy - r * 0.30);
         g.font = "600 15px sans-serif";
-        g.fillText("HALVORSEN STAMPING", cx, cy + r * 0.38);
+        g.fillText("DETROIT", cx, cy + r * 0.34);
       });
+      dialTex.anisotropy = 8;
 
-      // Heavy circular matte-black steel case + raised front rim.
-      const body = mesh(new THREE.CylinderGeometry(0.43, 0.44, 0.085, 36), bezelMat, grp);
-      body.rotation.x = Math.PI / 2;
-      body.position.set(0, 0, 0.042);
-      const rim = mesh(new THREE.TorusGeometry(0.425, 0.022, 12, 36), bezelMat, grp);
-      rim.position.set(0, 0, 0.085);
+      const zDial = overlay ? 0.0 : 0.086;
+      if (!overlay) {
+        // Heavy circular matte-black steel case + raised front rim.
+        const body = mesh(new THREE.CylinderGeometry(0.43, 0.44, 0.085, 36), bezelMat, grp);
+        body.rotation.x = Math.PI / 2;
+        body.position.set(0, 0, 0.042);
+        const rim = mesh(new THREE.TorusGeometry(0.425, 0.022, 12, 36), bezelMat, grp);
+        rim.position.set(0, 0, 0.085);
+      } else {
+        // Seamless dark-steel trim lip bridging the overlay face back into the GLB spun-steel bezel.
+        const sleeve = mesh(new THREE.CylinderGeometry(rDial + 0.014, rDial + 0.014, 0.026, 36, 1, true), bezelMat, grp);
+        sleeve.rotation.x = Math.PI / 2;
+        sleeve.position.set(0, 0, -0.013);
+        sleeve.castShadow = false;
+        const rim = mesh(new THREE.TorusGeometry(rDial + 0.008, 0.011, 10, 36), bezelMat, grp);
+        rim.position.set(0, 0, 0.004);
+        rim.castShadow = false;
+      }
 
       // Crisp self-lit white enamel dial facing local +Z.
       const dialMat = mat({
         color: 0xffffff, map: dialTex,
-        emissive: 0xffffff, emissiveMap: dialTex, emissiveIntensity: 0.28,
+        emissive: 0xffffff, emissiveMap: dialTex, emissiveIntensity: 0.22,
         roughness: 0.48, metalness: 0.02
       });
-      const face = mesh(new THREE.CircleGeometry(0.405, 36), dialMat, grp);
+      const face = mesh(new THREE.CircleGeometry(rDial, 36), dialMat, grp);
       face.name = "prologue_wall_clock_face";
-      face.position.set(0, 0, 0.086);
+      face.position.set(0, 0, zDial);
+      face.castShadow = false;
       local.wallClockFace = face;
 
-      // Exact 9:00 hands: hour hand straight LEFT (-X = 9), minute hand straight UP (+Y = 12).
-      const hourHand = mesh(new THREE.BoxGeometry(0.22, 0.028, 0.008), handMat, grp);
-      hourHand.position.set(-0.095, 0, 0.094);
-      const minHand = mesh(new THREE.BoxGeometry(0.018, 0.31, 0.008), handMat, grp);
-      minHand.position.set(0, 0.135, 0.099);
+      // Pivoted hands strictly separated along local +Z so the red second hand sits +0.0025 m proud of the minute
+      // hand front face (never Z-fighting at 12:00).
+      const hourPivot = new THREE.Group();
+      hourPivot.name = "prologue_wall_clock_hour";
+      hourPivot.position.set(0, 0, zDial + 0.004);
+      grp.add(hourPivot);
+      const hourHand = mesh(new THREE.BoxGeometry(0.026 * scaleK, 0.23 * scaleK, 0.004), handMat, hourPivot);
+      hourHand.position.set(0, 0.088 * scaleK, 0);
+      hourHand.castShadow = false;
+      local.wallClockHourPivot = hourPivot;
 
-      // Slim red sweep second hand pivoting at center.
+      const minPivot = new THREE.Group();
+      minPivot.name = "prologue_wall_clock_min";
+      minPivot.position.set(0, 0, zDial + 0.009);
+      grp.add(minPivot);
+      const minHand = mesh(new THREE.BoxGeometry(0.017 * scaleK, 0.32 * scaleK, 0.004), handMat, minPivot);
+      minHand.position.set(0, 0.125 * scaleK, 0);
+      minHand.castShadow = false;
+      local.wallClockMinPivot = minPivot;
+
+      // Slim red sweep second hand pivoting +0.003 m proud of minute hand front face (zero Z-fighting!).
       const secPivot = new THREE.Group();
-      secPivot.position.set(0, 0, 0.104);
+      secPivot.name = "prologue_wall_clock_sec";
+      secPivot.position.set(0, 0, zDial + 0.0145);
       grp.add(secPivot);
-      const secHand = mesh(new THREE.BoxGeometry(0.007, 0.34, 0.005), secMat, secPivot);
-      secHand.position.set(0, 0.12, 0);
+      const secHand = mesh(new THREE.BoxGeometry(0.0065 * scaleK, 0.34 * scaleK, 0.003), secMat, secPivot);
+      secHand.position.set(0, 0.115 * scaleK, 0);
+      secHand.castShadow = false;
       local.wallClockSecPivot = secPivot;
 
       // Center brass boss cap.
-      const cap = mesh(new THREE.CylinderGeometry(0.024, 0.024, 0.016, 16), brassMat, grp);
+      const cap = mesh(new THREE.CylinderGeometry(0.021 * scaleK, 0.021 * scaleK, 0.016, 16), brassMat, grp);
       cap.rotation.x = Math.PI / 2;
-      cap.position.set(0, 0, 0.105);
+      cap.position.set(0, 0, zDial + 0.011);
+      cap.castShadow = false;
 
       return grp;
+    }
+
+    function setWallClockTime(totalMinutes, seconds) {
+      if (!local.wallClockHourPivot || !local.wallClockMinPivot) return;
+      const mins = ((totalMinutes % 720) + 720) % 720;
+      const minAngle = -((mins % 60) / 60) * Math.PI * 2;
+      const hourAngle = -(mins / 720) * Math.PI * 2;
+      local.wallClockHourPivot.rotation.z = hourAngle;
+      local.wallClockMinPivot.rotation.z = minAngle;
+      if (local.wallClockSecPivot) {
+        const sec = ((Math.floor(seconds || 0) % 60) + 60) % 60;
+        local.wallClockSecPivot.rotation.z = -(sec / 60) * Math.PI * 2;
+      }
+    }
+
+    function syncWallClock(tSec) {
+      if (!local.wallClockHourPivot) return;
+      let targetMin = (ctx.getState && ctx.getState().clockMin) || 540;
+      if (isPress(phase)) {
+        if (local.shiftStage === "clock_look") targetMin = 540;
+        else if (local.shiftStage === "drop_box") targetMin = 535;
+        else if (local.shiftStage === "lift_box") targetMin = 525;
+        else if (local.shiftStage === "get_jack") targetMin = 515;
+        else targetMin = 360 + Math.min(PRESS_BRACKET_TARGET, local.moved || 0) * 28;
+      }
+      setWallClockTime(targetMin, tSec);
     }
 
     function startClockLookBeat() {
@@ -2932,7 +3145,10 @@
         const at = thought ? null : voiceAt(id);
         if (!thought) focusOn(id);
         if (id === "v_ah_mgr_leaner") local.allHandsTensionTarget = Math.max(local.allHandsTensionTarget || 0, 0.55);
-        else if (id === "v_ah_mgr_staffing" || id === "v_ah_mgr_thanks" || id === "v_ah_marek" || id === "v_ah_hector" || id === "v_ah_stan") local.allHandsTensionTarget = 1.0;
+        else if (id === "v_ah_mgr_staffing" || id === "v_ah_mgr_thanks" || id === "v_ah_marek" || id === "v_ah_hector" || id === "v_ah_stan") {
+          local.allHandsTensionTarget = 1.0;
+          if (local.allHandsFreezeAt === undefined) local.allHandsFreezeAt = runT;
+        }
         if (spKey) { local.activeSpeaker = spKey; local.activeLineId = id; }
         startedAt = runT;
         const ok = K.line(id, at ? { at: at } : undefined);
@@ -3122,8 +3338,24 @@
         else ask();
       } else if (id === "walk_out") {
         // Off the floor: the state's walk out is three scenes (walk_out, clear_locker, to_car), one per space.
-        if (resume) { enterSpace("plant_floor", function () { local.standing = true; const d = wp("plant_floor_office_door"); FP().setPose({ x: d.x - 0.6, z: d.z, yaw: Math.PI / 2, pitch: 0 }); }); return; }
-        chain(["v_pro_dale_sorry", 0.6], function () { FP().exitFocus(); local.standing = true; later(1.2, function () { play("p_pro_dont_look"); }); });
+        if (resume) {
+          enterSpace("plant_floor", function () {
+            local.standing = true;
+            const d = wp("plant_floor_office_door"), ex = wp("plant_floor_door_entrance");
+            const outAt = space && space.real ? new THREE.Vector3(d.x - 1.35, 0, d.z - 0.50) : new THREE.Vector3(d.x - 0.9, 0, d.z);
+            FP().setPose({ x: outAt.x, z: outAt.z, yaw: yawTo(outAt, ex), pitch: 0 });
+          });
+          return;
+        }
+        chain(["v_pro_dale_sorry", 0.6], function () {
+          const officeDoor = node("plant_floor_office_door");
+          if (officeDoor && officeDoor.userData && isFinite(officeDoor.userData.openDeg)) {
+            swingDoor(officeDoor, officeDoor.userData.openDeg, 0.50, 8.0);
+          }
+          FP().exitFocus();
+          local.standing = true;
+          later(1.2, function () { play("p_pro_dont_look"); });
+        });
       } else if (id === "clear_locker") {
         local.bagged = false; local.saidBadge = false;
         enterSpace("plant_entrance", function () {
@@ -3569,7 +3801,7 @@
     // "That's new." and "Probably nothing." until the player explicitly exits via Esc, E, Backspace, or clicking
     // the Back cue. Look input is swallowed and walking stops (game.html does not run the controller while this
     // owns the camera) only during the shot; the HUD cues hide with it.
-    const SHOT_IN = 0.8, SHOT_OUT = 0.8, FLYER_FRAME_M = 0.46; // the flyer (0.28 m) fills ~60% of the height
+    const SHOT_IN = 0.50, SHOT_OUT = 0.65, FLYER_FRAME_M = 0.46; // the flyer (0.28 m) fills ~60% of the height
     let shot = null;
     let shotBackEl = null;
     const shotFrom = new THREE.Quaternion(), shotTo = new THREE.Quaternion(), shotEye = new THREE.Vector3(), shotAt = new THREE.Vector3();
@@ -3698,7 +3930,7 @@
       const p = FP().getPose();
       shotEye.set(p.eyeX, p.eyeY, p.eyeZ);
       shotFrom.setFromEuler(shotE.set(p.pitch, p.yaw, 0, "YXZ"));
-      s.obj.getWorldPosition(shotAt);
+      visualCenterOf(s.obj, shotAt);
       shotTo.setFromRotationMatrix(shotM.lookAt(shotEye, shotAt, UP));
       s.dist = shotEye.distanceTo(shotAt);
       const e = ease(s.k);
@@ -3710,12 +3942,12 @@
       if (s.dir < 0 && s.k <= 0) { dropShot(); return false; }
       return true;
     }
-    // The focus racks from well behind the flyer onto it as the zoom settles (the last 60% of the move in).
+    // Rack focus briskly onto the exact flyer plane so "ALL-HANDS MEETING" is tack-sharp as soon as the shot settles.
     function focusDistance() {
       if (clockLook) return clockLook.dist;
       if (!shot) return 2;
-      const r = ease(Math.max(0, Math.min(1, (shot.k - 0.4) / 0.6)));
-      return shot.dist * (3 - 2 * r);
+      const r = ease(Math.max(0, Math.min(1, shot.k / 0.45)));
+      return shot.dist * (1.45 - 0.45 * r);
     }
 
     // ---------- The drive home, about 24 s, in the real car ----------
@@ -4052,10 +4284,11 @@
           }
         }
 
-        // Tick the wall clock red second hand subtly past 9:00:00 while hour & minute stay crisp at 9:00.
-        if (local.wallClockSecPivot) {
-          local.wallClockSecPivot.rotation.z = -(Math.floor(runT) % 60) * (Math.PI * 2 / 60);
-        }
+        // Keep wall clock hands synced across press (6:00 -> 9:00) and follow (9:08) with proud non-Z-fighting second hand.
+        syncWallClock(runT);
+      }
+      if (space && space.id === "plant_lot" && (phase === "to_car" || phase === "drive")) {
+        ensureMorningLotSky(space.mount);
       }
       if (drive && phase === "drive" && space) tickDrive(dt);
     });
@@ -4201,6 +4434,33 @@
             const p = FP().getPose();
             FP().setPose({ x: p.x, z: p.z, yaw: Math.atan2(-(lk.x - p.eyeX), -(lk.z - p.eyeZ)), pitch: Math.atan2(ty - p.eyeY, Math.hypot(lk.x - p.eyeX, lk.z - p.eyeZ)) });
             return "ok";
+          }
+        }
+        if (name === "plant_entrance_flyer") {
+          const fl = visualCenterOf(local.flyer || node("plant_entrance_flyer"), new THREE.Vector3());
+          // Straight-on stand spot in the open corridor so the flyer plane is parallel to the focal plane (tack-sharp).
+          const sx = space && space.real ? fl.x - 1.02 : fl.x;
+          const sz = space && space.real ? fl.z : fl.z + 1.02;
+          if (FP().setPose({ x: sx, z: sz, yaw: yawTo({ x: sx, z: sz }, fl), pitch: 0 })) {
+            const p = FP().getPose();
+            FP().setPose({ x: p.x, z: p.z, yaw: Math.atan2(-(fl.x - p.eyeX), -(fl.z - p.eyeZ)), pitch: Math.atan2(fl.y - p.eyeY, Math.hypot(fl.x - p.eyeX, fl.z - p.eyeZ)) });
+            return "ok";
+          }
+        }
+        if (name === "plant_floor_office_door") {
+          const d = wp("plant_floor_office_door");
+          if (phase === "walk_out") {
+            // Exited cleanly past the open office doorway onto the press floor, facing the exit doors (zero jamb/slab clip).
+            const ex = wp("plant_floor_door_entrance");
+            const outX = space && space.real ? d.x - 1.35 : d.x - 0.90;
+            const outZ = space && space.real ? d.z - 0.50 : d.z;
+            if (FP().setPose({ x: outX, z: outZ, yaw: yawTo({ x: outX, z: outZ }, ex), pitch: 0 })) return "ok";
+          } else {
+            // Approaching the office from the floor: stand cleanly outside the doorway opening center facing Linda's office.
+            const linda = wp("plant_floor_linda");
+            const inX = space && space.real ? d.x - 0.72 : d.x - 0.65;
+            const inZ = space && space.real ? d.z - 0.50 : d.z;
+            if (FP().setPose({ x: inX, z: inZ, yaw: yawTo({ x: inX, z: inZ }, linda), pitch: 0 })) return "ok";
           }
         }
         const v = wp(name);

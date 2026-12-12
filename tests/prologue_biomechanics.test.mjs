@@ -189,12 +189,18 @@ test("Speaker gaze chain, expressive speaker gestures, press cycle, and smoker c
   assertAllFinite(B.computeGazeChain(NaN, Infinity), "gazeNaN");
 });
 
-test("Grounded contact shadows and lot door clearance are wired in act1_prologue.js", () => {
+test("Grounded contact shadows, QC caliper+bracket, Dale clipboard stance, and doorway exit are wired", () => {
   assert.match(proSrc, /prologue_shadow_blob/);
   assert.match(proSrc, /prologue_coffee_cup/);
+  assert.match(proSrc, /prologue_vernier_caliper/);
+  assert.match(proSrc, /prologue_qc_bracket/);
+  assert.match(proSrc, /dale_office:/);
+  assert.match(proSrc, /ensureMorningLotSky/);
   assert.match(proSrc, /function visualCenterOf\(/);
   assert.match(proSrc, /new THREE\.Box3\(\)\.setFromObject\(obj\)/);
   assert.match(proSrc, /tub\.position\.set\(0, -0\.045, -0\.86\)/);
+  assert.ok(clearanceAt(22.85, -19.15) >= 0.50, "office chairStand spot is clear of chair and jamb");
+  assert.ok(clearanceAt(20.55, -19.75) >= 0.50, "walk_out office exit spot is clear of door slab and wall");
 });
 
 test("Press floor operators and new QC/rack background workers are collision-free and em-dash-free", () => {

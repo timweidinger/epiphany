@@ -423,8 +423,8 @@ def _atlas_images():
     png = os.path.join(CACHE_DIR, "tex_hair_atlas_color.png")
     _write_png(png, c8)
     img_c = _load_packed("tex_hair_atlas_color", png, "sRGB")
-    img_n = _save_jpeg("tex_hair_atlas_normal", _half(normal), 60)
-    img_d = _save_jpeg("tex_hair_atlas_data", _half(data), 38)
+    img_n = _save_jpeg("tex_hair_atlas_normal", _half(normal), 68)
+    img_d = _save_jpeg("tex_hair_atlas_data", _half(data), 74)
     return img_c, img_n, img_d
 
 
