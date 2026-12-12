@@ -45,7 +45,7 @@ SPEC = {
                 "l-hand-fingers-diameter-incr": 0.7, "r-hand-fingers-diameter-incr": 0.7,
                 "l-hand-fingers-length-decr": 0.3, "r-hand-fingers-length-decr": 0.3,
                 "l-hand-scale-incr": 0.2, "r-hand-scale-incr": 0.2},
-    "skin": "middleage_caucasian_male", "skin_tint": (0.93, 0.86, 0.80), "skin_gamma": 1.18,
+    "skin": "middleage_caucasian_male", "skin_tint": (0.90, 0.80, 0.72), "skin_gamma": 1.28,
 }
 
 
@@ -58,7 +58,7 @@ def skin_material(maps):
     normal = H.pack_image("tex_skin_fp_hands_norm", maps["normal"], "Non-Color", quality=100)
     orm = H.pack_image("tex_skin_fp_hands_orm", half(maps["orm"]), "Non-Color", quality=85)
     return H._fresh_material(cw, "mat_skin_" + SPEC["skin_key"], albedo_img=albedo, normal_img=normal,
-                             orm_img=orm, normal_strength=1.0, specular=0.45)
+                             orm_img=orm, normal_strength=0.65, specular=0.28)
 
 
 def attach_skin_ct(path, ct):
@@ -107,9 +107,11 @@ def curvature_thickness(part):
         hit = bvh.ray_cast(o, V((-vn[i]).tolist()), 0.02)
         if hit[0] is not None:
             thick[i] = (hit[0] - o).length
-    curv = skin.curvature(pos, part["tri"], keep, part["nrm"]) / 1000.0
-    vals = np.stack([np.sqrt(np.clip(curv / 0.5, 0, 1)), 1.0 - np.clip(thick / 0.02, 0, 1),
-                     np.zeros(len(pos)), np.ones(len(pos))], axis=1).astype(np.float32)
+    curv = skin.curvature(pos, part["tri"], keep, part["nrm"], iters=8) / 1000.0
+    # Smoothly clamp curvature and thickness so close-up fingers and the forearm border never spike red/orange.
+    curv_r = np.sqrt(np.clip(curv / 0.5, 0.0, 0.14))
+    thick_g = (1.0 - np.clip(thick / 0.02, 0.0, 1.0)) * 0.35
+    vals = np.stack([curv_r, thick_g, np.zeros(len(pos)), np.ones(len(pos))], axis=1).astype(np.float32)
     return skin.bake_vertex_fields(CT_RES, part["uv"], part["tri"], keep, vals)
 
 
@@ -250,12 +252,13 @@ def build():
     cf = build_cuffs(part, bones, maps["models"])
     cuffp = card_part("fp_hands_cuff", "garment", cf, 0)
     mats = [skin_material(maps), hair_material()]
-    # The cuff is optional, so the skin keeps the ambient occlusion it has without it.
+    # Blend soft cuff-lip ambient occlusion onto the forearm skin so the wrist enters the sleeve organically
+    # without a harsh bright-skin-vs-dark-cuff cutoff seam.
     H.bake_ao([part, hair])
     skin_col = part["col"].copy()
     H.bake_ao([part, cuffp])
     cuffp["col"] = (cuffp["col"] * cf["cap_shade"][:, None]).astype(np.float32)
-    part["col"] = skin_col
+    part["col"] = (0.58 * skin_col + 0.42 * part["col"]).astype(np.float32)
 
     root = cw.make_empty("fp_hands", loc_g=(0.0, 0.0, 0.0))
     bpy.data.objects.remove(body, do_unlink=True)

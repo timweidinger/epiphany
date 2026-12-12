@@ -92,6 +92,27 @@ POSES = {
         "spread": {"index": 8, "ring": 5, "pinky": 12}, "cup": 0,
         "thumb": {"abd": -23, "opp": -5, "roll": 0, "mcp": -11, "ip": -5},
         "socket": {"at": (0.03302, -0.03, 0), "axis": (0, 0, 1)}},
+    # Symmetrical 10-and-2 steering wheel rim grip: clean finger wrap and natural DIP/IP thumb arch along rim.
+    "wheel": {"fingers": {"index": (44, 56, 44), "middle": (64, 56, 38), "ring": (56, 84, 48), "pinky": (70, 80, 54)},
+        "spread": {"index": 2, "ring": 3, "pinky": 6}, "cup": 10,
+        "thumb": {"abd": 18, "opp": 58, "roll": 10, "mcp": 28, "ip": 46},
+        "socket": {"at": (0.03449, -0.012, 0), "axis": (0, 0.34, 0.94)}, "radius": 0.013},
+    # Left-hand wall phone handset waist cradle: snug middle-shaft wrap with naturally arched thumb pad.
+    "phone_cradle": {"fingers": {"index": (44, 58, 42), "middle": (62, 64, 40), "ring": (62, 76, 46), "pinky": (72, 78, 50)},
+        "spread": {"index": 2, "ring": 3, "pinky": 6}, "cup": 10,
+        "thumb": {"abd": 19, "opp": 52, "roll": 10, "mcp": 28, "ip": 46},
+        "socket": {"at": (0.03252, -0.012, 0), "axis": (0, 0.34, 0.94)}, "radius": 0.011},
+    # Precision small-component inspection pinch (brass wax core, spring, valve half): relaxed curved index/middle
+    # opposing a gently arched thumb pad on the lower barrel, leaving the top flange unobstructed.
+    "inspect_pinch": {"fingers": {"index": (38, 40, 22), "middle": (48, 50, 24), "ring": (56, 58, 26), "pinky": (62, 62, 28)},
+        "spread": {"index": 3, "ring": 4, "pinky": 8}, "cup": 7,
+        "thumb": {"abd": 22, "opp": 46, "roll": 6, "mcp": 24, "ip": 30},
+        "socket": {"auto_pinch_mid": True, "offset": (0.003, -0.009, 0.002), "axis": (1, 0, 0)}, "radius": 0.0095},
+    # Tight M6 flange bolt-head pinch on the workbench: arched thumb and index meet cleanly while middle/ring/pinky tuck clear.
+    "bolt_pinch": {"fingers": {"index": (50, 52, 26), "middle": (64, 70, 34), "ring": (68, 74, 36), "pinky": (72, 76, 38)},
+        "spread": {"index": 2, "ring": 3, "pinky": 7}, "cup": 8,
+        "thumb": {"abd": 22, "opp": 48, "roll": 6, "mcp": 26, "ip": 32},
+        "socket": {"auto_pinch_mid": True, "axis": (1, 0, 0)}, "radius": 0.006},
 }
 # Two-handed holds during assembly: one hand holds the housing, the other fits the part.
 COMBOS = {"two_hand": {"l": "cylinder", "r": "pinch"}, "manual_open": {"l": "book", "r": "book"},
@@ -260,8 +281,14 @@ class Hand:
     def socket(self, p):
         """Socket position and axes (armature space) on the posed hand."""
         s = p["socket"]
-        a = s["at"]
-        pos = self.MID + self.N * a[0] + self.ALONG * a[1] + self.LAT * a[2]
+        if s.get("auto_pinch_mid"):
+            pos = 0.5 * (self.pad("finger1_3") + self.pad("finger2_3"))
+            off = s.get("offset")
+            if off:
+                pos = pos + self.N * off[0] + self.ALONG * off[1] + self.LAT * off[2]
+        else:
+            a = s["at"]
+            pos = self.MID + self.N * a[0] + self.ALONG * a[1] + self.LAT * a[2]
         ax = s["axis"]
         x = (self.N * ax[0] + self.ALONG * ax[1] + self.LAT * ax[2]).normalized()
         z = (self.N - x * self.N.dot(x)).normalized()

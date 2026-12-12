@@ -141,20 +141,36 @@
       g.stroke();
       g.setLineDash([]);
     } else if (style === "street") {
-      // Casual street charcoal-brown flannel jacket weave.
-      g.fillStyle = "#4a3f36";
-      g.fillRect(0, 0, size, size);
-      g.fillStyle = "rgba(32, 28, 26, 0.45)";
-      for (let x = 0; x < size; x += 64) g.fillRect(x, 0, 22, size);
-      for (let y = 0; y < size; y += 64) g.fillRect(0, y, size, 22);
-      g.fillStyle = "rgba(118, 86, 62, 0.32)";
-      for (let x = 28; x < size; x += 64) g.fillRect(x, 0, 8, size);
-      for (let y = 28; y < size; y += 64) g.fillRect(0, y, size, 8);
-      g.strokeStyle = "rgba(182, 162, 138, 0.22)";
-      g.lineWidth = 1.2;
-      for (let k = 10; k < size; k += 64) {
-        g.beginPath(); g.moveTo(k, 0); g.lineTo(k, size); g.stroke();
-        g.beginPath(); g.moveTo(0, k); g.lineTo(size, k); g.stroke();
+      // Brushed charcoal-brown plaid cotton flannel weave with subtle diagonal twill grain.
+      c.width = 512;
+      c.height = 512;
+      const sz = 512;
+      g.fillStyle = "#483d34";
+      g.fillRect(0, 0, sz, sz);
+      // Primary dark charcoal plaid bands.
+      g.fillStyle = "rgba(28, 24, 22, 0.44)";
+      for (let x = 0; x < sz; x += 128) g.fillRect(x, 0, 42, sz);
+      for (let y = 0; y < sz; y += 128) g.fillRect(0, y, sz, 42);
+      // Warm rust-tan secondary stripes.
+      g.fillStyle = "rgba(116, 82, 56, 0.34)";
+      for (let x = 56; x < sz; x += 128) g.fillRect(x, 0, 16, sz);
+      for (let y = 56; y < sz; y += 128) g.fillRect(0, y, sz, 16);
+      // Fine oatmeal overcheck lines.
+      g.strokeStyle = "rgba(176, 156, 132, 0.20)";
+      g.lineWidth = 2;
+      for (let k = 20; k < sz; k += 128) {
+        g.beginPath(); g.moveTo(k, 0); g.lineTo(k, sz); g.stroke();
+        g.beginPath(); g.moveTo(0, k); g.lineTo(sz, k); g.stroke();
+      }
+      // Subtle diagonal flannel twill weave so the cuff reads as brushed woven fabric close up.
+      g.strokeStyle = "rgba(210, 195, 178, 0.055)";
+      g.lineWidth = 1;
+      for (let i = -sz; i < sz * 2; i += 4) {
+        g.beginPath(); g.moveTo(i, 0); g.lineTo(i + sz, sz); g.stroke();
+      }
+      g.strokeStyle = "rgba(14, 11, 9, 0.085)";
+      for (let y = 0; y < sz; y += 4) {
+        g.beginPath(); g.moveTo(0, y); g.lineTo(sz, y); g.stroke();
       }
     } else {
       return null;
@@ -250,16 +266,19 @@
   function buildDerivedPoses(poses) {
     const out = {};
     if (!poses || !poses.handle) return out;
-    const handleL = poses.handle.l;
-    const handleR = poses.handle.r;
-    if (handleL && handleR) {
-      const wheelRBones = Object.assign({}, handleR.bones);
-      if (handleL.bones && handleL.bones.finger1_1_l) {
-        wheelRBones.finger1_1_r = mirrorQuat(handleL.bones.finger1_1_l);
+    const wheelBase = poses.wheel || poses.handle;
+    const wheelL = wheelBase.l;
+    const wheelR = wheelBase.r;
+    if (wheelL && wheelR) {
+      const wheelRBones = Object.assign({}, wheelR.bones);
+      if (wheelL.bones) {
+        if (wheelL.bones.finger1_1_l) wheelRBones.finger1_1_r = mirrorQuat(wheelL.bones.finger1_1_l);
+        if (wheelL.bones.finger1_2_l) wheelRBones.finger1_2_r = mirrorQuat(wheelL.bones.finger1_2_l);
+        if (wheelL.bones.finger1_3_l) wheelRBones.finger1_3_r = mirrorQuat(wheelL.bones.finger1_3_l);
       }
       out.wheel = {
-        l: { bones: Object.assign({}, handleL.bones), socket: handleL.socket },
-        r: { bones: wheelRBones, socket: handleR.socket }
+        l: { bones: Object.assign({}, wheelL.bones), socket: wheelL.socket },
+        r: { bones: wheelRBones, socket: wheelR.socket }
       };
     }
     const baseSmall = poses.handle_small || poses.handle;
@@ -276,72 +295,77 @@
         r: { bones: tBonesR, socket: baseSmall.r.socket }
       };
 
-      // Anatomical small-component inspection pinch built on handle_small's true inward thumb opposition:
-      // smoothly arched thumb pad + curved index/middle fingertips cradling ~19 mm brass core, ring & pinky neatly tucked.
-      const iBonesR = Object.assign({}, baseSmall.r.bones);
-      if (iBonesR.finger1_1_r) iBonesR.finger1_1_r = qPow(iBonesR.finger1_1_r, 0.68);
-      if (iBonesR.finger1_2_r) iBonesR.finger1_2_r = qPow(iBonesR.finger1_2_r, 1.25);
-      if (iBonesR.finger1_3_r) iBonesR.finger1_3_r = qPow(iBonesR.finger1_3_r, 0.62);
-      if (iBonesR.finger2_1_r) iBonesR.finger2_1_r = qPow(iBonesR.finger2_1_r, 0.92);
-      if (iBonesR.finger2_2_r) iBonesR.finger2_2_r = qPow(iBonesR.finger2_2_r, 0.92);
-      if (iBonesR.finger2_3_r) iBonesR.finger2_3_r = qPow(iBonesR.finger2_3_r, 0.76);
-      if (iBonesR.finger3_1_r) iBonesR.finger3_1_r = qPow(iBonesR.finger3_1_r, 1.02);
-      if (iBonesR.finger3_2_r) iBonesR.finger3_2_r = qPow(iBonesR.finger3_2_r, 1.02);
-      if (iBonesR.finger3_3_r) iBonesR.finger3_3_r = qPow(iBonesR.finger3_3_r, 0.90);
-      if (iBonesR.finger4_1_r) iBonesR.finger4_1_r = qPow(iBonesR.finger4_1_r, 1.24);
-      if (iBonesR.finger4_2_r) iBonesR.finger4_2_r = qPow(iBonesR.finger4_2_r, 1.18);
-      if (iBonesR.finger4_3_r) iBonesR.finger4_3_r = qPow(iBonesR.finger4_3_r, 1.12);
-      if (iBonesR.finger5_1_r) iBonesR.finger5_1_r = qPow(iBonesR.finger5_1_r, 1.24);
-      if (iBonesR.finger5_2_r) iBonesR.finger5_2_r = qPow(iBonesR.finger5_2_r, 1.18);
-      if (iBonesR.finger5_3_r) iBonesR.finger5_3_r = qPow(iBonesR.finger5_3_r, 1.12);
-      const pinchRefSocket = (poses.pinch && poses.pinch.r && poses.pinch.r.socket) || baseSmall.r.socket;
-      const inspectSockR = {
-        pos: [0.005, -0.091, 0.094],
-        quat: pinchRefSocket.quat.slice(),
-        radius: 0.0095
-      };
-      out.inspect_pinch = {
-        l: (poses.pinch && poses.pinch.l) || baseSmall.l,
-        r: { bones: iBonesR, socket: inspectSockR }
-      };
+      if (poses.inspect_pinch && poses.inspect_pinch.r && poses.inspect_pinch.r.socket) {
+        out.inspect_pinch = {
+          l: poses.inspect_pinch.l || baseSmall.l,
+          r: {
+            bones: Object.assign({}, poses.inspect_pinch.r.bones),
+            socket: Object.assign({}, poses.inspect_pinch.r.socket)
+          }
+        };
+      } else {
+        // Fallback precision inspection pinch if an older pose table lacks inspect_pinch.
+        const iBonesR = Object.assign({}, baseSmall.r.bones);
+        if (iBonesR.finger1_1_r) iBonesR.finger1_1_r = qPow(iBonesR.finger1_1_r, 0.82);
+        if (iBonesR.finger1_2_r) iBonesR.finger1_2_r = qPow(iBonesR.finger1_2_r, 1.85);
+        if (iBonesR.finger1_3_r) iBonesR.finger1_3_r = qPow(iBonesR.finger1_3_r, 0.92);
+        if (iBonesR.finger2_1_r) iBonesR.finger2_1_r = qPow(iBonesR.finger2_1_r, 0.96);
+        if (iBonesR.finger2_2_r) iBonesR.finger2_2_r = qPow(iBonesR.finger2_2_r, 0.84);
+        if (iBonesR.finger2_3_r) iBonesR.finger2_3_r = qPow(iBonesR.finger2_3_r, 0.62);
+        if (iBonesR.finger4_1_r) iBonesR.finger4_1_r = qPow(iBonesR.finger4_1_r, 0.95);
+        if (iBonesR.finger4_2_r) iBonesR.finger4_2_r = qPow(iBonesR.finger4_2_r, 0.72);
+        if (iBonesR.finger4_3_r) iBonesR.finger4_3_r = qPow(iBonesR.finger4_3_r, 0.65);
+        if (iBonesR.finger5_1_r) iBonesR.finger5_1_r = qPow(iBonesR.finger5_1_r, 0.85);
+        if (iBonesR.finger5_2_r) iBonesR.finger5_2_r = qPow(iBonesR.finger5_2_r, 0.72);
+        if (iBonesR.finger5_3_r) iBonesR.finger5_3_r = qPow(iBonesR.finger5_3_r, 0.65);
+        const pinchRefSocket = (poses.pinch && poses.pinch.r && poses.pinch.r.socket) || baseSmall.r.socket;
+        out.inspect_pinch = {
+          l: (poses.pinch && poses.pinch.l) || baseSmall.l,
+          r: {
+            bones: iBonesR,
+            socket: { pos: [0.005, -0.091, 0.094], quat: pinchRefSocket.quat.slice(), radius: 0.0095 }
+          }
+        };
+      }
 
-      // Tight M6 bolt-head precision pinch: thumb & index meet cleanly (~14 mm) while middle/ring/pinky tuck into the palm
-      // so fingers never splay across the ThermoLock-82 valve housing ribs during bolt seating.
-      const bBonesR = Object.assign({}, baseSmall.r.bones);
-      if (bBonesR.finger1_1_r) bBonesR.finger1_1_r = qPow(bBonesR.finger1_1_r, 0.86);
-      if (bBonesR.finger1_2_r) bBonesR.finger1_2_r = qPow(bBonesR.finger1_2_r, 2.30);
-      if (bBonesR.finger1_3_r) bBonesR.finger1_3_r = qPow(bBonesR.finger1_3_r, 0.84);
-      if (bBonesR.finger2_1_r) bBonesR.finger2_1_r = qPow(bBonesR.finger2_1_r, 1.12);
-      if (bBonesR.finger2_2_r) bBonesR.finger2_2_r = qPow(bBonesR.finger2_2_r, 1.08);
-      if (bBonesR.finger2_3_r) bBonesR.finger2_3_r = qPow(bBonesR.finger2_3_r, 0.88);
-      if (bBonesR.finger3_1_r) bBonesR.finger3_1_r = qPow(bBonesR.finger3_1_r, 1.32);
-      if (bBonesR.finger3_2_r) bBonesR.finger3_2_r = qPow(bBonesR.finger3_2_r, 1.24);
-      if (bBonesR.finger3_3_r) bBonesR.finger3_3_r = qPow(bBonesR.finger3_3_r, 1.14);
-      if (bBonesR.finger4_1_r) bBonesR.finger4_1_r = qPow(bBonesR.finger4_1_r, 1.16);
-      if (bBonesR.finger4_2_r) bBonesR.finger4_2_r = qPow(bBonesR.finger4_2_r, 1.10);
-      if (bBonesR.finger4_3_r) bBonesR.finger4_3_r = qPow(bBonesR.finger4_3_r, 1.06);
-      if (bBonesR.finger5_1_r) bBonesR.finger5_1_r = qPow(bBonesR.finger5_1_r, 1.12);
-      if (bBonesR.finger5_2_r) bBonesR.finger5_2_r = qPow(bBonesR.finger5_2_r, 1.08);
-      if (bBonesR.finger5_3_r) bBonesR.finger5_3_r = qPow(bBonesR.finger5_3_r, 1.05);
-      const boltSockR = {
-        pos: [-0.001, -0.088, 0.085],
-        quat: pinchRefSocket.quat.slice(),
-        radius: 0.006
-      };
-      out.bolt_pinch = {
-        l: (poses.pinch && poses.pinch.l) || baseSmall.l,
-        r: { bones: bBonesR, socket: boltSockR }
-      };
+      if (poses.bolt_pinch && poses.bolt_pinch.r && poses.bolt_pinch.r.socket) {
+        out.bolt_pinch = {
+          l: poses.bolt_pinch.l || baseSmall.l,
+          r: {
+            bones: Object.assign({}, poses.bolt_pinch.r.bones),
+            socket: Object.assign({}, poses.bolt_pinch.r.socket)
+          }
+        };
+      } else {
+        const bBonesR = Object.assign({}, baseSmall.r.bones);
+        if (bBonesR.finger1_1_r) bBonesR.finger1_1_r = qPow(bBonesR.finger1_1_r, 0.86);
+        if (bBonesR.finger1_2_r) bBonesR.finger1_2_r = qPow(bBonesR.finger1_2_r, 2.30);
+        if (bBonesR.finger1_3_r) bBonesR.finger1_3_r = qPow(bBonesR.finger1_3_r, 0.84);
+        const pinchRefSocket = (poses.pinch && poses.pinch.r && poses.pinch.r.socket) || baseSmall.r.socket;
+        out.bolt_pinch = {
+          l: (poses.pinch && poses.pinch.l) || baseSmall.l,
+          r: {
+            bones: bBonesR,
+            socket: { pos: [-0.001, -0.088, 0.085], quat: pinchRefSocket.quat.slice(), radius: 0.006 }
+          }
+        };
+      }
     }
-    if (baseSmall && baseSmall.l) {
-      // Snug left-hand handset waist cradle: thumb wraps inward across the middle shaft instead of extending onto the earpiece.
+    if (poses.phone_cradle && poses.phone_cradle.l && poses.phone_cradle.l.socket) {
+      out.phone_cradle = {
+        l: {
+          bones: Object.assign({}, poses.phone_cradle.l.bones),
+          socket: Object.assign({}, poses.phone_cradle.l.socket)
+        },
+        r: poses.phone_cradle.r || (baseSmall && baseSmall.r)
+      };
+    } else if (baseSmall && baseSmall.l) {
       const pBonesL = Object.assign({}, baseSmall.l.bones);
-      if (pBonesL.finger1_1_l) pBonesL.finger1_1_l = qPow(pBonesL.finger1_1_l, 0.72);
-      if (pBonesL.finger1_2_l) pBonesL.finger1_2_l = qPow(pBonesL.finger1_2_l, 1.85);
-      if (pBonesL.finger1_3_l) pBonesL.finger1_3_l = qPow(pBonesL.finger1_3_l, 1.60);
-      if (pBonesL.finger2_2_l) pBonesL.finger2_2_l = qPow(pBonesL.finger2_2_l, 1.25);
-      if (pBonesL.finger2_3_l) pBonesL.finger2_3_l = qPow(pBonesL.finger2_3_l, 1.15);
-      if (pBonesL.finger3_2_l) pBonesL.finger3_2_l = qPow(pBonesL.finger3_2_l, 1.18);
+      if (pBonesL.finger1_1_l) pBonesL.finger1_1_l = qPow(pBonesL.finger1_1_l, 0.78);
+      if (pBonesL.finger1_2_l) pBonesL.finger1_2_l = qPow(pBonesL.finger1_2_l, 2.25);
+      if (pBonesL.finger1_3_l) pBonesL.finger1_3_l = qPow(pBonesL.finger1_3_l, 1.35);
+      if (pBonesL.finger2_2_l) pBonesL.finger2_2_l = qPow(pBonesL.finger2_2_l, 1.15);
+      if (pBonesL.finger2_3_l) pBonesL.finger2_3_l = qPow(pBonesL.finger2_3_l, 1.05);
       out.phone_cradle = {
         l: { bones: pBonesL, socket: baseSmall.l.socket },
         r: baseSmall.r
@@ -705,32 +729,16 @@
         g.drawImage(srcTex.image, 0, 0, w, h);
         const img = g.getImageData(0, 0, w, h);
         const d = img.data;
-        // Neutralize reddish-brown knuckle/fingertip blotches on the dorsal hand UV region while keeping natural warm skin tone.
-        const warmR = 192, warmG = 152, warmB = 124;
+        // Preserve authentic warm midtones while gently calming only extreme red-brown blotches.
+        const warmR = 166, warmG = 124, warmB = 96;
         for (let y = 0; y < h; y++) {
-          const isHand = y >= h * 0.50;
-          const isDorsalHand = y >= h * 0.58;
           for (let x = 0; x < w; x++) {
             const idx = (y * w + x) * 4;
             const r = d[idx], gg = d[idx + 1], b = d[idx + 2];
             if (r + gg + b < 24) continue;
             const rg = r - gg;
-            const lum = (r + gg + b) / 765;
-            if (isDorsalHand && (rg > 20 || (lum < 0.48 && r > b + 20))) {
-              // Calm dark reddish-brown dorsal knuckle & fingertip spots smoothly into warm natural skin.
-              const tRed = clamp((rg - 20) / 30, 0, 0.78);
-              const tDark = clamp((0.48 - lum) / 0.22, 0, 0.65);
-              const t = Math.max(tRed, tDark);
-              d[idx] = Math.round(r + (warmR - r) * t);
-              d[idx + 1] = Math.round(gg + (warmG - gg) * t);
-              d[idx + 2] = Math.round(b + (warmB - b) * t);
-            } else if (isHand && rg > 26) {
-              const t = clamp((rg - 26) / 34, 0, 0.62);
-              d[idx] = Math.round(r + (warmR - r) * t);
-              d[idx + 1] = Math.round(gg + (warmG - gg) * t);
-              d[idx + 2] = Math.round(b + (warmB - b) * t);
-            } else if (!isHand && rg > 28) {
-              const t = clamp((rg - 28) / 36, 0, 0.50);
+            if (rg > 38) {
+              const t = clamp((rg - 38) / 32, 0, 0.55);
               d[idx] = Math.round(r + (warmR - r) * t);
               d[idx + 1] = Math.round(gg + (warmG - gg) * t);
               d[idx + 2] = Math.round(b + (warmB - b) * t);
@@ -754,13 +762,13 @@
     }
     function calibrateSkinMaterial(mat) {
       if (!mat) return;
-      // Soften close-up dorsal knuckle/fingertip normal bumps while keeping natural palm creases and skin grain.
+      // Preserve tactile palm creases, knuckle folds, tendons and skin grain while keeping close-ups clean.
       if (mat.normalScale && typeof mat.normalScale.set === "function") {
-        const sy = mat.normalScale.y < 0 ? -0.10 : 0.10;
-        mat.normalScale.set(0.10, sy);
+        const sy = mat.normalScale.y < 0 ? -0.60 : 0.60;
+        mat.normalScale.set(0.60, sy);
       }
-      // Keep skin satin rather than wet plastic (glTF specularFactor 0.90 exaggerates fingertip micro-bumps).
-      if (typeof mat.specularIntensity === "number" && mat.specularIntensity > 0.30) {
+      // Keep skin satin rather than wet plastic under overhead garage lamps.
+      if (typeof mat.specularIntensity === "number" && mat.specularIntensity > 0.28) {
         mat.specularIntensity = 0.24;
       }
       if (mat.map && !skinAlbedoTex) {
@@ -770,12 +778,11 @@
           mat.map = cleaned;
         }
       }
-      // Replace noisy high-curvature/high-thickness baked CT map with a smooth, calibrated FP-hand CT texture
-      // (R=0.016 minimal LUT red terminator band, G=0.0 zero orange-salmon wrist/finger edge blowout, B=0.86 cavity).
+      // Smooth calibrated FP-hand CT texture (R=0.094 gentle pre-integrated SSS warmth, G=0.039 zero wrist edge blowout, B=0.83 cavity).
       const hu = typeof globalThis !== "undefined" ? globalThis.EPIPHANY_HUMAN_SHADERS : null;
       if (hu && typeof hu.setSkinCtMap === "function" && THREE && typeof THREE.DataTexture === "function") {
         if (!skinCtTex) {
-          const px = new Uint8Array([4, 0, 220, 255]);
+          const px = new Uint8Array([24, 10, 212, 255]);
           skinCtTex = new THREE.DataTexture(px, 1, 1, THREE.RGBAFormat);
           skinCtTex.name = "fp_hands_calibrated_skin_ct";
           skinCtTex.flipY = false;
@@ -784,7 +791,8 @@
         }
         hu.setSkinCtMap(mat, skinCtTex);
       }
-      // Guard close-up FP skin against saturated orange bounce spotlights burning a salmon band across the wrist.
+      // Photographic soft-knee highlight shoulder + warm chromaticity retention so close-up garage lamps
+      // never blow out Roger's hands into flat cream plastic or burn a saturated orange band across the wrist.
       if (!mat.userData) mat.userData = {};
       if (!mat.userData.__fpSkinChromaGuard) {
         mat.userData.__fpSkinChromaGuard = true;
@@ -792,7 +800,7 @@
         const prevKey = typeof mat.customProgramCacheKey === "function" ? mat.customProgramCacheKey : null;
         mat.customProgramCacheKey = function () {
           const base = prevKey ? String(prevKey.call(this) || "") : "";
-          return base ? base + "|fp_skin_guard_r1" : "fp_skin_guard_r1";
+          return base ? base + "|fp_skin_guard_r2" : "fp_skin_guard_r2";
         };
         mat.onBeforeCompile = function (shader, renderer) {
           if (prevCompile) prevCompile.call(this, shader, renderer);
@@ -804,10 +812,18 @@
               "  float fpMaxC = max(outgoingLight.r, max(outgoingLight.g, outgoingLight.b));\n" +
               "  float fpMinC = min(outgoingLight.r, min(outgoingLight.g, outgoingLight.b));\n" +
               "  float fpSat = (fpMaxC - fpMinC) / max(fpMaxC, 0.001);\n" +
-              "  float fpHotOrange = smoothstep(0.42, 0.80, fpSat) * smoothstep(0.14, 0.58, outgoingLight.r - outgoingLight.b);\n" +
-              "  vec3 fpWarmNeutral = vec3(fpLum * 1.13, fpLum * 0.96, fpLum * 0.83);\n" +
-              "  outgoingLight = mix(outgoingLight, fpWarmNeutral, fpHotOrange * 0.76);\n" +
-              "  outgoingLight = outgoingLight / (1.0 + max(fpLum - 0.52, 0.0) * 0.34);\n" +
+              "  float fpHotOrange = smoothstep(0.46, 0.82, fpSat) * smoothstep(0.16, 0.56, outgoingLight.r - outgoingLight.b);\n" +
+              "  vec3 fpWarmNeutral = vec3(fpLum * 1.15, fpLum * 0.94, fpLum * 0.78);\n" +
+              "  outgoingLight = mix(outgoingLight, fpWarmNeutral, fpHotOrange * 0.68);\n" +
+              "  float fpKnee = 0.14;\n" +
+              "  float fpCap = 0.34;\n" +
+              "  float fpExcess = max(fpLum - fpKnee, 0.0);\n" +
+              "  float fpTargetLum = fpKnee + (fpCap - fpKnee) * (fpExcess / (fpExcess + (fpCap - fpKnee)));\n" +
+              "  float fpScale = fpLum > 1e-4 ? (fpTargetLum / fpLum) : 1.0;\n" +
+              "  outgoingLight *= fpScale;\n" +
+              "  float fpComp = smoothstep(fpKnee, fpCap * 1.6, fpLum);\n" +
+              "  float fpNewLum = dot(outgoingLight, vec3(0.2126, 0.7152, 0.0722));\n" +
+              "  outgoingLight = max(mix(vec3(fpNewLum), outgoingLight, 1.0 + 0.28 * fpComp), vec3(0.0));\n" +
               "}\n#include <opaque_fragment>"
             );
           }

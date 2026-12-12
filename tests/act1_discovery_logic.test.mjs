@@ -390,8 +390,13 @@ test("Discovery beats 1-6 visual fixes, living garage props, and HUD reading gua
   assert.ok(disc.includes("uvSpot.shadow.normalBias") && disc.includes("syncDarkRoomSprites"), "Beat 6 configures UV shadow bias and dims dark-room shimmer sprites");
   assert.ok(disc.includes("Math.max(0, (dome + fold"), "discarded paper towel rumple is strictly non-negative above cardboard");
 
-  // Pre-drain coolant drip stops on drained, and living garage micro-interactions are wired defensively.
+  // Pre-drain coolant drip stops on drained, uses realistic non-radioactive wet ethylene-glycol optics, and living garage props are wired defensively.
   assert.ok(disc.includes("if (S.done.drained)") && disc.includes("dripRing"), "pre-drain coolant drips stop when drained and show expanding wet ring");
+  assert.ok(disc.includes("puddleAlphaTex") && disc.includes("alphaMap: puddleAlphaTex"), "coolant puddle uses organic radial meniscus alphaMap");
+  const puddleBlock = disc.slice(disc.indexOf('name: "act1_coolant_puddle_sheen"'), disc.indexOf('name: "act1_coolant_ripple_outer"'));
+  assert.ok(puddleBlock.includes("emissiveIntensity: 0.0"), "coolant puddle sheen has zero radioactive emissive");
+  const catchMatch = disc.match(/const targetCatch = \(!S\.done\.drained && inCrouch\) \? ([\d.]+) : 0\.0;/);
+  assert.ok(catchMatch && Number(catchMatch[1]) <= 0.03, "dripCatchLight stays subtle so concrete floor never gets a neon streak");
   for (const sym of ["prop_fan_head", "prop_fan_blades", "spinAxis", "oscillateAxis", "baseYawRad", "prop_lamp", "fixture_bench_lamp", "red_tool_chest_drawer_0", "pullAxis", "pullMax", "prop_shop_radio", "Mat_Radio_Dial", "prop_family_photo", "wall_chart_0"]) {
     assert.ok(disc.includes(sym), "living garage prop wired: " + sym);
   }

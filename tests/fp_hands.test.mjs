@@ -732,10 +732,14 @@ test("createHands calibrates FP hand skin material to remove wrist saturation ba
   const THREE = { Vector3: function () {}, Quaternion: function () {} };
 
   const ctrl = H.createHands({ THREE, scene, hands, poses: POSES, active: () => false, eye: () => ({ pos: [0, 0, 0], yaw: 0 }), held: () => null });
-  assert.ok(Math.abs(skinMat.normalScale.x) <= 0.15, "skin normalScale softened to avoid bumpy fingertip artifacts");
+  assert.ok(Math.abs(skinMat.normalScale.x) >= 0.35 && Math.abs(skinMat.normalScale.x) <= 0.65, "skin normalScale preserves palm creases and skin grain without bumpy spikes");
   assert.ok(skinMat.normalScale.y < 0, "skin normalScale preserves glTF Y sign");
   assert.ok(skinMat.specularIntensity <= 0.30, "skin specularIntensity calmed from glossy 0.90");
-  assert.equal(skinMat.userData.__fpSkinChromaGuard, true, "skin shader installs close-up orange-band chroma guard");
+  assert.equal(skinMat.userData.__fpSkinChromaGuard, true, "skin shader installs close-up orange-band chroma guard and highlight shoulder");
   assert.equal(typeof skinMat.onBeforeCompile, "function", "skin shader attaches onBeforeCompile guard");
+  const mockShader = { fragmentShader: "#include <opaque_fragment>" };
+  skinMat.onBeforeCompile(mockShader, null);
+  assert.ok(mockShader.fragmentShader.includes("fpKnee") && mockShader.fragmentShader.includes("fpCap"), "skin shader includes photographic highlight shoulder");
+  assert.ok(mockShader.fragmentShader.includes("fpHotOrange"), "skin shader includes wrist orange-band chroma guard");
   ctrl.dispose();
 });

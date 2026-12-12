@@ -33,102 +33,127 @@ def _skin_radius(pos, used, E, a, d, l, s_lo, s_hi):
     return out
 
 
-def cuff_side(pos, used, bones, side, dorsal, rng, cut_frac=0.42):
+def cuff_side(pos, used, bones, side, dorsal, rng, cut_frac=0.44):
     E = bones[f"lowerarm01.{side}"][0]
     W = bones[f"wrist.{side}"][0]
     L = float(np.linalg.norm(W - E))
     a = _norm(W - E)
     d = _norm(dorsal - a * np.dot(dorsal, a))
     l = np.cross(a, d)
-    s_cut = cut_frac * L
-    r_skin = _skin_radius(pos, used, E, a, d, l, s_cut, s_cut + 0.07)
+    s_band0 = cut_frac * L  # elbow-side base of the rolled cuff band
+    H = 0.060  # axial length of the rolled cuff band toward the wrist
     th = np.linspace(-np.pi, np.pi, N_THETA, endpoint=False) + np.pi / N_THETA
     droop = rng.uniform(0, 2 * np.pi)
-    clear = 3.0 * MM + 3.5 * MM * (0.5 + 0.5 * np.cos(th - droop))
-    tilt = 0.009 * np.sin(th + rng.uniform(0, 2 * np.pi))
-    s_low = s_cut + 0.012 + tilt  # wrist-side lip of the roll
-    H = 0.058
-    base = r_skin + clear
-    # Irregular fold ridges and pinch creases where the roll bunches.
+    # Snug, organic cloth clearance around the local forearm/wrist cross-section (no floating tube gap).
+    clear = 1.6 * MM + 1.8 * MM * (0.5 + 0.5 * np.cos(th - droop))
+    tilt = 0.005 * np.sin(th + rng.uniform(0, 2 * np.pi))
+    s_lip = s_band0 + H + tilt  # true wrist-side cuff opening (~0.67 * L)
+    # Sample local forearm/wrist skin radius continuously along s so the cuff tapers cleanly into the wrist.
+    def skin_at(s_val):
+        sm = float(np.mean(s_val))
+        return _skin_radius(pos, used, E, a, d, l, sm - 0.014, sm + 0.014)
+
+    r_elbow = _skin_radius(pos, used, E, a, d, l, 0.06 * L, 0.14 * L)
+    r_elbow_base = r_elbow + clear
+    r_lip_skin = skin_at(s_lip)
+    # Irregular subtle fold ridges and gentle pinch creases where the rolled band bunches.
     ring_n = np.stack([np.cos(th), np.sin(th), np.zeros_like(th)], 1).astype(np.float32) * 0.05
-    rid = [0.6 + 0.8 * vnoise(ring_n, 0.02, 30 + k) for k in range(3)]
+    rid = [0.6 + 0.6 * vnoise(ring_n, 0.022, 30 + k) for k in range(3)]
     pinch = np.zeros_like(th)
     for _ in range(4):
         c = rng.uniform(-np.pi, np.pi)
         dth = np.angle(np.exp(1j * (th - c)))
-        pinch -= rng.uniform(0.4, 1.2) * MM * gauss(dth, rng.uniform(0.10, 0.20))
-    # Soft cotton: the sleeve drapes and buckles in folds that wander around the arm and along it.
+        pinch -= rng.uniform(0.25, 0.70) * MM * gauss(dth, rng.uniform(0.14, 0.24))
+    # Soft cotton: gentle drape folds that wander around the sleeve without bulky steps.
     def drape(s_val, amp):
         q = np.stack([np.cos(th) * 0.05, np.sin(th) * 0.05, np.full_like(th, float(np.mean(s_val)) * 0.8)], 1)
-        return amp * MM * (fbm(q, 0.016, 91, 3) - 0.5) * 2.0
+        return amp * MM * (fbm(q, 0.018, 91, 3) - 0.5) * 2.0
 
-    # Profile in (s, r) per angle: recessed interior back cap, extended elbow/upper-arm sleeve tube,
-    # roll top, outer band with folds, lip, and wrist-side inner face.
-    r_elbow = _skin_radius(pos, used, E, a, d, l, 0.06 * L, 0.14 * L)
-    r_elbow_base = np.maximum(base, r_elbow + clear)
+    # Profile in (s, r) monotonically from upper-arm back cap -> sleeve tube -> rolled band ->
+    # rounded wrist-side hem lip -> tucked inner lining so normals face outward everywhere.
     s_back = -1.18 * L
-    r_back = r_elbow_base + 11.0 * MM + np.maximum(drape(s_back, 3.0), -2.0 * MM)
-    prof_s, prof_r = [], []
+    r_back = r_elbow_base + 10.0 * MM + np.maximum(drape(s_back, 2.5), -1.5 * MM)
+    prof_s, prof_r, prof_shade = [], [], []
     # Recessed interior cap closing the upper sleeve end so a hollow tube can never show through.
     cap_rings = [
-        (s_back + 0.024, 0.42 * r_back),
-        (s_back + 0.018, 0.84 * r_back),
-        (s_back + 0.004, 0.97 * r_back),
+        (s_back + 0.024, 0.42 * r_back, 0.12),
+        (s_back + 0.018, 0.84 * r_back, 0.18),
+        (s_back + 0.004, 0.97 * r_back, 0.45),
     ]
-    for sc, rc in cap_rings:
+    for sc, rc, sh in cap_rings:
         prof_s.append(np.full_like(th, sc))
         prof_r.append(rc)
+        prof_shade.append(sh)
     n_cap = len(cap_rings)
-    tube_s = np.linspace(s_back, s_low + H - 0.004, 24)
+    # Upper sleeve tube from elbow/upper arm down to the elbow-side crease of the rolled cuff.
+    tube_s = np.linspace(s_back, s_band0 + 0.002, 22)
     for s in tube_s:
-        t = (s - s_back) / max(s_low.mean() + H - s_back, 1e-3)
-        prof_s.append(np.full_like(th, s) if np.ndim(s) == 0 else s)
-        # The arm widens toward the elbow; past the forearm skin cut, hold the measured elbow radius.
-        sm = float(np.mean(s))
+        t = (s - s_back) / max(s_band0 - s_back, 1e-3)
+        prof_s.append(np.full_like(th, s))
+        sm = float(s)
         if sm >= 0.08 * L:
-            r_loc = _skin_radius(pos, used, E, a, d, l, sm - 0.015, sm + 0.015)
-            r_ref = np.maximum(base, r_loc + clear)
+            r_ref = skin_at(sm) + clear
         else:
             r_ref = r_elbow_base
-        prof_r.append(r_ref + (11.0 - 7.0 * t) * MM + np.maximum(drape(s, 3.8), -2.0 * MM))
-    band = np.linspace(1.0, 0.0, 22)
+        extra = (10.0 * (1.0 - t) + 2.4 * t) * MM
+        prof_r.append(r_ref + extra + np.maximum(drape(s, 3.0), -1.2 * MM))
+        prof_shade.append(1.0)
+    n_tube = len(tube_s)
+    # Rolled cuff band rising smoothly from elbow-side fold (u=0) toward the wrist-side lip (u=1),
+    # tapering cleanly with the forearm/wrist skin radius.
+    band = np.linspace(0.0, 1.0, 22)
+    band_start = n_cap + n_tube
     for u in band:
-        s = s_low + H * u
-        thick = 5.0 * MM + 1.5 * MM * rid[0] * gauss(u - 0.97, 0.05) * 1.6
-        for k, c in enumerate((0.36, 0.68)):
-            c_th = c + 0.10 * (rid[(k + 2) % 3] - 1.0)
-            thick = thick + 2.6 * MM * rid[k + 1] * gauss(u - c_th, 0.05 + 0.03 * rid[k])
-        thick = thick - 1.2 * MM * gauss(u - 0.52, 0.06) + pinch + np.maximum(drape(s, 2.0), -1.0 * MM)
+        s = s_band0 + H * u + tilt * u
+        r_loc = skin_at(s) + clear
+        # Smooth rise at elbow-side tuck (u near 0), subtle mid-band cloth ripples, clean taper to lip (u=1).
+        rise = smooth(0.0, 0.14, u)
+        thick = (2.0 + 1.6 * rise) * MM
+        for k, c in enumerate((0.28, 0.62)):
+            c_th = c + 0.08 * (rid[(k + 2) % 3] - 0.9)
+            thick = thick + 1.2 * MM * rid[k + 1] * gauss(u - c_th, 0.07 + 0.03 * rid[k])
+        thick = thick - 0.55 * MM * gauss(u - 0.45, 0.08) + pinch * (0.4 + 0.6 * rise) + np.maximum(drape(s, 1.3), -0.6 * MM)
+        # Gently cinch the last 20% toward the wrist lip so the cuff rests naturally near the wrist.
+        cinch = 1.0 - 0.18 * smooth(0.75, 1.0, u)
         prof_s.append(s)
-        prof_r.append(base + thick)
-    for ang in np.linspace(0.0, np.pi, 7)[1:]:
-        rad = 3.0 * MM
-        prof_s.append(s_low - rad * np.sin(ang) * 0.9)
-        prof_r.append(base + 2.5 * MM + pinch * 0.5 + rad * np.cos(ang) - 0.5 * MM)
-    for u in np.linspace(0.08, 0.35, 4):
-        prof_s.append(s_low + H * u)
-        prof_r.append(np.maximum(base - 1.5 * MM, r_skin + 1.0 * MM))
+        prof_r.append(r_loc + thick * cinch)
+        prof_shade.append(1.0)
+    n_band = len(band)
+    # Rounded wrist-side hem lip curving smoothly over a 1.8 mm radius and tucking cleanly inside the cuff.
+    r_outer_lip = prof_r[-1].copy()
+    r_inner_lip = np.maximum(r_lip_skin + 0.85 * MM, r_outer_lip - 3.6 * MM)
+    r_mid_lip = 0.5 * (r_outer_lip + r_inner_lip)
+    rad_lip = np.maximum(0.5 * (r_outer_lip - r_inner_lip), 1.0 * MM)
+    lip_angs = np.linspace(0.0, np.pi, 7)[1:]
+    for ang in lip_angs:
+        prof_s.append(s_lip + rad_lip * np.sin(ang) * 0.95)
+        prof_r.append(r_mid_lip + rad_lip * np.cos(ang))
+        # Subtle soft darkening as the fabric turns inward into the sleeve interior (zero harsh black rim).
+        prof_shade.append(float(1.0 - 0.24 * (ang / np.pi) ** 1.4))
+    # Tucked inner cuff lining extending back inside the sleeve toward the elbow.
+    tuck_fracs = np.linspace(0.10, 0.48, 4)
+    for idx_t, u in enumerate(tuck_fracs):
+        s_t = s_lip - H * u
+        r_t_skin = skin_at(s_t)
+        prof_s.append(s_t)
+        prof_r.append(np.maximum(r_t_skin + 0.85 * MM, r_inner_lip - 0.4 * MM * u))
+        prof_shade.append(float(0.66 - 0.14 * idx_t))
     S = np.stack(prof_s, 0)  # (P, T)
     R = np.stack(prof_r, 0)
-    # Under the rolled band the sleeve tube must stay inside it, or it shows through as dark patches.
-    n_tube, n_band = len(tube_s), len(band)
-    band_start = n_cap + n_tube
-    lim = R[band_start:band_start + n_band].min(axis=0) - 1.5 * MM
-    under = S[n_cap:band_start] > S[band_start + n_band - 1][None, :] - 0.004
-    R[n_cap:band_start] = np.where(under, np.minimum(R[n_cap:band_start], lim[None, :]), R[n_cap:band_start])
     P_n, T_n = S.shape
     ct, st = np.cos(th), np.sin(th)
     pts = (E[None, None, :] + S[..., None] * a + (R * ct[None, :])[..., None] * d + (R * st[None, :])[..., None] * l)
-    # Fine wrinkles so the cloth is not a turned solid (skip the interior cap rings).
+    # Fine wrinkles so the cloth is not a turned solid (skip the interior cap and inner lip rings).
     flat = pts.reshape(-1, 3)
     radial = (ct[None, :, None] * d + st[None, :, None] * l) * np.ones((P_n, 1, 1))
-    wr = 0.5 * MM * (fbm(flat, 0.012, 77, 3) - 0.5)
+    wr = 0.35 * MM * (fbm(flat, 0.012, 77, 3) - 0.5)
     wr[:n_cap * T_n] = 0.0
+    wr[(band_start + n_band) * T_n:] = 0.0
     flat = flat + radial.reshape(-1, 3) * wr[:, None]
     # UVs: around the arm and along the profile, in meters of fabric.
     seg = np.linalg.norm(np.diff(pts, axis=0), axis=-1)
     v_m = np.vstack([np.zeros((1, T_n)), np.cumsum(seg, axis=0)]).mean(axis=1)
-    circ = float(np.mean(R[-12:]) * 2 * np.pi)
+    circ = float(np.mean(R[band_start:band_start + n_band]) * 2 * np.pi)
     u_m = np.linspace(0, circ, T_n + 1)
     # Grid with a duplicated seam column so UVs do not wrap, plus a center pole closing the recessed cap.
     idx = np.arange(P_n)[:, None] * (T_n + 1) + np.arange(T_n + 1)[None, :]
@@ -147,13 +172,12 @@ def cuff_side(pos, used, bones, side, dorsal, rng, cut_frac=0.42):
             q = (idx[i, j], idx[i, j + 1], idx[i + 1, j + 1], idx[i + 1, j])
             quads += [(q[0], q[1], q[2]), (q[0], q[2], q[3])]
     tri = np.array(quads, np.int32)
-    # Shade weight per vertex: 1.0 outside, down to 0.12 inside the closed dark back cap.
+    # Shade weight per vertex: 1.0 outside, smooth shadow inside the tucked wrist hem and closed back cap.
     cap_shade = np.ones(len(flat_g), np.float32)
     cap_shade[pole_idx] = 0.10
-    cap_shade[idx[0].ravel()] = 0.12
-    cap_shade[idx[1].ravel()] = 0.18
-    cap_shade[idx[2].ravel()] = 0.45
-    folds_v = [float(v_m[band_start + int(round((1 - c) * (n_band - 1)))]) / UV_SPAN for c in (0.97, 0.68, 0.36)] + [float(v_m[band_start + n_band - 1]) / UV_SPAN]
+    for i, sh in enumerate(prof_shade):
+        cap_shade[idx[i].ravel()] = sh
+    folds_v = [float(v_m[band_start + int(round(c * (n_band - 1)))]) / UV_SPAN for c in (0.04, 0.32, 0.66, 0.98)]
     return flat_g.astype(np.float32), tri, uv_g.astype(np.float32), folds_v, cap_shade
 
 

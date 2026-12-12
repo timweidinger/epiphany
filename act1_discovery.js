@@ -942,18 +942,18 @@
     // Overnight's worth of drips, already soaked in.
     (function () { const uv = stainUvAtWorld(P.drip[0], P.drip[2]); stainBlob(uv.u, uv.v, 78, 1); stainBlob(uv.u + 0.05, uv.v - 0.04, 40, 0.8); stainBlob(uv.u - 0.09, uv.v + 0.07, 16, 0.9); })();
 
-    // ----- The drip: a glistening emerald coolant droplet forms at the underside housing drip point, falls every ~2.2 s, and ripples the cardboard puddle -----
+    // ----- The drip: a glossy emerald ethylene-glycol droplet forms at the underside housing drip point, falls every ~2.2 s, and ripples the cardboard puddle -----
     const coolantMat = own(new THREE.MeshPhysicalMaterial({
       name: "act1_coolant_droplet",
-      color: 0x26d458,
+      color: 0x166830,
       roughness: 0.03,
       metalness: 0.02,
       transmission: 0,
       clearcoat: 1.0,
       clearcoatRoughness: 0.015,
-      emissive: 0x107a2c,
-      emissiveIntensity: 0.62,
-      envMapIntensity: 2.2
+      emissive: 0x021207,
+      emissiveIntensity: 0.04,
+      envMapIntensity: 1.15
     }));
     const dropProfile = [
       [0.0001, -0.0098],
@@ -975,20 +975,43 @@
     dripSourceBead.position.set(P.drip[0], P.drip[1] + 0.001, P.drip[2]);
     dripSourceBead.castShadow = false;
     dripSourceBead.receiveShadow = false;
+    const puddleAlphaTex = canvasTex(128, 128, function (g, w, h) {
+      g.clearRect(0, 0, w, h);
+      const r = rnd(409);
+      // Organic slightly irregular wet meniscus tapering softly into the soaked cardboard stain.
+      for (let i = 0; i < 6; i++) {
+        const a = (i / 6) * Math.PI * 2 + r() * 0.6;
+        const dist = i === 0 ? 0 : (6 + r() * 14);
+        const rad = i === 0 ? 48 : (22 + r() * 18);
+        const cx = w * 0.5 + Math.cos(a) * dist;
+        const cy = h * 0.5 + Math.sin(a) * dist;
+        const gr = g.createRadialGradient(cx, cy, rad * 0.15, cx, cy, rad);
+        gr.addColorStop(0.0, "rgba(255,255,255,0.92)");
+        gr.addColorStop(0.55, "rgba(255,255,255,0.62)");
+        gr.addColorStop(0.85, "rgba(255,255,255,0.18)");
+        gr.addColorStop(1.0, "rgba(255,255,255,0.0)");
+        g.fillStyle = gr;
+        g.beginPath();
+        g.arc(cx, cy, rad, 0, Math.PI * 2);
+        g.fill();
+      }
+    });
     const puddleSheenMat = own(new THREE.MeshPhysicalMaterial({
       name: "act1_coolant_puddle_sheen",
-      color: 0x188438,
-      emissive: 0x073414,
-      emissiveIntensity: 0.28,
-      roughness: 0.03,
-      metalness: 0.04,
+      color: 0x0f4d22,
+      emissive: 0x000000,
+      emissiveIntensity: 0.0,
+      roughness: 0.045,
+      metalness: 0.02,
       clearcoat: 1.0,
-      clearcoatRoughness: 0.015,
+      clearcoatRoughness: 0.02,
+      envMapIntensity: 0.65,
+      alphaMap: puddleAlphaTex,
       transparent: true,
-      opacity: 0.52,
+      opacity: 0.72,
       depthWrite: false
     }));
-    const puddleSheen = mesh(new THREE.CircleGeometry(0.056, 28), puddleSheenMat);
+    const puddleSheen = mesh(new THREE.CircleGeometry(0.072, 28), puddleSheenMat);
     puddleSheen.name = "act1_coolant_puddle_sheen";
     puddleSheen.rotation.x = -Math.PI / 2;
     puddleSheen.position.set(P.drip[0], P.cardboard[1] + 0.0041, P.drip[2]);
@@ -996,11 +1019,13 @@
     puddleSheen.receiveShadow = false;
     const dripRingMat = own(new THREE.MeshPhysicalMaterial({
       name: "act1_coolant_ripple_outer",
-      color: 0x52f27a,
-      emissive: 0x1c8c38,
-      emissiveIntensity: 0.58,
-      roughness: 0.05,
+      color: 0x2b6e3e,
+      emissive: 0x000000,
+      emissiveIntensity: 0.0,
+      roughness: 0.04,
       clearcoat: 1.0,
+      clearcoatRoughness: 0.02,
+      envMapIntensity: 0.85,
       transparent: true,
       opacity: 0,
       depthWrite: false,
@@ -1015,11 +1040,13 @@
     dripRing.visible = false;
     const dripRing2Mat = own(new THREE.MeshPhysicalMaterial({
       name: "act1_coolant_ripple_inner",
-      color: 0x7eff9c,
-      emissive: 0x229940,
-      emissiveIntensity: 0.52,
-      roughness: 0.06,
+      color: 0x3a824e,
+      emissive: 0x000000,
+      emissiveIntensity: 0.0,
+      roughness: 0.05,
       clearcoat: 1.0,
+      clearcoatRoughness: 0.02,
+      envMapIntensity: 0.80,
       transparent: true,
       opacity: 0,
       depthWrite: false,
@@ -1032,8 +1059,8 @@
     dripRing2.castShadow = false;
     dripRing2.receiveShadow = false;
     dripRing2.visible = false;
-    const dripCatchLight = new THREE.PointLight(0xe4ffe8, 0.0, 0.30, 2.0);
-    dripCatchLight.position.set(P.drip[0] + 0.02, 0.115, P.drip[2] - 0.06);
+    const dripCatchLight = new THREE.PointLight(0xfff2e0, 0.0, 0.22, 2.0);
+    dripCatchLight.position.set(P.drip[0] + 0.015, 0.088, P.drip[2] - 0.045);
     group.add(dripCatchLight);
     const splashGeo = own(new THREE.SphereGeometry(0.0021, 6, 5));
     const dripState = { phase: "swell", t: 1.65, y: P.drip[1], vy: 0, period: 2.2, landed: 0, ringT: -1 };
@@ -1043,7 +1070,7 @@
       dripState.ringT = 0;
       dripRing.position.set(P.drip[0], P.cardboard[1] + 0.0046, P.drip[2]);
       dripRing.scale.setScalar(0.65);
-      dripRingMat.opacity = 0.78;
+      dripRingMat.opacity = 0.36;
       dripRing.visible = true;
       dripRing2.position.set(P.drip[0], P.cardboard[1] + 0.0048, P.drip[2]);
       dripRing2.scale.setScalar(0.45);
@@ -1076,16 +1103,16 @@
     function tickDrip(dt) {
       const d = dripState;
       const inCrouch = !!(station && station.def === STATION_CROUCH && station.k > 0.25);
-      const targetCatch = (!S.done.drained && inCrouch) ? 0.11 : 0.0;
+      const targetCatch = (!S.done.drained && inCrouch) ? 0.014 : 0.0;
       dripCatchLight.intensity += (targetCatch - dripCatchLight.intensity) * Math.min(1, dt * 6);
       if (d.ringT >= 0) {
         d.ringT += dt;
         const rk = Math.min(1, d.ringT / 1.25);
         dripRing.scale.setScalar(0.65 + ease(rk) * 4.4);
-        dripRingMat.opacity = 0.78 * (1 - rk) * (1 - rk);
+        dripRingMat.opacity = 0.36 * (1 - rk) * (1 - rk);
         const rk2 = Math.max(0, Math.min(1, (d.ringT - 0.14) / 1.05));
         dripRing2.scale.setScalar(0.45 + ease(rk2) * 3.1);
-        dripRing2Mat.opacity = d.ringT >= 0.14 ? 0.56 * (1 - rk2) * (1 - rk2) : 0;
+        dripRing2Mat.opacity = d.ringT >= 0.14 ? 0.24 * (1 - rk2) * (1 - rk2) : 0;
         if (rk >= 1 && rk2 >= 1) { d.ringT = -1; dripRing.visible = false; dripRing2.visible = false; }
       }
       puddleSheen.visible = !S.done.drained;
