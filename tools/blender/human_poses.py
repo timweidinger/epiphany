@@ -21,7 +21,7 @@ from mathutils import Matrix, Quaternion, Vector
 LEFT, RIGHT = "L", "R"
 FINGERS = {"index": 2, "middle": 3, "ring": 4, "pinky": 5}
 _CURL_GAINS = (0.85, 1.0, 0.7)
-_THUMB_GAINS = (0.5, 1.0, 0.8)
+_THUMB_GAINS = (1.18, 0.82, 0.62)
 
 
 def bone_name(rig, name):
@@ -223,7 +223,10 @@ def set_hand(rig, side, flex, spread=0.0, bind=False, oppose=0.0):
         pb = _pb(rig, name)
         pb.rotation_mode = "QUATERNION"
         q = Quaternion(Vector(rec["spread"]), d_spread) @ Quaternion(Vector(rec["flex"]), d_flex)
-        if fi == 1 and seg == 1 and oppose and not bind:
+        if fi == 1 and seg == 1 and bind and ang > 0.15:
+            # Relax MakeHuman's wide rest thumb abduction so the thumb rests softly alongside the index knuckle.
+            q = Quaternion(Vector(rec["oppose"]), -0.11) @ q
+        elif fi == 1 and seg == 1 and oppose and not bind:
             q = Quaternion(Vector(rec["oppose"]), oppose) @ q
         pb.rotation_quaternion = q
     if bind:
@@ -275,12 +278,25 @@ def pose_standing(rig, spec):
         aim(rig, "upperarm01." + side, Vector((sx * out, back, -1.0)))
         normal_l = palm_local_normal(rig, side)
         aim(rig, "lowerarm01." + side, Vector((sx * (out - 0.03), back - bend, -1.0)))
-        # Palm faces the thigh, turned slightly back, as a relaxed hand does.
-        aim_with_normal(rig, "wrist." + side, Vector((sx * (out - 0.07), back - bend - 0.06, -1.0)),
-                        normal_l, Vector((-sx, 0.45, 0.0)))
-        # A hanging hand closes its fingers together; the rest mesh has them fanned apart
-        curl_fingers(rig, side, a.get("curl", (0.22, 0.28, 0.34, 0.40)), spread=a.get("spread", -0.10),
-                     thumb=a.get("thumb", 0.20))
+        # Share forearm pronation across lowerarm02 (65%) and wrist (35%) so palms face naturally
+        # inward and slightly back toward the thighs with thumbs forward (zero palms-forward hang or wrist twist).
+        w_dir = Vector((sx * (out - 0.07), back - bend - 0.06, -1.0))
+        want_palm = Vector((-sx, a.get("palm_back", 0.68), 0.0))
+        aim(rig, "wrist." + side, w_dir)
+        pb_w = _pb(rig, "wrist." + side)
+        axis_w = bone_dir(rig, "wrist." + side)
+        cur_p = (pb_w.matrix.to_3x3() @ Vector(normal_l)).normalized()
+        cur_p = cur_p - axis_w * cur_p.dot(axis_w)
+        want_p = want_palm.normalized() - axis_w * want_palm.normalized().dot(axis_w)
+        if cur_p.length > 1e-5 and want_p.length > 1e-5 and ("lowerarm02." + side) in rig.pose.bones:
+            cur_p.normalize()
+            want_p.normalize()
+            ang = math.atan2(axis_w.dot(cur_p.cross(want_p)), cur_p.dot(want_p))
+            rotate_world(rig, "lowerarm02." + side, Quaternion(bone_dir(rig, "lowerarm02." + side), ang * 0.65))
+        aim_with_normal(rig, "wrist." + side, w_dir, normal_l, want_palm)
+        # A hanging hand closes its fingers together with a gentle natural cascade and softly tucked thumb.
+        curl_fingers(rig, side, a.get("curl", (0.28, 0.36, 0.44, 0.52)), spread=a.get("spread", -0.11),
+                     thumb=a.get("thumb", 0.28))
     # Contrapposto: roll the pelvis, counter-roll the spine, open the unloaded foot.
     rotate_world(rig, "root", Quaternion(Vector((0, 1, 0)), lean))
     for side, sx in ((LEFT, 1.0), (RIGHT, -1.0)):

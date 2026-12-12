@@ -206,10 +206,16 @@
           "#if defined(USE_ENVMAP)&&defined(STANDARD)&&defined(ENVMAP_TYPE_CUBE_UV)\n" +
           "iblIrradiance.r+=(getIBLIrradiance(huNg).r-getIBLIrradiance(geometryNormal).r)*0.70;\n#endif",
         lights_fragment_end:
-          // Multiple scattering lifts and reddens ambient light, softening dark orbital crevices under overhead light.
+          // Multiple scattering lifts and reddens ambient light, softening flat fluorescent skin and dark orbital crevices.
           "{float huNdv=saturate(dot(geometryNormal,geometryViewDir));\n" +
-          "reflectedLight.indirectDiffuse+=material.diffuseContribution*vec3(1.0,0.48,0.32)*" +
-          "(reflectedLight.indirectDiffuse+reflectedLight.directDiffuse*0.42)*(0.11*(1.0-huNdv)+0.055);\n" +
+          "reflectedLight.indirectDiffuse+=material.diffuseContribution*vec3(1.0,0.46,0.30)*" +
+          "(reflectedLight.indirectDiffuse+reflectedLight.directDiffuse*0.44)*(0.135*(1.0-huNdv)+0.068);\n" +
+          // Low-light pre-dawn readability: gentle grazing rim & ambient floor only when scene lighting is dim (zero washout indoors).
+          "float huLitLum=dot(reflectedLight.directDiffuse+reflectedLight.indirectDiffuse,vec3(0.2126,0.7152,0.0722));\n" +
+          "float huDim=1.0-smoothstep(0.05,0.28,huLitLum);\n" +
+          "float huDawnRim=pow(1.0-huNdv,2.2);\n" +
+          "vec3 huDawnTint=mix(vec3(0.24,0.175,0.12),max((irradiance+iblIrradiance)*RECIPROCAL_PI,vec3(0.09,0.072,0.060)),0.45);\n" +
+          "reflectedLight.indirectDiffuse+=huDim*(material.diffuseContribution*huDawnTint*(0.30+0.68*huDawnRim)+vec3(0.058,0.044,0.032)*huDawnRim);\n" +
           // Creases and pores hide both specular lobes and the room reflection; compress env sheen on smooth skin.
           "float huCs=mix(HU_CAV_SPEC,1.0,huCav);reflectedLight.directSpecular*=huCs;" +
           "vec3 huIs=reflectedLight.indirectSpecular*huCs*0.42;reflectedLight.indirectSpecular=huIs/(1.0+huIs*0.90);}"
@@ -281,8 +287,10 @@
           "float huDryE=mix(0.42,1.0,smoothstep(0.008,0.14,dot(material.diffuseContribution,vec3(0.2126,0.7152,0.0722))));\n" +
           "vec3 huT1e=normalize(huT+geometryNormal*(-0.10+(huStrand-0.5)*0.30));vec3 huT2e=normalize(huT+geometryNormal*(0.14+(huStrand-0.5)*0.44));\n" +
           "reflectedLight.directSpecular+=huAmb*HU_ENV_SPEC*huSpecMask*saturate(dot(geometryNormal,huLe)*1.4+0.45)*(mix(vec3(1.0),huTintE,0.38)*HU_SPEC_R*huDryE*huKK(huT1e,huHe,52.0)+huTintE*HU_SPEC_TRT*huKK(huT2e,huHe,18.0));\n" +
-          // Thin outer strands let ambient light through, so silhouettes lighten instead of outlining dark.
-          "reflectedLight.directDiffuse+=huAmb*huTintE*pow(1.0-abs(dot(geometryNormal,geometryViewDir)),3.0)*HU_ENV_RIM;\n" +
+          // Thin outer strands let ambient light through, so silhouettes lighten instead of outlining dark (including pre-dawn sky).
+          "float huAmbLum=dot(huAmb,vec3(0.2126,0.7152,0.0722));" +
+          "vec3 huRimLight=max(huAmb,vec3(0.055,0.045,0.040)*(1.0-smoothstep(0.04,0.22,huAmbLum)));" +
+          "reflectedLight.directDiffuse+=huRimLight*huTintE*pow(1.0-abs(dot(geometryNormal,geometryViewDir)),2.6)*HU_ENV_RIM;\n" +
           "reflectedLight.directDiffuse*=huAo;reflectedLight.indirectDiffuse*=huAo;reflectedLight.directSpecular*=huAo;" +
           "reflectedLight.indirectSpecular*=huAo*0.06;}"
       }),
