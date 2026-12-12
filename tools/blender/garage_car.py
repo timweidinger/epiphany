@@ -369,9 +369,12 @@ def build_materials():
     m["paint_inner_vc_2s"] = gw.pbr_material("gw_car_paint_inner_dirty_2s", base=(1, 1, 1), roughness=0.55, metallic=0.35,
                                               vertex_color=True, double_sided=True)
     m["gap"] = gw.pbr_material("gw_car_gap", base=(0.006, 0.007, 0.008), roughness=0.92, double_sided=True)
-    m["glass"] = gw.pbr_material("gw_car_glass", base=(0.68, 0.80, 0.75), roughness=0.03, metallic=1.0, coat=1.0,
-                                 transmission=1.0, ior=1.52, double_sided=True)
-    m["frit"] = gw.pbr_material("gw_car_glass_frit", base=(0.012, 0.012, 0.014), roughness=0.10, double_sided=True)
+    m["glass"] = gw.pbr_material("gw_car_glass", base=(0.040, 0.058, 0.052), roughness=0.16, metallic=1.0, coat=0.0,
+                                 transmission=0.0, ior=1.52, double_sided=True, alpha=True)
+    m["glass"].node_tree.nodes["Principled BSDF"].inputs["Alpha"].default_value = 0.34
+    m["glass"].node_tree.nodes["Principled BSDF"].inputs["Specular IOR Level"].default_value = 0.25
+    m["frit"] = gw.pbr_material("gw_car_glass_frit", base=(0.010, 0.010, 0.012), roughness=0.28, metallic=0.04, double_sided=True)
+    m["defroster"] = gw.pbr_material("gw_car_defroster_copper", base=(0.18, 0.075, 0.028), roughness=0.55, metallic=0.45, double_sided=True)
     m["trim"] = gw.pbr_material("gw_car_trim_black", normal=_grain_normal(256, 60, 3, 0.0004), base=(0.024, 0.024, 0.026),
                                 roughness=0.62)
     m["trim_skin"] = gw.pbr_material("gw_car_trim_black_skin", normal=_grain_normal(256, 75, 19, 0.00035),
@@ -379,26 +382,30 @@ def build_materials():
     m["jamb"] = gw.pbr_material("gw_car_door_jamb", base=(0.022, 0.070, 0.050), roughness=0.5, metallic=0.4, double_sided=True)
     m["rubber_2s"] = gw.pbr_material("gw_car_weatherstrip", base=(0.013, 0.013, 0.015), roughness=0.78, double_sided=True)
     m["rubber"] = gw.pbr_material("gw_car_rubber_seal", base=(0.014, 0.014, 0.016), roughness=0.82)
-    # Fluted clear automotive headlamp lens and beveled SAE amber corner marker lens
-    m["lens"] = gw.pbr_material("gw_car_headlamp_lens", normal=_rib_normal("gw_car_lens_flutes", 256, 18, 0.34, True),
-                                base=(0.88, 0.92, 0.90), roughness=0.04, metallic=0.18, coat=1.0, transmission=1.0, ior=1.49,
-                                double_sided=True)
-    m["amber_lens"] = gw.pbr_material("gw_car_corner_lens", normal=_rib_normal("gw_car_corner_flutes", 256, 22, 0.36, True),
-                                      base=(0.58, 0.16, 0.008), roughness=0.04, metallic=0.25, coat=1.0, transmission=0.9, ior=1.49,
-                                      double_sided=True)
+    # Fluted clear automotive headlamp lens and beveled SAE amber corner marker lens (gentle broad flutes prevent Nyquist moire)
+    m["lens"] = gw.pbr_material("gw_car_headlamp_lens", normal=_rib_normal("gw_car_lens_flutes", 256, 6, 0.055, True),
+                                base=(0.86, 0.90, 0.92), roughness=0.09, metallic=0.0, coat=0.40, transmission=0.0, ior=1.49,
+                                double_sided=True, alpha=True)
+    m["lens"].node_tree.nodes["Principled BSDF"].inputs["Alpha"].default_value = 0.20
+    m["lens"].node_tree.nodes["Principled BSDF"].inputs["Coat Roughness"].default_value = 0.16
+    m["amber_lens"] = gw.pbr_material("gw_car_corner_lens", normal=_rib_normal("gw_car_corner_flutes", 256, 6, 0.060, True),
+                                      base=(0.58, 0.16, 0.008), roughness=0.10, metallic=0.05, coat=0.40, transmission=0.0, ior=1.49,
+                                      double_sided=True, alpha=True)
+    m["amber_lens"].node_tree.nodes["Principled BSDF"].inputs["Alpha"].default_value = 0.62
+    m["amber_lens"].node_tree.nodes["Principled BSDF"].inputs["Coat Roughness"].default_value = 0.16
     m["condenser"] = gw.pbr_material("gw_car_condenser", normal=_rib_normal("gw_car_condenser_fins", 128, 32, 0.9, False),
                                      base=(0.05, 0.05, 0.05), roughness=0.55, metallic=0.6)
-    m["reflector"] = gw.pbr_material("gw_car_chrome_reflector", base=(0.95, 0.96, 0.97), roughness=0.06, metallic=1.0)
+    m["reflector"] = gw.pbr_material("gw_car_chrome_reflector", base=(0.95, 0.96, 0.98), roughness=0.07, metallic=1.0)
     m["amber"] = gw.pbr_material("gw_car_lamp_amber", base=(0.76, 0.26, 0.018), roughness=0.14, metallic=0.85)
     m["housing"] = gw.pbr_material("gw_car_lamp_housing", base=(0.010, 0.011, 0.013), roughness=0.52, double_sided=True)
-    m["tail_red"] = gw.pbr_material("gw_car_taillamp_lens", normal=_rib_normal("gw_car_tail_prisms", 256, 14, 0.52, False),
-                                    base=(0.42, 0.008, 0.012), roughness=0.04, metallic=0.15, coat=1.0, transmission=0.85, ior=1.49,
+    m["tail_red"] = gw.pbr_material("gw_car_taillamp_lens", normal=_rib_normal("gw_car_tail_prisms", 256, 10, 0.18, False),
+                                    base=(0.42, 0.008, 0.012), roughness=0.07, metallic=0.05, coat=0.55, transmission=0.85, ior=1.49,
                                     double_sided=True)
     m["tail_back"] = gw.pbr_material("gw_car_taillamp_reflector", base=(0.52, 0.035, 0.035), roughness=0.12, metallic=0.90)
     m["bulb"] = gw.pbr_material("gw_car_bulb_glass", base=(0.95, 0.95, 0.9), roughness=0.05, transmission=0.9)
     m["chrome"] = gw.pbr_material("gw_car_chrome", base=(0.90, 0.90, 0.92), roughness=0.10, metallic=1.0)
     m["exhaust_tip"] = gw.pbr_material("gw_car_exhaust_tip", base=(0.78, 0.75, 0.71), roughness=0.22, metallic=0.94)
-    m["mirror"] = gw.pbr_material("gw_car_mirror_glass", base=(0.85, 0.86, 0.88), roughness=0.02, metallic=1.0)
+    m["mirror"] = gw.pbr_material("gw_car_mirror_glass", base=(0.76, 0.84, 0.91), roughness=0.06, metallic=0.94)
     tc, tn, to = _tread_maps()
     m["tire"] = gw.pbr_material("gw_car_tire", color=tc, normal=tn, orm=to, base=(0.035, 0.035, 0.036), roughness=0.84)
     ac, an, ao = _alloy_maps()
@@ -461,15 +468,76 @@ def inset_sheet(bm, push, shrink):
         v.co += inward.get(v, Vector()) * shrink - normals[v] * push
 
 
-def finish_glass(bm, push, shrink, frit):
+def finish_glass(bm, push, shrink, frit, name=""):
     inset_sheet(bm, push, shrink)
     if frit:
         ring0 = {v for v in bm.verts if v.is_boundary}
         ring1 = {e.other_vert(v) for v in ring0 for e in v.link_edges}
+        ring2 = {e.other_vert(v) for v in ring1 for e in v.link_edges}
         frit_verts = ring0 | ring1
+        ys_gl = [v.co.z for v in bm.verts]
+        y_lo, y_hi = min(ys_gl), max(ys_gl)
         for f in bm.faces:
-            if any(v in frit_verts for v in f.verts):
+            c = f.calc_center_median()
+            in_border = any(v in frit_verts for v in f.verts)
+            # Slightly wider ceramic frit band along the top/bottom urethane edges
+            in_top_bot = any(v in ring2 for v in f.verts) and (c.z < y_lo + 0.055 or c.z > y_hi - 0.055)
+            # Classic center-top windshield frit patch behind the interior rearview mirror mount
+            in_mirror_patch = (name == "glass_windshield" and abs(c.x) < 0.075 and c.z > y_hi - 0.095)
+            if in_border or in_top_bot or in_mirror_patch:
                 f.material_index = 1
+
+
+def build_rear_defroster(rear_glass_obj, mats, root):
+    """Fine horizontal copper-brown resistive defroster traces and side collector bus bars inside the rear window."""
+    from mathutils.bvhtree import BVHTree
+
+    me = rear_glass_obj.data
+    mw = rear_glass_obj.matrix_world
+    vs = [mw @ v.co for v in me.vertices]
+    ps = [tuple(p.vertices) for p in me.polygons]
+    tree = BVHTree.FromPolygons(vs, ps)
+
+    # Find rear glass extents in glTF coords (excluding outer ceramic frit perimeter)
+    pts_gl = [b2g(p) for p in vs]
+    z_min = min(p[2] for p in pts_gl) + 0.075
+    z_max = max(p[2] for p in pts_gl) - 0.070
+
+    def proj_rear(x_gl, z_gl):
+        # Raycast downward from above the car onto the sloped rear window
+        hit = tree.ray_cast(V((x_gl, 2.2, z_gl)), V((0.0, -1.0, 0.0)))
+        if hit[0] is None:
+            return None
+        loc, nrm = hit[0], hit[1].normalized()
+        # Ensure normal points upward/outward (+Z in Blender) then offset 1.4 mm inward so zero Z-fighting
+        if nrm.z < 0:
+            nrm = -nrm
+        return b2g(loc - nrm * 0.0014)
+
+    bm = gw.new_bm()
+    n_lines = 12
+    left_bus = []
+    right_bus = []
+    for k in range(n_lines):
+        t = k / (n_lines - 1)
+        z = z_min + (z_max - z_min) * t
+        # Stay cleanly inside the satin-black ceramic frit perimeter along both C-pillars
+        _, _, x_ei, _ = car_body.edges(z)
+        x_lim = max(0.36, x_ei - 0.062)
+        pts = []
+        for j in range(17):
+            u = -1.0 + 2.0 * j / 16.0
+            p = proj_rear(u * x_lim, z)
+            if p is not None:
+                pts.append(p)
+        if len(pts) >= 4:
+            gw.bm_tube(bm, pts, 0.00055, mat=0, segs=4)
+            left_bus.append(pts[0])
+            right_bus.append(pts[-1])
+    for bus in (left_bus, right_bus):
+        if len(bus) >= 2:
+            gw.bm_tube(bm, bus, 0.0012, mat=0, segs=5)
+    return gw.obj_from_bm("car_rear_defroster", bm, [mats["defroster"]], parent=root, smooth_angle=45.0)
 
 
 def build_window_weatherstrip(bm_src, name, mat_rubber, root, push, width=0.013, depth=0.016):
@@ -598,8 +666,10 @@ def build_skin(mats, root):
             )
             if name == "glass_windshield":
                 build_windshield_grime(bm.copy(), push, shrink, root)
-            finish_glass(bm, push, shrink, frit)
+            finish_glass(bm, push, shrink, frit, name=name)
             objs[name] = gw.obj_from_bm("car_" + name, bm, [mats["glass"], mats["frit"]], parent=root, smooth_angle=60.0, recalc=False)
+            if name == "glass_rear":
+                objs["rear_defroster"] = build_rear_defroster(objs[name], mats, root)
             continue
         if name.startswith(("headlamp", "taillamp", "grille")) and name != "grille_surround":
             raw[name] = bm
@@ -640,15 +710,25 @@ def _avg_normal(bm):
 
 
 def _build_parabolic_bowl(bm, center_g, aim_g, r_outer, depth, mat_refl, mat_bezel, segs=20):
-    """Recessed multi-reflector parabolic chrome bowl with stepped optical facets and a dark outer collar."""
-    # Stepped multi-reflector profile: back apex -> 4 parabolic steps -> outer chrome lip -> dark collar
-    prof = [(0.0, -depth), (r_outer * 0.24, -depth * 0.94), (r_outer * 0.25, -depth * 0.90),
-            (r_outer * 0.50, -depth * 0.72), (r_outer * 0.52, -depth * 0.66),
-            (r_outer * 0.76, -depth * 0.38), (r_outer * 0.78, -depth * 0.31),
-            (r_outer * 0.96, -depth * 0.06), (r_outer, 0.0)]
-    gw.bm_lathe(bm, center_g, aim_g, prof, mat=mat_refl, segs=segs)
-    collar = [(r_outer * 0.98, 0.001), (r_outer * 1.14, 0.002), (r_outer * 1.14, -depth * 0.30), (r_outer * 0.98, -depth * 0.30)]
-    gw.bm_lathe(bm, center_g, aim_g, collar, mat=mat_bezel, segs=segs)
+    """Recessed multi-reflector parabolic chrome bowl with strictly verified forward-facing optical normals."""
+    # Reverse profile from outer rim down to back apex so bm_lathe winds every concave bowl face strictly forward (+aim_g)
+    prof = [(r_outer, 0.0), (r_outer * 0.96, -depth * 0.06),
+            (r_outer * 0.78, -depth * 0.31), (r_outer * 0.76, -depth * 0.38),
+            (r_outer * 0.52, -depth * 0.66), (r_outer * 0.50, -depth * 0.72),
+            (r_outer * 0.25, -depth * 0.90), (r_outer * 0.24, -depth * 0.94),
+            (0.0, -depth)]
+    bowl_faces = gw.bm_lathe(bm, center_g, aim_g, prof, mat=mat_refl, segs=segs)
+    aim_b = Vector(gw.g2b(*aim_g)).normalized()
+    bm.normal_update()
+    for f in bowl_faces:
+        if f.normal.dot(aim_b) < 0.0:
+            f.normal_flip()
+    collar = [(r_outer * 0.98, -depth * 0.30), (r_outer * 1.07, -depth * 0.30), (r_outer * 1.07, 0.0015), (r_outer * 0.98, 0.001)]
+    collar_faces = gw.bm_lathe(bm, center_g, aim_g, collar, mat=mat_bezel, segs=segs)
+    bm.normal_update()
+    for f in collar_faces:
+        if abs(f.normal.dot(aim_b)) > 0.5 and f.normal.dot(aim_b) < 0.0:
+            f.normal_flip()
 
 
 def build_lamp(bm, name, mats, root, kind):
@@ -658,14 +738,14 @@ def build_lamp(bm, name, mats, root, kind):
         sx = -1.0 if name.endswith("_l") else 1.0
         depth = 0.095
         split_x = 0.605
-        # Deep dark molded housing tub with side walls and dark perimeter bezel lip
+        # Deep dark molded housing tub with side walls stopping strictly 11 mm BEHIND the outer lens (zero Z-fighting)
         housing = bm.copy()
         for v in housing.verts:
             v.co -= n * depth
         edges = [e for e in housing.edges if e.is_boundary]
         res = bmesh.ops.extrude_edge_only(housing, edges=edges)
         for v in [g for g in res["geom"] if isinstance(g, bmesh.types.BMVert)]:
-            v.co += n * (depth - 0.003)
+            v.co += n * (depth - 0.015)
         for f in housing.faces:
             f.material_index = 2  # dark satin ABS housing interior
 
@@ -683,34 +763,45 @@ def build_lamp(bm, name, mats, root, kind):
         aim_main = (sx * 0.08, -0.02, -0.996)
         aim_turn = (sx * 0.58, -0.02, -0.814)
 
-        # Primary low/high-beam parabolic multi-reflector chrome bowl (seated cleanly inside the main headlamp cavity)
-        bowl_y_gl = main_c.z - 0.010
-        bowl_main_b = Vector((sx * 0.512, main_c.y, bowl_y_gl)) - n * 0.032
-        r_main = min(0.050, main_h * 0.31)
-        _build_parabolic_bowl(housing, b2g(bowl_main_b), aim_main, r_main, 0.050, mat_refl=0, mat_bezel=2, segs=22)
+        # Clean longitudinal separation: lens at -0.004, housing walls stop at -0.015, reflector rim at -0.022 (>=18 mm gap)
+        bowl_y_gl = main_c.z - 0.006
+        bowl_main_b = Vector((sx * 0.512, main_c.y, bowl_y_gl)) - n * 0.022
+        r_main = min(0.056, main_h * 0.36)
+        _build_parabolic_bowl(housing, b2g(bowl_main_b), aim_main, r_main, 0.048, mat_refl=0, mat_bezel=2, segs=24)
 
         # Secondary inboard high-beam / parking reflector cup beside the main bowl
-        bowl_in_b = Vector((sx * 0.432, main_c.y, bowl_y_gl)) - n * 0.034
-        r_in = min(0.032, main_h * 0.23)
-        _build_parabolic_bowl(housing, b2g(bowl_in_b), aim_main, r_in, 0.034, mat_refl=0, mat_bezel=2, segs=16)
+        bowl_in_b = Vector((sx * 0.436, main_c.y, bowl_y_gl)) - n * 0.024
+        r_in = min(0.036, main_h * 0.25)
+        _build_parabolic_bowl(housing, b2g(bowl_in_b), aim_main, r_in, 0.036, mat_refl=0, mat_bezel=2, segs=18)
+
+        # Stepped chrome multi-reflector backing plate filling the main optical chamber behind the two bowls
+        plate_b = Vector((sx * 0.506, main_c.y, bowl_y_gl)) - n * 0.058
+        plate_faces = gw.bm_box(housing, b2g(plate_b), (min(0.156, main_w * 0.78), min(0.118, main_h * 0.68), 0.006),
+                                mat=0, bevel=0.002, segs=1)
+        bmesh.ops.recalc_face_normals(housing, faces=plate_faces)
 
         # Internal dark vertical divider wall tucked strictly inside the housing cavity (never poking above the fender)
-        div_y_b = main_c.y - n.y * 0.052
-        gw.bm_box(housing, (sx * split_x, bowl_y_gl - 0.004, -div_y_b), (0.008, main_h * 0.58, 0.052), mat=2, bevel=0.0015, segs=1)
+        div_y_b = main_c.y - n.y * 0.054
+        gw.bm_box(housing, (sx * split_x, bowl_y_gl - 0.004, -div_y_b), (0.008, main_h * 0.56, 0.048), mat=2, bevel=0.0015, segs=1)
 
         # Corner turn-signal recessed reflector cup and amber bulb inside dark bezel housing
-        turn_cup_b = Vector((turn_c.x, turn_c.y, bowl_y_gl)) - n * 0.032
-        _build_parabolic_bowl(housing, b2g(turn_cup_b), aim_turn, 0.030, 0.030, mat_refl=0, mat_bezel=2, segs=16)
-        # Amber corner bulb inside the mini reflector cup
+        turn_cup_b = Vector((turn_c.x, turn_c.y, bowl_y_gl)) - n * 0.026
+        _build_parabolic_bowl(housing, b2g(turn_cup_b), aim_turn, 0.032, 0.030, mat_refl=0, mat_bezel=2, segs=18)
+        # Amber corner bulb inside the mini reflector cup (strictly outward normals)
         t_bulb_g = b2g(turn_cup_b - Vector((sx * 0.010, 0.014, 0.0)))
-        gw.bm_lathe(housing, t_bulb_g, aim_turn,
-                    [(0.0, -0.008), (0.008, -0.004), (0.010, 0.008), (0.006, 0.016), (0.0, 0.018)], mat=1, segs=14)
+        tb_faces = gw.bm_lathe(housing, t_bulb_g, aim_turn,
+                               [(0.0, -0.008), (0.008, -0.004), (0.010, 0.008), (0.006, 0.016), (0.0, 0.018)], mat=1, segs=14)
+        bmesh.ops.recalc_face_normals(housing, faces=tb_faces)
 
         hmats = [mats["reflector"], mats["amber"], mats["housing"], mats["reflector"]]
         gw.obj_from_bm(name + "_housing", housing, hmats, parent=root, smooth_angle=42.0, recalc=False)
 
         # Single-layer curved outer lens with dark perimeter bezel gasket and dark divider line
         inset_sheet(bm, 0.004, 0.004)
+        bm.normal_update()
+        for f in bm.faces:
+            if f.normal.dot(n) < 0.0:
+                f.normal_flip()
         boundary_vs = {v for v in bm.verts if v.is_boundary}
         for f in bm.faces:
             c = f.calc_center_median()
@@ -725,21 +816,21 @@ def build_lamp(bm, name, mats, root, kind):
         for v in bm.verts:
             if abs(v.co.x) > split_x + 0.005:
                 v.co -= n * 0.0035
-        _front_uv(bm, 0.055)
+        _front_uv(bm, 0.090)
         lmats = [mats["lens"], mats["amber_lens"], mats["housing"]]
         gw.obj_from_bm(name + "_lens", bm, lmats, parent=root, smooth_angle=50.0, recalc=False)
 
-        # H4 halogen bulb and chrome glare-shield cap centered at the main parabolic focal point
+        # H4 halogen bulb and chrome glare-shield cap centered at the main parabolic focal point (>= 14 mm behind lens)
         bulb_base_g = b2g(bowl_main_b)
         aim_v = Vector(aim_main).normalized()
         bbm = gw.new_bm()
         # Dark metallic bulb socket collar at back of bowl
-        gw.bm_lathe(bbm, tuple(Vector(bulb_base_g) - aim_v * 0.056), aim_main,
+        gw.bm_lathe(bbm, tuple(Vector(bulb_base_g) - aim_v * 0.052), aim_main,
                     [(0.0, 0.0), (0.014, 0.0), (0.014, 0.008), (0.010, 0.012), (0.0, 0.012)], mat=2, segs=16)
         # Clear glass H4 halogen envelope
-        gw.bm_lathe(bbm, tuple(Vector(bulb_base_g) - aim_v * 0.044), aim_main,
+        gw.bm_lathe(bbm, tuple(Vector(bulb_base_g) - aim_v * 0.042), aim_main,
                     [(0.0, 0.0), (0.0085, 0.002), (0.0090, 0.020), (0.0055, 0.030), (0.0, 0.032)], mat=0, segs=16)
-        # Chrome glare-shield bulb cap suspended in front of the bulb tip on 3 thin support legs
+        # Chrome glare-shield bulb cap suspended cleanly behind the lens on 3 thin support legs
         cap_origin = Vector(bulb_base_g) - aim_v * 0.008
         gw.bm_lathe(bbm, tuple(cap_origin), aim_main,
                     [(0.0, 0.010), (0.011, 0.009), (0.0145, 0.004), (0.0145, -0.007), (0.013, -0.007), (0.013, 0.003), (0.0, 0.008)],
@@ -750,7 +841,7 @@ def build_lamp(bm, name, mats, root, kind):
             ang = k * 2.0 * math.pi / 3.0 + 0.5
             rad_dir = u_leg * math.cos(ang) + w_leg * math.sin(ang)
             p_cap = cap_origin + rad_dir * 0.0135 - aim_v * 0.006
-            p_back = Vector(bulb_base_g) - aim_v * 0.052 + rad_dir * 0.015
+            p_back = Vector(bulb_base_g) - aim_v * 0.048 + rad_dir * 0.015
             gw.bm_cyl(bbm, tuple(p_back), tuple(p_cap), 0.0014, mat=1, segs=6)
         gw.obj_from_bm(name + "_bulb", bbm, [mats["bulb"], mats["reflector"], mats["housing"]], parent=root, smooth_angle=40.0)
         return
@@ -906,20 +997,34 @@ def build_grille(bm, mats, root):
 # Small exterior parts
 # ---------------------------------------------------------------------------
 def build_mirror(mats, parent, side):
-    """Door mirror: a rounded housing on a short neck from a triangular sail at the front corner of the door glass."""
+    """Door mirror: rounded housing with recessed cup and aimed, subtly convex reflective silver-mirror glass."""
     sx = -1 if side == "l" else 1
     door = bpy.data.objects["car_door_skin_f" + side]
     xs = surface_hit([door], (sx * 2.0, 0.945, -0.76), (-sx, 0, 0))[0]
+    cx, cy = xs + sx * 0.140, 1.050
     bm = gw.new_bm()
-    # The housing's back is flat enough to frame the glass: a large edge radius would let the glass's ends show past it
-    car_interior.rbox(bm, (xs + sx * 0.140, 1.050, -0.735), (0.090, 0.056, 0.040), 0.018, mat=0, flat=(4, 3, 2))
+    # Main aerodynamic shell shifted slightly forward so the recessed mirror cup cleanly houses the aimed glass
+    car_interior.rbox(bm, (cx, cy, -0.744), (0.090, 0.056, 0.038), 0.018, mat=0, flat=(4, 3, 2))
+    # Outer molded bezel shroud framing the recessed glass on all 4 sides (zero corner clipping)
+    for dy in (-0.047, 0.047):
+        car_interior.rbox(bm, (cx, cy + dy, -0.694), (0.082, 0.009, 0.015), 0.005, mat=0, flat=(3, 1, 1))
+    for dx in (-0.077, 0.077):
+        car_interior.rbox(bm, (cx + dx, cy, -0.694), (0.011, 0.052, 0.015), 0.005, mat=0, flat=(1, 2, 1))
+    # Dark inner shadow backing behind the mirror glass
+    car_interior.rbox(bm, (cx, cy, -0.706), (0.072, 0.040, 0.002), 0.006, mat=1, flat=(2, 2, 1))
     car_interior.rbox(bm, (xs + sx * 0.040, 1.022, -0.748), (0.032, 0.020, 0.018), 0.012, mat=0, flat=(2, 1, 1))
     sail = [(xs + sx * 0.004, 0.982, -0.835), (xs + sx * 0.004, 0.982, -0.690), (xs - sx * 0.010, 1.085, -0.805)]
     car_interior.flat_poly(bm, sail, 0, toward=(sx, 0.2, 0.0))
+    # Aim the silver-mirror glass UP (+12 deg) and INWARD (+5 deg toward cabin) with a subtle convex crown
+    # so seated eyes reflect the bright cool sky, treeline horizon, and road instead of the lower ground hemisphere.
     gl = gw.new_bm()
-    car_interior.rbox(gl, (xs + sx * 0.140, 1.050, -0.6947), (0.066, 0.034, 0.0006), 0.008, mat=0)
-    o1 = gw.obj_from_bm("car_mirror_" + side, bm, [mats["trim"]], parent=parent)
-    o2 = gw.obj_from_bm("car_mirror_glass_" + side, gl, [mats["mirror"]], parent=parent)
+    aim_rot = car_interior.rot_y(-sx * 5.0) @ car_interior.rot_x(-12.0)
+    car_interior.rbox(
+        gl, (cx, cy, -0.692), (0.064, 0.033, 0.0014), 0.007, mat=0, rot=aim_rot, flat=(4, 3, 1),
+        disp=lambda p, n: 0.0038 * max(0.0, n[2]) * (1.0 - 0.55 * (p[0] / 0.064) ** 2 - 0.55 * (p[1] / 0.033) ** 2),
+    )
+    o1 = gw.obj_from_bm("car_mirror_" + side, bm, [mats["trim"], mats["gap"]], parent=parent)
+    o2 = gw.obj_from_bm("car_mirror_glass_" + side, gl, [mats["mirror"]], parent=parent, smooth_angle=55.0)
     return [o1, o2]
 
 
@@ -1873,19 +1978,20 @@ def build_body_details(objs, mats, root):
         gw.bm_box(sh_bm, (p_notch[0] - 0.0006, p_notch[1], p_notch[2]), (0.0025, 0.022, 0.008), mat=0, bevel=0.001, segs=1)
     gw.obj_from_bm("car_shutline_details", sh_bm, [mats["gap"]], parent=root, smooth_angle=45.0)
 
-    # 4. Slender whip radio antenna mounted on the right front fender near the A-pillar (clear of open hood & door)
-    p_ant = surface_hit([objs["fender_r"]], (0.745, 2.0, -0.920), (0, -1, 0))
+    # 4. Slender 1990s whip radio antenna mounted cleanly on the right rear quarter-panel deck
+    # (strictly outside the open hood sweep, outboard of the trunk lid shut line x_ei = 0.668)
+    p_ant = surface_hit([objs["body"]], (0.728, 2.0, 1.720), (0, -1, 0))
     if p_ant is not None:
         abm = gw.new_bm()
-        # Molded black rubber fender bezel grommet + chrome hex base nut
+        # Molded black rubber quarter-panel bezel grommet + chrome hex base nut
         gw.bm_lathe(abm, (p_ant[0], p_ant[1] - 0.002, p_ant[2]), (0, 1, 0),
-                    [(0.013, 0.0), (0.012, 0.005), (0.008, 0.008), (0.006, 0.008)], mat=0, segs=16)
-        gw.bm_cyl(abm, (p_ant[0], p_ant[1] + 0.006, p_ant[2]), (p_ant[0], p_ant[1] + 0.014, p_ant[2]), 0.0055, mat=1, segs=6)
-        # Tapered stainless whip mast raked backward along the A-pillar (~22 deg) and slightly outboard (~4 deg)
-        mast_len = 0.66
-        rake = math.radians(22.0)
+                    [(0.014, 0.0), (0.013, 0.006), (0.0085, 0.009), (0.006, 0.009)], mat=0, segs=16)
+        gw.bm_cyl(abm, (p_ant[0], p_ant[1] + 0.007, p_ant[2]), (p_ant[0], p_ant[1] + 0.015, p_ant[2]), 0.0055, mat=1, segs=6)
+        # Tapered stainless whip mast raked cleanly backward (~20 deg matching the C-pillar) and slightly outboard (~4 deg)
+        mast_len = 0.62
+        rake = math.radians(20.0)
         lean = math.radians(4.0)
-        m0 = (p_ant[0], p_ant[1] + 0.012, p_ant[2])
+        m0 = (p_ant[0], p_ant[1] + 0.013, p_ant[2])
         m1 = (m0[0] + mast_len * math.sin(lean), m0[1] + mast_len * math.cos(rake), m0[2] + mast_len * math.sin(rake))
         gw.bm_cyl(abm, m0, m1, 0.0022, mat=1, segs=8, radius2=0.0011)
         # Tiny chrome anti-static ball tip at top of whip mast

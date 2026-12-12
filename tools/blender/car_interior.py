@@ -751,17 +751,40 @@ def build_steering(parent):
     rbox(bm, tuple(mid - Vector((0, 0.034, 0))), (0.070, 0.034, 0.120), 0.030, mat=0, rot=rot, flat=(2, 1, 4))
     gw.bm_cyl(bm, _column_point(0.06), _column_point(0.075), 0.034, mat=1, segs=24)
     gw.bm_cyl(bm, _column_point(0.32), _column_point(0.56), 0.022, mat=2, segs=14)
-    # Turn signal stalk (left) and wiper stalk (right, above the ignition)
-    for side, dy in ((-1, 0.0), (1, 0.03)):
-        p0 = Vector(_column_point(0.11)) + Vector((side * 0.068, dy - 0.01, 0))
-        p1 = p0 + Vector((side * 0.085, -0.008, 0.012))
-        gw.bm_cyl(bm, tuple(p0), tuple(p1), 0.0065, mat=1, segs=12, radius2=0.0085)
-        gw.bm_cyl(bm, tuple(p1), tuple(p1 + (p1 - p0).normalized() * 0.03), 0.0085, mat=1, segs=12, radius2=0.007)
+    # Turn signal / headlight stalk (left) and wiper / washer stalk (right, above the ignition)
+    # Angled slightly upward and extending cleanly past the spokes behind the rim so both read clearly from the driver's seat
+    for side, dy, up_rise, reach in ((-1, 0.004, 0.036, 0.165), (1, 0.022, 0.042, 0.165)):
+        p0 = Vector(_column_point(0.092)) + Vector((side * 0.062, dy, 0.0))
+        p_elbow = p0 + Vector((side * 0.048, up_rise * 0.25, 0.014))
+        p_mid = p0 + Vector((side * (reach * 0.68), up_rise * 0.72, 0.020))
+        p_tip = p0 + Vector((side * reach, up_rise, 0.022))
+        d_shaft = (p_tip - p_mid).normalized()
+        # Rubber dust boot at shroud exit
+        gw.bm_cyl(bm, tuple(p0 - Vector((side * 0.006, 0, 0))), tuple(p0 + Vector((side * 0.016, 0.002, 0.003))),
+                  0.0115, mat=1, segs=14, radius2=0.0085)
+        # Tapered matte-black stalk arm
+        gw.bm_cyl(bm, tuple(p0 + Vector((side * 0.012, 0.001, 0.002))), tuple(p_elbow), 0.0062, mat=1, segs=12, radius2=0.0068)
+        gw.bm_cyl(bm, tuple(p_elbow), tuple(p_mid), 0.0068, mat=1, segs=12, radius2=0.0092)
+        # Fluted rotary switch barrel (headlight twist switch on left, intermittent wiper speed ring on right)
+        p_b0 = p_mid
+        p_b1 = p_mid + d_shaft * 0.026
+        gw.bm_cyl(bm, tuple(p_b0), tuple(p_b1), 0.0108, mat=1, segs=16, radius2=0.0112)
+        # Crisp light-gray indicator collar ring & detents so the stalk reads with real switchgear detail
+        gw.bm_cyl(bm, tuple(p_b0 + d_shaft * 0.002), tuple(p_b0 + d_shaft * 0.0055), 0.0115, mat=3, segs=16)
+        gw.bm_cyl(bm, tuple(p_b1 - d_shaft * 0.004), tuple(p_b1), 0.0115, mat=3, segs=16)
+        # Stepped ergonomic end grip & rounded end cap button
+        p_end0 = p_b1 + d_shaft * 0.002
+        p_end1 = p_tip
+        gw.bm_cyl(bm, tuple(p_end0), tuple(p_end1), 0.0104, mat=1, segs=16, radius2=0.0092)
+        gw.bm_cyl(bm, tuple(p_end1), tuple(p_end1 + d_shaft * 0.005), 0.0092, mat=1, segs=14, radius2=0.0062)
+        # Raised light-gray tactile pip / legend band on the driver-facing side of the barrel
+        pip_c = p_b0 + d_shaft * 0.014 + Vector((0.0, 0.002, 0.0108))
+        gw.bm_box(bm, tuple(pip_c), (0.012, 0.0022, 0.0024), mat=3)
     # Lock housing boss on the right of the shroud
     ign = Vector(cf.IGNITION)
     k = Vector(KEY_DIR)
     gw.bm_cyl(bm, tuple(ign - k * 0.045), tuple(ign - k * 0.006), 0.019, mat=0, segs=24)
-    finish("car_steering_column", bm, [ms["plastic"], ms["plastic_black"], ms["steel"]], parent, smooth_angle=45.0)
+    finish("car_steering_column", bm, [ms["plastic"], ms["plastic_black"], ms["steel"], ms["plastic_light"]], parent, smooth_angle=45.0)
 
     # Ignition: chrome bezel and the lock cylinder face with its keyway
     bm = gw.new_bm()
@@ -777,7 +800,8 @@ def build_steering(parent):
     finish("car_ignition", bm, [ms["chrome"], ms["steel"], ms["plastic_black"], ms["plastic_black"]], parent,
            origin=cf.IGNITION, smooth_angle=35.0)
 
-    # Steering wheel: rim, four spokes and the pad, built about its own axis
+    # Steering wheel: rim with 10-and-2 wear + thumb bolsters, contoured 4 spokes, sculpted 1990s airbag/horn pad,
+    # proud chrome Meridian oval emblem, and flanking recessed horn-icon press pads
     bm = gw.new_bm()
     R, tube = 0.188, 0.0155
     ring = []
@@ -791,20 +815,90 @@ def build_steering(parent):
         a = math.degrees(math.atan2(c.z, c.x))
         if min(abs(a - 30.0), abs(a - 150.0)) < 13.0:
             f.material_index = 3
-    spokes = [(-12, 0.0), (192, 0.0), (-62, -0.012), (242, -0.012)]
-    for deg, dz in spokes:
+    # Sculpted molded grip thumb-rest bolsters at 9 and 3 o'clock where the upper spokes join the rim
+    for sx in (-1.0, 1.0):
+        ang_b = math.radians(176.0 if sx < 0 else 4.0)
+        bx, by = (R - 0.014) * math.cos(ang_b), (R - 0.014) * math.sin(ang_b)
+        rbox(bm, (bx, by, 0.004), (0.018, 0.015, 0.013), 0.009, mat=0, flat=(2, 2, 1))
+    # Contoured 4-spoke armature: wider horizontal upper spokes + tapered dual lower spokes with molded flank ribs
+    spokes = [(-10, 0.001, 0.022, 0.015), (190, 0.001, 0.022, 0.015), (-62, -0.010, 0.017, 0.013), (242, -0.010, 0.017, 0.013)]
+    for deg, dz, w_in, w_out in spokes:
         a = math.radians(deg)
-        p0 = (0.052 * math.cos(a), 0.052 * math.sin(a), -0.03)
-        p1 = ((R - 0.01) * math.cos(a), (R - 0.01) * math.sin(a), dz)
-        beam(bm, p0, p1, 0.018, 0.007, 0.006, mat=0, up_hint=(0, 0, 1))
-    rbox(bm, (0, -0.004, -0.028), (0.072, 0.058, 0.026), 0.022, mat=0, flat=(2, 2, 1),
-         disp=lambda p, n: 0.006 * max(0.0, n[2]) * (1 - (p[0] / 0.072) ** 2) * (1 - (p[1] / 0.07) ** 2))
-    gw.bm_cyl(bm, (0, 0.000, 0.0), (0, 0.000, 0.002), 0.011, mat=1, segs=24)
-    text_mesh(bm, "M", 0.012, (0, 0.000, 0.0024), (1, 0, 0), (0, 1, 0), 2)
-    gw.bm_cyl(bm, (0, 0, -0.07), (0, 0, -0.04), 0.03, mat=0, segs=20)
+        ca, sa = math.cos(a), math.sin(a)
+        p0 = (0.056 * ca, 0.056 * sa, -0.026)
+        pm = (0.122 * ca, 0.122 * sa, 0.5 * (-0.026 + dz) - 0.003)
+        p1 = ((R - 0.010) * ca, (R - 0.010) * sa, dz)
+        beam(bm, p0, pm, w_in, 0.0085, 0.006, mat=0, up_hint=(0, 0, 1))
+        beam(bm, pm, p1, w_out, 0.0075, 0.0055, mat=0, up_hint=(0, 0, 1))
+        # Subtle recessed silver-gray accent rib along each upper horizontal spoke
+        if abs(dz) < 0.005:
+            beam(bm, (0.088 * ca, 0.088 * sa, -0.011), (0.148 * ca, 0.148 * sa, -0.002), 0.005, 0.0025, 0.002, mat=2, up_hint=(0, 0, 1))
+
+    # Sculpted 1990s molded horn/airbag center pad: contoured upper wings, subtle trapezoid taper, dome crown,
+    # and a recessed perimeter airbag tear-seam groove
+    def pad_disp(p, n):
+        # Gentle dome crown on the front face (+z) plus a recessed perimeter tear-seam oval groove
+        if n[2] <= 0.2:
+            return 0.0
+        nx_ = p[0] / 0.076
+        ny_ = (p[1] + 0.004) / 0.058
+        r2 = nx_ * nx_ + ny_ * ny_
+        dome = 0.0065 * max(0.0, 1.0 - 0.65 * r2)
+        # Subtle trapezoidal sculpt: slightly raised upper brow across the top of the airbag module
+        brow = 0.0018 * max(0.0, ny_) * max(0.0, 1.0 - nx_ * nx_)
+        # Crisp recessed oval tear-seam channel around the center airbag face
+        r_ell = math.sqrt((p[0] / 0.058) ** 2 + ((p[1] + 0.002) / 0.041) ** 2)
+        seam = -0.0018 * math.exp(-((r_ell - 1.0) / 0.065) ** 2)
+        return (dome + brow + seam) * max(0.0, n[2])
+
+    rbox(bm, (0.0, -0.004, -0.026), (0.076, 0.056, 0.024), 0.020, mat=0, flat=(6, 5, 1), disp=pad_disp)
+    # Molded lower chin bolster below the airbag seam blending smoothly into the two lower spokes
+    rbox(bm, (0.0, -0.044, -0.027), (0.056, 0.020, 0.020), 0.012, mat=0, flat=(3, 2, 1))
+
+    # Proud embossed silver/chrome Meridian emblem seated cleanly ON TOP of the horn pad dome (pad peak z = +0.0045)
+    em_z = 0.0046
+    # Dark recessed oval escutcheon plaque behind the chrome emblem
+    rbox(bm, (0.0, 0.002, em_z - 0.0005), (0.025, 0.0155, 0.0016), 0.009, mat=2, flat=(3, 2, 1))
+    # Chrome oval perimeter ring framing the Meridian M crest
+    em_pts = [(0.022 * math.cos(2 * math.pi * i / 32), 0.002 + 0.0135 * math.sin(2 * math.pi * i / 32), em_z + 0.0014)
+              for i in range(33)]
+    gw.bm_tube(bm, em_pts, 0.0016, mat=1, segs=8)
+    # Horizontal chrome wing bars inside the oval flanking the M
+    for sx in (-1.0, 1.0):
+        gw.bm_box(bm, (sx * 0.0145, 0.002, em_z + 0.0013), (0.0085, 0.0018, 0.0018), mat=1)
+    # Embossed 3D silver/chrome "M" Meridian crest built as proud solid bars inside the oval (zero backface culling)
+    m_z = em_z + 0.0018
+    m_pts = [
+        ((-0.0085, -0.0050, m_z), (-0.0075, 0.0090, m_z)),
+        ((-0.0075, 0.0090, m_z), (0.0000, -0.0015, m_z)),
+        ((0.0000, -0.0015, m_z), (0.0075, 0.0090, m_z)),
+        ((0.0075, 0.0090, m_z), (0.0085, -0.0050, m_z)),
+    ]
+    for p_a, p_b in m_pts:
+        beam(bm, p_a, p_b, 0.0015, 0.0012, 0.0004, mat=1, up_hint=(0, 0, 1))
+    # Crisp subtle "SRS AIRBAG" molded text along lower pad brow
+    text_mesh(bm, "SRS AIRBAG", 0.0050, (0.0, -0.026, em_z - 0.0008), (1, 0, 0), (0, 1, 0), 4, lift=0.0005)
+
+    # Flanking recessed horn-icon press pads on the left and right wings of the horn pad (clearly visible thumb buttons)
+    for sx in (-1.0, 1.0):
+        hx = sx * 0.053
+        hy = 0.001
+        hz = 0.0012
+        # Dark recessed press-pad bezel + matte thumb pad with tactile ridge
+        rbox(bm, (hx, hy, hz - 0.0008), (0.0145, 0.0145, 0.0022), 0.005, mat=2, flat=(2, 2, 1))
+        rbox(bm, (hx, hy, hz + 0.0008), (0.0120, 0.0120, 0.0016), 0.004, mat=0, flat=(2, 2, 1))
+        # Crisp embossed silver-gray horn-bugle icon on each press pad (bell + tube + mouthpiece)
+        gw.bm_cyl(bm, (hx - sx * 0.0045, hy, hz + 0.0027), (hx + sx * 0.0045, hy, hz + 0.0027),
+                  0.0010, mat=4, segs=8, radius2=0.0030)
+        gw.bm_box(bm, (hx - sx * 0.001, hy - 0.0025, hz + 0.0026), (0.0048, 0.0014, 0.0012), mat=4)
+        # Tactile raised grip ridges flanking the horn icon
+        for dy_r in (-0.0072, 0.0072):
+            gw.bm_box(bm, (hx, hy + dy_r, hz + 0.0025), (0.0095, 0.0012, 0.0010), mat=4)
+
+    gw.bm_cyl(bm, (0, 0, -0.072), (0, 0, -0.040), 0.032, mat=0, segs=20)
     xform(bm, frame_from(COLUMN_DIR, (0.0, 1.0, 0.0)), cf.STEERING_CENTER)
-    finish("steering_wheel", bm, [ms["plastic_black"], ms["chrome"], ms["plastic"], ms["rim_worn"]], parent, origin=cf.STEERING_CENTER,
-           smooth_angle=50.0)
+    finish("steering_wheel", bm, [ms["plastic_black"], ms["chrome"], ms["plastic"], ms["rim_worn"], ms["plastic_light"]],
+           parent, origin=cf.STEERING_CENTER, smooth_angle=50.0)
 
     build_key(parent)
 
@@ -833,39 +927,44 @@ def _oval_tube(bm, pts, ra, rb, mat, closed=False, segs=14):
 
 
 def build_key(parent):
-    """Key in the ignition, its head and a ring with a house key and a remote fob hanging down."""
+    """Brass ignition key in the lock cylinder, steel split ring, brass house key, and 2-button remote fob hanging down."""
     ms = materials()
     k = Vector(KEY_DIR)
     R = frame_from(k, (0.0, 1.0, 0.0))
     Rinv = R.transposed()
     down = Rinv @ Vector((0.0, -1.0, 0.0))
     bm = gw.new_bm()
-    # Blade (mostly inside the lock) and the black rubber-covered head, standing vertical
-    gw.bm_box(bm, (0, 0, -0.012), (0.0022, 0.0085, 0.030), mat=0)
-    rbox(bm, (0, 0.002, 0.020), (0.0042, 0.016, 0.014), 0.0038, mat=1, flat=(1, 2, 2))
-    gw.bm_cyl(bm, (-0.0045, -0.0095, 0.029), (0.0045, -0.0095, 0.029), 0.0028, mat=0, segs=12)
-    hole = Vector((0.0, -0.0095, 0.029))
-    # Split ring hanging from the head's hole, then a house key and a fob below it
-    ring_c = hole + down * 0.011
+    # Brass ignition key blade (mostly inside the lock) with visible brass shoulder collar and molded rubber head
+    gw.bm_box(bm, (0, 0, -0.010), (0.0026, 0.0095, 0.030), mat=2)
+    gw.bm_box(bm, (0, 0, 0.006), (0.0040, 0.0125, 0.0055), mat=2)
+    rbox(bm, (0, 0.002, 0.022), (0.0046, 0.017, 0.015), 0.0040, mat=1, flat=(1, 2, 2))
+    # Brass Meridian key-head rivet eyelet
+    gw.bm_cyl(bm, (-0.0050, -0.0095, 0.031), (0.0050, -0.0095, 0.031), 0.0036, mat=2, segs=12)
+    hole = Vector((0.0, -0.0095, 0.031))
+    # Polished steel split ring hanging from the key head, carrying a bright brass house key and compact remote fob
+    ring_c = hole + down * 0.012
     side = Vector((1.0, 0.0, 0.0))
-    ring_pts = [tuple(ring_c + (down * math.cos(a) + side * math.sin(a)) * 0.011) for a in np.linspace(0, 2 * math.pi, 33)]
-    gw.bm_tube(bm, ring_pts, 0.0009, mat=0, segs=6)
-    bottom = ring_c + down * 0.011
-    yaw = Matrix.Rotation(math.radians(25), 3, down)
+    ring_pts = [tuple(ring_c + (down * math.cos(a) + side * math.sin(a)) * 0.012) for a in np.linspace(0, 2 * math.pi, 33)]
+    gw.bm_tube(bm, ring_pts, 0.0012, mat=0, segs=6)
+    bottom = ring_c + down * 0.012
+    # Brass house key angled slightly toward the driver so it catches cockpit light cleanly beside the lower-right spoke
+    yaw = Matrix.Rotation(math.radians(32), 3, down)
     house = frame_from(down, yaw @ side)
     hk = gw.new_bm()
-    gw.bm_box(hk, (0, 0, 0.012), (0.024, 0.0018, 0.022), mat=2)
-    rbox(hk, (0, 0, 0.0), (0.012, 0.0016, 0.0035), 0.0015, mat=2)
+    rbox(hk, (0, 0, 0.013), (0.0135, 0.0014, 0.0125), 0.004, mat=2, flat=(2, 1, 2))
+    rbox(hk, (0, 0, 0.002), (0.0085, 0.0014, 0.0032), 0.0015, mat=2)
     for i in range(5):
-        gw.bm_box(hk, (0.012 - i * 0.004, 0, 0.040 - (i % 2) * 0.002), (0.004, 0.0018, 0.003), mat=2)
-    gw.bm_box(hk, (0.0, 0, 0.034), (0.010, 0.0018, 0.022), mat=2)
+        gw.bm_box(hk, (0.0055 - i * 0.0018, 0, 0.044 - (i % 2) * 0.0025), (0.0045, 0.0018, 0.0032), mat=2)
+    gw.bm_box(hk, (-0.001, 0, 0.036), (0.0095, 0.0020, 0.025), mat=2)
     xform(hk, house, tuple(bottom + down * 0.002))
-    fob_rot = frame_from(down, Matrix.Rotation(math.radians(-35), 3, down) @ side)
+    # Compact 1990s 2-button remote fob with raised gray lock/unlock buttons and red panic button
+    fob_rot = frame_from(down, Matrix.Rotation(math.radians(-28), 3, down) @ side)
     fb = gw.new_bm()
-    rbox(fb, (0, 0, 0.030), (0.017, 0.0065, 0.028), 0.006, mat=1, flat=(2, 1, 2))
-    rbox(fb, (0, 0.0062, 0.024), (0.0065, 0.0012, 0.0065), 0.003, mat=3)
-    rbox(fb, (0, 0.0062, 0.040), (0.0065, 0.0012, 0.0065), 0.003, mat=1)
-    gw.bm_cyl(fb, (-0.003, 0, 0.002), (0.003, 0, 0.002), 0.0025, mat=0, segs=10)
+    rbox(fb, (0, 0, 0.031), (0.018, 0.0068, 0.029), 0.0065, mat=1, flat=(2, 1, 2))
+    rbox(fb, (0, 0.0066, 0.020), (0.0070, 0.0014, 0.0060), 0.0025, mat=4)
+    rbox(fb, (0, 0.0066, 0.034), (0.0070, 0.0014, 0.0060), 0.0025, mat=4)
+    rbox(fb, (0, 0.0066, 0.047), (0.0055, 0.0014, 0.0038), 0.0018, mat=3)
+    gw.bm_cyl(fb, (-0.0035, 0, 0.002), (0.0035, 0, 0.002), 0.0030, mat=0, segs=10)
     xform(fb, fob_rot, tuple(bottom + down * 0.001))
     for sub in (hk, fb):
         me = bpy.data.meshes.new("_t")
@@ -874,7 +973,7 @@ def build_key(parent):
         bm.from_mesh(me)
         bpy.data.meshes.remove(me)
     xform(bm, R, cf.IGNITION)
-    finish("car_key", bm, [ms["steel"], ms["plastic_black"], ms["brass"], ms["red"]], parent, origin=cf.IGNITION,
+    finish("car_key", bm, [ms["steel"], ms["plastic_black"], ms["brass"], ms["red"], ms["plastic_light"]], parent, origin=cf.IGNITION,
            smooth_angle=40.0)
 
 

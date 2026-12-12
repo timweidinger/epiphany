@@ -143,3 +143,48 @@ test("engine bay has muted contoured coolant level, ribbed valve housing, and bo
   assert.ok(engineSrc.includes("firewall bulkhead grommet"), "main apron loom must terminate into a firewall bulkhead grommet");
   assert.ok(engineSrc.includes("molded black rubber weatherproof strain-relief boot"), "ignition coil plugs must terminate into molded rubber boots");
 });
+
+test("headlamp lenses avoid high-frequency moire, antenna clears open hood, glass suppresses glare with copper defroster, and cockpit/bay details exist", () => {
+  const { gltf, nodeByName, matByName } = parseCarGlb();
+
+  // 1. Headlamp lenses use clean blended glazing and housings sit behind lenses on both sides
+  const lensMat = matByName.get("gw_car_headlamp_lens");
+  assert.ok(lensMat, "gw_car_headlamp_lens must exist");
+  assert.equal(lensMat.alphaMode, "BLEND", "gw_car_headlamp_lens must use alpha BLEND to prevent screen-space refraction moire");
+  for (const side of ["l", "r"]) {
+    const lens = nodeByName.get(`car_headlamp_${side}_lens`);
+    const housing = nodeByName.get(`car_headlamp_${side}_housing`);
+    const lb = meshBoundsLocal(gltf, lens);
+    const hb = meshBoundsLocal(gltf, housing);
+    assert.ok(hb.min[2] >= lb.min[2] + 0.004, `headlamp_${side} housing front z=${hb.min[2].toFixed(4)} must stay strictly behind lens front z=${lb.min[2].toFixed(4)}`);
+  }
+
+  // 2. Whip radio antenna sits cleanly on the rear quarter panel outside the open hood sweep
+  const ant = nodeByName.get("car_antenna");
+  assert.ok(ant, "car_antenna must exist");
+  const ab = meshBoundsLocal(gltf, ant);
+  assert.ok(ab.min[2] > 1.2, `car_antenna z=${ab.min[2].toFixed(3)} must sit on rear quarter panel, well clear of open hood`);
+
+  // 3. Car glass uses calm non-blowout specular roughness and rear window has copper defroster traces
+  const glass = matByName.get("gw_car_glass");
+  assert.ok((glass.pbrMetallicRoughness.roughnessFactor ?? 0) >= 0.14, "gw_car_glass roughness must suppress nuclear-white sun glare");
+  assert.ok(!glass.extensions?.KHR_materials_clearcoat || (glass.extensions.KHR_materials_clearcoat.clearcoatFactor ?? 0) <= 0.1,
+    "gw_car_glass must not add a full-strength clearcoat glare spike");
+  const defroster = nodeByName.get("car_rear_defroster");
+  assert.ok(defroster, "car_rear_defroster must exist");
+  assert.ok(matByName.has("gw_car_defroster_copper"), "gw_car_defroster_copper material must exist");
+
+  // 4. Driver side mirror uses realistic cool silver-mirror metalness/roughness and upgraded steering/column detail
+  const mirrorMat = matByName.get("gw_car_mirror_glass");
+  assert.ok(mirrorMat, "gw_car_mirror_glass must exist");
+  assert.ok((mirrorMat.pbrMetallicRoughness.metallicFactor ?? 0) >= 0.9, "mirror glass must be metallic");
+  assert.ok((mirrorMat.pbrMetallicRoughness.roughnessFactor ?? 1) <= 0.10, "mirror glass must be glossy");
+  const wheel = nodeByName.get("steering_wheel");
+  assert.ok(wheel && meshVertexCount(gltf, wheel) >= 2500, "steering_wheel must include sculpted horn pad, emblem, and horn press pads");
+
+  // 5. Battery hold-down J-bolt strap, braided negative cable, and lower radiator drain support exist
+  assert.ok(matByName.has("gw_eng_braided_cable"), "gw_eng_braided_cable material must exist for braided negative cable");
+  const engineSrc = fs.readFileSync(path.join(ROOT, "tools", "blender", "car_engine.py"), "utf8").toLowerCase();
+  assert.ok(engineSrc.includes("drain-port framing bracket"), "lower radiator core support must frame the drain petcock");
+  assert.ok(engineSrc.includes("battery hold-down j-bolt"), "battery must include J-bolt hold-down strap");
+});

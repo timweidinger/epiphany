@@ -208,6 +208,8 @@ def build_materials():
     m["res"] = gw.pbr_material("gw_eng_reservoir_plastic", base=(0.78, 0.74, 0.60), roughness=0.42, transmission=0.48, ior=1.49)
     m["coolant"] = gw.pbr_material("gw_eng_coolant", base=(0.24, 0.27, 0.06), roughness=0.08, transmission=0.72, ior=1.38)
     m["copper"] = _grimy("gw_eng_copper", (0.70, 0.42, 0.28), 0.35, metal=1.0, seed=73, grime=0.4)
+    m["braid"] = _grimy("gw_eng_braided_cable", (0.58, 0.54, 0.46), 0.42, metal=0.92, seed=75, grime=0.25, size=256,
+                        height_extra=_stripes_h(256, 28, 0.0014, axis=0) + _stripes_h(256, 28, 0.0014, axis=1))
     m["brass"] = _grimy("gw_eng_brass", (0.70, 0.55, 0.28), 0.40, metal=1.0, seed=79, grime=0.45, size=256)
     m["tape"] = _grimy("gw_eng_harness_tape", (0.03, 0.03, 0.03), 0.30, seed=83, grime=0.2, size=256, headroom=4.0,
                        height_extra=_stripes_h(256, 2, 0.0009))
@@ -406,6 +408,30 @@ def build_structure(mats, parent):
         # headlamp connector behind the housing (the housings are garage_car.py's)
         cyl(g, "black_pp", (s * 0.50, 0.62, z0 + 0.0), (s * 0.50, 0.62, z0 + 0.04), 0.022, segs=20)
     box(g, "paint", (0, 0.25, z0 + 0.04), (2 * hw - 0.04, 0.05, 0.08), bevel=0.004)
+    # Stamped dark-steel lower radiator core support U-channel crossmember and flanged petcock access bracket
+    # framing the radiator drain petcock at (rx = 0.482, y = 0.183, z = -1.99) so the under-bumper view is grounded.
+    rx_drain = RAD_X[1] + 0.032  # 0.482 m (right radiator end tank drain axis)
+    z_drain = -1.99
+    box(g, "iron", (0.0, 0.220, z0 + 0.020), (2 * hw - 0.08, 0.034, 0.095), bevel=0.004)
+    # Forward stamped stiffening flange lip running beneath the radiator tanks
+    box(g, "iron", (0.0, 0.202, z0 - 0.020), (1.16, 0.010, 0.036), bevel=0.002)
+    # Lower rubber radiator isolator saddle pads resting on the stamped crossmember
+    for sx_pad in (RAD_X[0] - 0.032, rx_drain):
+        box(g, "iron", (sx_pad, 0.256, RAD_Z), (0.082, 0.022, 0.072), bevel=0.003)
+        cyl(g, "rubber", (sx_pad, 0.265, RAD_Z), (sx_pad, 0.286, RAD_Z), 0.022, segs=16)
+    # Dedicated stamped dark-steel lower radiator drain-port framing bracket (clear opening around petcock wings & stream)
+    for sx_ear in (-0.046, 0.046):
+        # Twin vertical stamped side gussets flanking the petcock (leaving a 74 mm wide clear service bay)
+        box(g, "iron", (rx_drain + sx_ear, 0.214, z_drain + 0.014), (0.010, 0.042, 0.074), bevel=0.002)
+        # Flanged mounting ears with bright zinc M6 hex bolts facing down/forward
+        box(g, "steel", (rx_drain + sx_ear * 1.48, 0.197, z_drain + 0.012), (0.034, 0.008, 0.058), bevel=0.002)
+        hexbolt(g, "steel", (rx_drain + sx_ear * 1.55, 0.191, z_drain + 0.008), (0, -1, 0), af=0.013, h=0.006)
+    # Front and rear stamped galvanized-steel bridge bars of the drain-access collar (leaving z in [-2.018, -1.960] clear)
+    box(g, "steel", (rx_drain, 0.198, z_drain - 0.032), (0.122, 0.014, 0.013), bevel=0.0025)
+    box(g, "steel", (rx_drain, 0.198, z_drain + 0.044), (0.122, 0.014, 0.016), bevel=0.0025)
+    # Flanged steel splash-shield mounting fasteners along the lower radiator support valence
+    for bx in (-0.42, -0.14, 0.14, 0.36):
+        hexbolt(g, "steel", (bx, 0.193, z0 - 0.024), (0, -1, 0), af=0.012, h=0.005)
     # Hood latch on the tie bar's center
     box(g, "steel", (0, top + 0.012, z0 + 0.03), (0.07, 0.02, 0.04), bevel=0.002)
     box(g, "steel", (0, top + 0.03, z0 + 0.02), (0.012, 0.02, 0.014), bevel=0.001)
@@ -454,13 +480,32 @@ def build_structure(mats, parent):
     for k in range(2):
         tube(g, "steel", [(p[0], p[1] - 0.008 * k, p[2] + 0.006 * k) for p in pts], 0.0024, segs=6)
     obj = g.done("car_bay_structure", parent)
-    # Splash shield under the engine: black polypropylene sheet with molded ribs and drain slots
+    # Splash shield under the engine: molded black polypropylene pan with stamped ribs and a real factory service
+    # cutout framing the radiator drain petcock at (rx = 0.482, z = -1.99)
     s = Group(mats)
-    us = list(np.linspace(-0.60, 0.60, 48))
-    vs = list(np.linspace(-1.98, -1.10, 36))
-    gw.bm_sheet(s.bm, (0, 0.195, 0), (1, 0, 0), (0, 0, 1), us, vs,
-                lambda u, v: 0.006 * (1 if (abs((u * 6) % 1 - 0.5) < 0.06) else 0) + 0.02 * max(0.0, abs(u) - 0.5) * 8,
-                mat=s.i("black_pp"), uv_scale=3.0)
+    us = list(np.linspace(-0.60, 0.60, 56))
+    vs = list(np.linspace(-2.015, -1.10, 42))
+    faces_sh = gw.bm_sheet(
+        s.bm, (0, 0.196, 0), (1, 0, 0), (0, 0, 1), us, vs,
+        lambda u, v: 0.006 * (1 if (abs((u * 6) % 1 - 0.5) < 0.06) else 0) + 0.02 * max(0.0, abs(u) - 0.5) * 8,
+        mat=s.i("black_pp"), uv_scale=3.0,
+    )
+    # Cut a clean rectangular/U service access notch around the radiator drain petcock so the petcock sits inside it
+    cut_sh = []
+    for f in faces_sh:
+        c = f.calc_center_median()
+        gx, gz = c.x, -c.y
+        if 0.440 <= gx <= 0.524 and gz <= -1.948:
+            cut_sh.append(f)
+    if cut_sh:
+        bmesh.ops.delete(s.bm, geom=cut_sh, context="FACES")
+        bmesh.ops.delete(s.bm, geom=[v for v in s.bm.verts if not v.link_faces], context="VERTS")
+    # Molded raised stiffening bead framing the splash-shield drain cutout + zinc retainer clips
+    box(s, "black_pp", (0.436, 0.194, -1.982), (0.010, 0.010, 0.072), bevel=0.002)
+    box(s, "black_pp", (0.528, 0.194, -1.982), (0.010, 0.010, 0.072), bevel=0.002)
+    box(s, "black_pp", (0.482, 0.194, -1.946), (0.102, 0.010, 0.010), bevel=0.002)
+    for cx_clip in (0.430, 0.534):
+        box(s, "steel", (cx_clip, 0.192, -1.958), (0.014, 0.005, 0.018), bevel=0.001)
     s.done("splash_shield", parent)
     return obj
 
@@ -1158,29 +1203,100 @@ def build_battery(mats, parent):
     top = y1 - y0
     posts = {"pos": (x1 - cx - 0.03, -(z1 - z0) / 2 + 0.03), "neg": (x0 - cx + 0.03, -(z1 - z0) / 2 + 0.03)}
     for key, (px, pz) in posts.items():
-        cyl(g, "lead", (px, top, pz), (px, top + 0.018, pz), 0.0085, r2=0.0075, segs=16)
-        box(g, "lead", (px, top + 0.012, pz), (0.032, 0.014, 0.022), bevel=0.003)
-        hexbolt(g, "steel", (px + 0.012, top + 0.012, pz + 0.011), (0, 0, 1), af=0.010, h=0.005)
-    # Cables: red positive with a boot cleanly into the fuse box power stud, black negative bolted to the apron ground
+        cyl(g, "lead", (px, top, pz), (px, top + 0.020, pz), 0.0090, r2=0.0078, segs=16)
+        # Cast-lead split terminal clamp collar with pinch ears and zinc clamping bolt
+        box(g, "lead", (px, top + 0.012, pz), (0.034, 0.015, 0.024), bevel=0.003)
+        box(g, "lead", (px + 0.015, top + 0.012, pz), (0.012, 0.014, 0.018), bevel=0.002)
+        hexbolt(g, "steel", (px + 0.016, top + 0.012, pz + 0.012), (0, 0, 1), af=0.010, h=0.005)
+        # Anti-corrosion felt washer under each post
+        cyl(g, "red" if key == "pos" else "wire_green", (px, top + 0.0005, pz), (px, top + 0.0030, pz), 0.015, segs=16)
+
+    # Positive red EPDM rubber flip-top terminal boot with embossed "+" boss, strain-relief collar, and dual red leads
     pos = posts["pos"]
-    box(g, "red", (pos[0], top + 0.016, pos[1]), (0.04, 0.026, 0.03), bevel=0.008)
-    tube(g, "red", spline([(pos[0], top + 0.02, pos[1] - 0.01), (pos[0] + 0.004, top + 0.024, pos[1] + 0.03), (0.0, top + 0.012, 0.09),
-                           (-0.07, top + 0.02, 0.15), (-0.592 - cx, 0.618 - y0, -1.552 - cz)]), 0.008, segs=10)
-    box(g, "red", (-0.592 - cx, 0.618 - y0, -1.554 - cz), (0.022, 0.022, 0.018), bevel=0.004)
+    # Contoured hinged positive rubber cover hood (slightly lifted on front/side so brass/lead collar peeks underneath)
+    box(g, "red", (pos[0] + 0.002, top + 0.020, pos[1] + 0.002), (0.044, 0.026, 0.036), bevel=0.008, segs=2)
+    box(g, "red", (pos[0] + 0.002, top + 0.011, pos[1] + 0.014), (0.028, 0.018, 0.022), bevel=0.005)
+    # Embossed "+" polarity cross molded onto the top of the red rubber boot
+    box(g, "red", (pos[0] + 0.002, top + 0.0335, pos[1] + 0.002), (0.014, 0.0022, 0.0035), bevel=0.0006, segs=1)
+    box(g, "red", (pos[0] + 0.002, top + 0.0335, pos[1] + 0.002), (0.0035, 0.0022, 0.014), bevel=0.0006, segs=1)
+    # Ribbed red strain-relief sleeve exiting the boot toward the fuse box and starter harness
+    cyl(g, "red", (pos[0] + 0.002, top + 0.020, pos[1] + 0.018), (pos[0] + 0.004, top + 0.022, pos[1] + 0.038), 0.0125, r2=0.0095, segs=14)
+    # Primary positive cable to fuse box power stud
+    tube(g, "red", spline([(pos[0] + 0.002, top + 0.020, pos[1] + 0.004), (pos[0] + 0.004, top + 0.024, pos[1] + 0.036),
+                           (0.0, top + 0.014, 0.095), (-0.068, top + 0.022, 0.155), (-0.592 - cx, 0.618 - y0, -1.552 - cz)]),
+         0.0085, segs=10)
+    box(g, "red", (-0.592 - cx, 0.618 - y0, -1.554 - cz), (0.024, 0.022, 0.018), bevel=0.004)
+    # Secondary heavy-gauge red starter/alternator feed lead branching down along the battery side
+    tube(g, "red", spline([(pos[0] + 0.006, top + 0.019, pos[1] + 0.026), (pos[0] + 0.024, top + 0.010, pos[1] + 0.065),
+                           (pos[0] + 0.038, top - 0.045, 0.085), (pos[0] + 0.042, top - 0.110, 0.125)]),
+         0.0068, segs=8)
+
+    # Braided metallic negative ground cable with crimped copper ring lug bolted firmly to the inner fender apron
     neg = posts["neg"]
-    box(g, "tape", (neg[0], top + 0.016, neg[1]), (0.038, 0.024, 0.028), bevel=0.008)
-    gnd_pt = (-F.BAY_HALF_W + 0.006 - cx, top - 0.13, 0.06)
-    tube(g, "batt", spline([(neg[0], top + 0.02, neg[1]), (neg[0] - 0.02, top + 0.03, neg[1] + 0.03), (x0 - cx - 0.02, top - 0.05, 0.02),
-                            gnd_pt]), 0.0075, segs=10)
-    cyl(g, "steel", (gnd_pt[0] - 0.006, gnd_pt[1], gnd_pt[2]), (gnd_pt[0] + 0.004, gnd_pt[1], gnd_pt[2]), 0.011, segs=12)
-    hexbolt(g, "steel", (gnd_pt[0] + 0.010, gnd_pt[1], gnd_pt[2]), (1, 0, 0), af=0.010, h=0.006)
-    # Hold-down bar with J-bolts, and the tray under it
-    box(g, "black_paint", (0, top + 0.004, 0.02), (x1 - x0 + 0.03, 0.006, 0.022), bevel=0.002)
+    # Crimped heavy copper lug collar emerging from the negative clamp
+    box(g, "copper", (neg[0] - 0.016, top + 0.013, neg[1] + 0.006), (0.016, 0.012, 0.014), bevel=0.002)
+    gnd_pt = (-F.BAY_HALF_W + 0.008 - cx, top - 0.115, 0.055)
+    neg_pts = spline([
+        (neg[0] - 0.018, top + 0.014, neg[1] + 0.010),
+        (neg[0] - 0.036, top + 0.024, neg[1] + 0.038),
+        (x0 - cx - 0.026, top - 0.022, 0.032),
+        (x0 - cx - 0.032, top - 0.085, 0.046),
+        gnd_pt,
+    ], per_m=220)
+    # Flat woven braided ground strap core + metallic weave bands so it unmistakably reads as braided copper-steel
+    tube(g, "braid", neg_pts, 0.0082, segs=12, uv=28.0)
+    for bi in range(2, len(neg_pts) - 2, 3):
+        p_a, p_b = Vector(neg_pts[bi - 1]), Vector(neg_pts[bi + 1])
+        t_dir = (p_b - p_a).normalized()
+        band(g, "steel" if (bi % 2 == 0) else "copper", neg_pts[bi], tuple(t_dir), 0.0083, 0.0045, 0.0012, n=12)
+    # Crimped copper ring lug, toothed lock washer, and zinc hex bolt at the fender apron ground point
+    cyl(g, "copper", (gnd_pt[0] - 0.007, gnd_pt[1], gnd_pt[2]), (gnd_pt[0] + 0.004, gnd_pt[1], gnd_pt[2]), 0.013, segs=14)
+    hexbolt(g, "steel", (gnd_pt[0] + 0.011, gnd_pt[1], gnd_pt[2]), (1, 0, 0), af=0.012, h=0.006)
+    # Secondary braided negative jumper strap from the negative post rearward toward the firewall/strut ground boss
+    neg_jump = spline([
+        (neg[0] - 0.006, top + 0.015, neg[1] + 0.014),
+        (neg[0] - 0.014, top + 0.018, 0.025),
+        (neg[0] - 0.010, top + 0.008, 0.095),
+        (-F.BAY_HALF_W + 0.014 - cx, top - 0.035, 0.145),
+    ], per_m=180)
+    tube(g, "braid", neg_jump, 0.0058, segs=10, uv=30.0)
+    cyl(g, "copper", (neg_jump[-1][0] - 0.005, neg_jump[-1][1], neg_jump[-1][2]),
+        (neg_jump[-1][0] + 0.004, neg_jump[-1][1], neg_jump[-1][2]), 0.010, segs=12)
+    hexbolt(g, "steel", (neg_jump[-1][0] + 0.009, neg_jump[-1][1], neg_jump[-1][2]), (1, 0, 0), af=0.010, h=0.005)
+
+    # Stamped galvanized-steel battery hold-down J-bolt cross-strap with EPDM rubber cushion pad and twin J-bolts + wing-nuts
+    bw = x1 - x0
+    bz_strap = 0.016
+    # Black rubber isolator cushion strip seated under the metal cross-strap
+    box(g, "rubber", (0, top + 0.003, bz_strap), (bw + 0.006, 0.005, 0.026), bevel=0.0015, segs=1)
+    # Stamped flanged U-channel galvanized-steel hold-down cross-strap (catches light cleanly across the dark battery top)
+    box(g, "steel", (0, top + 0.009, bz_strap), (bw + 0.044, 0.006, 0.024), bevel=0.0018, segs=1)
+    for dz_rib in (-0.0105, 0.0105):
+        box(g, "steel", (0, top + 0.013, bz_strap + dz_rib), (bw + 0.032, 0.007, 0.0035), bevel=0.001, segs=1)
+    # Twin heavy threaded zinc-steel J-bolts hooking into the stamped steel tray flanges, with washers & wing-nuts
     for sx in (-1, 1):
-        x = sx * ((x1 - x0) / 2 + 0.012)
-        cyl(g, "steel", (x, top + 0.007, 0.02), (x, -0.01, 0.02), 0.003, segs=8)
-        hexbolt(g, "steel", (x, top + 0.0125, 0.02), (0, 1, 0), af=0.010, h=0.005)
-    box(g, "black_pp", (0, -0.012, 0), (x1 - x0 + 0.04, 0.02, z1 - z0 + 0.04), bevel=0.004)
+        xj = sx * (bw / 2 + 0.016)
+        # Vertical threaded J-bolt shaft
+        cyl(g, "steel", (xj, top + 0.024, bz_strap), (xj, -0.020, bz_strap), 0.0040, segs=10)
+        # J-hook bend gripping under the battery tray anchor ear
+        tube(g, "steel", [(xj, -0.018, bz_strap), (xj, -0.027, bz_strap), (xj - sx * 0.012, -0.027, bz_strap),
+                          (xj - sx * 0.014, -0.018, bz_strap)], 0.0038, segs=8)
+        # Flat steel fender washer + hex flange nut + raised wing-nut thumb ears on top of the hold-down strap
+        cyl(g, "steel", (xj, top + 0.012, bz_strap), (xj, top + 0.0145, bz_strap), 0.011, segs=14)
+        hexbolt(g, "steel", (xj, top + 0.019, bz_strap), (0, 1, 0), af=0.011, h=0.006, washer=False)
+        box(g, "steel", (xj, top + 0.023, bz_strap), (0.024, 0.0075, 0.0042), bevel=0.0015, segs=1)
+        # Side tray anchor ear flange catching the J-bolt
+        box(g, "iron", (xj, -0.013, bz_strap), (0.022, 0.007, 0.028), bevel=0.0015, segs=1)
+
+    # Stamped dark-steel battery support tray with raised retaining lips & corner gusset brackets
+    bd = z1 - z0
+    box(g, "iron", (0, -0.012, 0), (bw + 0.044, 0.016, bd + 0.044), bevel=0.004)
+    for dz_lip in (-(bd / 2 + 0.018), bd / 2 + 0.018):
+        box(g, "iron", (0, 0.004, dz_lip), (bw + 0.040, 0.022, 0.008), bevel=0.002)
+    for sx_lip in (-(bw / 2 + 0.018), bw / 2 + 0.018):
+        box(g, "iron", (sx_lip, 0.002, 0), (0.008, 0.018, bd + 0.036), bevel=0.002)
+    # Under-tray mounting leg connecting down into the inner apron frame rail (eliminates floating/black void look)
+    box(g, "iron", (-0.06, -0.055, 0.0), (0.09, 0.075, 0.14), bevel=0.004)
     sticker(g, "label_yellow", (0, top + 0.0005, -0.050), (-1, 0, 0), (0, 0, 1), 0.105, 0.030,
             [("NORTHLINE", 0.0095, 0.004), ("650 CCA    12 VOLT    GROUP 35", 0.0036, -0.0085)])
     sticker(g, "label_white", (0.0, top + 0.0005, 0.058), (-1, 0, 0), (0, 0, 1), 0.08, 0.028,
