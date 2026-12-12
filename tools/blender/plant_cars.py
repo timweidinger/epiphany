@@ -809,17 +809,30 @@ class Builder:
         c, v = self.c, self.c.v
         style = v["bumper"]
         kind = {"body": PAINT, "gray": GRAY, "chrome": CHROME}[style]
-        h = 0.17 if style == "chrome" else 0.15
-        d = 0.075 if style == "body" else 0.09
+        is_van = bool(v.get("van"))
+        h = 0.17 if style == "chrome" else (0.145 if is_van else 0.15)
+        d = 0.068 if is_van else (0.075 if style == "body" else 0.09)
         prof = [(-0.04, -h / 2), (d * 0.6, -h / 2), (d, -h / 4), (d, h / 4), (d * 0.6, h / 2), (-0.04, h / 2)]
-        yb = c.b + (0.06 if style == "chrome" else 0.10)
+        yb = c.b + (0.06 if style == "chrome" else (0.068 if is_van else 0.10))
+        dy_cut = max(c.b - c.r, 0.0)
+        dz_cut = math.sqrt(max(c.R * c.R - dy_cut * dy_cut, 1e-4))
         for end, s in ((0.0, -1), (1.0, 1)):
             rad = v["corner"][0 if s < 0 else 1]
-            tw = min(rad / c.L + 0.05, 0.12)
-            ts = [end + (-s) * tw * (1 - q) for q in np.linspace(0, 1, 7)]
+            # Keep every bumper's side return strictly clear of the front/rear wheel-arch opening and tire.
+            if s < 0:
+                arch_clear = 0.060 if is_van else 0.042
+                arch_limit = max(c.t_of(c.axz[0] - dz_cut - arch_clear), 0.016)
+            else:
+                arch_limit = max(1.0 - c.t_of(c.axz[1] + dz_cut + 0.042), 0.016)
+            tw = min(rad / c.L + 0.05, 0.12, arch_limit)
+            qs = np.linspace(0, 1, 7)
+            ts = [end + (-s) * tw * (1 - q) for q in qs]
             pts, nrms = [], []
-            for t in ts:
-                hw = c.plan(t) * 0.99
+            side_tuck_max = max(d - (0.018 if is_van else 0.024), 0.0)
+            for q, t in zip(qs, ts):
+                # Tuck the side return smoothly into the lower fender so the bumper never projects out like a floating bar.
+                tuck = side_tuck_max * ((1.0 - float(q)) ** 1.35)
+                hw = max(c.plan(t) * 0.99 - tuck, 0.25)
                 pts.append((hw, yb, c.z(t)))
             # Across the fascia, following its bulge (rear bumper gets a sculpted center license/step recess).
             hw0 = c.plan(end) * 0.99

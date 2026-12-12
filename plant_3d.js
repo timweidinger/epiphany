@@ -182,6 +182,7 @@
     let dawnSkyTex = null;
     let lotExhaust = null;
     let shiftHeadlights = null;
+    let horizonTraffic = null;
 
     // Procedural October 5:41 AM pre-dawn sky: deep indigo zenith fading down into a warm Detroit-metro
     // sodium-amber and first-light horizon band, with faint October stratus cloud texture (never pure #000).
@@ -388,7 +389,7 @@
           m.needsUpdate = true;
         });
         // Casters: solid things above the ground.
-        o.castShadow = !/asphalt|lines|stencil|puddle|oil|grime|weeds|int_wear|grass|road|patches|crack|sidewalk|tree|far_buildings|joints|curb_paint|wall_lights|press_bay_lights|sign_face|floor|ceiling|troffer/.test(o.name || "");
+        o.castShadow = !/asphalt|lines|stencil|puddle|oil|grime|weeds|int_wear|grass|road|patches|crack|sidewalk|tree|far_buildings|horizon_lamps|skyline_beacons|joints|curb_paint|wall_lights|press_bay_lights|sign_face|floor|ceiling|troffer/.test(o.name || "");
       });
     }
 
@@ -2329,7 +2330,7 @@
         for (let i = 0; i < count; i++) {
           const mat = new THREE.SpriteMaterial({
             map: puffTex,
-            color: 0xe6d4b8,
+            color: (optsEx && optsEx.color) || 0xe6d4b8,
             transparent: true,
             opacity: 0.0,
             depthWrite: false,
@@ -2394,19 +2395,120 @@
           { opacity: 0.28, speed: 0.55, followArrival: true });
       }
 
-      // 4. Cold-morning rising roof-vent steam wisps curling up above the Halvorsen Stamping facade into the pre-dawn sky.
+      // 4. Cold-morning rising roof-vent steam wisps curling up above the Halvorsen Stamping facade into the pre-dawn sky,
+      // plus subtle distant industrial smokestack exhaust drifting across the eastern Detroit dawn horizon.
       [
         { name: "roof_vent_steam_w", pos: [-14.0, 13.55, -3.5], speed: 0.16, opacity: 0.30, scale: 3.4 },
         { name: "roof_vent_steam_c", pos: [3.0, 13.85, -3.2], speed: 0.15, opacity: 0.34, scale: 3.8 },
-        { name: "roof_vent_steam_e", pos: [18.0, 13.50, -4.0], speed: 0.17, opacity: 0.28, scale: 3.2 }
+        { name: "roof_vent_steam_e", pos: [18.0, 13.50, -4.0], speed: 0.17, opacity: 0.28, scale: 3.2 },
+        { name: "horizon_stack_steam_n", pos: [146.0, 24.9, -24.0], speed: 0.11, opacity: 0.22, scale: 5.4, color: 0xcabca6 },
+        { name: "horizon_stack_steam_s", pos: [150.0, 21.3, -8.0], speed: 0.12, opacity: 0.19, scale: 4.8, color: 0xc4b59e }
       ].forEach(function (rv) {
         addEmitter(rv.name, new THREE.Vector3(rv.pos[0], rv.pos[1], rv.pos[2]), new THREE.Vector3(0.28, 1.0, 0.05),
-          { opacity: rv.opacity, speed: rv.speed, isRoofSteam: true, scaleMult: rv.scale, count: 11 });
+          { opacity: rv.opacity, speed: rv.speed, isRoofSteam: true, scaleMult: rv.scale, count: 11, color: rv.color });
       });
 
       group.add(exhaustGroup);
-      lotExhaust = { group: exhaustGroup, emitters: emitters, t: 0, activePuffs: 0, roofSteamCount: 3 };
+      lotExhaust = { group: exhaustGroup, emitters: emitters, t: 0, activePuffs: 0, roofSteamCount: 3, horizonStackCount: 2 };
       updateLotExhaust(0.016);
+    }
+
+    // Subtle distant pre-dawn highway traffic gliding beyond the lot perimeter (5:41 AM night lot only).
+    // Lightweight additive sprite pairs (warm halogen headlights southbound, muted ruby taillights northbound,
+    // plus distant county-road traffic beyond the south fence) with zero extra dynamic lights for flat FPS cost.
+    function placeHorizonTraffic() {
+      if (spaceId !== "plant_lot" || lightKey !== "night") return;
+      const hGroup = new THREE.Group();
+      hGroup.name = "plant_lot_horizon_traffic";
+      const coreTex = createSoftRadialTexture(64, 1.0, 2.2);
+      const haloTex = createSoftRadialTexture(64, 0.85, 1.5);
+      const vehicles = [];
+
+      function addSprite(parent, tex, color, opacity, sx, sy, px, py, pz) {
+        const mat = new THREE.SpriteMaterial({
+          map: tex, color: color, transparent: true, opacity: opacity,
+          depthWrite: false, blending: THREE.AdditiveBlending, fog: false
+        });
+        owned.mats.add(mat);
+        const sp = new THREE.Sprite(mat);
+        sp.position.set(px, py, pz);
+        sp.scale.set(sx, sy, 1);
+        parent.add(sp);
+        return { sprite: sp, mat: mat };
+      }
+
+      // 1. Elevated east industrial expressway (x = 125.4 southbound +z headlights, x = 130.4 northbound -z taillights)
+      // riding cleanly above the east viaduct parapet (y = 8.55 m) so warm headlights & muted red taillights read clearly
+      // across the open eastern dawn horizon above the parked employee lot.
+      const expressSpecs = [
+        { name: "horizon_hw_sb_0", axis: "z", laneX: 125.4, y: 8.55, pos: -22.0, min: -108.0, max: 35.0, dir: 1, speed: 18.5, kind: "head" },
+        { name: "horizon_hw_sb_1", axis: "z", laneX: 125.4, y: 8.55, pos: 4.0, min: -108.0, max: 35.0, dir: 1, speed: 21.0, kind: "head" },
+        { name: "horizon_hw_sb_2", axis: "z", laneX: 125.4, y: 8.55, pos: -48.0, min: -108.0, max: 35.0, dir: 1, speed: 17.0, kind: "head" },
+        { name: "horizon_hw_sb_3", axis: "z", laneX: 125.4, y: 8.55, pos: -76.0, min: -108.0, max: 35.0, dir: 1, speed: 20.0, kind: "head" },
+        { name: "horizon_hw_sb_4", axis: "z", laneX: 125.4, y: 8.55, pos: -98.0, min: -108.0, max: 35.0, dir: 1, speed: 19.0, kind: "head" },
+        { name: "horizon_hw_nb_0", axis: "z", laneX: 130.4, y: 8.55, pos: -9.0, min: -108.0, max: 35.0, dir: -1, speed: 18.0, kind: "tail" },
+        { name: "horizon_hw_nb_1", axis: "z", laneX: 130.4, y: 8.55, pos: 15.0, min: -108.0, max: 35.0, dir: -1, speed: 20.5, kind: "tail" },
+        { name: "horizon_hw_nb_2", axis: "z", laneX: 130.4, y: 8.55, pos: -35.0, min: -108.0, max: 35.0, dir: -1, speed: 16.5, kind: "tail" },
+        { name: "horizon_hw_nb_3", axis: "z", laneX: 130.4, y: 8.55, pos: -64.0, min: -108.0, max: 35.0, dir: -1, speed: 19.5, kind: "tail" },
+        { name: "horizon_hw_nb_4", axis: "z", laneX: 130.4, y: 8.55, pos: -90.0, min: -108.0, max: 35.0, dir: -1, speed: 17.5, kind: "tail" },
+        // 2. Distant passing commuters on the south county road outside the perimeter fence (z = 51.8 & 55.6).
+        { name: "horizon_rd_wb_0", axis: "x", laneZ: 51.8, y: 0.85, pos: 68.0, min: -145.0, max: 145.0, dir: -1, speed: 15.0, kind: "head" },
+        { name: "horizon_rd_wb_1", axis: "x", laneZ: 51.8, y: 0.85, pos: -52.0, min: -145.0, max: 145.0, dir: -1, speed: 17.0, kind: "head" },
+        { name: "horizon_rd_eb_0", axis: "x", laneZ: 55.6, y: 0.85, pos: -18.0, min: -145.0, max: 145.0, dir: 1, speed: 16.0, kind: "tail" },
+        { name: "horizon_rd_eb_1", axis: "x", laneZ: 55.6, y: 0.85, pos: 102.0, min: -145.0, max: 145.0, dir: 1, speed: 18.0, kind: "tail" }
+      ];
+
+      expressSpecs.forEach(function (sp) {
+        const node = new THREE.Group();
+        node.name = sp.name;
+        const isHead = sp.kind === "head";
+        const coreColor = isHead ? 0xffeac4 : 0xff3b26;
+        const haloColor = isHead ? 0xffc878 : 0xd9261c;
+        const halfTrack = 0.78;
+        const isZ = sp.axis === "z";
+        // Twin lamp cores + soft atmospheric glow bloom around the pair.
+        [-halfTrack, halfTrack].forEach(function (off) {
+          addSprite(
+            node, coreTex, coreColor, isHead ? 0.96 : 0.88,
+            isHead ? 2.15 : 1.85, isHead ? 1.30 : 1.10,
+            isZ ? off : 0, 0, isZ ? 0 : off
+          );
+        });
+        addSprite(node, haloTex, haloColor, isHead ? 0.36 : 0.28, isHead ? 5.6 : 4.6, isHead ? 2.4 : 1.9, 0, 0, 0);
+        if (isZ) node.position.set(sp.laneX, sp.y, sp.pos);
+        else node.position.set(sp.pos, sp.y, sp.laneZ);
+        hGroup.add(node);
+        vehicles.push({
+          node: node, name: sp.name, axis: sp.axis, kind: sp.kind,
+          pos: sp.pos, min: sp.min, max: sp.max, dir: sp.dir, speed: sp.speed
+        });
+      });
+
+      // Subtle warm sodium highway lamp halos along the distant east expressway median poles.
+      [-84.0, -54.0, -24.0, 6.0, 30.0].forEach(function (lz) {
+        addSprite(hGroup, haloTex, 0xffa64d, 0.44, 5.2, 3.2, 128.0, 13.30, lz);
+      });
+      // Subtle pulsing red aviation obstruction beacon halo atop the distant east boiler stack.
+      const beacon = addSprite(hGroup, coreTex, 0xff281c, 0.72, 2.2, 2.2, 146.0, 25.20, -24.0);
+
+      group.add(hGroup);
+      horizonTraffic = { group: hGroup, vehicles: vehicles, beacon: beacon, t: 0 };
+    }
+
+    function updateHorizonTraffic(dt) {
+      if (!horizonTraffic) return;
+      const step = Math.min(Math.max(dt || 0, 0), 0.15);
+      horizonTraffic.t += step;
+      horizonTraffic.vehicles.forEach(function (v) {
+        v.pos += v.dir * v.speed * step;
+        if (v.dir > 0 && v.pos > v.max) v.pos = v.min;
+        else if (v.dir < 0 && v.pos < v.min) v.pos = v.max;
+        if (v.axis === "z") v.node.position.z = v.pos;
+        else v.node.position.x = v.pos;
+      });
+      if (horizonTraffic.beacon && horizonTraffic.beacon.mat) {
+        horizonTraffic.beacon.mat.opacity = 0.28 + 0.56 * (0.5 + 0.5 * Math.sin(horizonTraffic.t * 2.1));
+      }
     }
 
     // Distant arriving shift headlights gliding smoothly across the clear open east-west parking lot lanes (5:41 AM night lot).
@@ -2750,7 +2852,12 @@
           exhaustEmitters: lotExhaust ? lotExhaust.emitters.length : 0,
           exhaustActivePuffs: lotExhaust ? lotExhaust.activePuffs : 0,
           roofSteamEmitters: lotExhaust ? (lotExhaust.roofSteamCount || 0) : 0,
-          shiftGliders: shiftHeadlights ? shiftHeadlights.gliders.length : 0
+          horizonStackPlumes: lotExhaust ? (lotExhaust.horizonStackCount || 0) : 0,
+          shiftGliders: shiftHeadlights ? shiftHeadlights.gliders.length : 0,
+          horizonTrafficCount: horizonTraffic ? horizonTraffic.vehicles.length : 0,
+          horizonVehicles: horizonTraffic ? horizonTraffic.vehicles.map(function (v) {
+            return { name: v.name, axis: v.axis, kind: v.kind, dir: v.dir, pos: v.pos };
+          }) : []
         };
       },
       // Floor only (no-ops elsewhere).
@@ -2762,6 +2869,7 @@
       update: function (dt) {
         if (arrival && !disposed) updateArrival(dt);
         if (shiftHeadlights && !disposed) updateShiftHeadlights(dt);
+        if (horizonTraffic && !disposed) updateHorizonTraffic(dt);
         if (lotExhaust && !disposed) updateLotExhaust(dt);
         if (roadTraffic && !disposed) updateRoadTraffic(dt);
         if (!disposed) updateFloor(dt);
@@ -2881,6 +2989,7 @@
           placeParked(car.scene, variants ? variants.scene : null, roadCars.length ? { parkedCars: (contract.parkedCars || []).concat(roadCars) } : contract);
           placeArrival(variants ? variants.scene : null, contract);
           placeShiftHeadlights(variants ? variants.scene : null);
+          placeHorizonTraffic();
           placeLotExhaust(contract);
           placeRoadTraffic(variants ? variants.scene : null);
           group.updateMatrixWorld(true);

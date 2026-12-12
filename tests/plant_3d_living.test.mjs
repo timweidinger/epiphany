@@ -346,12 +346,55 @@ test("plant_lot night builds indigo-to-sodium pre-dawn sky gradient and idling e
     assert.equal(handle.lotState.hasDawnSkyGradient, true, "lotState reports dawn sky gradient");
     assert.ok(handle.lotState.exhaustEmitters >= 6, "player sedan, commuter cars, and 3 roof vents emit cold-morning vapor");
     assert.equal(handle.lotState.roofSteamEmitters, 3, "three rooftop exhaust vents emit rising cold-morning steam wisps");
+    assert.equal(handle.lotState.horizonStackPlumes, 2, "two distant eastern skyline boiler stacks emit dawn exhaust drift");
     assert.equal(handle.lotState.shiftGliders, 2, "arriving shift headlights glide into the far lot lane");
+    assert.ok(handle.lotState.horizonTrafficCount >= 8, "distant dawn highway traffic runs opposing headlight and taillight streams");
+    const h0 = handle.lotState.horizonVehicles.map((v) => ({ ...v }));
+    const sb0 = h0.find((v) => v.axis === "z" && v.kind === "head" && v.dir > 0);
+    const nb0 = h0.find((v) => v.axis === "z" && v.kind === "tail" && v.dir < 0);
+    assert.ok(sb0 && nb0, "horizon expressway includes both southbound headlights and northbound taillights");
     for (let i = 0; i < 12; i++) handle.update(0.1);
     assert.ok(handle.lotState.exhaustActivePuffs > 0, "cold-morning exhaust and roof-vent steam wisps animate actively");
+    const h1 = handle.lotState.horizonVehicles;
+    const sb1 = h1.find((v) => v.name === sb0.name);
+    const nb1 = h1.find((v) => v.name === nb0.name);
+    assert.ok(sb1.pos > sb0.pos + 10, "southbound expressway halogen headlights advance along +z");
+    assert.ok(nb1.pos < nb0.pos - 10, "northbound expressway ruby taillights advance along -z");
     handle.dispose();
     assert.equal(scene.children.length, 0, "scene cleaned on dispose");
   } finally {
     globalThis.fetch = origFetch;
   }
+});
+
+test("workvan front bumper stays tucked flush ahead of front wheel arch and plant assets keep crisp materials", () => {
+  const fs = require("node:fs");
+  const path = require("node:path");
+  const { fileURLToPath } = require("node:url");
+  const repoRoot = fileURLToPath(new URL("..", import.meta.url));
+
+  // 1. Verify workvan bumper wrap stops strictly ahead of the front wheel arch opening (zero floating arch overhang).
+  const carsPy = fs.readFileSync(path.join(repoRoot, "tools/blender/plant_cars.py"), "utf8");
+  assert.match(carsPy, /arch_limit\s*=\s*max\(c\.t_of\(c\.axz\[0\]\s*-\s*dz_cut\s*-\s*arch_clear\)/,
+    "plant_cars.py clamps front bumper wrap ahead of front wheel arch opening");
+  assert.match(carsPy, /side_tuck_max/, "plant_cars.py tucks bumper side return flush against lower fender");
+  const carsGlbSize = fs.statSync(path.join(repoRoot, "assets/plant_cars.glb")).size;
+  assert.ok(carsGlbSize > 100_000 && carsGlbSize < 25 * 1024 * 1024, "plant_cars.glb stays cleanly under 25 MiB");
+
+  // 2. Verify plant_floor.glb carries satin LP propane tank, packing-list pouch, and crisp high-res HR corkboard atlas.
+  const floorBuf = fs.readFileSync(path.join(repoRoot, "assets/plant_floor.glb"));
+  assert.ok(floorBuf.length < 25 * 1024 * 1024, "plant_floor.glb stays cleanly under 25 MiB");
+  const floorJson = JSON.parse(floorBuf.slice(20, 20 + floorBuf.readUInt32LE(12)).toString("utf8"));
+  const floorMatNames = new Set((floorJson.materials || []).map((m) => m.name));
+  assert.ok(floorMatNames.has("pf_lp_tank"), "forklift LP propane cylinder uses dedicated satin pf_lp_tank material");
+  assert.ok(floorMatNames.has("pf_packing_pouch"), "QC staged skids include dedicated PACKING LIST pouch material");
+
+  // 3. Verify plant_entrance.glb pi_locker_plate includes baked color/ORM/normal maps to prevent blotchy class fallback.
+  const entBuf = fs.readFileSync(path.join(repoRoot, "assets/plant_entrance.glb"));
+  assert.ok(entBuf.length < 25 * 1024 * 1024, "plant_entrance.glb stays cleanly under 25 MiB");
+  const entJson = JSON.parse(entBuf.slice(20, 20 + entBuf.readUInt32LE(12)).toString("utf8"));
+  const plateMat = (entJson.materials || []).find((m) => m.name === "pi_locker_plate");
+  assert.ok(plateMat && plateMat.pbrMetallicRoughness && plateMat.pbrMetallicRoughness.baseColorTexture &&
+    plateMat.pbrMetallicRoughness.metallicRoughnessTexture && plateMat.normalTexture,
+    "pi_locker_plate embeds clean satin albedo, ORM, and normal textures");
 });

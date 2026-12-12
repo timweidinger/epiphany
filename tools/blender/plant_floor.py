@@ -544,104 +544,151 @@ def calendar_image(w=512, h=704):
     return rgba
 
 
-def cork_notices_image(w=1024, h=768):
-    """3x2 atlas of six realistic printed HR, shift, safety, and plant notices for the office corkboard."""
+def cork_notices_image(w=2048, h=1536):
+    """High-resolution 3x2 atlas (682x768 per sheet) of six crisp printed HR, shift, safety, and plant notices."""
     canvas = np.ones((h, w, 3), dtype=np.float32) * 0.85
     tw, th = w // 3, h // 2
-    ink = (0.10, 0.11, 0.13)
-    navy = (0.10, 0.20, 0.42)
+    s = w / 1024.0
+    ink = (0.08, 0.09, 0.11)
+    navy = (0.09, 0.18, 0.40)
     red = (0.68, 0.10, 0.08)
-    green = (0.10, 0.38, 0.18)
-    gray = (0.34, 0.36, 0.38)
+    green = (0.09, 0.36, 0.17)
+    slate = (0.18, 0.20, 0.23)
 
     def tile(col_idx, row_idx, bg):
         x0, y0 = col_idx * tw, row_idx * th
         _px_rect(canvas, x0, y0, x0 + tw, y0 + th, bg)
-        _px_frame(canvas, x0 + 4, y0 + 4, x0 + tw - 4, y0 + th - 4, tuple(c * 0.78 for c in bg), thick=3)
+        _px_frame(canvas, x0 + 4 * s, y0 + 4 * s, x0 + tw - 4 * s, y0 + th - 4 * s,
+                  tuple(c * 0.78 for c in bg), thick=max(2, int(round(3 * s))))
         return x0, y0
 
     # (0, 0) White letter: OVERTIME SIGN-UP.
-    x0, y0 = tile(0, 0, (0.86, 0.85, 0.80))
-    _px_rect(canvas, x0 + 14, y0 + 18, x0 + tw - 14, y0 + 72, navy)
-    _px_text(canvas, "OVERTIME SIGN-UP", x0 + tw * 0.5, y0 + 32, 11, 24, (0.94, 0.94, 0.90), rad=1.8, gap=0.22, align="center")
-    _px_text(canvas, "WK 10/13 - 10/19", x0 + tw * 0.5, y0 + 88, 9, 16, ink, rad=1.4, gap=0.24, align="center")
-    _px_rect(canvas, x0 + 18, y0 + 114, x0 + tw - 18, y0 + 117, ink)
-    _px_text(canvas, "NAME          LINE  SAT", x0 + 24, y0 + 126, 8, 15, navy, rad=1.4, gap=0.20)
+    x0, y0 = tile(0, 0, (0.88, 0.87, 0.82))
+    _px_rect(canvas, x0 + 14 * s, y0 + 18 * s, x0 + tw - 14 * s, y0 + 72 * s, navy)
+    _px_text(canvas, "OVERTIME SIGN-UP", x0 + tw * 0.5, y0 + 32 * s, 11 * s, 24 * s, (0.96, 0.96, 0.93), rad=1.85 * s, gap=0.22, align="center")
+    _px_text(canvas, "WK 10/13 - 10/19", x0 + tw * 0.5, y0 + 88 * s, 9 * s, 16 * s, ink, rad=1.45 * s, gap=0.24, align="center")
+    _px_rect(canvas, x0 + 18 * s, y0 + 114 * s, x0 + tw - 18 * s, y0 + 117 * s, ink)
+    _px_text(canvas, "NAME          LINE  SAT", x0 + 24 * s, y0 + 126 * s, 8 * s, 15 * s, navy, rad=1.45 * s, gap=0.20)
     entries = [("J. MAREK", "L4", "YES"), ("D. KOWALSKI", "L4", "YES"), ("H. RAMOS", "L4", "NO"),
                ("R. HAYES", "L4", "YES"), ("S. NOVAK", "L2", "YES")]
     for i, (nm, ln, sat) in enumerate(entries):
-        ry = y0 + 158 + i * 38
-        _px_rect(canvas, x0 + 18, ry + 26, x0 + tw - 18, ry + 28, (0.65, 0.64, 0.60))
-        _px_text(canvas, nm, x0 + 24, ry, 8, 16, (0.12, 0.16, 0.36), rad=1.4, gap=0.20)
-        _px_text(canvas, ln, x0 + 206, ry, 8, 16, ink, rad=1.4, gap=0.20)
-        _px_text(canvas, sat, x0 + 262, ry, 8, 16, green if sat == "YES" else red, rad=1.4, gap=0.20)
+        ry = y0 + (158 + i * 38) * s
+        _px_rect(canvas, x0 + 18 * s, ry + 26 * s, x0 + tw - 18 * s, ry + 28 * s, (0.65, 0.64, 0.60))
+        _px_text(canvas, nm, x0 + 24 * s, ry, 8 * s, 16 * s, (0.11, 0.15, 0.34), rad=1.45 * s, gap=0.20)
+        _px_text(canvas, ln, x0 + 206 * s, ry, 8 * s, 16 * s, ink, rad=1.45 * s, gap=0.20)
+        _px_text(canvas, sat, x0 + 262 * s, ry, 8 * s, 16 * s, green if sat == "YES" else red, rad=1.45 * s, gap=0.20)
 
-    # (1, 0) Pale yellow sheet: LINE 4 SCHEDULE.
-    x0, y0 = tile(1, 0, (0.88, 0.83, 0.58))
-    _px_text(canvas, "LINE 4 SCHEDULE", x0 + tw * 0.5, y0 + 26, 12, 24, ink, rad=2.0, gap=0.22, align="center")
-    _px_rect(canvas, x0 + 18, y0 + 58, x0 + tw - 18, y0 + 62, ink)
-    _px_text(canvas, "1ST SHIFT 06:00-14:30", x0 + 24, y0 + 76, 8, 16, ink, rad=1.4, gap=0.22)
-    _px_text(canvas, "PART: BKT-160", x0 + 24, y0 + 106, 9, 17, navy, rad=1.5, gap=0.22)
-    _px_text(canvas, "DIE:  31-407", x0 + 24, y0 + 134, 9, 17, navy, rad=1.5, gap=0.22)
-    _px_text(canvas, "GOAL: 9600 / SHIFT", x0 + 24, y0 + 162, 9, 17, ink, rad=1.5, gap=0.22)
-    for i, ln in enumerate(("MON 10/13  9600 OK", "TUE 10/14  9580 OK", "WED 10/15  9610 OK", "THU 10/16  9540 OK")):
-        _px_text(canvas, ln, x0 + 24, y0 + 204 + i * 28, 8, 15, gray, rad=1.3, gap=0.20)
-    _px_rect(canvas, x0 + 18, y0 + 318, x0 + tw - 18, y0 + 362, (0.92, 0.80, 0.72))
-    _px_frame(canvas, x0 + 18, y0 + 318, x0 + tw - 18, y0 + 362, red, thick=2)
-    _px_text(canvas, "FRI 10/17 ALL-HANDS 9:00", x0 + tw * 0.5, y0 + 332, 8, 16, red, rad=1.5, gap=0.18, align="center")
+    # (1, 0) Pale yellow sheet: LINE 4 SCHEDULE (razor-sharp open-counter typography matching OCTOBER calendar).
+    x0, y0 = tile(1, 0, (0.92, 0.87, 0.62))
+    _px_rect(canvas, x0 + 14 * s, y0 + 14 * s, x0 + tw - 14 * s, y0 + 62 * s, (0.14, 0.16, 0.20))
+    _px_text(canvas, "LINE 4 SCHEDULE", x0 + tw * 0.5, y0 + 26 * s, 11.8 * s, 23 * s, (0.97, 0.95, 0.86), rad=1.65 * s, gap=0.25, align="center")
+    _px_text(canvas, "SHIFT 1  06:00-14:30", x0 + 20 * s, y0 + 76 * s, 8.8 * s, 17 * s, ink, rad=1.22 * s, gap=0.26)
+    _px_rect(canvas, x0 + 18 * s, y0 + 100 * s, x0 + tw - 18 * s, y0 + 102 * s, (0.50, 0.46, 0.30))
+    _px_text(canvas, "PART: BKT-160", x0 + 22 * s, y0 + 112 * s, 10.2 * s, 19 * s, navy, rad=1.42 * s, gap=0.26)
+    _px_text(canvas, "DIE:  31-407", x0 + 22 * s, y0 + 139 * s, 10.2 * s, 19 * s, navy, rad=1.42 * s, gap=0.26)
+    _px_text(canvas, "GOAL: 9600 / SHIFT", x0 + 22 * s, y0 + 166 * s, 9.4 * s, 18 * s, ink, rad=1.35 * s, gap=0.25)
+    _px_rect(canvas, x0 + 18 * s, y0 + 194 * s, x0 + tw - 18 * s, y0 + 196.5 * s, ink)
+    for i, (day_s, qty_s) in enumerate((("MON 10/13", "9600 OK"), ("TUE 10/14", "9580 OK"),
+                                        ("WED 10/15", "9610 OK"), ("THU 10/16", "9540 OK"))):
+        ry = y0 + (206 + i * 27) * s
+        _px_text(canvas, day_s, x0 + 22 * s, ry, 8.6 * s, 16 * s, slate, rad=1.20 * s, gap=0.25)
+        _px_text(canvas, qty_s, x0 + 198 * s, ry, 8.6 * s, 16 * s, green, rad=1.25 * s, gap=0.25)
+        _px_rect(canvas, x0 + 20 * s, ry + 21 * s, x0 + tw - 20 * s, ry + 22.5 * s, (0.72, 0.68, 0.48))
+    _px_rect(canvas, x0 + 16 * s, y0 + 318 * s, x0 + tw - 16 * s, y0 + 364 * s, (0.95, 0.84, 0.76))
+    _px_frame(canvas, x0 + 16 * s, y0 + 318 * s, x0 + tw - 16 * s, y0 + 364 * s, red, thick=max(2, int(round(2.5 * s))))
+    _px_text(canvas, "FRI 10/17 ALL-HANDS 9:00", x0 + tw * 0.5, y0 + 333 * s, 8.0 * s, 16.5 * s, red, rad=1.28 * s, gap=0.23, align="center")
 
     # (2, 0) White landscape notice: FIRST AID / SAFETY.
-    x0, y0 = tile(2, 0, (0.88, 0.87, 0.83))
-    _px_rect(canvas, x0 + 12, y0 + 16, x0 + tw - 12, y0 + 78, red)
-    _px_text(canvas, "FIRST AID & SAFETY", x0 + tw * 0.5, y0 + 34, 11, 24, (0.96, 0.96, 0.94), rad=1.9, gap=0.20, align="center")
+    x0, y0 = tile(2, 0, (0.90, 0.89, 0.85))
+    _px_rect(canvas, x0 + 12 * s, y0 + 16 * s, x0 + tw - 12 * s, y0 + 78 * s, red)
+    _px_text(canvas, "FIRST AID & SAFETY", x0 + tw * 0.5, y0 + 34 * s, 11 * s, 24 * s, (0.97, 0.97, 0.95), rad=1.9 * s, gap=0.20, align="center")
     # Red cross emblem.
-    _px_rect(canvas, x0 + 28, y0 + 116, x0 + 104, y0 + 144, red)
-    _px_rect(canvas, x0 + 52, y0 + 92, x0 + 80, y0 + 168, red)
-    _px_text(canvas, "NURSE: BAY 1", x0 + 124, y0 + 100, 10, 20, ink, rad=1.6, gap=0.22)
-    _px_text(canvas, "EXT: 4100", x0 + 124, y0 + 136, 11, 22, red, rad=1.8, gap=0.24)
-    _px_rect(canvas, x0 + 20, y0 + 190, x0 + tw - 20, y0 + 193, gray)
-    _px_text(canvas, "EYEWASH: WEST WALL", x0 + 26, y0 + 212, 9, 18, ink, rad=1.5, gap=0.22)
-    _px_text(canvas, "HEARING PROTECTION", x0 + 26, y0 + 252, 9, 18, navy, rad=1.5, gap=0.22)
-    _px_text(canvas, "REQUIRED ON FLOOR", x0 + 26, y0 + 282, 9, 18, navy, rad=1.5, gap=0.22)
-    _px_text(canvas, "EMERGENCY DIAL 911", x0 + 26, y0 + 328, 10, 20, red, rad=1.7, gap=0.22)
+    _px_rect(canvas, x0 + 28 * s, y0 + 116 * s, x0 + 104 * s, y0 + 144 * s, red)
+    _px_rect(canvas, x0 + 52 * s, y0 + 92 * s, x0 + 80 * s, y0 + 168 * s, red)
+    _px_text(canvas, "NURSE: BAY 1", x0 + 124 * s, y0 + 100 * s, 10 * s, 20 * s, ink, rad=1.65 * s, gap=0.22)
+    _px_text(canvas, "EXT: 4100", x0 + 124 * s, y0 + 136 * s, 11 * s, 22 * s, red, rad=1.85 * s, gap=0.24)
+    _px_rect(canvas, x0 + 20 * s, y0 + 190 * s, x0 + tw - 20 * s, y0 + 193 * s, slate)
+    _px_text(canvas, "EYEWASH: WEST WALL", x0 + 26 * s, y0 + 212 * s, 9 * s, 18 * s, ink, rad=1.55 * s, gap=0.22)
+    _px_text(canvas, "HEARING PROTECTION", x0 + 26 * s, y0 + 252 * s, 9 * s, 18 * s, navy, rad=1.55 * s, gap=0.22)
+    _px_text(canvas, "REQUIRED ON FLOOR", x0 + 26 * s, y0 + 282 * s, 9 * s, 18 * s, navy, rad=1.55 * s, gap=0.22)
+    _px_text(canvas, "EMERGENCY DIAL 911", x0 + 26 * s, y0 + 328 * s, 10 * s, 20 * s, red, rad=1.75 * s, gap=0.22)
 
     # (0, 1) Pale pink HR memo: HUMAN RESOURCES.
-    x0, y0 = tile(0, 1, (0.87, 0.74, 0.76))
-    _px_rect(canvas, x0 + 16, y0 + 18, x0 + tw - 16, y0 + 64, (0.24, 0.20, 0.22))
-    _px_text(canvas, "HR PLANT NOTICE", x0 + tw * 0.5, y0 + 30, 11, 22, (0.96, 0.94, 0.92), rad=1.8, gap=0.22, align="center")
-    _px_text(canvas, "TO: ALL HOURLY STAFF", x0 + 22, y0 + 82, 8, 16, ink, rad=1.4, gap=0.20)
-    _px_text(canvas, "OPEN ENROLLMENT", x0 + 22, y0 + 114, 10, 20, red, rad=1.7, gap=0.22)
-    _px_text(canvas, "NOV 1 - NOV 14", x0 + 22, y0 + 144, 10, 19, ink, rad=1.6, gap=0.22)
+    x0, y0 = tile(0, 1, (0.89, 0.77, 0.79))
+    _px_rect(canvas, x0 + 16 * s, y0 + 18 * s, x0 + tw - 16 * s, y0 + 64 * s, (0.22, 0.18, 0.20))
+    _px_text(canvas, "HR PLANT NOTICE", x0 + tw * 0.5, y0 + 30 * s, 11 * s, 22 * s, (0.97, 0.95, 0.93), rad=1.85 * s, gap=0.22, align="center")
+    _px_text(canvas, "TO: ALL HOURLY STAFF", x0 + 22 * s, y0 + 82 * s, 8 * s, 16 * s, ink, rad=1.45 * s, gap=0.20)
+    _px_text(canvas, "OPEN ENROLLMENT", x0 + 22 * s, y0 + 114 * s, 10 * s, 20 * s, red, rad=1.75 * s, gap=0.22)
+    _px_text(canvas, "NOV 1 - NOV 14", x0 + 22 * s, y0 + 144 * s, 10 * s, 19 * s, ink, rad=1.65 * s, gap=0.22)
     for r in range(5):
-        ry = y0 + 186 + r * 24
-        _px_rect(canvas, x0 + 24, ry, x0 + tw - 28 - (r % 2) * 35, ry + 6, (0.36, 0.32, 0.34), alpha=0.75)
-    _px_text(canvas, "L. MARSH - PERSONNEL", x0 + 24, y0 + 332, 8, 16, ink, rad=1.4, gap=0.22)
+        ry = y0 + (186 + r * 24) * s
+        _px_rect(canvas, x0 + 24 * s, ry, x0 + tw - (28 + (r % 2) * 35) * s, ry + 6 * s, (0.34, 0.30, 0.32), alpha=0.75)
+    _px_text(canvas, "L. MARSH - PERSONNEL", x0 + 24 * s, y0 + 332 * s, 8 * s, 16 * s, ink, rad=1.45 * s, gap=0.22)
 
     # (1, 1) Pale green card: SHIFT CONTACTS.
-    x0, y0 = tile(1, 1, (0.76, 0.84, 0.74))
-    _px_rect(canvas, x0 + 14, y0 + 16, x0 + tw - 14, y0 + 66, green)
-    _px_text(canvas, "SHIFT CONTACTS", x0 + tw * 0.5, y0 + 30, 11, 22, (0.94, 0.96, 0.92), rad=1.8, gap=0.24, align="center")
+    x0, y0 = tile(1, 1, (0.78, 0.86, 0.76))
+    _px_rect(canvas, x0 + 14 * s, y0 + 16 * s, x0 + tw - 14 * s, y0 + 66 * s, green)
+    _px_text(canvas, "SHIFT CONTACTS", x0 + tw * 0.5, y0 + 30 * s, 11 * s, 22 * s, (0.96, 0.97, 0.94), rad=1.85 * s, gap=0.24, align="center")
     contacts = [("SUPERVISOR", "EXT 4105"), ("MAINTENANCE", "EXT 4118"), ("TOOL CRIB", "EXT 4122"),
                 ("SHIPPING", "EXT 4109"), ("PERSONNEL", "EXT 4102")]
     for i, (role, ext) in enumerate(contacts):
-        ry = y0 + 92 + i * 52
-        _px_text(canvas, role, x0 + 22, ry, 9, 17, ink, rad=1.5, gap=0.22)
-        _px_text(canvas, ext, x0 + 206, ry, 9, 17, green, rad=1.6, gap=0.22)
-        _px_rect(canvas, x0 + 20, ry + 30, x0 + tw - 20, ry + 32, (0.48, 0.56, 0.46))
+        ry = y0 + (92 + i * 52) * s
+        _px_text(canvas, role, x0 + 22 * s, ry, 9 * s, 17 * s, ink, rad=1.55 * s, gap=0.22)
+        _px_text(canvas, ext, x0 + 206 * s, ry, 9 * s, 17 * s, green, rad=1.65 * s, gap=0.22)
+        _px_rect(canvas, x0 + 20 * s, ry + 30 * s, x0 + tw - 20 * s, ry + 32 * s, (0.48, 0.56, 0.46))
 
     # (2, 1) Warm cream index card: DIE 31-407 NOTES.
-    x0, y0 = tile(2, 1, (0.87, 0.84, 0.74))
-    _px_text(canvas, "DIE 31-407 LOG", x0 + tw * 0.5, y0 + 24, 12, 24, navy, rad=1.9, gap=0.24, align="center")
-    _px_rect(canvas, x0 + 18, y0 + 58, x0 + tw - 18, y0 + 62, navy)
+    x0, y0 = tile(2, 1, (0.89, 0.86, 0.76))
+    _px_text(canvas, "DIE 31-407 LOG", x0 + tw * 0.5, y0 + 24 * s, 12 * s, 24 * s, navy, rad=1.95 * s, gap=0.24, align="center")
+    _px_rect(canvas, x0 + 18 * s, y0 + 58 * s, x0 + tw - 18 * s, y0 + 62 * s, navy)
     for i, ln in enumerate(("SHUT HT: 18.250 IN", "COIL:    14GA CRS", "TONNAGE: 312 TONS",
                             "LUBE:    CHECK 8:00", "NEXT PM: 10/24")):
-        ry = y0 + 84 + i * 52
-        _px_text(canvas, ln, x0 + 24, ry, 9, 18, ink, rad=1.5, gap=0.22)
-        _px_rect(canvas, x0 + 20, ry + 32, x0 + tw - 20, ry + 34, (0.66, 0.64, 0.56))
+        ry = y0 + (84 + i * 52) * s
+        _px_text(canvas, ln, x0 + 24 * s, ry, 9 * s, 18 * s, ink, rad=1.55 * s, gap=0.22)
+        _px_rect(canvas, x0 + 20 * s, ry + 32 * s, x0 + tw - 20 * s, ry + 34 * s, (0.64, 0.62, 0.54))
 
     rgba = np.ones((h, w, 4), dtype=np.float32)
     rgba[:, :, :3] = np.clip(canvas[::-1], 0.0, 1.0)
     return rgba
+
+
+def packing_pouch_image(w=320, h=240):
+    """Authentic red-orange bordered translucent 'PACKING LIST ENCLOSED' poly pouch stuck to shipping cartons."""
+    canvas = np.ones((h, w, 3), dtype=np.float32)
+    canvas[:, :, 0] = 0.92
+    canvas[:, :, 1] = 0.91
+    canvas[:, :, 2] = 0.87
+    red_orange = (0.82, 0.22, 0.11)
+    white = (0.97, 0.96, 0.94)
+    ink = (0.14, 0.15, 0.17)
+    _px_frame(canvas, 4, 4, w - 4, h - 4, red_orange, thick=14)
+    _px_rect(canvas, 14, 14, w - 14, 78, red_orange)
+    _px_text(canvas, "PACKING LIST", w * 0.5, 24, 12.5, 22, white, rad=2.1, gap=0.20, align="center")
+    _px_text(canvas, "ENCLOSED", w * 0.5, 52, 10.5, 18, white, rad=1.8, gap=0.24, align="center")
+    _px_rect(canvas, 28, 92, w - 28, h - 24, (0.95, 0.94, 0.91))
+    _px_frame(canvas, 28, 92, w - 28, h - 24, (0.72, 0.70, 0.66), thick=2)
+    _px_text(canvas, "ORDER #95-4812", 40, 104, 8.0, 14, ink, rad=1.35, gap=0.20)
+    for r in range(4):
+        ry = 132 + r * 20
+        _px_rect(canvas, 40, ry, w - 46 - (r % 2) * 32, ry + 5, (0.36, 0.38, 0.42), alpha=0.72)
+    rgba = np.ones((h, w, 4), dtype=np.float32)
+    rgba[:, :, :3] = np.clip(canvas[::-1], 0.0, 1.0)
+    return rgba
+
+
+def lp_tank_images(size=128):
+    """Clean satin painted battleship-gray steel texture for the forklift LP propane cylinder (no chrome blotches)."""
+    yy, xx = np.mgrid[0:size, 0:size].astype(np.float32) / size
+    grain = gw.fbm((size, size), 18, 412, 2, periodic=True)
+    weld = np.exp(-((yy - 0.50) / 0.014) ** 2)
+    val = np.clip(0.56 + 0.025 * (grain - 0.5) - 0.045 * weld, 0.44, 0.66)
+    col = np.stack([val * 0.97, val * 1.00, val * 1.04], axis=-1).astype(np.float32)
+    orm = np.ones((size, size, 3), dtype=np.float32)
+    orm[:, :, 0] = np.clip(0.97 - 0.08 * weld, 0.85, 1.0)
+    orm[:, :, 1] = np.clip(0.50 + 0.04 * (grain - 0.5) + 0.08 * weld, 0.44, 0.62)
+    orm[:, :, 2] = 0.24
+    nrm = gw.height_to_normal(weld * 0.00035 + (grain - 0.5) * 0.00008, 1.0)
+    return col, orm, nrm
 
 
 def envelope_image(w=512, h=256):
@@ -1355,6 +1402,13 @@ def build_materials():
                                       normal=flat_nrm, orm=matte_orm)
     m["rack_labels"] = gw.pbr_material("pf_rack_labels", color=gw.np_image("pf_rack_labels_color", rack_shipping_labels_image()),
                                        normal=flat_nrm, orm=matte_orm)
+    m["packing_pouch"] = gw.pbr_material("pf_packing_pouch", color=gw.np_image("pf_packing_pouch_color", packing_pouch_image()),
+                                         normal=flat_nrm, orm=satin_orm)
+    lp_col, lp_orm, lp_nrm = lp_tank_images(128)
+    m["lp_tank"] = gw.pbr_material("pf_lp_tank", color=gw.np_image("pf_lp_tank_color", lp_col),
+                                   normal=gw.np_image("pf_lp_tank_normal", lp_nrm, "Non-Color"),
+                                   orm=gw.np_image("pf_lp_tank_orm", lp_orm[::2, ::2], "Non-Color"),
+                                   vertex_color=False)
     clk_img = gw.np_image("pf_wall_clock_color", wall_clock_image())
     m["wall_clock_face"] = gw.pbr_material("pf_wall_clock_face", color=clk_img, normal=flat_nrm, orm=satin_orm,
                                            emission=(1.0, 1.0, 1.0), emission_strength=0.14)
@@ -3253,7 +3307,7 @@ def build_bay(m, root):
         F = kit.forklift(bm, -18.4, -22.6, math.pi)
 
     fk = pc.bm_obj("plant_floor_forklift", fl,
-                   [m["guardy"], m["paint"], m["plastic"], m["steel"], m["amber"], m["plastic"], m["paint"], m["paint"]],
+                   [m["guardy"], m["paint"], m["plastic"], m["steel"], m["amber"], m["plastic"], m["paint"], m["paint"], m["lp_tank"]],
                    parent=root, smooth_angle=35)
     kit.tint_mats(fk, kit.FORKLIFT_TINT, grime=lambda q: 1.0 - 0.25 * np.clip(1.0 - q[:, 1] / 0.5, 0, 1))
     for o in kit.forklift_lettering(m, "plant_floor_forklift", F, root):
@@ -4065,8 +4119,18 @@ def build_industrial_density(m, root):
     ])
 
     # Two staged floor shipping skids beside the QC bench & north-east pallet jack (x = 18.2 & 19.8, z = -43.6).
-    # Vary shipping labels across the two skids (BKT-160 and STAMP-084) so adjacent pallets read authentically distinct.
+    # Give all 4 cartons distinct labels, varied orientations/offsets, a red PACKING LIST pouch, and blank side faces
+    # so adjacent QC pallets never read as 4 identical duplicate white stickers.
     def staged_skids(bm):
+        def add_pouch(xc, yc, zc, lw, lh, normal_axis):
+            hw_p, hh_p = lw * 0.5, lh * 0.5
+            if normal_axis == "-z":
+                _uv_quad(bm, (xc + hw_p, yc - hh_p, zc), (xc - hw_p, yc - hh_p, zc),
+                         (xc - hw_p, yc + hh_p, zc), (xc + hw_p, yc + hh_p, zc), 6, 0.0, 0.0, 1.0, 1.0)
+            elif normal_axis == "-x":
+                _uv_quad(bm, (xc, yc - hh_p, zc - hw_p), (xc, yc - hh_p, zc + hw_p),
+                         (xc, yc + hh_p, zc + hw_p), (xc, yc + hh_p, zc - hw_p), 6, 0.0, 0.0, 1.0, 1.0)
+
         for idx_sk, (sx_sk, seed_sk) in enumerate(((18.2, 12), (19.8, 19))):
             zc_sk = -43.6
             _add_pallet_wood(bm, sx_sk, 0.0, zc_sk, 0, w=1.14, d=0.96, swap_xz=True)
@@ -4075,24 +4139,39 @@ def build_industrial_density(m, root):
             rng_sk = np.random.default_rng(seed_sk)
             h1 = float(rng_sk.uniform(0.38, 0.44))
             h2 = float(rng_sk.uniform(0.36, 0.42))
-            kit.B(bm, sx_sk - hw * 0.94, sx_sk + hw * 0.94, yp, yp + h1, zc_sk - hd * 0.94, zc_sk + hd * 0.94, 3, bevel=0.014)
-            kit.B(bm, sx_sk - hw * 0.92, sx_sk + hw * 0.92, yp + h1 + 0.004, yp + h1 + h2, zc_sk - hd * 0.92, zc_sk + hd * 0.92, 3, bevel=0.014)
-            kit.B(bm, sx_sk - hw * 0.88, sx_sk + hw * 0.88, yp + h1 + h2, yp + h1 + h2 + 0.012, zc_sk - hd * 0.88, zc_sk + hd * 0.88, 1)
-            # Varied manifest labels on lower & upper cartons facing QC bench (-x and -z) and south aisle (+z).
-            tc_l, tr_l = (0, 0) if idx_sk == 0 else (1, 0)
-            tc_u, tr_u = (0, 0) if idx_sk == 0 else (1, 1)
-            for (yc_lbl, box_w, box_d, tc, tr) in (
-                (yp + h1 * 0.54, hw * 0.94, hd * 0.94, tc_l, tr_l),
-                (yp + h1 + 0.004 + h2 * 0.54, hw * 0.92, hd * 0.92, tc_u, tr_u),
-            ):
-                _add_label_quad(bm, sx_sk - box_w - 0.004, yc_lbl, zc_sk, 0.28, 0.22, "-x", 5, tc, tr)
-                _add_label_quad(bm, sx_sk, yc_lbl, zc_sk - box_d - 0.004, 0.28, 0.22, "-z", 5, tc, tr)
-                _add_label_quad(bm, sx_sk, yc_lbl, zc_sk + box_d + 0.004, 0.28, 0.22, "+z", 5, tc, tr)
+            # Subtle hand-stacked lateral offset on the upper carton (stays strictly within pallet footprint).
+            ux_off = 0.016 if idx_sk == 0 else -0.018
+            uz_off = -0.018 if idx_sk == 0 else 0.015
+            bw1, bd1 = hw * 0.94, hd * 0.94
+            bw2, bd2 = hw * 0.91, hd * 0.91
+            kit.B(bm, sx_sk - bw1, sx_sk + bw1, yp, yp + h1, zc_sk - bd1, zc_sk + bd1, 3, bevel=0.014)
+            kit.B(bm, sx_sk + ux_off - bw2, sx_sk + ux_off + bw2, yp + h1 + 0.004, yp + h1 + h2,
+                  zc_sk + uz_off - bd2, zc_sk + uz_off + bd2, 3, bevel=0.014)
+            kit.B(bm, sx_sk + ux_off - hw * 0.86, sx_sk + ux_off + hw * 0.86, yp + h1 + h2, yp + h1 + h2 + 0.012,
+                  zc_sk + uz_off - hd * 0.86, zc_sk + uz_off + hd * 0.86, 1)
+            yc1 = yp + h1 * 0.54
+            yc2 = yp + h1 + 0.004 + h2 * 0.54
+            if idx_sk == 0:
+                # Front QC skid (x = 18.2):
+                # Lower carton: Halvorsen BKT-160 shifted upper-left on -x; red PACKING LIST pouch on -z; blank +z.
+                _add_label_quad(bm, sx_sk - bw1 - 0.004, yc1 + 0.035, zc_sk - 0.11, 0.25, 0.18, "-x", 5, 0, 0)
+                add_pouch(sx_sk + 0.10, yc1 + 0.02, zc_sk - bd1 - 0.004, 0.22, 0.16, "-z")
+                # Upper carton: amber WORK IN PROCESS / STAMP-084 portrait-ish lower-right on -x; blank -z; label on +z.
+                _add_label_quad(bm, sx_sk + ux_off - bw2 - 0.004, yc2 - 0.02, zc_sk + uz_off + 0.14, 0.21, 0.21, "-x", 5, 1, 0)
+                _add_label_quad(bm, sx_sk + ux_off - 0.08, yc2 + 0.01, zc_sk + uz_off + bd2 + 0.004, 0.24, 0.18, "+z", 5, 1, 0)
+            else:
+                # Rear QC skid (x = 19.8):
+                # Lower carton: blank -x side; red-banner MIDWEST LUBE CO. supplier label on -z and +z.
+                _add_label_quad(bm, sx_sk - 0.08, yc1 + 0.02, zc_sk - bd1 - 0.004, 0.27, 0.20, "-z", 5, 0, 1)
+                _add_label_quad(bm, sx_sk + 0.06, yc1 + 0.01, zc_sk + bd1 + 0.004, 0.25, 0.19, "+z", 5, 0, 1)
+                # Upper carton: navy-header MERIDIAN COIL tag on -x; small PACKING LIST pouch on -z; blank +z.
+                _add_label_quad(bm, sx_sk + ux_off - bw2 - 0.004, yc2 + 0.03, zc_sk + uz_off - 0.07, 0.27, 0.19, "-x", 5, 1, 1)
+                add_pouch(sx_sk + ux_off - 0.12, yc2 - 0.02, zc_sk + uz_off - bd2 - 0.004, 0.19, 0.14, "-z")
 
     ss = pc.bm_obj("plant_floor_staged_skids", staged_skids,
-                   [m["paint"], m["paint"], m["steel"], m["shrink_wrap"], m["stamped_steel"], m["rack_labels"]],
+                   [m["paint"], m["paint"], m["steel"], m["shrink_wrap"], m["stamped_steel"], m["rack_labels"], m["packing_pouch"]],
                    parent=root, smooth_angle=30)
-    kit.tint_mats(ss, [pc.hexc("#8f6e46"), pc.hexc("#a68458"), (0.24, 0.26, 0.29), (1.0, 1.0, 1.0), (0.82, 0.85, 0.88), (1.0, 1.0, 1.0)])
+    kit.tint_mats(ss, [pc.hexc("#8f6e46"), pc.hexc("#a68458"), (0.24, 0.26, 0.29), (1.0, 1.0, 1.0), (0.82, 0.85, 0.88), (1.0, 1.0, 1.0), (1.0, 1.0, 1.0)])
 
     # ------------------------------------------------------------------
     # 3. 55-Gallon Hydraulic Oil & Stamping Lubricant Drum Spill-Containment Stations (2)

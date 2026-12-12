@@ -1236,6 +1236,24 @@ def prism_image(size=256):
 TROFFER_ROW = {3: 2, 5: 1}     # spot index -> lens atlas row: a warm tube in one corridor fixture, a dead one in another
 
 
+def locker_plate_images(size=128):
+    """Crisp brushed satin-enamel aluminum texture for locker number plates (zero cloudy blotches)."""
+    yy, xx = np.mgrid[0:size, 0:size].astype(np.float32)
+    rng = np.random.default_rng(1146)
+    # Ultra-fine horizontal brushed satin grain only (no low-frequency blotchy clouds).
+    row_var = rng.normal(0.0, 0.009, size=(size, 1)).astype(np.float32)
+    fine = gw.fbm((size, size), 32, 1146, 2, periodic=True) - 0.5
+    v = np.clip(0.87 + row_var + 0.014 * fine, 0.82, 0.92)
+    col = np.stack([v * 0.985, v * 0.995, v * 1.005], axis=-1).astype(np.float32)
+    orm = np.ones((size, size, 3), dtype=np.float32)
+    orm[:, :, 0] = 0.98
+    orm[:, :, 1] = np.clip(0.36 + 0.02 * fine, 0.32, 0.40)
+    orm[:, :, 2] = 0.26
+    h = np.broadcast_to(row_var, (size, size)) * 0.00018 + fine * 0.00005
+    nrm = gw.height_to_normal(h, 1.0)
+    return col, orm, nrm
+
+
 def build_materials():
     m = {}
     col, orm, nrm = pc.cmu_images(1024)
@@ -1327,7 +1345,11 @@ def build_materials():
     m["clock_face"] = gw.pbr_material("pi_clock_face", color=gw.np_image("pi_clock_face_color", clock_face_image()),
                                       roughness=0.94, metallic=0.0, vertex_color=False)
     m["clock_hand"] = gw.pbr_material("pi_clock_hand", base=(0.008, 0.009, 0.012), roughness=0.92, metallic=0.0, vertex_color=False)
-    m["locker_plate"] = gw.pbr_material("pi_locker_plate", base=(0.86, 0.88, 0.89), roughness=0.38, metallic=0.45, vertex_color=False)
+    lp_col, lp_orm, lp_nrm = locker_plate_images(128)
+    m["locker_plate"] = gw.pbr_material("pi_locker_plate", color=gw.np_image("pi_locker_plate_color", lp_col),
+                                        normal=gw.np_image("pi_locker_plate_normal", lp_nrm, "Non-Color"),
+                                        orm=gw.np_image("pi_locker_plate_orm", lp_orm, "Non-Color"),
+                                        vertex_color=False, normal_strength=0.18)
     m["wall_art"] = gw.pbr_material("pi_wall_art", color=gw.np_image("pi_wall_art_color", wall_art_atlas_image()),
                                     roughness=0.34, metallic=0.06, coat=0.28, vertex_color=False)
     m["rfid_pad"] = gw.pbr_material("pi_rfid_pad", base=pc.hexc("#1c2b3a"), roughness=0.86, metallic=0.0, vertex_color=False)
@@ -4183,8 +4205,9 @@ def build_locker_room(m, root):
         hx = x + LK_W / 2 - 0.05
         gw.bm_box(bm, (hx, 1.02, zf + f * 0.006), (0.028, 0.13, 0.016), mat=0, bevel=0.004, segs=1, uv_scale=1.0)
         gw.bm_box(bm, (hx, 0.93, zf + f * 0.012), (0.012, 0.03, 0.02), mat=0, uv_scale=1.0)
-        # Clean bright satin-aluminum locker number plate (mat 1, zero noisy steel bump) + thin dark border lip.
-        gw.bm_box(bm, (x, 1.622, zf + f * 0.0024), (0.084, 0.038, 0.0042), mat=1, bevel=0.001, segs=1, uv_scale=1.0)
+        # Crisp stamped satin-enamel locker number plate (mat 1) framed by a thin recessed dark rim (mat 0).
+        gw.bm_box(bm, (x, 1.622, zf + f * 0.0012), (0.088, 0.042, 0.0022), mat=0, uv_scale=1.0)
+        gw.bm_box(bm, (x, 1.622, zf + f * 0.0028), (0.084, 0.038, 0.0040), mat=1, bevel=0.0008, segs=1, uv_scale=1.0)
 
     def all_doors(bm):
         for (x, zf, f, _, _) in doors:

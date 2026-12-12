@@ -2260,7 +2260,8 @@ def build_industrial_skyline(m, root):
     wt = pc.bm_obj("plant_lot_water_tower", tower, [m["paint"]], parent=root, smooth_angle=40)
     pc.tint(wt, pc.hexc("#79858d"), grime=lambda q: 0.72 + 0.28 * np.clip((q[:, 1] - 12.0) / 20.0, 0.0, 1.0))
 
-    # 2. Articulated far Michigan industrial plant silhouettes (replacing flat boxes) with monitor roofs & smokestacks.
+    # 2. Articulated far Michigan industrial plant silhouettes (replacing flat boxes) with monitor roofs & smokestacks,
+    # plus a distant elevated east industrial expressway viaduct and eastern foundry complex visible beyond the lot.
     def far_buildings(bm):
         # East manufacturing plant complex (x = 122, z = 148)
         gw.bm_box(bm, (122.0, 4.8, 148.0), (62.0, 9.6, 30.0), uv_scale=1.0)
@@ -2272,16 +2273,47 @@ def build_industrial_skyline(m, root):
         gw.bm_box(bm, (-112.0, 4.0, 136.0), (48.0, 8.0, 26.0), uv_scale=1.0)
         gw.bm_box(bm, (-112.0, 9.4, 136.0), (32.0, 2.8, 12.0), uv_scale=1.0)
         gw.bm_cyl(bm, (-94.0, 7.5, 132.0), (-94.0, 20.5, 132.0), 0.72, segs=12, radius2=0.48)
+        # Distant east elevated industrial expressway viaduct (x = 128, z = -112..+38, north of county road).
+        # Raised to y = 7.4 m (24 ft Detroit freeway viaduct) so passing dawn headlights/taillights read cleanly
+        # above the parked employee cars along the eastern horizon without distracting from Roger's car.
+        vx, vz0, vz1 = 128.0, -112.0, 38.0
+        vzc, vlen = 0.5 * (vz0 + vz1), vz1 - vz0
+        gw.bm_box(bm, (vx, 7.35, vzc), (11.4, 0.72, vlen), uv_scale=0.5)
+        for sx in (-5.45, 0.0, 5.45):
+            gw.bm_box(bm, (vx + sx, 8.02, vzc), (0.42, 0.66, vlen), uv_scale=0.5)
+        for pz in range(-102, 36, 18):
+            for sx in (-3.8, 3.8):
+                gw.bm_cyl(bm, (vx + sx, -0.3, float(pz)), (vx + sx, 7.05, float(pz)), 0.52, segs=10)
+            gw.bm_box(bm, (vx, 6.75, float(pz)), (9.6, 0.65, 1.15), uv_scale=0.5)
+        # Highway cobra-head light poles along the expressway center median.
+        for lz in (-84.0, -54.0, -24.0, 6.0, 30.0):
+            gw.bm_cyl(bm, (vx, 8.3, lz), (vx, 13.4, lz), 0.11, segs=8, radius2=0.075)
+            gw.bm_box(bm, (vx, 13.42, lz), (3.4, 0.14, 0.16), uv_scale=1.0)
+        # Distant east Detroit foundry & twin boiler smokestacks behind the viaduct (visible in dawn vista).
+        gw.bm_box(bm, (156.0, 5.0, -18.0), (30.0, 10.0, 54.0), uv_scale=1.0)
+        gw.bm_box(bm, (154.0, 11.4, -18.0), (18.0, 2.8, 38.0), uv_scale=1.0)
+        gw.bm_cyl(bm, (146.0, 9.2, -24.0), (146.0, 24.8, -24.0), 0.92, segs=12, radius2=0.56)
+        gw.bm_cyl(bm, (150.0, 9.2, -8.0), (150.0, 21.2, -8.0), 0.78, segs=12, radius2=0.48)
 
     fb = pc.bm_obj("plant_lot_far_buildings", far_buildings, [m["paint"]], parent=root, smooth_angle=30)
     pc.tint(fb, pc.hexc("#787a76"), grime=lambda q: 0.75 + 0.2 * np.clip(q[:, 1] / 24.0, 0, 1))
 
-    # Subtle red aviation obstruction beacons atop the water tower and far boiler stack.
+    # Subtle red aviation obstruction beacons atop the water tower and far boiler stacks.
     def beacons(bm):
-        for (bx, by, bz) in ((wx, 34.45, wz), (98.0, 26.7, 142.0)):
+        for (bx, by, bz) in ((wx, 34.45, wz), (98.0, 26.7, 142.0), (146.0, 25.0, -24.0)):
             gw.bm_cyl(bm, (bx, by, bz), (bx, by + 0.42, bz), 0.22, segs=10)
 
     pc.bm_obj("plant_lot_skyline_beacons", beacons, [m["red_beacon"]], parent=root, smooth_angle=35)
+
+    # Distant expressway sodium lamp lenses and faint industrial yard pinpoints along the east horizon.
+    def horizon_lamps(bm):
+        for lz in (-84.0, -54.0, -24.0, 6.0, 30.0):
+            for sx in (-1.55, 1.55):
+                gw.bm_box(bm, (128.0 + sx, 13.32, lz), (0.48, 0.12, 0.24), uv_scale=1.0)
+        for yz in (-30.0, -16.0, -2.0):
+            gw.bm_box(bm, (140.8, 5.2, yz), (0.18, 0.34, 0.34), uv_scale=1.0)
+
+    pc.bm_obj("plant_lot_horizon_lamps", horizon_lamps, [m["sodium"]], parent=root, smooth_angle=None)
 
 
 # October in Michigan: maples turning red and orange, ash and poplar yellow, oaks still green-brown.
@@ -3160,7 +3192,7 @@ def write_contract(player, cars, poles, arrival):
                           "plant_lot_vestibule_box", "plant_lot_ash_urns", "plant_lot_gate_arm", "plant_lot_gatehouse_interior_room",
                           "plant_lot_monument_root",
                           "plant_lot_shipping_apron", "plant_lot_shipping_wing", "plant_lot_loading_docks", "plant_lot_semi_trailer",
-                          "plant_lot_trailer_tape", "plant_lot_water_tower", "plant_lot_skyline_beacons", "plant_lot_grime",
+                          "plant_lot_trailer_tape", "plant_lot_water_tower", "plant_lot_skyline_beacons", "plant_lot_horizon_lamps", "plant_lot_grime",
                           "plant_lot_weeds", "plant_lot_wall_stencil", "plant_lot_car_shadows_night", "plant_lot_car_shadows_morning"],
             # The employee door stays shut in the lot (E at the door moves the story inside); open, it let the walker
             # through the doorway into the strip behind the facade (PR19).

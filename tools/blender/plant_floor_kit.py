@@ -528,7 +528,8 @@ class Frame:
 
 # Forklift (3,000 lb LP cushion-tire sit-down truck, the invented TORVIK), forks carrying a strapped pallet load.
 # Indices: 0 body enamel, 1 dark paint (counterweight, mast, forks), 2 black (tires, seat, guard, straps, pedals),
-# 3 bright steel (rims, tank, pedal arms), 4 amber strobe, 5 lens, 6 pallet wood, 7 corrugated carton.
+# 3 bright steel (rims, valve stem, pedal arms), 4 amber strobe, 5 lens, 6 pallet wood, 7 corrugated carton,
+# 8 satin painted steel LP propane cylinder.
 FORKLIFT_TINT = [
     (1.0, 0.72, 0.5),
     (0.07, 0.075, 0.08),
@@ -538,6 +539,7 @@ FORKLIFT_TINT = [
     (0.9, 0.9, 0.85),
     pc.hexc("#967247"),
     pc.hexc("#b59164"),
+    (1.0, 1.0, 1.0),
 ]
 
 
@@ -675,14 +677,31 @@ def forklift(bm, x, z, yaw):
         F.box(bm, 1.59, 1.65, cy1 + 0.020, cy1 + 0.032, z_st - 0.018, z_st + 0.018, 3)
     for x_st in (1.42, 1.82):
         F.box(bm, x_st - 0.012, x_st + 0.012, py0 + 0.08, cy1 + 0.024, -0.438, 0.438, 2)
-    # LP tank across the counterweight on its cradle, the hose to the regulator.
-    F.lathe(bm, (-0.86, 1.33, -0.4), (0, 0, 1), [(0.0, 0.0), (0.1, 0.02), (0.15, 0.07), (0.155, 0.12), (0.155, 0.68), (0.15, 0.73), (0.1, 0.78),
-                                                  (0.0, 0.8)], mat=3, segs=24)
-    F.cyl(bm, (-0.86, 1.33, 0.4), (-0.86, 1.33, 0.48), 0.03, 3, segs=10)
+    # LP propane tank across the counterweight on its cradle: high-segment smooth ellipsoidal dome profile
+    # in satin painted battleship-gray steel (mat=8), with steel valve stem (mat=3) and hose to regulator.
+    lp_r = 0.155
+    lp_dome = 0.115
+    lp_body = 0.57
+    lp_prof = []
+    # Smooth 7-step lower dome (adjacent angles < 14 deg so normals stay silky smooth with zero faceting).
+    for k in range(8):
+        th = (k / 7.0) * (math.pi * 0.5)
+        lp_prof.append((lp_r * math.sin(th), lp_dome * (1.0 - math.cos(th))))
+    # Straight cylindrical tank barrel with subtle center weld ring break.
+    lp_prof.append((lp_r, lp_dome + lp_body * 0.5))
+    # Smooth 7-step upper dome.
+    for k in range(8):
+        th = (k / 7.0) * (math.pi * 0.5)
+        lp_prof.append((lp_r * math.cos(th), lp_dome + lp_body + lp_dome * math.sin(th)))
+    F.lathe(bm, (-0.86, 1.33, -0.4), (0, 0, 1), lp_prof, mat=8, segs=40)
+    # Protective welded valve guard collar at the valve end (+z) + steel valve fitting.
+    F.lathe(bm, (-0.86, 1.33, 0.34), (0, 0, 1),
+            [(0.072, 0.0), (0.082, 0.0), (0.082, 0.095), (0.072, 0.095), (0.072, 0.0)], mat=8, segs=28)
+    F.cyl(bm, (-0.86, 1.33, 0.39), (-0.86, 1.33, 0.48), 0.026, 3, segs=14)
     for zz in (-0.25, 0.25):
         F.box(bm, -0.9, -0.82, 1.08, 1.2, zz - 0.03, zz + 0.03, 1)
-        F.lathe(bm, (-0.86, 1.33, zz - 0.02), (0, 0, 1), [(0.158, 0.0), (0.168, 0.0), (0.168, 0.04), (0.158, 0.04), (0.158, 0.0)], mat=1, segs=24)
-    gw.bm_tube(bm, [F.p(-0.86, 1.33, 0.48), F.p(-0.75, 1.2, 0.48), F.p(-0.6, 1.0, 0.4)], 0.01, mat=2, segs=6)
+        F.lathe(bm, (-0.86, 1.33, zz - 0.02), (0, 0, 1), [(0.158, 0.0), (0.168, 0.0), (0.168, 0.04), (0.158, 0.04), (0.158, 0.0)], mat=1, segs=36)
+    gw.bm_tube(bm, [F.p(-0.86, 1.33, 0.48), F.p(-0.75, 1.2, 0.48), F.p(-0.6, 1.0, 0.4)], 0.01, mat=2, segs=8)
     return F
 
 
